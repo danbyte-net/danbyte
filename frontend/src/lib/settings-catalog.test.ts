@@ -73,6 +73,19 @@ describe("settings catalog", () => {
     expect(inCatalog.sort()).toEqual([...new Set(inSource)].sort())
   })
 
+  it("has each card under the tab the catalog says", () => {
+    const wrong = sourceCards()
+      .map((c) => ({
+        ...c,
+        says: SETTINGS_CARDS.find(
+          (e) => e.page === c.page && e.label === c.title
+        )?.tab,
+      }))
+      .filter((c) => c.says !== c.tab)
+      .map((c) => `${c.page} › ${c.title}: ${c.says}, drawn in ${c.tab}`)
+    expect(wrong).toEqual([])
+  })
+
   it("finds every field by its label, on its own card", () => {
     // On so many cards that the word leads nowhere.
     const everywhere = new Set(
@@ -117,22 +130,22 @@ const keys = (q: string, held = ALL) =>
 
 describe("settings search", () => {
   it.each([
-    ["logo", "branding.identity"],
-    ["proxy", "security.delivery"],
-    ["syslog", "branding.change-log"],
-    ["clock", "branding.datetime"],
-    ["certificate", "install.certificate"],
-    ["change log", "branding.change-log"],
-    ["where do I change the logo", "branding.identity"],
+    ["logo", "general.identity"],
+    ["proxy", "network.proxy"],
+    ["syslog", "backups.change-log"],
+    ["clock", "general.datetime"],
+    ["certificate", "network.certificate"],
+    ["change log", "backups.change-log"],
+    ["where do I change the logo", "general.identity"],
     ["email not sent", "email.server"],
-    ["approve", "tenant.change-sets"],
+    ["approve", "changes.approval-rules"],
     ["reveal", "security.personal-logins"],
     ["datalix", "integrations.datalix"],
-    ["warranty", "tenant.support-coverage"],
-    ["hide field", "data.device-fields"],
-    ["terminal closes", "security.ssh"],
+    ["warranty", "lifecycle.coverage"],
+    ["hide field", "devices.fields"],
+    ["terminal closes", "security.terminal"],
     ["idle timeout", "security.sessions"],
-    ["bind dn", "directory.connection"],
+    ["bind dn", "sign-in.ldap"],
     ["Default check interval", "monitoring.schedule"],
     ["email", "email"],
   ])("%s", (query, key) => {
@@ -140,19 +153,19 @@ describe("settings search", () => {
   })
 
   it("matches whole beginnings of words", () => {
-    expect(first("logo")).toBe("branding.identity")
+    expect(first("logo")).toBe("general.identity")
     expect(keys("logo")).not.toContain("security.sessions")
-    expect(keys("port")).not.toContain("tenant.report-cover")
+    expect(keys("port")).not.toContain("general.report-cover")
     // The global search shows six.
     expect(keys("reveal", TENANT)).toContain("permissions")
   })
 
   it("offers nobody a card they can't open", () => {
-    expect(keys("digest", TENANT)).not.toContain("monitoring.digest")
+    expect(keys("digest", TENANT)).not.toContain("email.digest")
     expect(keys("last seen", { ...ALL, superuser: false })).not.toContain(
-      "separation.last-seen"
+      "people.last-seen"
     )
-    expect(keys("hide field", TENANT)).toContain("data.device-fields")
+    expect(keys("hide field", TENANT)).toContain("devices.fields")
     expect(keys("mail server", SITE)).toContain("email.server")
     expect(keys("clock", PERSON)).toEqual(["prefs.dates"])
     // Tags only for who may see them.
@@ -220,6 +233,17 @@ describe("what was there before", () => {
     expect(wrong).toEqual([])
   })
 
+  it("is for the same users as before", () => {
+    const now = Object.fromEntries(
+      SETTINGS_CARDS.map((c) => [
+        c.key,
+        [...c.scopes, ...(c.who ? [c.who] : [])],
+      ])
+    )
+    for (const [key, rights] of Object.entries(before.rights))
+      expect(now[key], key).toEqual(rights)
+  })
+
   it("has a page at every old address", async () => {
     for (const path of before.pages)
       expect(await follow(path), path).toMatch(/^\/[a-z]/)
@@ -233,16 +257,16 @@ describe("the way into Settings", () => {
       if (page.group) expect(visiblePages(held)).toContain(page)
       return page.key
     }
-    expect(door(ALL)).toBe("branding")
-    expect(door(TENANT)).toBe("branding")
+    expect(door(ALL)).toBe("general")
+    expect(door(TENANT)).toBe("general")
     expect(door(SITE)).toBe("email")
     expect(door(PERSON)).toBe("preferences")
     expect(visiblePages(PERSON)).toHaveLength(0)
   })
 
   it("lets a tenant administrator to the table layouts, not the presets", () => {
-    expect(visiblePages(TENANT).map((p) => p.key)).toContain("table-layouts")
-    expect(keys("layout presets", TENANT)).not.toContain("data.layout-presets")
+    expect(visiblePages(TENANT).map((p) => p.key)).toContain("tables")
+    expect(keys("layout presets", TENANT)).not.toContain("tables.presets")
   })
 })
 

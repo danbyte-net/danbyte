@@ -104,7 +104,7 @@ export function PluginsSection() {
       // Not a SettingsCard - it holds a grid of them - but it still owns the
       // anchor a settings-search result links to.
       id={cardAnchor("Plugins")}
-      className="flex scroll-mt-6 flex-col gap-3 border-t border-border pt-5"
+      className="flex scroll-mt-6 flex-col gap-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>

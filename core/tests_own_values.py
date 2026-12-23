@@ -48,6 +48,24 @@ class OwnValuesTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(self.client.get("/api/prefs/presets/").status_code, 403)
 
+    def test_locking_keeps_what_is_published(self):
+        self.client.force_login(self.root)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.a.pk)
+        s.save()
+        url = "/api/prefs/columns/devices/default/"
+        layout = {"order": ["name", "site"], "hidden": ["serial"]}
+        self.assertEqual(self.client.put(url, layout, format="json").status_code, 200)
+        self.assertEqual(self.client.put(url, {"forced": True}, format="json").status_code, 200)
+        got = self.client.get("/api/prefs/columns/devices/").json()
+        self.assertTrue(got["is_forced"])
+        self.assertEqual({k: got["data"][k] for k in layout}, layout)
+        listed = self.client.get("/api/prefs/columns/").json()["devices"]
+        self.assertTrue(listed["has_tenant_default"])
+        self.client.put("/api/prefs/columns/racks/", layout, format="json")
+        listed = self.client.get("/api/prefs/columns/").json()["racks"]
+        self.assertFalse(listed["has_tenant_default"])
+
     def test_a_card_saves_only_its_own_fields(self):
         """The page sends what changed, so a colleague's change stays."""
         self.client.force_login(self.root)

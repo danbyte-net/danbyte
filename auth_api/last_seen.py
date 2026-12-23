@@ -7,7 +7,7 @@ while the mouse or the keyboard was used in the last minute, so a page left
 open that refreshes by itself does not count. Requests with an API token and
 background jobs never do.
 
-**Show when people were last seen** (Settings → Separation, superusers only)
+**Show when people were last seen** (Settings → Sites & people, superusers only)
 turns it off: nothing is written, and what was stored is deleted.
 """
 from __future__ import annotations

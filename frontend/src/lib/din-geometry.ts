@@ -45,12 +45,7 @@ export type RailGeometry = Pick<
 
 /** A field a rail's error can land on. */
 export type RailField =
-  | "id"
-  | "label"
-  | "profile"
-  | "x_mm"
-  | "y_mm"
-  | "length_mm"
+  "id" | "label" | "profile" | "x_mm" | "y_mm" | "length_mm"
 
 /** One rail's field errors, the shape the server answers with:
  * `{y_mm: ["Overlaps rail C."]}`. Empty for a rail that is fine. */
@@ -424,9 +419,7 @@ export function snapFlush(
  * the rail's left end; on `taken`, the device the press is on; or `narrow`,
  * the free gap it is in when the device is wider than it. */
 export type RailPlacement =
-  | { offset: number }
-  | { taken: RailSpan }
-  | { narrow: RailSpan }
+  { offset: number } | { taken: RailSpan } | { narrow: RailSpan }
 
 /** Where a device `width` mm wide goes when its left edge is put `at` mm
  * from a rail's left end - a click on the rail, or a drag let go: to the

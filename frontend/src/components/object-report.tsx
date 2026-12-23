@@ -982,7 +982,7 @@ function ReportForm({
                   />
                   {canManage && (
                     <Link
-                      {...toSetting("tenant.report-cover")}
+                      {...toSetting("general.report-cover")}
                       className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       data-part="cover-settings-link"
                     >

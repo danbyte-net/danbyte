@@ -5,7 +5,7 @@ import type {
 } from "@/components/settings/field-list-editor"
 import { cardFieldLabel } from "./card-fields"
 
-// The card-line picker every editor shares - Settings → Topology, the device
+// The card-line picker every editor shares - Settings → Devices & maps → Topology, the device
 // form, the map's Display popover and the per-device dialog - and the
 // inherit rule they preview. The server resolves the lines a card actually
 // shows (`resolve_card_fields`); this only mirrors it for a preview.
@@ -67,7 +67,7 @@ export const CARD_LINE_GROUPS: readonly FieldGroup[] = [
   { title: "Other", keys: ["description", "tags"] },
 ]
 
-/** Lines that print a device field Settings → Device fields can hide: not
+/** Lines that print a device field Settings → Devices & maps → Devices → Device fields can hide: not
  * offered while it is hidden, and the server sends no value then. */
 const CARD_LINE_DEVICE_FIELDS: Readonly<
   Partial<Record<string, keyof DeviceFieldVisibility>>

@@ -329,7 +329,7 @@ ITEMS: list[Item] = [
          "/compliance", "features/compliance/",
          visible=lambda c: c.can("compliancerule", "add"), done=_compliance),
     Item("email", "Set up email delivery", "Alerts, digests and password resets.",
-         "/settings/tenant-email", "architecture/tenant-settings/",
+         "/settings/email", "architecture/tenant-settings/",
          visible=lambda c: c.tenant_admin, done=_email),
     Item("address", "Set the address of Danbyte", "Without the address, emails and messages have no links.",
          "/settings/email", "features/monitoring/#danbytes-address",
@@ -394,7 +394,7 @@ ITEMS: list[Item] = [
          "/agent-access", "features/agent-access/",
          visible=lambda c: c.tenant_admin, done=_tokens, integration="ai"),
     Item("int-chat", "Choose the assistant's model", "The provider the chat talks to.",
-         "/settings/security", "features/assistant/",
+         "/settings/integrations#assistant-model", "features/assistant/",
          visible=lambda c: c.deployment_admin, done=_chat, integration="ai_chat"),
 ]
 

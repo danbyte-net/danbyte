@@ -78,7 +78,7 @@ The list is built from what the list's rows actually contain (see
 added to a list later appears here on its own - nobody maintains a list of
 columns per table. It never adds data: you only see fields the list already
 sends to you. Device fields an administrator has switched off (**Settings →
-Device fields**, e.g. airflow and cluster) are not offered, and neither are
+Devices & maps → Devices → Device fields**, e.g. airflow and cluster) are not offered, and neither are
 fields with nothing to show in a cell - internal flags, sets of figures, and
 counts the detail page computes for one object only.
 
@@ -265,22 +265,23 @@ are left out of that list.
 ## Shared defaults (administrators)
 
 If you can manage users, you can also publish a single table's starting
-layout for your whole tenant under **Settings → Table layouts → Tenant
-defaults**. These defaults from before presets keep working: they apply
+layout for your whole tenant under **Settings → Tables & menu → Table layouts**. These defaults from before presets keep working: they apply
 after every preset (and a locked one still wins over everything).
 
 | Action | Effect |
 |---|---|
-| **Publish** | Makes your current layout of that table the tenant default. |
-| **Lock** | Forces that default - everyone uses it and can't change their own. |
-| **Unlock** | Lets people customize again, starting from the default. |
-| **Clear** | Removes the tenant default entirely. |
+| **Publish my columns** | Gives everyone the columns you have in that table now. |
+| **Lock** | Everyone uses the published columns and can't change them. |
+| **Unlock** | Users can choose their own again, starting from the published ones. |
+| **Remove** | The table has the columns it came with again. |
+
+The card lists only the tables with published columns; choose another at its foot.
 
 ## Layout presets (administrators)
 
 A **layout preset** is a named set of table layouts - columns, order,
 hidden and pinned - that you share as the default for other people. Make
-one under **Settings → Table layouts → Layout presets** with **Add preset**: it copies your own saved layout of every table (or only
+one under **Settings → Tables & menu → Layout presets** with **Add preset**: it copies your own saved layout of every table (or only
 the tables you tick), so set your tables up the way you want first.
 
 In the preset you choose who gets it: **Everyone** in the tenant, any
@@ -303,7 +304,7 @@ default that applies to them; the menu names the preset that supplies it
 
 Only deployment administrators can create, change, assign or reset presets, and
 see the card; everyone else only receives them. The two other cards on
-**Settings → Table layouts**, *Tenant defaults* and *Sidebar default*, are for
+**Settings → Tables & menu**, *Table layouts* and *Menu*, are for
 tenant administrators too. A preset belongs to its tenant: it can only be given to
 that tenant's users, and it never applies in another tenant.
 

@@ -137,7 +137,7 @@ class NoAddressTests(_Mails):
         self.assertIn("Risk: Medium", m.body)
         self.assertNotIn("href", m.alternatives[0][0])
         self.assertNotIn("://", m.body)
-        self.assertIn("Settings, Preferences, Task emails", m.body)
+        self.assertIn("Preferences, Task emails", m.body)
 
 
 class AnswerMailTests(_Mails):

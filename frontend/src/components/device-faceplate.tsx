@@ -466,7 +466,7 @@ function InterfaceCage({
   // capability outline from their type's max speed; disabled stays neutral.
   const tint = { ...i, type: i.type_display || i.type }
   // A port that is only "marked connected" lights up too when the deployment
-  // asks for it (Settings → Admin → Faceplates).
+  // asks for it (Settings → Devices & maps → Devices → Faceplates).
   const markedLit = faceplateMarkedLit && cableState(i) === "marked"
   const cabled = (state !== "free" && state !== "disabled") || markedLit
   // The tier colour helpers key off "has a cable"; a lit marked port borrows
@@ -595,7 +595,7 @@ const PORT_POPOVER_DEFAULTS = [
 ]
 
 /** The admin-ordered field list for the port hover card - the component
- * analogue of the floor-plan tile popover (Settings → Components). */
+ * analogue of the floor-plan tile popover (Settings → Devices & maps → Devices → Port pop-up). */
 function usePortPopoverFields(): string[] {
   const q = useQuery({
     queryKey: ["component-popover"],

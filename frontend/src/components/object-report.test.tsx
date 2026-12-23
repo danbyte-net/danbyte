@@ -982,6 +982,6 @@ describe("cover colours", () => {
     openDialog()
     await tickCover()
     const link = await screen.findByText("Change cover colors…")
-    expect(link.getAttribute("href")).toBe("/settings/tenant#report-cover")
+    expect(link.getAttribute("href")).toBe("/settings/general#report-cover")
   })
 })

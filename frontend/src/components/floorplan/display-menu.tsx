@@ -177,7 +177,7 @@ export function DisplayMenu({
               <InfoTip>
                 A name that will not sit clearly by its tile goes in a box
                 outside the room, with a line to the tile. Its extra lines come
-                from Settings → Floor plans → Detail panels.
+                from Settings → Devices & maps → Floor plans → Detail panels.
               </InfoTip>
             </span>
             <SegmentedTabs<CalloutMode>

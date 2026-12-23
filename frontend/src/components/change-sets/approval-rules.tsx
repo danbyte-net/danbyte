@@ -27,6 +27,7 @@ import {
   FormSelect,
   useFieldErrors,
 } from "@/components/forms"
+import { useTenantSettings } from "@/components/settings/levels"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { Stuck } from "@/components/change-sets/stuck"
 import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
@@ -65,16 +66,7 @@ function needs(n: number, group: string) {
   return group ? `${people(n)} from ${group}` : people(n)
 }
 
-export function ApprovalRulesCard({
-  fields,
-  onSaveFields,
-  saving,
-}: {
-  /** What a set must say before a business approval; null: the default. */
-  fields: ChangeSetField[] | null | undefined
-  onSaveFields: (patch: Partial<TenantSettings>) => void
-  saving: boolean
-}) {
+export function ApprovalRulesCard() {
   const qc = useQueryClient()
   const rules = useQuery({
     queryKey: KEY,
@@ -94,7 +86,21 @@ export function ApprovalRulesCard({
   })
   const rows = rules.data ?? []
   const business = rows.some((r) => r.business > 0)
-  const chosen = fields ?? DEFAULT_FIELDS
+  /** What a set must say before a business approval; null: the default. */
+  const settings = useTenantSettings()
+  const chosen = settings.data?.change_set_fields ?? DEFAULT_FIELDS
+  const { mutate: saveFields, isPending: saving } = useMutation({
+    mutationFn: (change_set_fields: ChangeSetField[]) =>
+      api<TenantSettings>("/api/tenant-settings/", {
+        method: "PUT",
+        body: JSON.stringify({ change_set_fields }),
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(["tenant-settings"], data)
+      toast.success("Saved")
+    },
+    onError: (e) => apiErrorToast(e),
+  })
 
   const columns: SimpleColumn<ApprovalRule>[] = [
     {
@@ -140,7 +146,7 @@ export function ApprovalRulesCard({
 
   return (
     <SettingsCard
-      title="Change sets"
+      title="Approval rules"
       badge={
         <InfoTip>
           <span className="grid gap-1.5">
@@ -197,11 +203,9 @@ export function ApprovalRulesCard({
                     checked={chosen.includes(f)}
                     disabled={saving}
                     onCheckedChange={(on) =>
-                      onSaveFields({
-                        change_set_fields: on
-                          ? [...chosen, f]
-                          : chosen.filter((x) => x !== f),
-                      })
+                      saveFields(
+                        on ? [...chosen, f] : chosen.filter((x) => x !== f)
+                      )
                     }
                   />
                   {FIELD_LABELS[f]}

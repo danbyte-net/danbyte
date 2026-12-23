@@ -143,7 +143,7 @@ export function ChatPanel({
             {!configured ? (
               <EmptyState title="No model is configured">
                 An administrator connects one under{" "}
-                <Link {...toSetting("security.model")} className="link">
+                <Link {...toSetting("integrations.model")} className="link">
                   Settings → Security
                 </Link>
                 .

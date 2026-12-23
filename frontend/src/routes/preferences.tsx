@@ -1,25 +1,11 @@
-import {
-  createFileRoute,
-  useBlocker,
-  useNavigate,
-  useRouterState,
-  useSearch,
-} from "@tanstack/react-router"
-import type { ShouldBlockFn } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { Lock } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useCallback, useEffect, useRef, useState } from "react"
-import type { ReactNode } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { TABLES } from "@/lib/tables"
 import { api, type ColumnPrefSummary } from "@/lib/api"
-import {
-  PREFERENCE_TABS,
-  isPreferenceTab,
-  tabOfCard,
-} from "@/lib/preference-tabs"
-import type { PreferenceTab } from "@/lib/preference-tabs"
 import { setFilterPanel } from "@/lib/filter-panel"
 import { previewMenuLook, toSpacing, toStyle } from "@/lib/menu-look"
 import { useUserPrefs } from "@/lib/use-user-prefs"
@@ -31,8 +17,6 @@ import {
   FormCombobox,
   FormSelect,
 } from "@/components/forms"
-import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
-import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Button } from "@/components/ui/button"
 import { TwoFactorSection } from "@/components/two-factor-section"
 import { MyLoginsCard } from "@/components/logins/my-logins-card"
@@ -42,15 +26,14 @@ import { SidebarCard } from "@/components/settings/sidebar-card"
 import { PictureCard } from "@/components/settings/picture-card"
 import { WorkingHoursCard } from "@/components/settings/working-hours-card"
 import { usePageTitle } from "@/lib/page-title"
+import { CardTabs } from "@/components/settings/card-tabs"
 import { useCardLink } from "@/components/settings/use-card-link"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import {
   SettingsCard,
-  SettingsDirtyContext,
   SettingsGrid,
   SettingsHeader,
-  cardAnchor,
 } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
@@ -59,139 +42,77 @@ import { browserZone } from "@/lib/zones"
 import { LABEL_LANGUAGE_OPTIONS } from "@/components/site-map/vector-style"
 
 export const Route = createFileRoute("/preferences")({
-  validateSearch: (s: Record<string, unknown>): { tab?: PreferenceTab } =>
-    isPreferenceTab(s.tab) ? { tab: s.tab } : {},
   component: PreferencesPage,
 })
 
-// One card per subject, each with its own Save (the site-settings shape),
-// instead of one tall Display card that saved every control as it changed.
-// A card's draft is only what you touched; Save sends those keys together.
+// One card per subject, each with its own Save. A card's draft is only what you
+// touched; Save sends those keys together.
 function PreferencesPage() {
-  // Unknown values still come through here, past the validation above.
-  const asked = (useSearch({ strict: false }) as { tab?: unknown }).tab
-  const hash = useRouterState({ select: (s) => s.location.hash })
-  const navigate = useNavigate()
-  // A link to a card opens the tab the card is under.
-  const tab = tabOfCard(hash) ?? (isPreferenceTab(asked) ? asked : "display")
-  useEffect(() => {
-    if (!tabOfCard(hash) || asked === tab) return
-    void navigate({
-      to: ".",
-      search: (prev: Record<string, unknown>) => ({ ...prev, tab }),
-      hash,
-      replace: true,
-    })
-  }, [hash, asked, tab, navigate])
-
-  // A tab stays mounted once opened, so what was typed in it is still there;
-  // its name says so.
-  const [opened, setOpened] = useState<PreferenceTab[]>([tab])
-  if (!opened.includes(tab)) setOpened([...opened, tab])
-  const [unsaved, setUnsaved] = useState<string[]>([])
-  const report = useCallback(
-    (card: string, dirty: boolean) =>
-      setUnsaved((was) =>
-        was.includes(card) === dirty
-          ? was
-          : dirty
-            ? [...was, card]
-            : was.filter((c) => c !== card)
-      ),
-    []
-  )
   usePageTitle("Preferences")
   useCardLink()
-  const leaving = useLeaveGuard(unsaved.length > 0)
-
-  const panels: Record<PreferenceTab, ReactNode> = {
-    profile: (
-      <SettingsGrid>
-        <PictureCard />
-        <WorkingHoursCard />
-        <TaskEmailsCard />
-      </SettingsGrid>
-    ),
-    display: (
-      <SettingsGrid>
-        <AppearanceCard />
-        <TablesCard />
-        <DatesCard />
-        <MapsCard />
-        <TableLayoutsCard />
-      </SettingsGrid>
-    ),
-    // Both over the full width: the editor and its preview sit side by side.
-    menu: (
-      <>
-        <NavigationCard />
-        <SidebarCard />
-      </>
-    ),
-    "sign-in": (
-      <SettingsGrid>
-        <PasswordSection />
-        <TwoFactorSection />
-        <MyLoginsCard />
-        <ApiTokensSection />
-      </SettingsGrid>
-    ),
-  }
-
   return (
     <div className="min-h-0 flex-1 overflow-auto p-4 lg:p-6">
-      <div data-settings-page className="space-y-6">
+      <div data-settings-page className="space-y-4">
         <SettingsHeader title="Preferences">
           Only for your account.
         </SettingsHeader>
-        <SegmentedTabs<PreferenceTab>
+        <CardTabs
+          page="preferences"
           label="Preferences"
-          value={tab}
-          onValueChange={(v) =>
-            void navigate({
-              to: ".",
-              search: (prev: Record<string, unknown>) => ({
-                ...prev,
-                tab: v === "display" ? undefined : v,
-              }),
-            })
-          }
-          items={PREFERENCE_TABS.map((t) => ({
-            ...t,
-            count: unsaved.some((c) => tabOfCard(cardAnchor(c)) === t.value)
-              ? "Unsaved"
-              : null,
-          }))}
-        />
-        <SettingsDirtyContext.Provider value={report}>
-          {PREFERENCE_TABS.filter((t) => opened.includes(t.value)).map((t) => (
-            <div key={t.value} hidden={t.value !== tab} className="space-y-6">
-              {panels[t.value]}
-            </div>
-          ))}
-        </SettingsDirtyContext.Provider>
-        <LeaveGuardDialog
-          blocker={leaving}
-          description="Your changes are not saved."
+          tabs={[
+            {
+              value: "display",
+              label: "Display",
+              cards: (
+                <SettingsGrid>
+                  <AppearanceCard />
+                  <TablesCard />
+                  <DatesCard />
+                  <MapsCard />
+                  <TableLayoutsCard />
+                </SettingsGrid>
+              ),
+            },
+            {
+              value: "profile",
+              label: "Profile",
+              cards: (
+                <SettingsGrid>
+                  <PictureCard />
+                  <WorkingHoursCard />
+                  <TaskEmailsCard />
+                </SettingsGrid>
+              ),
+            },
+            {
+              value: "menu",
+              label: "Menu",
+              // Both over the full width: the editor and its preview sit
+              // side by side.
+              cards: (
+                <>
+                  <NavigationCard />
+                  <SidebarCard />
+                </>
+              ),
+            },
+            {
+              value: "sign-in",
+              label: "Sign-in & keys",
+              cards: (
+                <SettingsGrid>
+                  <PasswordSection />
+                  <TwoFactorSection />
+                  <MyLoginsCard />
+                  <ApiTokensSection />
+                </SettingsGrid>
+              ),
+            },
+          ]}
         />
       </div>
     </div>
   )
-}
-
-/** Holds a link away from the page while a card has unsaved changes. Another
- * tab is not away. */
-function useLeaveGuard(dirty: boolean) {
-  const ref = useRef(dirty)
-  ref.current = dirty
-  return useBlocker({
-    shouldBlockFn: useCallback<ShouldBlockFn>(
-      ({ current, next }) => ref.current && current.pathname !== next.pathname,
-      []
-    ),
-    enableBeforeUnload: () => ref.current,
-    withResolver: true,
-  })
 }
 
 /** A card's unsaved edits over the server values: `get` reads the draft

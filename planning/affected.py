@@ -36,7 +36,7 @@ PREF = "notify_site_changes"
 
 #: Where a reader stops these mails.
 OFF = ek.Off("/preferences#task-emails", "Choose which changes you hear of",
-             "Settings, Preferences, Task emails, Changes at sites")
+             "Preferences, Task emails, Changes at sites")
 
 
 def where(cs) -> tuple[set, bool]:

@@ -84,7 +84,7 @@ const LABEL = { device: "Device", rack: "Rack", cabinet: "Cabinet" } as const
 
 /**
  * What a device, rack or cabinet tile opens while viewing: the fields its
- * layout names (Settings → Floor plans → Detail panels), in its order, in
+ * layout names (Settings → Devices & maps → Floor plans → Detail panels), in its order, in
  * its sections - a field with nothing to say is left out, and so is a
  * section left empty. The plan's cables on it open the cable panel.
  */

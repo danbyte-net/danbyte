@@ -72,7 +72,7 @@ the same bar:
 - **Colour** - by the time left, so the bar agrees with the status badges:
   red once the end has passed, amber when it falls inside the warning
   window, otherwise the accent colour. Hardware and OS use the end-of-life
-  **warning window** (Settings → General → End-of-life data, 180 days by
+  **warning window** (Settings → Vulnerabilities & lifecycle → End-of-life data, 180 days by
   default - it applies to entered dates even while fetching is off);
   coverage uses the tenant's coverage window.
 - **Missing dates** - with an end and no start there is no track, only the

@@ -91,7 +91,7 @@ current `/opt` layout.
     restart it causes. See [What an upgrade does](#what-an-upgrade-does).
 
     - A **Before upgrade** backup (database, media, config) is taken first,
-      with the code that is running, and listed under **Settings → Backups**;
+      with the code that is running, and listed under **Settings → Backups & retention**;
       the newest three are kept. A missing `pg_dump` stops the upgrade;
       `DANBYTE_SKIP_BACKUP=1` skips the backup on purpose (never for an
       automatic update).
@@ -232,8 +232,7 @@ current `/opt` layout.
     one and than its final, so a 0.17.0-dev bundle cannot go over 0.17.0.
     The upgrade stage refuses a downgrade itself too, however it is started.
 
-    You can also upgrade in-app **without unpacking**: **Settings → Updates →
-    Upgrade from a bundle** takes the same `.tar.gz` and runs the same stage.
+    You can also upgrade in-app **without unpacking**: **Settings → Updates → Upgrade with a release bundle** takes the same `.tar.gz` and runs the same stage.
     Only the installer re-renders nginx and the certificate unit, though -
     see [After an upgrade](#after-an-upgrade). Pair this with the
     **Airgapped install** toggle so Danbyte never tries to reach the release
@@ -532,7 +531,7 @@ version and lost nothing; its **After upgrade** card does not show this step.
 before the 0.19 upgrade still holds the rows, but only the newest three
 before-upgrade backups are kept ([Housekeeping](backup-restore.md#housekeeping)),
 and each upgrade and the nightly pass prune the rest. **Protect** it on
-**Settings → Backups** (kind *Before upgrade*, taken just before the 0.19
+**Settings → Backups & retention** (kind *Before upgrade*, taken just before the 0.19
 upgrade) before anything else. A Docker install has no pre-upgrade backup;
 only a dump of your own taken before the upgrade holds the rows.
 
@@ -810,7 +809,7 @@ tiles come over `fetch` and it runs a web worker, so the CSP gains
 `worker-src 'self' blob:`. The step *Let the Site map load vector tiles*
 stays up until the site's CSP has `worker-src`. Until then a deployment set
 to vector tiles shows the raster tiles. An upgraded install stays on raster
-tiles until an admin picks vector under **Settings → Site map → Street map**.
+tiles until an admin picks vector under **Settings → Devices & maps → Site map → Street map**.
 
 Also from 0.20, vulnerability data has a [browser
 mode](../features/vulnerabilities.md#browser-mode): an admin's browser

@@ -594,7 +594,7 @@ function readsName(v: unknown): boolean {
 }
 
 /**
- * A third-party MapLibre style (a style URL in Settings → Maps) with its
+ * A third-party MapLibre style (a style URL in Settings → Devices & maps → Site map) with its
  * name labels switched to the setting's language. Other text (refs, house
  * numbers) is left alone. Returns a copy.
  */

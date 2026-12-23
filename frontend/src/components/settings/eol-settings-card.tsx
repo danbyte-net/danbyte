@@ -1,3 +1,4 @@
+import { changedOnly } from "@/lib/changed-only"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -47,12 +48,17 @@ export function EolSettingsCard() {
     mutationFn: () =>
       api<EolSettings>("/api/eol/settings/", {
         method: "PATCH",
-        body: JSON.stringify({
-          enabled,
-          sources,
-          source_urls: urls,
-          warning_days: Number(days),
-        }),
+        body: JSON.stringify(
+          changedOnly(
+            {
+              enabled,
+              sources,
+              source_urls: urls,
+              warning_days: Number(days),
+            },
+            data
+          )
+        ),
       }),
     onSuccess: () => {
       refreshAll()

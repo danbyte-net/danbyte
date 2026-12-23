@@ -130,8 +130,28 @@ local to a site. See [Prefixes → Prefix roles](prefix-crud.md#prefix-roles).
 an administrator, **Email** for the local IT of a site. Everybody else has no Settings, only their
 own [**Preferences**](#display-preferences).
 
-The pages are grouped by what a setting is *about*, not by which administrator
-owns it.
+The pages are ordered by what a setting is *about*, not by who may change it.
+You see the pages and cards that you may change.
+
+| Group | Page | Tabs and cards |
+|---|---|---|
+| | **General** | *Identity*, *Date & time*, *Object numbers*, *Report cover*, *Document file types* |
+| | **Email** | **Delivery**: *Mail server*, *Summary email*. **Preview** |
+| | **Tables & menu** | *Table layouts*, *Layout presets*, *Menu* |
+| | **Devices & maps** | **Devices**, **Floor plans**, **Topology**, **Site map** |
+| Access | **Sign-in** | **LDAP**, **Single sign-on** |
+| | **Security** | *Sessions*, *Confirm it's you*, *SSH terminal*, *Personal logins*, *API tokens and saved passwords*, *Secret store* |
+| | **Sites & people** | *Site separation*, *Site access*, *Deliveries*, *Last seen* |
+| | **Changes** | *Approval rules*, *Changes by tokens, scripts and assistants* |
+| Operations | **Monitoring** | *Schedule*, *Alerting*, *Address discovery*, *SNMP discovery* and more |
+| | **Vulnerabilities & lifecycle** | *Vulnerability data*, *priority* and *notifications*, *End-of-life data*, *Support coverage* |
+| | **Integrations** | **Integrations**, **Assistant**, **Plugins** |
+| This installation | **Network** | *Address of Danbyte*, *Site certificate*, *Notification channels*, *Allowed internal addresses* |
+| | **Updates** | *Release source*, *Releases*, *Versions*, *Services* and more |
+| | **Backups & retention** | **Backups**, **Retention**: *Change log*, *Disk cleanup* |
+
+Until 0.22 many of these were on other pages. Their old addresses and names still
+lead to them. A page asks before you leave it with changes you did not save.
 
 ### Levels: whom a setting is for {#levels}
 
@@ -291,8 +311,7 @@ up**; the toast offers **Undo**. **Customize sidebar** in the same menu opens th
   section added in a later release shows up in its usual place.
 
 Administrators can publish their own layout as the starting sidebar for
-everyone in the tenant who has not saved one: **Settings → Table layouts →
-Sidebar default**, **Publish** or **Clear**. Your own layout always wins over
+everyone in the tenant who has not saved one: **Settings → Tables & menu → Menu**, **Publish** or **Clear**. Your own layout always wins over
 it, and **Reset to default** returns to it.
 
 API: the layout is the `sidebar` key of `GET/PUT /api/me/prefs/` -

@@ -115,8 +115,8 @@ function FeatureOff({ canManage }: { canManage: boolean }) {
         {canManage ? (
           <>
             Turn it on in{" "}
-            <Link {...toSetting("branding.vulnerabilities")} className="link">
-              Settings → General → Vulnerability data
+            <Link {...toSetting("lifecycle.vulnerabilities")} className="link">
+              Settings → Vulnerabilities & lifecycle → Vulnerability data
             </Link>
             .
           </>

@@ -344,7 +344,7 @@ and an email address shows only to people who may view users. A set from before
 
 ### Approval rules
 
-**Settings → Tenant policy → Change sets** lists the rules. Each has a condition,
+**Settings → Changes → Approval rules** lists the rules. Each has a condition,
 and how many people of each kind have to approve, from anybody with the right or
 from one group.
 
@@ -499,7 +499,7 @@ mode:
 Pick it when you make the token, or under **API access** on the script. Tokens
 and scripts that existed before keep what they had.
 
-**Settings → Tenant policy → Changes by tokens, scripts and assistants** sets the most each
+**Settings → Changes → Changes by tokens, scripts and assistants** sets the most each
 of the three may do in the tenant. It wins over what a single token or script is
 set to, from the next request on. A signed-in person is not limited by it, also
 not the one whose token it is.

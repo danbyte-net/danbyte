@@ -1170,7 +1170,7 @@ alerts. Counting matches the device page's
 (including ports *marked connected* without a documented cable) or
 *Planned*-reserved ports over the counted ports - physical interfaces and
 front ports, plus virtual interfaces when **Count virtual interfaces as ports** is on
-(Settings → Component details). Rear ports never count. A device with no
+(Settings → Devices & maps → Devices → Port pop-up). Rear ports never count. A device with no
 counted port has no fill level, so threshold rules skip it, while **no ports
 at all** still means no interface, front port or rear port of any kind. When
 virtual interfaces are left out and the device has some, the message says
@@ -1501,12 +1501,12 @@ permission). Email channels all deliver through this one server.
 | **Timeout** | How long to wait for outbound webhook POSTs. |
 | **HTTP proxy** | Optional HTTP(S) proxy for outbound webhooks. |
 
-The webhook timeout and the proxy are under **Settings → Security → Notification channels**.
+The webhook timeout and the proxy are under **Settings → Network → Notification channels**.
 
 #### Address of Danbyte {#danbytes-address}
 
 Links in mails, chat messages and webhooks start with one address, set under
-**Settings → Email → Address of Danbyte**. While it is not set, messages go out
+**Settings → Network → Address of Danbyte**. While it is not set, messages go out
 **without links and buttons**, and Danbyte says so in three places: a *Links are
 missing* badge on that card (tenant and site administrators see it on theirs),
 an open item in [Getting started](onboarding.md#getting-started), and the test
@@ -1655,7 +1655,7 @@ glance. Down and stale are red, everything else is black, and a heavily-flapping
 network is capped so the mail stays a
 reasonable size.
 
-Configure it under **Settings → Monitoring → Summary email**
+Configure it under **Settings → Email → Delivery → Summary email**
 (deployment-wide default) - enable it, choose **daily** or **weekly** (with a
 weekday), and set the **recipients** (comma/newline-separated). The subject says
 what is wrong first: *3 down, 5 alerts: monitoring digest for Acme*. Times are in
@@ -1700,7 +1700,7 @@ Each certificate digest covers, per tenant:
   expiry.
 - **Recent changes** - endpoints now serving a different certificate than before.
 
-Enable it under **Settings → Monitoring → Summary email → Certificate
+Enable it under **Settings → Email → Delivery → Summary email → Certificate
 digest**. It runs on the same cadence as the monitoring digest (the scheduler's daily
 `digest` job) but is gated by its own flag and tracked separately, so a
 tenant can run one, both, or neither. Recipients default to the digest

@@ -473,7 +473,7 @@ hard-code a list that can go stale:
   long taxonomies, airflow, cooling - is named by its key in `choices` instead
   of inlined as `options`. `related` is the
   `app.model` an object points at. `setting` names the device-field switch
-  (Settings → Device fields) that hides the field. `custom_fields` are the
+  (Settings → Devices & maps → Devices → Device fields) that hides the field. `custom_fields` are the
   model's visible custom-field definitions.
 
   Everything is derived from the list's own serializer: the catalog never

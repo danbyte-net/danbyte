@@ -32,7 +32,7 @@ device ends up with - its own, else its type's, else air - is its
 *effective* cooling method, which the device's **Hardware** card shows,
 marked *(from type)* when it is not the device's own. The device's own field
 is a [built-in field](../dcim/devices.md#built-in-fields), hidden until an
-administrator turns on **Cooling method** under **Settings → Device fields**.
+administrator turns on **Cooling method** under **Settings → Devices & maps → Devices → Device fields**.
 
 A [module type](../dcim/device-catalog.md#module-types) records its own
 cooling method as well, on its form and page. It does not change its host
@@ -143,7 +143,7 @@ is the **Cooling** row of the rack page's **Capacity** card, under
 **Cooling capability**, and the racks list's **Cooling** column: a bar on the
 racks' one scale - green up to the tenant's warning level, amber above it,
 red above its critical level (80 % and 95 % unless changed under **Settings →
-Tenant policy → Rack capacity**) - offered in **Columns**, hidden until you
+Devices & maps → Devices → Rack capacity**) - offered in **Columns**, hidden until you
 tick it (like **Power**, it does not sort: the list works the figure out
 for the page's racks only); the rail filters by capability. A site's [Capacity](../models/site.md#capacity) API
 adds the racks up.
@@ -155,7 +155,7 @@ the 3D room - by their heat over their cooling capacity, on the same scale,
 grey with *No data* where a rack has no capacity
 ([Color by](floor-plans.md#color-by)). The rack table under the plan gains a
 **Cooling** column, the tile popover a **Cooling** field (off by default,
-picked under **Settings → Floor plans → Tile pop-up**), and a rack's card
+picked under **Settings → Devices & maps → Floor plans → Tile pop-up**), and a rack's card
 in the 3D room a **Cooling** row under **Power**. The figure refreshes with
 the plan's 30-second live state, which carries each rack tile's `cooling`.
 A site's [Capacity](../models/site.md#the-capacity-tab) tab measures by

@@ -135,7 +135,7 @@ describe("advisory note", () => {
     render(<AdvisoryNote value={{ ...base, mode: "upload" }} />)
     const link = screen.getByText("Import OSV file")
     // The Vulnerability data card, not the top of the page.
-    expect(link.getAttribute("data-to")).toBe("/settings/admin")
+    expect(link.getAttribute("data-to")).toBe("/settings/lifecycle")
     expect(link.getAttribute("hash")).toBe("vulnerability-data")
     cleanup()
     render(

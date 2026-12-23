@@ -50,7 +50,7 @@ import {
 const CF_MODELS = ["device"] as const
 
 /** The effective card lines for the active tenant, readable by any member.
- * Settings → Topology invalidates this key on save. */
+ * Settings → Devices & maps → Topology invalidates this key on save. */
 export function useCardLineConfig(enabled = true) {
   return useQuery({
     queryKey: ["topology-card"],
@@ -86,7 +86,7 @@ export function CardLinesEditor({
 }) {
   // Hidden custom fields never reach a card, so they are not offered.
   const cfMeta = useCustomFieldMeta(CF_MODELS, { skipHidden: true })
-  // Nor are device fields Settings → Device fields hides.
+  // Nor are device fields Settings → Devices & maps → Devices → Device fields hides.
   const deviceFields = useDeviceFieldVisibility()
   // What a switch put aside, to give back when it is switched back: the
   // custom list before Inherit, the list before Name only.

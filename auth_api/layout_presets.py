@@ -8,7 +8,7 @@ shares as the default for users, groups or the whole tenant.
                                               the preset's tables ({"dry_run"})
 
 All of it is for deployment administrators only (``can_manage_deployment`` -
-the gate the Settings → Table layouts page already uses); everyone else only
+the gate the Settings → Tables & menu page already uses); everyone else only
 receives presets, through ``GET /api/prefs/columns/<table>/``
 (``column_prefs.resolve_pref``). A preset belongs to one tenant: it is only
 found, assigned and applied inside it.

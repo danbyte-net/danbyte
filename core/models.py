@@ -298,7 +298,7 @@ class DeploymentSettings(TimestampedModel):
 
     # ─── background workers ──────────────────────────────────────────────
     # How many RQ worker processes the pool runs. Applied by writing a systemd
-    # drop-in (RQ_WORKERS) and restarting danbyte-workers (Settings → Services,
+    # drop-in (RQ_WORKERS) and restarting danbyte-workers (Settings → Updates → Services,
     # superuser). Default mirrors the unit's baked-in RQ_WORKERS=8.
     rq_workers = models.PositiveSmallIntegerField(default=8)
 

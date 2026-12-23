@@ -927,7 +927,7 @@ NOTES: tuple[UpgradeNote, ...] = (
         body=(
             "Before 0.22, every sync was saved in the change log. Now it has only what "
             "users change and what a sync changes on an object. To save every sync "
-            "again, go to Settings → General → Change log and choose "
+            "again, go to Settings → Backups & retention → Retention → Change log and choose "
             "Changes and all syncs. A superuser can delete the old entries there."
         ),
         docs="features/change-log/#syncs-and-polls",

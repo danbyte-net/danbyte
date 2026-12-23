@@ -51,7 +51,7 @@ The key is encrypted at rest and left out of the change log.
     A tenant-configured URL is never a way to reach internal services, so every
     request goes through the outbound guard and redirects are never followed.
     Most PRTG servers are on RFC1918: a deployment admin adds the address under
-    **Settings → Security → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
+    **Settings → Network → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
 
 PRTG installs with a self-signed certificate. Keep **Verify TLS certificate**
 on and give PRTG a certificate your deployment trusts, rather than switching

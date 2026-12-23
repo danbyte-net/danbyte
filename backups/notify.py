@@ -38,8 +38,8 @@ def admin_mail(about: About):
         ek.facts([(r[0], r[1](clock) if callable(r[1]) else r[1], *r[2:]) for r in about.facts]),
         path=about.path, action=about.action, kicker=about.kicker,
         why="This address gets the summary email of this installation.",
-        off=ek.Off("/settings/monitoring#summary-email", "Change who gets it",
-                   "Settings, Monitoring, Summary email"))
+        off=ek.Off("/settings/email#summary-email", "Change who gets it",
+                   "Settings, Email, Summary email"))
 
 
 def backup_about(backup) -> About:

@@ -3,7 +3,7 @@ import { api } from "@/lib/api"
 // Layout presets - named sets of table layouts a deployment admin shares as
 // the default for users, groups or the whole tenant (/api/prefs/presets/).
 // People receive them through /api/prefs/columns/<table>/; only the
-// Settings → Table layouts page manages them.
+// Settings → Tables & menu page manages them.
 
 export const PRESETS_ENDPOINT = "/api/prefs/presets/"
 export const PRESETS_KEY = ["layout-presets"] as const

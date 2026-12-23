@@ -31,12 +31,7 @@ import type {
   StorageKind,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import { useMe } from "@/lib/use-me"
-import {
-  SettingsCard,
-  SettingsGrid,
-  SettingsHeader,
-} from "@/components/settings/settings-card"
+import { SettingsCard, SettingsGrid } from "@/components/settings/settings-card"
 import {
   CadenceFields,
   DEFAULT_CADENCE,
@@ -72,9 +67,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { SimpleTable } from "@/components/ui/simple-table"
+import { ChangeLogCard } from "@/components/settings/change-log-card"
+import { SettingsPage } from "@/components/settings/settings-page"
+import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { HousekeepingCard } from "@/components/settings/housekeeping-card"
 import { DataTable } from "@/components/data-table"
-import { EmptyState } from "@/components/empty-state"
 import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Field } from "@/components/forms/field"
@@ -167,44 +164,49 @@ const isActive = (s: BackupRunStatus) => s === "queued" || s === "running"
 // ─── page ────────────────────────────────────────────────────────────────────
 
 function BackupsSettingsPage() {
-  const { canManageDeployment: canManage, isLoading } = useMe()
+  const held = useSettingsScopes()
   const status = useQuery({
     queryKey: ["backups-status"],
     queryFn: () => api<BackupsStatus>("/api/backups/status/"),
-    enabled: canManage,
+    enabled: held.deployment,
     refetchInterval: 15_000,
   })
-
-  if (isLoading) return null
-  if (!canManage)
-    return (
-      <EmptyState title="No access">
-        Only administrators can manage backups.
-      </EmptyState>
-    )
-
   return (
-    <div>
-      <SettingsHeader title="Backups">
-        Backups are encrypted. To restore one on another server, that server
-        needs the same MONITORING_SECRET_KEY.
-      </SettingsHeader>
-      {status.data?.maintenance && (
-        <div className="border-warning/40 bg-warning/10 mb-4 rounded-md border px-3 py-2 text-xs">
-          A restore is running: {status.data.maintenance.reason}. Danbyte is not
-          available until it is finished.
-        </div>
-      )}
-      <SettingsGrid>
-        <TargetsCard kinds={status.data?.storage_kinds ?? []} />
-        <SchedulesCard />
-        <HousekeepingCard />
-      </SettingsGrid>
-      <div className="mt-4 space-y-4">
-        <BackupsCard status={status.data} />
-        <RestoresCard />
-      </div>
-    </div>
+    <SettingsPage
+      page="backups"
+      tabs={[
+        {
+          value: "backups",
+          label: "Backups",
+          cards: (
+            <>
+              {status.data?.maintenance && (
+                <div className="border-warning/40 bg-warning/10 rounded-md border px-3 py-2 text-xs">
+                  A restore is running: {status.data.maintenance.reason}.
+                  Danbyte is not available until it is finished.
+                </div>
+              )}
+              <SettingsGrid>
+                <TargetsCard kinds={status.data?.storage_kinds ?? []} />
+                <SchedulesCard />
+              </SettingsGrid>
+              <BackupsCard status={status.data} />
+              <RestoresCard />
+            </>
+          ),
+        },
+        {
+          value: "retention",
+          label: "Retention",
+          cards: (
+            <SettingsGrid>
+              <ChangeLogCard />
+              <HousekeepingCard />
+            </SettingsGrid>
+          ),
+        },
+      ]}
+    />
   )
 }
 

@@ -169,7 +169,7 @@ pixels. The 3D room hands the GPU a picture no larger than it can hold.
 
 Pick **Map** or **Satellite** and **Capture**. The browser renders the box
 from the deployment's tile server (the Site map's own, or the self-hosted
-one in [Settings → Site map](site-map.md#tile-server)) and uploads it; the
+one in [Settings → Devices & maps → Site map](site-map.md#tile-server)) and uploads it; the
 server never fetches tiles. When the browser can't read the tiles the
 dialog says so and nothing changes.
 
@@ -2813,8 +2813,7 @@ its own preview.
 
 #### Panel layouts
 
-What these panels show is configurable in **Settings → Floor plans →
-Detail panels**, per kind (Devices, Racks, Cabinets). A layout is an ordered
+What these panels show is configurable in **Settings → Devices & maps → Floor plans → Detail panels**, per kind (Devices, Racks, Cabinets). A layout is an ordered
 list of sections and fields - drag a row to move it, **+ Section** adds a
 heading (click its label to rename it), and the chips add a field:
 
@@ -3567,8 +3566,7 @@ length = run along the path (cells × cell size)
        then + slack %, rounded up to the step
 ```
 
-The rules are this tenant's, under **Settings → Floor plans → Cable
-lengths**:
+The rules are this tenant's, under **Settings → Devices & maps → Floor plans → Cable lengths**:
 
 | Setting | Default | |
 |---|---|---|
@@ -4567,7 +4565,7 @@ view's cells; a copy snapshot or a clone copies no routes.
 The detail panel a click opens has its own layouts - see
 [Panel layouts](#panel-layouts).
 
-**Settings → Floor plans → Tile pop-up** picks which rows the tile popover
+**Settings → Devices & maps → Floor plans → Tile pop-up** picks which rows the tile popover
 shows, and in what order. A field with nothing to say for a given tile is skipped
 automatically - no rack utilization on a wall tile - so turning one on is safe
 everywhere. A cabinet has no units to fill, so on its tile **Utilization**

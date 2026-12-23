@@ -20,6 +20,8 @@ const NOT_SETTINGS = /device-library_|vulnerabilities\.sync/
 export interface SourceCard {
   page: string
   title: string
+  /** The tab of the page it is drawn under. */
+  tab?: string
   /** The labels a person can read on it, its dialogs included. */
   fields: string[]
   file: string
@@ -120,9 +122,19 @@ function walk(
   page: string,
   card: SourceCard | null,
   out: SourceCard[],
-  seen: Set<string>
+  seen: Set<string>,
+  tab?: string
 ) {
   let here = card
+  // `{ value: "ldap", label: "LDAP", cards: … }`
+  if (ts.isObjectLiteralExpression(node)) {
+    const has = (name: string) =>
+      node.properties.find(
+        (p): p is ts.PropertyAssignment =>
+          ts.isPropertyAssignment(p) && p.name.getText() === name
+      )
+    if (has("cards")) tab = text(has("value")?.initializer) ?? tab
+  }
   const tag = tagOf(node)
   if (tag) {
     const name = tag.tagName.getText()
@@ -130,7 +142,7 @@ function walk(
     if (title) {
       here = out.find((c) => c.title === title) ?? null
       if (!here) {
-        here = { page, title, fields: [], file: relative(SRC, file) }
+        here = { page, title, tab, fields: [], file: relative(SRC, file) }
         out.push(here)
       }
     }
@@ -159,13 +171,15 @@ function walk(
     !ts.isPropertyAccessExpression(node.parent)
   ) {
     const unit = unitOf(file, node.text)
-    const key = `${here?.title ?? ""}|${unit?.file}|${node.text}`
+    const key = `${tab ?? ""}|${here?.title ?? ""}|${unit?.file}|${node.text}`
     if (unit && unit.node !== node.parent && !seen.has(key)) {
       seen.add(key)
-      walk(unit.file, unit.node, page, here, out, seen)
+      walk(unit.file, unit.node, page, here, out, seen, tab)
     }
   }
-  ts.forEachChild(node, (child) => walk(file, child, page, here, out, seen))
+  ts.forEachChild(node, (child) =>
+    walk(file, child, page, here, out, seen, tab)
+  )
 }
 
 /** Every card on the settings pages, as the source has them. */

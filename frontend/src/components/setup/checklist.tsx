@@ -106,7 +106,11 @@ export function ChecklistItems({
           </span>
           {!item.done && (
             <Button size="sm" variant="outline" asChild>
-              <Link to={item.to as never} onClick={onNavigate}>
+              <Link
+                to={item.to.split("#")[0] as never}
+                hash={item.to.split("#").at(1)}
+                onClick={onNavigate}
+              >
                 Open <ChevronRight className="size-3.5" />
               </Link>
             </Button>

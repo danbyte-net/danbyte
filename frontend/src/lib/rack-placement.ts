@@ -123,9 +123,7 @@ export function rackClash(
  * on `blocker`, the device in the unit; or `free`, how many units the free
  * run around it has when the device is taller. */
 export type RackPlacement =
-  | { position: number }
-  | { blocker: RackOccupant }
-  | { free: number }
+  { position: number } | { blocker: RackOccupant } | { free: number }
 
 /** Where a click on `unit` puts a device `height` units tall mounted as
  * `mount`: the clicked unit becomes its lowest, moved down as little as the

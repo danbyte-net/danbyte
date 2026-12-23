@@ -574,7 +574,7 @@ sandbox.
 
 ## People's pages and last seen
 
-In the app, not in the environment: **Settings → Separation**.
+In the app, not in the environment: **Settings → Sites & people**.
 
 | Setting | API field | Default | Who | What it does |
 | --- | --- | --- | --- | --- |
@@ -626,7 +626,7 @@ Environment=DANBYTE_SSRF_ALLOWLIST=192.168.0.0/24,10.1.2.3
 
 Comma-separated CIDRs/IPs whose resolved addresses are permitted. Empty by
 default (all internal addresses blocked). An administrator can keep the same
-list under Settings → Security → Allowed internal addresses; tenant administrators cannot
+list under Settings → Network → Allowed internal addresses; tenant administrators cannot
 widen it. An allow-listed IPv4 range also covers its IPv4-mapped and NAT64
 forms. Allow-listing a translation prefix such as `64:ff9b::/96` does not open
 the internal IPv4 addresses inside it; list those separately. A server on a
@@ -721,7 +721,7 @@ uniformly and survives an app restart:
   `connect-src` allows `raw.githubusercontent.com` and `api.github.com` so the
   device-type import's *Download with my browser* option works, and
   `vector.openstreetmap.org` for the Site map's default vector tiles
-  (a different vector source in **Settings → Site map → Street map** needs its
+  (a different vector source in **Settings → Devices & maps → Site map → Street map** needs its
   host added here by hand). `worker-src 'self' blob:` lets MapLibre run its
   bundled tile worker. Everything else stays same-origin.
   The SPA loads only same-origin bundled assets (no external scripts/styles/

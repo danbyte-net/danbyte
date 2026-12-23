@@ -61,7 +61,7 @@ be guessing, and named API tokens do not exist.
 !!! warning "An internal Zabbix has to be allow-listed"
     A tenant-configured URL is never a way to reach internal services, so
     outbound goes through the SSRF guard. Most Zabbix servers are on RFC1918,
-    so a deployment admin adds it under **Settings → Security → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
+    so a deployment admin adds it under **Settings → Network → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
 
 ## Hybrid by construction
 

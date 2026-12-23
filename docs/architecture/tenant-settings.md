@@ -9,8 +9,8 @@ Two settings stores:
 
 | Store | Scope | Holds |
 |---|---|---|
-| `DeploymentSettings` (`core/models.py`, singleton `pk=1`) | whole install | SMTP defaults and Danbyte's own address `public_base_url` (Settings → Email), deployment LDAP (Settings → Directory), updates/release repo, proxy/timeouts (Settings → Security → Outbound delivery), drift scheduler, retention, deployment name, branding (`favicon`, `login_logo`), faceplate knobs and `port_count_virtual` (Settings → Component details → Port counting) - plus the **defaults** for every overridable group |
-| `TenantSettings` (`core/models.py`, OneToOne per tenant) | one tenant | overrides for **Email/SMTP**, **LDAP/AD**, **device fields**, **object numbers** (human-IDs), **Delegation** (site-editor delegation), **Site separation** (`enhanced_site_separation`, `allow_site_settings`, `people_visibility`: `tenant` or `site`, [whose names people see](../access/site-separation.md#names-of-colleagues); `people_pages`: whether names lead to [people's pages](../features/people-pages.md) - its own `override_separation` toggle, like the floor-plan popover group), **Date & time** (`date_format`, `time_style`, `display_timezone` - its own `override_datetime` toggle), **Topology card lines** (`topology_card_fields`, `topology_card_role_overrides` - its own `override_topology_card` toggle; Settings → Topology) - plus tenant-only fields with no deployment default, such as `default_topology_view` (the saved view a bare `/topology/map` opens; `SET_NULL` when the view is deleted; written through `/api/topology-views/default/`) and the rack capacity levels `capacity_warn_pct` / `capacity_critical_pct` (80 / 95; Settings → Tenant policy → Rack capacity), and `sites_may_send` (on; Settings → Separation → Deliveries: whether sending a [delivery](../features/deliveries.md#rights) needs rights at the destination), and `change_sets_need_approval` (off; Settings → Tenant policy → Change sets: whether a second person must [approve](../features/change-sets.md#approval) a change set before it is merged), and `max_token_mode`, `max_script_mode`, `max_agent_mode` (`full`; Settings → Tenant policy → Tokens, scripts and assistants: the most each may do, `full`, `propose` or `read`, over its own [mode](../features/change-sets.md#propose-only)) |
+| `DeploymentSettings` (`core/models.py`, singleton `pk=1`) | whole install | SMTP defaults and Danbyte's own address `public_base_url` (Settings → Email), deployment LDAP (Settings → Sign-in → LDAP), updates/release repo, proxy/timeouts (Settings → Network → Notification channels), drift scheduler, retention, deployment name, branding (`favicon`, `login_logo`), faceplate knobs and `port_count_virtual` (Settings → Devices & maps → Devices → Port counting) - plus the **defaults** for every overridable group |
+| `TenantSettings` (`core/models.py`, OneToOne per tenant) | one tenant | overrides for **Email/SMTP**, **LDAP/AD**, **device fields**, **object numbers** (human-IDs), **Delegation** (site-editor delegation), **Site separation** (`enhanced_site_separation`, `allow_site_settings`, `people_visibility`: `tenant` or `site`, [whose names people see](../access/site-separation.md#names-of-colleagues); `people_pages`: whether names lead to [people's pages](../features/people-pages.md) - its own `override_separation` toggle, like the floor-plan popover group), **Date & time** (`date_format`, `time_style`, `display_timezone` - its own `override_datetime` toggle), **Topology card lines** (`topology_card_fields`, `topology_card_role_overrides` - its own `override_topology_card` toggle; Settings → Devices & maps → Topology) - plus tenant-only fields with no deployment default, such as `default_topology_view` (the saved view a bare `/topology/map` opens; `SET_NULL` when the view is deleted; written through `/api/topology-views/default/`) and the rack capacity levels `capacity_warn_pct` / `capacity_critical_pct` (80 / 95; Settings → Devices & maps → Devices → Rack capacity), and `sites_may_send` (on; Settings → Sites & people → Deliveries: whether sending a [delivery](../features/deliveries.md#rights) needs rights at the destination), and `change_sets_need_approval` (off; Settings → Changes → Approval rules: whether a second person must [approve](../features/change-sets.md#approval) a change set before it is merged), and `max_token_mode`, `max_script_mode`, `max_agent_mode` (`full`; Settings → General → Tokens, scripts and assistants: the most each may do, `full`, `propose` or `read`, over its own [mode](../features/change-sets.md#propose-only)) |
 | `SiteSettings` (`core/models.py`, OneToOne per site) | one site | **Email/SMTP only (v1)** - site-local relay + From address, for orgs whose sites run their own IT. Gated by `allow_site_settings` + site-admin qualification (`core/site_settings.py`) |
 
 Each group on `TenantSettings` carries an `override_*` toggle. **Off (and no
@@ -48,22 +48,20 @@ as Expiring ([support coverage](../features/support-coverage.md)).
 length - `{"slack_pct", "service_loop_mm", "step_mm",
 "standalone_height_mm"}` from `cable_slack_pct`, `cable_service_loop_mm`,
 `cable_length_step_mm` and `cable_standalone_height_mm` (10 / 0 / 500 / 0
-without a row; Settings → Floor plans → Cable lengths;
+without a row; Settings → Devices & maps → Floor plans → Cable lengths;
 [stored routes and lengths](../features/floor-plans.md#lengths)).
 `cable_ways_mode(tenant)` returns `"propose"` (the default, no row) or
 `"record"` from `cable_ways_mode`: whether a cable's
 [way through a rack](../dcim/racks.md#cable-ways) waits to be accepted or
-is recorded when the cable's ends are set (Settings → Floor plans → Cable routes).
+is recorded when the cable's ends are set (Settings → Devices & maps → Floor plans → Cable routes).
 `document_extra_extensions` is the tenant's own list of
 [document file types](../features/documents.md#file-types) on top of the
-built-in ones (tenant only, empty without a row; Settings → Tenant policy →
-Document file types). `api.document_files.allowed_extensions(tenant)` reads it
+built-in ones (tenant only, empty without a row; Settings → General → Document file types). `api.document_files.allowed_extensions(tenant)` reads it
 and drops any refused type, so a row written past the serializer's validation
 still never lets an executable or script in. The GET payload carries the
 built-in list as `document_builtin_extensions`.
 `config_retention_days` and `config_retention_versions` (tenant only, both
-null without a row or when cleared - keep everything; Settings → Tenant
-policy → Saved device configs) bound the
+null without a row or when cleared - keep everything; Settings → Devices & maps → Devices → Saved device configs) bound the
 [stored device config](../features/stored-configs.md#retention) versions:
 older than N days, beyond N per device, or either. `prune_stored_configs`
 (in the nightly `danbyte-prune` unit) reads them per tenant through
@@ -91,7 +89,7 @@ from `core.deployment.TOPOLOGY_CARD_FIELDS` (`status`, `monitor`,
 `region`, `site`, `location`, `room`, `rack`, `cabinet`, `tags`, plus
 `cf_<key>` for device custom fields), at most 8. `status` and
 `monitor` draw the pill in the card's corner rather than a line.
-The global and per-role lists are edited under **Settings → Topology**
+The global and per-role lists are edited under **Settings → Devices & maps → Topology**
 (both tiers, the tenant one inheriting until its switch is on).
 `effective_topology_card(tenant)` returns `{fields, role_overrides, source}`
 from the tenant row when `override_topology_card` is on, else the deployment

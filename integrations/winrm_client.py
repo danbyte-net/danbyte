@@ -11,7 +11,7 @@ Two hard rules:
   script goes through :func:`ps_str`, which emits a PowerShell single-quoted
   literal (the only escape inside is doubling ``'``).
 * **The SSRF allowlist applies.** Internal hosts must be allow-listed under
-  Settings → Deployment (or ``DANBYTE_SSRF_ALLOWLIST``), exactly like the
+  Settings → Network (or ``DANBYTE_SSRF_ALLOWLIST``), exactly like the
   NetBox importer's targets; :func:`run_ps` checks before any socket opens
   and pins every request to the address it checked.
 """

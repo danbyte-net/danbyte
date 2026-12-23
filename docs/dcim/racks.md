@@ -516,7 +516,7 @@ the rack's 3D view with the cable's way lit.
 - A way someone sets is *manual*: it is never replaced. An automatic one
   follows the cable's ends.
 
-**Propose or record.** Settings → Floor plans → **Cable routes**, per
+**Propose or record.** Settings → Devices & maps → Floor plans → **Cable routes**, per
 tenant: *Propose* (the default) shows the worked-out way on the cable until
 someone accepts it, and it counts (Pathways tab, lengths) only then.
 *Save the route* records it when the cable is made or its ends
@@ -822,7 +822,7 @@ one request while the Overview is open (the
   hardware marker wears its part's status and a module bay its occupancy.
   Where the device is polled over SNMP, a port also wears its **live dot**.
 - **Hover** a port for the device page's hover card - the fields set under
-  **Settings → Component details**, including **Far end**: the device and
+  **Settings → Devices & maps → Devices → Port pop-up**, including **Far end**: the device and
   port its cable reaches, named only when you can view that device.
 - **Click** a cabled port to open the trace of its run in a dialog; a free
   port opens its own page, and a click between ports opens the device, as
@@ -959,7 +959,7 @@ ports costs the list a few queries, so it asks for them
 A rack's space, power, cooling and ports share one scale wherever they are
 drawn as a bar or a colour: green up to the warning level, amber above it, red above the
 critical level. The levels are 80 % and 95 % until a tenant admin changes them
-under **Settings → Tenant policy → Rack capacity** (`capacity_warn_pct`,
+under **Settings → Devices & maps → Devices → Rack capacity** (`capacity_warn_pct`,
 `capacity_critical_pct`; the warning level must sit below the critical one).
 The racks list's **Used**, **Power** and **Ports** bars, the floor plan's
 tiles and its [Color by](../features/floor-plans.md#color-by) legend, the

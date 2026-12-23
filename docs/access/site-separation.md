@@ -6,7 +6,7 @@ separation makes each site behave like a **mini-tenant** for site-scoped
 users, while HQ (admins and users with cross-site grants) keeps full
 visibility and control.
 
-It's **off by default**. Turn it on under **Settings → Separation → Site separation**, for all
+It's **off by default**. Turn it on under **Settings → Sites & people → Site separation**, for all
 tenants or [for one](../features/catalogs-and-settings.md#levels).
 
 It is not needed for local IT that edits only its own site: the permissions
@@ -120,7 +120,7 @@ ergonomics on top:
 
 A [delivery](../features/deliveries.md) is the one way a device or part leaves
 the sender's own sites: local IT may send to any site of the tenant without
-rights there. **Settings → Separation → Every site can send to every other site** turns this
+rights there. **Settings → Sites & people → Every site can send to every other site** turns this
 off, so sending then also needs change on devices at the destination. A
 delivery is a row of both its sites, so people at either side see it.
 
@@ -319,7 +319,7 @@ someone else's render, so export (config) templates are not local.
 
 ## Names of colleagues
 
-**Settings → Separation → Site separation → Users can see the names of** decides whose
+**Settings → Sites & people → Site separation → Users can see the names of** decides whose
 names a person gets. It works with separation on or off, as the installation-wide
 default or for one tenant.
 

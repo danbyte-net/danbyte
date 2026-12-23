@@ -877,7 +877,7 @@ function ConnectionForm({
           value={url}
           onChange={setUrl}
           placeholder="https://oxidized.example.com"
-          info="Where oxidized-web answers. An administrator must allow an internal address first, under Settings → Security → Allowed internal addresses."
+          info="Where oxidized-web answers. An administrator must allow an internal address first, under Settings → Network → Allowed internal addresses."
           error={fieldErrors.url}
         />
         <FormText

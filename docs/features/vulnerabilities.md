@@ -91,7 +91,7 @@ has no Critical: 7.0 and up is High). OSV advisories carry only a vector, so a
 ## Turn it on
 
 A deployment admin (`users.manage` without tenant narrowing) opens
-**Settings → General → Vulnerability data** (or uses
+**Settings → Vulnerabilities & lifecycle → Vulnerability data** (or uses
 `PATCH /api/vulnerabilities/settings/`). The card has:
 
 - **Enabled** and the **Source**. Under the source, one line says
@@ -330,7 +330,7 @@ under NVD's limit, so the picker cannot starve a running fetch.
 
 For a server without internet that should still stay current: with the
 feature on and `update_source` set to `browser`, a deployment admin opens
-**Settings → General → Vulnerability data → Sync in this browser**
+**Settings → Vulnerabilities & lifecycle → Vulnerability data → Sync in this browser**
 (`/settings/vulnerabilities/sync`). *Their* browser fetches the public data
 and posts each answer to Danbyte; the Danbyte server contacts nothing.
 Nothing updates by itself: run it after mapping new products, and every week
@@ -770,8 +770,7 @@ entry, with thresholds per tenant:
 | Medium | CVSS ≥ 4.0 |
 | Low | everything else, including a record without a score |
 
-A tenant admin sets them on **Settings → Tenant policy → Vulnerability
-priority** (shown while the feature is on), or with
+A tenant admin sets them on **Settings → Vulnerabilities & lifecycle → Vulnerability priority** (shown while the feature is on), or with
 `GET/PATCH /api/vulnerabilities/policy/`: `kev_is_fix_first`,
 `fix_first_epss`, `fix_first_cvss`, `high_cvss`, `high_epss`,
 `high_epss_cvss`, `medium_cvss` (EPSS 0-1, CVSS 0-10). Anyone who may view
@@ -829,7 +828,7 @@ Priority and severity share one colour scale:
 Lifecycle) lists every record matched in the tenant, as far as you can see
 it. It is in the menu for anyone who may view devices or VMs, while the
 feature is on; while it is off the page says so and points a deployment
-admin to **Settings → General → Vulnerability data**.
+admin to **Settings → Vulnerabilities & lifecycle → Vulnerability data**.
 
 **Records** (the default) is one row per record:
 
@@ -1102,8 +1101,7 @@ resync says nothing more. Matches an exception covers are never named.
 `notify_enabled: false` in the policy sends nothing; matches found while it
 was off are told about in the next message after it is turned on.
 
-A tenant admin sets both on **Settings → Tenant policy → Vulnerability
-notifications**: **Send notifications** (`notify_enabled`) and which new
+A tenant admin sets both on **Settings → Vulnerabilities & lifecycle → Vulnerability notifications**: **Send notifications** (`notify_enabled`) and which new
 matches count - *Fix first*, *Critical CVSS*, *CISA KEV* (`notify_on`).
 
 ## API

@@ -8,24 +8,12 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Field, FormCheckbox, FormSelect } from "@/components/forms"
-import { SettingsCard, SettingsGrid } from "@/components/settings/settings-card"
+import { SettingsCard } from "@/components/settings/settings-card"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
 
-/** The deployment half of monitoring: the schedules that are set once for
- * the whole install. Rendered by the Monitoring settings page under its
- * Deployment scope (#51). */
-export function MonitoringDeploymentCards() {
-  return (
-    <SettingsGrid>
-      <ConfigDriftCard />
-      <EmailDigestCard />
-    </SettingsGrid>
-  )
-}
-
-function ConfigDriftCard() {
+export function ConfigDriftCard() {
   const { data, save, savingKey } = useDeploymentSettings()
   const { formatDateTime } = useDateFormat()
   const [enabled, setEnabled] = useState(false)
@@ -101,7 +89,7 @@ function ConfigDriftCard() {
   )
 }
 
-function EmailDigestCard() {
+export function EmailDigestCard() {
   const { data, save, savingKey } = useDeploymentSettings()
   const { me } = useMe()
   const [enabled, setEnabled] = useState(false)

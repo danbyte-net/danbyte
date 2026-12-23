@@ -718,7 +718,7 @@ class WindowsServerConnection(AddressPlacementMixin, TimestampedModel):
     live on the same box). The password is Fernet-encrypted at rest and
     write-only through the API. Outbound connects go through the same
     deployment SSRF allowlist as the NetBox importer - an internal host must
-    be allow-listed under Settings → Deployment before Danbyte will talk to it.
+    be allow-listed under Settings → Network before Danbyte will talk to it.
     """
 
     AUTH_CHOICES = [("ntlm", "NTLM"), ("kerberos", "Kerberos")]

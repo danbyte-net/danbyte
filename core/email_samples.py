@@ -1,4 +1,4 @@
-"""Sample renders of every email Danbyte sends, for Settings, Email, Templates.
+"""Sample renders of every email Danbyte sends, for Settings, Email, Preview.
 
 An administrator sees what each mail looks like without waiting for an alert to
 fire or a digest to run. Each builder calls the **real** one with example data,

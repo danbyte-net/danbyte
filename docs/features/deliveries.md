@@ -204,7 +204,7 @@ running.
 | Delete | Delete on deliveries at the sending site; never while on its way. |
 
 No rights are needed at the destination to send there. This is the one way a
-device or part leaves the sender's own sites. With **Settings → Separation →
+device or part leaves the sender's own sites. With **Settings → Sites & people →
 Every site can send to every other site** off, sending also needs change on devices at the
 destination.
 

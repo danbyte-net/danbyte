@@ -147,7 +147,7 @@ export function LdapDirectory({
       {/* The page title already says Directory and carries the scope switch,
           so each card names its group rather than the page. */}
       <SettingsCard
-        title="Connection"
+        title="LDAP server"
         locked={tenantMode && !form.override_ldap}
         bar={
           tenantMode && (
@@ -599,7 +599,7 @@ function GroupMappings({
 
   return (
     <SettingsCard
-      title="Group mappings"
+      title="LDAP groups"
       description={
         <>
           Members of the LDAP group get the Danbyte group at each sign-in.

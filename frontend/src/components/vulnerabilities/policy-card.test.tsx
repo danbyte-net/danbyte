@@ -11,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type * as Api from "@/lib/api"
 import type { VulnPolicy } from "@/lib/api"
-import { VulnerabilityPolicyCard, notifyPatch } from "./policy-card"
+import {
+  VulnerabilityNotificationsCard,
+  VulnerabilityPriorityCard,
+  notifyPatch,
+} from "./policy-card"
 
 // The tenant's vulnerability policy (#451): thresholds, and which new
 // matches are sent to the notification channels - a save sends only what
@@ -58,7 +62,7 @@ describe("notifyPatch", () => {
   })
 })
 
-describe("VulnerabilityPolicyCard", () => {
+describe("the vulnerability policy cards", () => {
   beforeEach(() => {
     apiMock.mockReset()
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -76,7 +80,10 @@ describe("VulnerabilityPolicyCard", () => {
     })
     render(
       <QueryClientProvider client={qc}>
-        <VulnerabilityPolicyCard />
+        <>
+          <VulnerabilityPriorityCard />
+          <VulnerabilityNotificationsCard />
+        </>
       </QueryClientProvider>
     )
     expect(await screen.findByText("Vulnerability notifications")).toBeTruthy()
@@ -103,7 +110,10 @@ describe("VulnerabilityPolicyCard", () => {
     })
     const { container } = render(
       <QueryClientProvider client={qc}>
-        <VulnerabilityPolicyCard />
+        <>
+          <VulnerabilityPriorityCard />
+          <VulnerabilityNotificationsCard />
+        </>
       </QueryClientProvider>
     )
     await waitFor(() => expect(apiMock).toHaveBeenCalled())

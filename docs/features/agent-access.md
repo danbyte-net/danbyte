@@ -33,7 +33,7 @@ and the **Agent access** page is hidden; opened by link, it says agent
 access is off. Both are per tenant, and both
 need a tenant admin.
 
-With writes on, **Settings → Tenant policy → Changes by tokens, scripts and assistants →
+With writes on, **Settings → Changes → Changes by tokens, scripts and assistants →
 Assistants** can keep them to **Propose only**: what an assistant changes goes into
 a [change set](change-sets.md#propose-only) for a person to review and merge.
 

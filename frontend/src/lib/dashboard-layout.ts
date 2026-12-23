@@ -206,9 +206,13 @@ export function normalizeLayout(
 ): DashItem[] | null {
   if (Array.isArray(raw)) {
     // v1: a flat array of widget ids.
-    const ids = raw.filter((x): x is string => typeof x === "string" && !!metaOf(x))
+    const ids = raw.filter(
+      (x): x is string => typeof x === "string" && !!metaOf(x)
+    )
     if (!ids.length) return null
-    return curated ? placeIdsCurated(ids, curated, metaOf) : placeIds(ids, metaOf)
+    return curated
+      ? placeIdsCurated(ids, curated, metaOf)
+      : placeIds(ids, metaOf)
   }
   if (raw && typeof raw === "object" && (raw as { v?: unknown }).v === 2) {
     const items = (raw as { items?: unknown }).items

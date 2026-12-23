@@ -18,8 +18,7 @@ import {
 
 import { Route } from "./preferences"
 import { SettingsCard, cardAnchor } from "@/components/settings/settings-card"
-import { PREFERENCE_TABS, tabOfCard } from "@/lib/preference-tabs"
-import { SETTINGS_CARDS } from "@/lib/settings-catalog"
+import { SETTINGS_CARDS, tabOfCard } from "@/lib/settings-catalog"
 
 // The cards that read the server, as their titles: what is under test is where
 // each one is.
@@ -124,12 +123,21 @@ const inView = (title: string) => {
 const searchOf = (r: Awaited<ReturnType<typeof open>>) =>
   r.state.location.search as { tab?: string }
 
+const TABS: Record<string, string> = {
+  display: "Display",
+  profile: "Profile",
+  menu: "Menu",
+  "sign-in": "Sign-in & keys",
+}
 const MINE = SETTINGS_CARDS.filter((c) => c.page === "preferences")
 
 describe("preferences in tabs", () => {
   it("has every card of the catalog under a tab", () => {
     for (const c of MINE)
-      expect([c.key, tabOfCard(cardAnchor(c.label))]).toEqual([c.key, c.tab])
+      expect([c.key, tabOfCard("preferences", cardAnchor(c.label))]).toEqual([
+        c.key,
+        c.tab,
+      ])
   })
 
   // Search results, mails, notices and the menu link by the card alone.
@@ -138,7 +146,7 @@ describe("preferences in tabs", () => {
     async (label, t) => {
       const router = await open(`/preferences#${cardAnchor(label)}`)
       expect(inView(label)).toBe(true)
-      expect(current()).toBe(PREFERENCE_TABS.find((x) => x.value === t)!.label)
+      expect(current()).toBe(TABS[t!])
       await waitFor(() => expect(searchOf(router).tab).toBe(t))
       expect(router.state.location.hash).toBe(cardAnchor(label))
     }

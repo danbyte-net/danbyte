@@ -8,7 +8,7 @@ Key Vault, both of which ship as plain ``requests``.
 Outbound goes through :func:`core.ssrf.safe_post`, so a tenant-configured URL is
 never a way to reach an internal service. A Zabbix on RFC1918 - which is most of
 them - is reached by a deployment admin allow-listing it under Settings →
-Security → Outbound connections. That is deliberate: unlike Vault and the local
+Network → Allowed internal addresses. That is deliberate: unlike Vault and the local
 model provider, this URL is set by a *tenant* admin, so it does not get their
 bypass.
 """

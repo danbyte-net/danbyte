@@ -441,29 +441,37 @@ import { Route as ServicesIdRouteImport } from './routes/services.$id'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
 import { Route as SettingsAdminRouteImport } from './routes/settings.admin'
 import { Route as SettingsBackupsRouteImport } from './routes/settings.backups'
+import { Route as SettingsChangesRouteImport } from './routes/settings.changes'
 import { Route as SettingsComponentsRouteImport } from './routes/settings.components'
 import { Route as SettingsConnectRouteImport } from './routes/settings.connect'
 import { Route as SettingsCredentialsRouteImport } from './routes/settings.credentials'
 import { Route as SettingsDeviceFieldsRouteImport } from './routes/settings.device-fields'
 import { Route as SettingsDeviceLibraryRouteImport } from './routes/settings.device-library'
+import { Route as SettingsDevicesRouteImport } from './routes/settings.devices'
 import { Route as SettingsDirectoryRouteImport } from './routes/settings.directory'
 import { Route as SettingsEmailRouteImport } from './routes/settings.email'
 import { Route as SettingsFloorplanRouteImport } from './routes/settings.floorplan'
+import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings.integrations'
 import { Route as SettingsLdapRouteImport } from './routes/settings.ldap'
+import { Route as SettingsLifecycleRouteImport } from './routes/settings.lifecycle'
 import { Route as SettingsMapsRouteImport } from './routes/settings.maps'
 import { Route as SettingsMonitoringRouteImport } from './routes/settings.monitoring'
 import { Route as SettingsMonitoringDefaultsRouteImport } from './routes/settings.monitoring-defaults'
+import { Route as SettingsNetworkRouteImport } from './routes/settings.network'
+import { Route as SettingsPeopleRouteImport } from './routes/settings.people'
 import { Route as SettingsPluginsRouteImport } from './routes/settings.plugins'
 import { Route as SettingsPreferencesRouteImport } from './routes/settings.preferences'
 import { Route as SettingsSecurityRouteImport } from './routes/settings.security'
 import { Route as SettingsSeparationRouteImport } from './routes/settings.separation'
+import { Route as SettingsSignInRouteImport } from './routes/settings.sign-in'
 import { Route as SettingsSiteRouteImport } from './routes/settings.site'
 import { Route as SettingsSitesRouteImport } from './routes/settings.sites'
 import { Route as SettingsSnmpRouteImport } from './routes/settings.snmp'
 import { Route as SettingsSnmpSensorsRouteImport } from './routes/settings.snmp-sensors'
 import { Route as SettingsSsoRouteImport } from './routes/settings.sso'
 import { Route as SettingsTableDefaultsRouteImport } from './routes/settings.table-defaults'
+import { Route as SettingsTablesRouteImport } from './routes/settings.tables'
 import { Route as SettingsTenantRouteImport } from './routes/settings.tenant'
 import { Route as SettingsTenantEmailRouteImport } from './routes/settings.tenant-email'
 import { Route as SettingsTenantLdapRouteImport } from './routes/settings.tenant-ldap'
@@ -2836,6 +2844,11 @@ const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
   path: '/backups',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsChangesRoute = SettingsChangesRouteImport.update({
+  id: '/changes',
+  path: '/changes',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsComponentsRoute = SettingsComponentsRouteImport.update({
   id: '/components',
   path: '/components',
@@ -2861,6 +2874,11 @@ const SettingsDeviceLibraryRoute = SettingsDeviceLibraryRouteImport.update({
   path: '/device-library',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsDevicesRoute = SettingsDevicesRouteImport.update({
+  id: '/devices',
+  path: '/devices',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsDirectoryRoute = SettingsDirectoryRouteImport.update({
   id: '/directory',
   path: '/directory',
@@ -2876,6 +2894,11 @@ const SettingsFloorplanRoute = SettingsFloorplanRouteImport.update({
   path: '/floorplan',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
+  id: '/general',
+  path: '/general',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
@@ -2884,6 +2907,11 @@ const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
 const SettingsLdapRoute = SettingsLdapRouteImport.update({
   id: '/ldap',
   path: '/ldap',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsLifecycleRoute = SettingsLifecycleRouteImport.update({
+  id: '/lifecycle',
+  path: '/lifecycle',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsMapsRoute = SettingsMapsRouteImport.update({
@@ -2902,6 +2930,16 @@ const SettingsMonitoringDefaultsRoute =
     path: '/monitoring-defaults',
     getParentRoute: () => SettingsRoute,
   } as any)
+const SettingsNetworkRoute = SettingsNetworkRouteImport.update({
+  id: '/network',
+  path: '/network',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsPeopleRoute = SettingsPeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsPluginsRoute = SettingsPluginsRouteImport.update({
   id: '/plugins',
   path: '/plugins',
@@ -2920,6 +2958,11 @@ const SettingsSecurityRoute = SettingsSecurityRouteImport.update({
 const SettingsSeparationRoute = SettingsSeparationRouteImport.update({
   id: '/separation',
   path: '/separation',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsSignInRoute = SettingsSignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsSiteRoute = SettingsSiteRouteImport.update({
@@ -2950,6 +2993,11 @@ const SettingsSsoRoute = SettingsSsoRouteImport.update({
 const SettingsTableDefaultsRoute = SettingsTableDefaultsRouteImport.update({
   id: '/table-defaults',
   path: '/table-defaults',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsTablesRoute = SettingsTablesRouteImport.update({
+  id: '/tables',
+  path: '/tables',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsTenantRoute = SettingsTenantRouteImport.update({
@@ -4327,29 +4375,37 @@ export interface FileRoutesByFullPath {
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/changes': typeof SettingsChangesRoute
   '/settings/components': typeof SettingsComponentsRoute
   '/settings/connect': typeof SettingsConnectRoute
   '/settings/credentials': typeof SettingsCredentialsRoute
   '/settings/device-fields': typeof SettingsDeviceFieldsRoute
   '/settings/device-library': typeof SettingsDeviceLibraryRoute
+  '/settings/devices': typeof SettingsDevicesRoute
   '/settings/directory': typeof SettingsDirectoryRoute
   '/settings/email': typeof SettingsEmailRoute
   '/settings/floorplan': typeof SettingsFloorplanRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/ldap': typeof SettingsLdapRoute
+  '/settings/lifecycle': typeof SettingsLifecycleRoute
   '/settings/maps': typeof SettingsMapsRoute
   '/settings/monitoring': typeof SettingsMonitoringRoute
   '/settings/monitoring-defaults': typeof SettingsMonitoringDefaultsRoute
+  '/settings/network': typeof SettingsNetworkRoute
+  '/settings/people': typeof SettingsPeopleRoute
   '/settings/plugins': typeof SettingsPluginsRoute
   '/settings/preferences': typeof SettingsPreferencesRoute
   '/settings/security': typeof SettingsSecurityRoute
   '/settings/separation': typeof SettingsSeparationRoute
+  '/settings/sign-in': typeof SettingsSignInRoute
   '/settings/site': typeof SettingsSiteRoute
   '/settings/sites': typeof SettingsSitesRoute
   '/settings/snmp': typeof SettingsSnmpRoute
   '/settings/snmp-sensors': typeof SettingsSnmpSensorsRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/settings/table-defaults': typeof SettingsTableDefaultsRoute
+  '/settings/tables': typeof SettingsTablesRoute
   '/settings/tenant': typeof SettingsTenantRoute
   '/settings/tenant-email': typeof SettingsTenantEmailRoute
   '/settings/tenant-ldap': typeof SettingsTenantLdapRoute
@@ -4908,29 +4964,37 @@ export interface FileRoutesByTo {
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/changes': typeof SettingsChangesRoute
   '/settings/components': typeof SettingsComponentsRoute
   '/settings/connect': typeof SettingsConnectRoute
   '/settings/credentials': typeof SettingsCredentialsRoute
   '/settings/device-fields': typeof SettingsDeviceFieldsRoute
   '/settings/device-library': typeof SettingsDeviceLibraryRoute
+  '/settings/devices': typeof SettingsDevicesRoute
   '/settings/directory': typeof SettingsDirectoryRoute
   '/settings/email': typeof SettingsEmailRoute
   '/settings/floorplan': typeof SettingsFloorplanRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/ldap': typeof SettingsLdapRoute
+  '/settings/lifecycle': typeof SettingsLifecycleRoute
   '/settings/maps': typeof SettingsMapsRoute
   '/settings/monitoring': typeof SettingsMonitoringRoute
   '/settings/monitoring-defaults': typeof SettingsMonitoringDefaultsRoute
+  '/settings/network': typeof SettingsNetworkRoute
+  '/settings/people': typeof SettingsPeopleRoute
   '/settings/plugins': typeof SettingsPluginsRoute
   '/settings/preferences': typeof SettingsPreferencesRoute
   '/settings/security': typeof SettingsSecurityRoute
   '/settings/separation': typeof SettingsSeparationRoute
+  '/settings/sign-in': typeof SettingsSignInRoute
   '/settings/site': typeof SettingsSiteRoute
   '/settings/sites': typeof SettingsSitesRoute
   '/settings/snmp': typeof SettingsSnmpRoute
   '/settings/snmp-sensors': typeof SettingsSnmpSensorsRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/settings/table-defaults': typeof SettingsTableDefaultsRoute
+  '/settings/tables': typeof SettingsTablesRoute
   '/settings/tenant': typeof SettingsTenantRoute
   '/settings/tenant-email': typeof SettingsTenantEmailRoute
   '/settings/tenant-ldap': typeof SettingsTenantLdapRoute
@@ -5575,29 +5639,37 @@ export interface FileRoutesById {
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/changes': typeof SettingsChangesRoute
   '/settings/components': typeof SettingsComponentsRoute
   '/settings/connect': typeof SettingsConnectRoute
   '/settings/credentials': typeof SettingsCredentialsRoute
   '/settings/device-fields': typeof SettingsDeviceFieldsRoute
   '/settings/device-library': typeof SettingsDeviceLibraryRoute
+  '/settings/devices': typeof SettingsDevicesRoute
   '/settings/directory': typeof SettingsDirectoryRoute
   '/settings/email': typeof SettingsEmailRoute
   '/settings/floorplan': typeof SettingsFloorplanRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/ldap': typeof SettingsLdapRoute
+  '/settings/lifecycle': typeof SettingsLifecycleRoute
   '/settings/maps': typeof SettingsMapsRoute
   '/settings/monitoring': typeof SettingsMonitoringRoute
   '/settings/monitoring-defaults': typeof SettingsMonitoringDefaultsRoute
+  '/settings/network': typeof SettingsNetworkRoute
+  '/settings/people': typeof SettingsPeopleRoute
   '/settings/plugins': typeof SettingsPluginsRoute
   '/settings/preferences': typeof SettingsPreferencesRoute
   '/settings/security': typeof SettingsSecurityRoute
   '/settings/separation': typeof SettingsSeparationRoute
+  '/settings/sign-in': typeof SettingsSignInRoute
   '/settings/site': typeof SettingsSiteRoute
   '/settings/sites': typeof SettingsSitesRoute
   '/settings/snmp': typeof SettingsSnmpRoute
   '/settings/snmp-sensors': typeof SettingsSnmpSensorsRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/settings/table-defaults': typeof SettingsTableDefaultsRoute
+  '/settings/tables': typeof SettingsTablesRoute
   '/settings/tenant': typeof SettingsTenantRoute
   '/settings/tenant-email': typeof SettingsTenantEmailRoute
   '/settings/tenant-ldap': typeof SettingsTenantLdapRoute
@@ -6243,29 +6315,37 @@ export interface FileRouteTypes {
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
+    | '/settings/changes'
     | '/settings/components'
     | '/settings/connect'
     | '/settings/credentials'
     | '/settings/device-fields'
     | '/settings/device-library'
+    | '/settings/devices'
     | '/settings/directory'
     | '/settings/email'
     | '/settings/floorplan'
+    | '/settings/general'
     | '/settings/integrations'
     | '/settings/ldap'
+    | '/settings/lifecycle'
     | '/settings/maps'
     | '/settings/monitoring'
     | '/settings/monitoring-defaults'
+    | '/settings/network'
+    | '/settings/people'
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/security'
     | '/settings/separation'
+    | '/settings/sign-in'
     | '/settings/site'
     | '/settings/sites'
     | '/settings/snmp'
     | '/settings/snmp-sensors'
     | '/settings/sso'
     | '/settings/table-defaults'
+    | '/settings/tables'
     | '/settings/tenant'
     | '/settings/tenant-email'
     | '/settings/tenant-ldap'
@@ -6824,29 +6904,37 @@ export interface FileRouteTypes {
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
+    | '/settings/changes'
     | '/settings/components'
     | '/settings/connect'
     | '/settings/credentials'
     | '/settings/device-fields'
     | '/settings/device-library'
+    | '/settings/devices'
     | '/settings/directory'
     | '/settings/email'
     | '/settings/floorplan'
+    | '/settings/general'
     | '/settings/integrations'
     | '/settings/ldap'
+    | '/settings/lifecycle'
     | '/settings/maps'
     | '/settings/monitoring'
     | '/settings/monitoring-defaults'
+    | '/settings/network'
+    | '/settings/people'
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/security'
     | '/settings/separation'
+    | '/settings/sign-in'
     | '/settings/site'
     | '/settings/sites'
     | '/settings/snmp'
     | '/settings/snmp-sensors'
     | '/settings/sso'
     | '/settings/table-defaults'
+    | '/settings/tables'
     | '/settings/tenant'
     | '/settings/tenant-email'
     | '/settings/tenant-ldap'
@@ -7490,29 +7578,37 @@ export interface FileRouteTypes {
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
+    | '/settings/changes'
     | '/settings/components'
     | '/settings/connect'
     | '/settings/credentials'
     | '/settings/device-fields'
     | '/settings/device-library'
+    | '/settings/devices'
     | '/settings/directory'
     | '/settings/email'
     | '/settings/floorplan'
+    | '/settings/general'
     | '/settings/integrations'
     | '/settings/ldap'
+    | '/settings/lifecycle'
     | '/settings/maps'
     | '/settings/monitoring'
     | '/settings/monitoring-defaults'
+    | '/settings/network'
+    | '/settings/people'
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/security'
     | '/settings/separation'
+    | '/settings/sign-in'
     | '/settings/site'
     | '/settings/sites'
     | '/settings/snmp'
     | '/settings/snmp-sensors'
     | '/settings/sso'
     | '/settings/table-defaults'
+    | '/settings/tables'
     | '/settings/tenant'
     | '/settings/tenant-email'
     | '/settings/tenant-ldap'
@@ -11161,6 +11257,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsBackupsRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/changes': {
+      id: '/settings/changes'
+      path: '/changes'
+      fullPath: '/settings/changes'
+      preLoaderRoute: typeof SettingsChangesRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/components': {
       id: '/settings/components'
       path: '/components'
@@ -11196,6 +11299,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDeviceLibraryRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/devices': {
+      id: '/settings/devices'
+      path: '/devices'
+      fullPath: '/settings/devices'
+      preLoaderRoute: typeof SettingsDevicesRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/directory': {
       id: '/settings/directory'
       path: '/directory'
@@ -11217,6 +11327,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsFloorplanRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/general': {
+      id: '/settings/general'
+      path: '/general'
+      fullPath: '/settings/general'
+      preLoaderRoute: typeof SettingsGeneralRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/integrations': {
       id: '/settings/integrations'
       path: '/integrations'
@@ -11229,6 +11346,13 @@ declare module '@tanstack/react-router' {
       path: '/ldap'
       fullPath: '/settings/ldap'
       preLoaderRoute: typeof SettingsLdapRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/lifecycle': {
+      id: '/settings/lifecycle'
+      path: '/lifecycle'
+      fullPath: '/settings/lifecycle'
+      preLoaderRoute: typeof SettingsLifecycleRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/maps': {
@@ -11250,6 +11374,20 @@ declare module '@tanstack/react-router' {
       path: '/monitoring-defaults'
       fullPath: '/settings/monitoring-defaults'
       preLoaderRoute: typeof SettingsMonitoringDefaultsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/network': {
+      id: '/settings/network'
+      path: '/network'
+      fullPath: '/settings/network'
+      preLoaderRoute: typeof SettingsNetworkRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/people': {
+      id: '/settings/people'
+      path: '/people'
+      fullPath: '/settings/people'
+      preLoaderRoute: typeof SettingsPeopleRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/plugins': {
@@ -11278,6 +11416,13 @@ declare module '@tanstack/react-router' {
       path: '/separation'
       fullPath: '/settings/separation'
       preLoaderRoute: typeof SettingsSeparationRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/sign-in': {
+      id: '/settings/sign-in'
+      path: '/sign-in'
+      fullPath: '/settings/sign-in'
+      preLoaderRoute: typeof SettingsSignInRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/site': {
@@ -11320,6 +11465,13 @@ declare module '@tanstack/react-router' {
       path: '/table-defaults'
       fullPath: '/settings/table-defaults'
       preLoaderRoute: typeof SettingsTableDefaultsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/tables': {
+      id: '/settings/tables'
+      path: '/tables'
+      fullPath: '/settings/tables'
+      preLoaderRoute: typeof SettingsTablesRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/tenant': {
@@ -13950,29 +14102,37 @@ const SensitivityLabelsRouteWithChildren =
 interface SettingsRouteChildren {
   SettingsAdminRoute: typeof SettingsAdminRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsChangesRoute: typeof SettingsChangesRoute
   SettingsComponentsRoute: typeof SettingsComponentsRoute
   SettingsConnectRoute: typeof SettingsConnectRoute
   SettingsCredentialsRoute: typeof SettingsCredentialsRoute
   SettingsDeviceFieldsRoute: typeof SettingsDeviceFieldsRoute
   SettingsDeviceLibraryRoute: typeof SettingsDeviceLibraryRoute
+  SettingsDevicesRoute: typeof SettingsDevicesRoute
   SettingsDirectoryRoute: typeof SettingsDirectoryRoute
   SettingsEmailRoute: typeof SettingsEmailRoute
   SettingsFloorplanRoute: typeof SettingsFloorplanRoute
+  SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsLdapRoute: typeof SettingsLdapRoute
+  SettingsLifecycleRoute: typeof SettingsLifecycleRoute
   SettingsMapsRoute: typeof SettingsMapsRoute
   SettingsMonitoringRoute: typeof SettingsMonitoringRoute
   SettingsMonitoringDefaultsRoute: typeof SettingsMonitoringDefaultsRoute
+  SettingsNetworkRoute: typeof SettingsNetworkRoute
+  SettingsPeopleRoute: typeof SettingsPeopleRoute
   SettingsPluginsRoute: typeof SettingsPluginsRoute
   SettingsPreferencesRoute: typeof SettingsPreferencesRoute
   SettingsSecurityRoute: typeof SettingsSecurityRoute
   SettingsSeparationRoute: typeof SettingsSeparationRoute
+  SettingsSignInRoute: typeof SettingsSignInRoute
   SettingsSiteRoute: typeof SettingsSiteRoute
   SettingsSitesRoute: typeof SettingsSitesRoute
   SettingsSnmpRoute: typeof SettingsSnmpRoute
   SettingsSnmpSensorsRoute: typeof SettingsSnmpSensorsRoute
   SettingsSsoRoute: typeof SettingsSsoRoute
   SettingsTableDefaultsRoute: typeof SettingsTableDefaultsRoute
+  SettingsTablesRoute: typeof SettingsTablesRoute
   SettingsTenantRoute: typeof SettingsTenantRoute
   SettingsTenantEmailRoute: typeof SettingsTenantEmailRoute
   SettingsTenantLdapRoute: typeof SettingsTenantLdapRoute
@@ -13987,29 +14147,37 @@ interface SettingsRouteChildren {
 const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsAdminRoute: SettingsAdminRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsChangesRoute: SettingsChangesRoute,
   SettingsComponentsRoute: SettingsComponentsRoute,
   SettingsConnectRoute: SettingsConnectRoute,
   SettingsCredentialsRoute: SettingsCredentialsRoute,
   SettingsDeviceFieldsRoute: SettingsDeviceFieldsRoute,
   SettingsDeviceLibraryRoute: SettingsDeviceLibraryRoute,
+  SettingsDevicesRoute: SettingsDevicesRoute,
   SettingsDirectoryRoute: SettingsDirectoryRoute,
   SettingsEmailRoute: SettingsEmailRoute,
   SettingsFloorplanRoute: SettingsFloorplanRoute,
+  SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsLdapRoute: SettingsLdapRoute,
+  SettingsLifecycleRoute: SettingsLifecycleRoute,
   SettingsMapsRoute: SettingsMapsRoute,
   SettingsMonitoringRoute: SettingsMonitoringRoute,
   SettingsMonitoringDefaultsRoute: SettingsMonitoringDefaultsRoute,
+  SettingsNetworkRoute: SettingsNetworkRoute,
+  SettingsPeopleRoute: SettingsPeopleRoute,
   SettingsPluginsRoute: SettingsPluginsRoute,
   SettingsPreferencesRoute: SettingsPreferencesRoute,
   SettingsSecurityRoute: SettingsSecurityRoute,
   SettingsSeparationRoute: SettingsSeparationRoute,
+  SettingsSignInRoute: SettingsSignInRoute,
   SettingsSiteRoute: SettingsSiteRoute,
   SettingsSitesRoute: SettingsSitesRoute,
   SettingsSnmpRoute: SettingsSnmpRoute,
   SettingsSnmpSensorsRoute: SettingsSnmpSensorsRoute,
   SettingsSsoRoute: SettingsSsoRoute,
   SettingsTableDefaultsRoute: SettingsTableDefaultsRoute,
+  SettingsTablesRoute: SettingsTablesRoute,
   SettingsTenantRoute: SettingsTenantRoute,
   SettingsTenantEmailRoute: SettingsTenantEmailRoute,
   SettingsTenantLdapRoute: SettingsTenantLdapRoute,

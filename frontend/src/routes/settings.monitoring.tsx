@@ -1,30 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { useMe } from "@/lib/use-me"
-import { Loading } from "@/components/loading"
 import { MonitoringSettingsForm } from "@/components/monitoring/settings-form"
-import { MonitoringDeploymentCards } from "@/components/settings/monitoring-deployment"
-import { SettingsHeader } from "@/components/settings/settings-card"
+import { MacVendorsCard } from "@/components/settings/general-cards"
+import { ConfigDriftCard } from "@/components/settings/monitoring-deployment"
+import { SettingsGrid } from "@/components/settings/settings-card"
+import { SettingsPage, Shown } from "@/components/settings/settings-page"
 
 export const Route = createFileRoute("/settings/monitoring")({
-  component: MonitoringSettingsPage,
-})
-
-/** How this tenant checks its network, and the two schedules for all of them. */
-function MonitoringSettingsPage() {
-  const { canManage, canManageDeployment, isLoading } = useMe()
-  if (isLoading) return <Loading />
-  if (!canManage)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Only administrators can open this page.
-      </p>
-    )
-  return (
-    <div className="space-y-4">
-      <SettingsHeader title="Monitoring" />
-      {canManageDeployment && <MonitoringDeploymentCards />}
+  component: () => (
+    <SettingsPage page="monitoring">
       <MonitoringSettingsForm />
-    </div>
-  )
-}
+      <SettingsGrid>
+        <Shown card="monitoring.drift">
+          <ConfigDriftCard />
+        </Shown>
+        <Shown card="monitoring.mac-vendors">
+          <MacVendorsCard />
+        </Shown>
+      </SettingsGrid>
+    </SettingsPage>
+  ),
+})

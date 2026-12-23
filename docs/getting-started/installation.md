@@ -113,7 +113,7 @@ The other tabs cover building from source and a local dev checkout.
         3. Deploys the app to `<service-home>/danbyte` and builds the venv from the bundle's vendored CPython 3.13 + wheelhouse (no internet needed).
         4. **Generates secrets** with Python's CSPRNG and writes a `chmod 600`, service-user-owned `.env` - `DJANGO_SECRET_KEY` + `MONITORING_SECRET_KEY` (~400-bit), a 24-char DB password, and a 20-char admin password.
         5. Creates the PostgreSQL role + database, runs migrations, and bootstraps the `admin` superuser.
-        6. Installs the systemd units (web, workers, websocket, docs, the scheduler and four timers), writes logs to `/var/log/danbyte`, and - unless `--no-nginx` - puts nginx + TLS in front, with the root unit that applies a certificate the app drops (Settings → Updates → Site certificate). That unit runs a root-owned copy of its script from `/usr/local/libexec/danbyte/`, never the one in the app directory, and answers in `/var/lib/danbyte-tls/`.
+        6. Installs the systemd units (web, workers, websocket, docs, the scheduler and four timers), writes logs to `/var/log/danbyte`, and - unless `--no-nginx` - puts nginx + TLS in front, with the root unit that applies a certificate the app drops (Settings → Network → Site certificate). That unit runs a root-owned copy of its script from `/usr/local/libexec/danbyte/`, never the one in the app directory, and answers in `/var/lib/danbyte-tls/`.
         7. Prints the generated **admin password** at the end.
 
         Run again on a box that already has Danbyte, the installer **upgrades**
@@ -157,7 +157,7 @@ The other tabs cover building from source and a local dev checkout.
         bundle) finds the existing install by the service user's home, **reuses
         the existing `.env`** (secrets and DB password are preserved), and just
         redeploys + migrates + restarts. It never regenerates secrets on an
-        upgrade. (The in-app updater under **Settings → Deployment** does the same
+        upgrade. (The in-app updater under **Settings → Updates** does the same
         thing from the UI.)
 
         **After first login:** change the admin password (User → Preferences) and
@@ -275,7 +275,7 @@ The other tabs cover building from source and a local dev checkout.
 
     Open `https://danbyte.example.com/` and sign in as `admin`. The
     certificate is self-signed; for a public host get a real one from
-    **Settings → Updates → Site certificate** - Let's Encrypt is one click,
+    **Settings → Network → Site certificate** - Let's Encrypt is one click,
     or upload a pair (see [the site's own
     certificate](../monitoring/certificates.md#the-sites-own-certificate)).
 
@@ -363,7 +363,7 @@ not enough free space in /opt/.danbyte-upgrade: 4200 MB free, 10920 MB needed
 ```
 
 The database is usually the large part. Free space on that filesystem; older
-upgrade backups go with a lower **Settings → Backups → Housekeeping →
+upgrade backups go with a lower **Settings → Backups & retention → Retention → Disk cleanup →
 Upgrade backups to keep**. An uploaded bundle also needs about three times its
 archive size to unpack.
 

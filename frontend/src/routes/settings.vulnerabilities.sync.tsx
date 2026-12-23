@@ -262,7 +262,7 @@ function VulnerabilitySyncPage() {
         <SettingsHeader title="Sync in the browser" />
         <p className="text-sm text-muted-foreground">
           Turn on{" "}
-          <Link {...toSetting("branding.vulnerabilities")} className="link">
+          <Link {...toSetting("lifecycle.vulnerabilities")} className="link">
             Vulnerability data
           </Link>{" "}
           and set its source to Browser first.
@@ -409,7 +409,7 @@ function VulnerabilitySyncPage() {
       <p className="text-xs text-muted-foreground">
         The ransomware mark and the notes of CISA KEV are not in this data.
         Import the KEV file under{" "}
-        <Link {...toSetting("branding.vulnerabilities")} className="link">
+        <Link {...toSetting("lifecycle.vulnerabilities")} className="link">
           Vulnerability data
         </Link>
         .

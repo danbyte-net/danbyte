@@ -1,7 +1,7 @@
 """Browser mode (#451): an admin's browser fetches, the server validates.
 
 The Danbyte server stays offline. A deployment admin opens Settings →
-Vulnerability data → Sync now from this browser; the page asks for a plan,
+Vulnerabilities & lifecycle → Vulnerability data → Sync now from this browser; the page asks for a plan,
 fetches NVD, FIRST EPSS and OSV itself (each answers cross-origin) and posts
 every answer here **verbatim**. Nothing the browser computed is trusted: each
 page goes through the same streaming parsers and store as an upload and a

@@ -248,7 +248,7 @@ function Body({ data }: { data: MacDetail }) {
       ) : oui.data && oui.data.prefixes === 0 ? (
         <span className="text-xs text-muted-foreground">
           No OUI registry loaded -{" "}
-          <Link {...toSetting("branding.macvendors")} className="link">
+          <Link {...toSetting("monitoring.mac-vendors")} className="link">
             load it under MAC vendors
           </Link>
           .

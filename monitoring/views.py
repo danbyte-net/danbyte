@@ -1046,7 +1046,7 @@ def settings_view(request):
     if request.method == "GET":
         return Response(MonitoringSettingsSerializer(obj).data)
     # Monitoring settings are a tenant-wide admin setting - only admins may
-    # change them (matches the Settings → Admin UI placement).
+    # change them (matches the Settings → General UI placement).
     from auth_api.permissions import can_manage_admin
 
     if not can_manage_admin(request.user, tenant):

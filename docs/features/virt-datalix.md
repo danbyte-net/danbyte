@@ -6,8 +6,7 @@ icon: lucide/server-cog
 
 Danbyte reads the servers you rent at [Datalix](https://datalix.de): KVM
 servers become virtual machines, dedicated servers become devices, both with
-their addresses and networks. Turn on **Settings → Integrations → Datalix
-sync** and add a source under **Integrations → Virtualization sources**; see
+their addresses and networks. Turn on **Settings → Integrations → Datalix sync** and add a source under **Integrations → Virtualization sources**; see
 [External sync](external-sync.md) for the shared ground rules.
 
 !!! note "Dedicated servers"

@@ -33,8 +33,7 @@ releases it showed count as seen, and it does not open by itself for them
 again.
 
 **User menu → What's new** opens it at any time: with what is new to you,
-or with the latest release when nothing is. **Settings → Updates → Past
-highlights** lists every release's highlights.
+or with the latest release when nothing is. **Settings → Updates → Past highlights** lists every release's highlights.
 
 ## Who sees which releases
 

@@ -1069,6 +1069,8 @@ export interface ColumnPrefSummary {
   source: ColumnPref["source"]
   is_forced: boolean
   has_user_row: boolean
+  /** An administrator published columns for the tenant. */
+  has_tenant_default: boolean
   /** The layout preset that supplies your default for the table. */
   preset?: { id: string; name: string } | null
 }

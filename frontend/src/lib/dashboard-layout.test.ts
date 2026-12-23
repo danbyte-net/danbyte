@@ -74,7 +74,8 @@ describe("clampItem", () => {
 describe("placeIds", () => {
   it("never places a widget past the right edge", () => {
     const items = placeIds(["wide", "wide", "small", "tall", "wide"], metaOf)
-    for (const it_ of items) expect(it_.x + it_.w).toBeLessThanOrEqual(GRID_COLS)
+    for (const it_ of items)
+      expect(it_.x + it_.w).toBeLessThanOrEqual(GRID_COLS)
   })
 })
 
@@ -87,9 +88,13 @@ describe("rgl round trip", () => {
   })
 })
 
-function overlaps(a: { x: number; y: number; w: number; h: number },
-                  b: { x: number; y: number; w: number; h: number }) {
-  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+function overlaps(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number }
+) {
+  return (
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  )
 }
 
 describe("placeIdsCurated", () => {

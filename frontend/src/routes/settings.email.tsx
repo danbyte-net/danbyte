@@ -5,18 +5,14 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import { useMe } from "@/lib/use-me"
 import { Field, FormCombobox } from "@/components/forms"
-import { Loading } from "@/components/loading"
-import { AddressCard, LinksMissing } from "@/components/settings/address-card"
+import { LinksMissing } from "@/components/settings/address-card"
 import { EmailPreviewFrame } from "@/components/settings/email-preview-frame"
 import { useTenantSettings } from "@/components/settings/levels"
+import { EmailDigestCard } from "@/components/settings/monitoring-deployment"
+import { SettingsPage, Shown } from "@/components/settings/settings-page"
 import { MailServerCard } from "@/components/settings/mail-server-card"
-import {
-  SettingsCard,
-  SettingsGrid,
-  SettingsHeader,
-} from "@/components/settings/settings-card"
+import { SettingsCard, SettingsGrid } from "@/components/settings/settings-card"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { Button } from "@/components/ui/button"
@@ -26,33 +22,34 @@ export const Route = createFileRoute("/settings/email")({
   component: EmailPage,
 })
 
-/** The mail server at every level that can have its own, Danbyte's address, and
- * the mails themselves. */
 function EmailPage() {
-  const { isLoading } = useMe()
   const held = useSettingsScopes()
-  if (isLoading) return <Loading />
-  if (!held.deployment && !held.tenant && !held.site)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Only administrators can open this page.
-      </p>
-    )
   return (
-    <div className="space-y-4">
-      <SettingsHeader title="Email" />
-      {!held.deployment && <AddressMissing />}
-      <SettingsGrid>
-        <MailServerCard />
-        {held.deployment && <AddressCard />}
-      </SettingsGrid>
-      {/* Full width: the mail itself is 600px wide and wants the room. */}
-      {held.deployment && <TemplatesCard />}
-    </div>
+    <SettingsPage
+      page="email"
+      tabs={[
+        {
+          value: "delivery",
+          label: "Delivery",
+          cards: (
+            <>
+              {!held.deployment && <AddressMissing />}
+              <SettingsGrid>
+                <MailServerCard />
+                <Shown card="email.digest">
+                  <EmailDigestCard />
+                </Shown>
+              </SettingsGrid>
+            </>
+          ),
+        },
+        { value: "preview", label: "Preview", cards: <TemplatesCard /> },
+      ]}
+    />
   )
 }
 
-/** For those who can't set Danbyte's address: that links are missing. */
+/** For those who can't set the address of Danbyte: that links are missing. */
 function AddressMissing() {
   const held = useSettingsScopes()
   const q = useTenantSettings(held.tenant)

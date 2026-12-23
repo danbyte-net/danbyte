@@ -697,7 +697,7 @@ that is already in flight is never stacked with another.
 ## The site's own certificate
 
 The certificate Danbyte itself is served on is managed from **Settings →
-Updates → Site certificate** (superusers). The card shows what `:443`
+Network → Site certificate** (superusers). The card shows what `:443`
 presents right now - subject, names, expiry with a days-left pill, key,
 fingerprint - and offers the ways to replace it:
 

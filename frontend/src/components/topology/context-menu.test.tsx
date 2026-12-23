@@ -72,7 +72,7 @@ async function inRouter(page: () => React.ReactNode) {
   })
   const settings = createRoute({
     getParentRoute: () => root,
-    path: "/settings/topology",
+    path: "/settings/devices",
     component: () => <p>settings page</p>,
   })
   const cablePage = createRoute({
@@ -254,7 +254,7 @@ describe("DeviceMenuItems", () => {
       screen
         .getByRole("menuitem", { name: "Role card lines" })
         .getAttribute("href")
-    ).toBe("/settings/topology?role=core")
+    ).toBe("/settings/devices?tab=topology&role=core#card-lines")
   })
 
   it("names the face items for what a pick switches to", async () => {

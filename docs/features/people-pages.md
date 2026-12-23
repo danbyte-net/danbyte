@@ -69,7 +69,7 @@ itself, API tokens, scripts and background jobs.
 Whoever may open the page sees it. It is one time for the whole install, not one
 per tenant.
 
-A superuser turns it off under **Settings → Separation → Deployment → Last
+A superuser turns it off under **Settings → Sites & people → Last
 seen**. Off means nothing is written, and the times that were stored are deleted
 at once.
 
@@ -84,7 +84,7 @@ long as [the change log is kept](change-log.md).
 
 ## Turning the pages off
 
-**Settings → Separation → Site separation → User pages**, for the installation
+**Settings → Sites & people → Site separation → User pages**, for the installation
 or for one tenant. Off, names are plain text and only administrators open the
 pages; everybody still has their own.
 

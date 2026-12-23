@@ -382,8 +382,8 @@ def on_the_list(tenant_name: str) -> dict:
     """The foot of both digests."""
     return {
         "why": f"This address gets the summary email of {tenant_name}.",
-        "off": ek.Off("/settings/monitoring#summary-email", "Change who gets it",
-                      "Settings, Monitoring, Summary email"),
+        "off": ek.Off("/settings/email#summary-email", "Change who gets it",
+                      "Settings, Email, Summary email"),
     }
 
 

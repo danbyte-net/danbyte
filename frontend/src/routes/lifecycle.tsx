@@ -171,8 +171,8 @@ function LifecycleObjects({ viewSwitch }: { viewSwitch: ReactNode }) {
             platforms
           </Link>
           , or turn on{" "}
-          <Link {...toSetting("branding.eol")} className="link">
-            Settings → General → End-of-life data
+          <Link {...toSetting("lifecycle.eol")} className="link">
+            Settings → Vulnerabilities & lifecycle → End-of-life data
           </Link>
           .
         </EmptyState>

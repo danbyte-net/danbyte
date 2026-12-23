@@ -1,3 +1,4 @@
+import { changedOnly } from "@/lib/changed-only"
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -36,18 +37,23 @@ export function ChatModelCard() {
 
   const chosen = q.data?.providers.find((p) => p.kind === provider)
 
+  const patch = changedOnly(
+    {
+      ai_provider: provider,
+      ai_model: model,
+      ai_base_url: baseUrl,
+      ai_verify_tls: verify,
+      ...(key ? { ai_api_key: key } : {}),
+    },
+    q.data
+  )
+
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<ChatConnection>("/api/assistant/connection/", {
         method: "PUT",
-        body: JSON.stringify({
-          ai_provider: provider,
-          ai_model: model,
-          ai_base_url: baseUrl,
-          ai_verify_tls: verify,
-          ...(key ? { ai_api_key: key } : {}),
-        }),
+        body: JSON.stringify(patch),
       }),
     onSuccess: () => {
       toast.success("Saved")
@@ -76,10 +82,10 @@ export function ChatModelCard() {
   return (
     <SettingsCard
       title="Assistant model"
-      description="The model behind the chat in the top bar. Turn the chat on for each tenant under Integrations."
+      description="The model behind the chat in the top bar. Turn the chat on above, for each tenant."
       onSave={() => save.mutate()}
       saving={save.isPending}
-      dirty
+      dirty={!!q.data && Object.keys(patch).length > 0}
       footer={
         <Button
           writes="POST /api/assistant/connection/test/"

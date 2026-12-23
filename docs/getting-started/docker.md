@@ -419,7 +419,7 @@ docker compose -f docker-compose.prod.yml ps ws workers fastlane scheduler
 docker compose -f docker-compose.prod.yml --env-file .env up -d
 ```
 
-Take a backup first: **Settings → Backups → Back up now** writes an encrypted
+Take a backup first: **Settings → Backups & retention → Back up now** writes an encrypted
 archive to the `backups` volume (`/app/backup-archives` in `backend` and `workers`).
 A restore later runs inside `workers` without restarting any container - see
 [Backup and restore](backup-restore.md). The backend migrates without taking

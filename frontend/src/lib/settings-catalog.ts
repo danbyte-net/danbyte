@@ -1,25 +1,17 @@
 import {
   Bell,
-  Box,
   CalendarClock,
-  Cable,
   Columns3,
   Database,
-  FileCode,
   Gauge,
-  Grid2x2,
+  GitPullRequest,
   KeyRound,
-  LayoutGrid,
   Mail,
-  Map,
+  Network,
   Plug,
-  Puzzle,
-  Radio,
   Server,
-  Share2,
   Shield,
   SlidersHorizontal,
-  SplitSquareHorizontal,
   UserCog,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
@@ -92,6 +84,9 @@ export interface SettingsCardEntry {
   tab?: string
   /** The levels it can be set at, widest first. */
   scopes: SettingsScope[]
+  /** Whom it is for, where that is not who may change it: the layout presets
+   * are a tenant's, and an administrator of all tenants makes them. */
+  level?: SettingsScope
   /** Only a superuser may change it. */
   who?: "superuser"
   /** Words people use for it that are not on the card. */
@@ -131,33 +126,22 @@ export interface HeldScopes {
   superuser?: boolean
 }
 
-/** Page key → its icon. A page with no entry falls back to a neutral one,
- * so adding a row to the JSON never breaks the build. */
+/** Page key → its icon, on the overview. */
 const ICONS: Record<string, LucideIcon> = {
-  directory: Server,
-  sso: KeyRound,
-  security: Shield,
-  separation: SplitSquareHorizontal,
+  general: SlidersHorizontal,
   email: Mail,
+  tables: Columns3,
+  devices: Server,
+  "sign-in": KeyRound,
+  security: Shield,
+  people: UserCog,
+  changes: GitPullRequest,
   monitoring: Gauge,
+  lifecycle: CalendarClock,
   integrations: Plug,
-  "device-fields": SlidersHorizontal,
-  "table-layouts": Columns3,
-  "component-details": Grid2x2,
-  // The Maps menu's icons, so a page reads the same in both places.
-  floorplans: LayoutGrid,
-  topology: Share2,
-  maps: Map,
-  "snmp-profiles": Radio,
-  "snmp-sensors": Cable,
-  "device-library": Box,
-  "connect-protocols": Plug,
-  credentials: KeyRound,
-  branding: Puzzle,
-  "tenant-policy": CalendarClock,
+  network: Network,
   updates: Bell,
   backups: Database,
-  plugins: FileCode,
   preferences: UserCog,
 }
 
@@ -174,7 +158,11 @@ export const SETTINGS_ELSEWHERE = catalog.elsewhere as SettingsElsewhere[]
 
 /** The pages of the Settings menu for somebody who holds these levels. */
 export function visiblePages(held: HeldScopes): SettingsPage[] {
-  return SETTINGS_PAGES.filter((p) => p.group && p.scopes.some((s) => held[s]))
+  return SETTINGS_PAGES.filter(
+    (p) =>
+      p.group &&
+      SETTINGS_CARDS.some((c) => c.page === p.key && seesCard(c, held))
+  )
 }
 
 /** The pages of each group that survive the gate, in catalog order. */
@@ -191,7 +179,7 @@ export function groupedPages(pages: SettingsPage[]) {
 export function settingsDoor(held: HeldScopes): SettingsPage {
   const key =
     held.deployment || held.tenant
-      ? "branding"
+      ? "general"
       : held.site
         ? "email"
         : "preferences"
@@ -201,6 +189,17 @@ export function settingsDoor(held: HeldScopes): SettingsPage {
 /** The page a card lives on. */
 export function pageOf(card: SettingsCardEntry): SettingsPage | undefined {
   return SETTINGS_PAGES.find((p) => p.key === card.page)
+}
+
+/** Whether somebody who holds these levels may change a card. */
+export const seesCard = (card: SettingsCardEntry, held: HeldScopes) =>
+  levelsOf(card, held).length > 0
+
+/** The tab of a page that a card is under, by the anchor links name it with. */
+export function tabOfCard(page: string, hash: string): string | undefined {
+  return SETTINGS_CARDS.find(
+    (c) => c.page === page && cardAnchor(c.label) === hash
+  )?.tab
 }
 
 /** The levels a card is shown at to somebody who holds these. */
@@ -229,7 +228,7 @@ const targetOf = (
       }
 
 /**
- * The link to a card, by its key: `<Link {...toSetting("branding.eol")}>`.
+ * The link to a card, by its key: `<Link {...toSetting("lifecycle.eol")}>`.
  * By the key and not by its address, so a card that moves takes every link
  * along. A card opens on the level that counts; `level` asks for another.
  */

@@ -91,7 +91,7 @@ host, and whether **Offline** stops it:
 |---|---|---|
 | Release check, automatic updates and upgrades | `api.github.com` and the release assets | Yes |
 | Device library and pack downloads | `danbyte-net.github.io`, `github.com` | Yes |
-| Map tiles, loaded by each browser while a map is open | `openstreetmap.org`; satellite: Esri | No: set your own tile server under Settings → Maps |
+| Map tiles, loaded by each browser while a map is open | `openstreetmap.org`; satellite: Esri | No: set your own tile server under Settings → Devices & maps → Site map |
 | Daily check of stored document links | The linked sites (imported device types bring vendor datasheet links) | No |
 | Site address and region boundary lookup, on request | `nominatim.openstreetmap.org` | No |
 | Device type YAML import from a GitHub URL, with its elevation images | `github.com`, `raw.githubusercontent.com` | No |

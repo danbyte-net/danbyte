@@ -168,7 +168,7 @@ The cover counts as one page in the estimate.
 
 ### Report cover settings {#report-cover-settings}
 
-Tenant admins set the look under **Settings → Tenant policy → Report cover**,
+Tenant admins set the look under **Settings → General → Report cover**,
 with a thumbnail that follows the choices as you make them:
 
 | Setting | Choices |

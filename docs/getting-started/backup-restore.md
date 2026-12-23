@@ -4,7 +4,7 @@ icon: lucide/archive
 
 # Backup and restore
 
-Danbyte backs itself up and restores itself from **Settings → Backups**. A
+Danbyte backs itself up and restores itself from **Settings → Backups & retention**. A
 backup is one encrypted archive that holds the database, the uploaded media
 and the non-secret deployment configuration. A restore replaces the live
 data with an archive while the site shows the maintenance page.
@@ -107,8 +107,7 @@ again if it signs in with one, and Test again.
 
 **Outbound rules.** The host follows the same outbound connection rules as
 webhooks and the other integrations: an address on a private network (the
-usual place for a NAS) must be allowed under **Settings → Security →
-Allowed internal addresses** first. Danbyte connects to the address it checked.
+usual place for a NAS) must be allowed under **Settings → Network → Allowed internal addresses** first. Danbyte connects to the address it checked.
 Nothing from the worker user's `~/.ssh` (config, agent, keys, known_hosts) is
 used.
 
@@ -165,7 +164,7 @@ never starts means the workers are down - see [Jobs](../features/jobs.md).
 ## Housekeeping
 
 An install collects files nothing else removes. The **Housekeeping** card on
-**Settings → Backups** shows what is stale, how much space it takes, and the
+**Settings → Backups & retention** shows what is stale, how much space it takes, and the
 size of the backups, log, wheel and media folders; **Clean up now** removes it.
 The same pass runs every night (the `danbyte-prune` timer) and at the end of
 every upgrade.
