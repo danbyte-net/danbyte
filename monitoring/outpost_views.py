@@ -36,6 +36,7 @@ from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from . import sweeps
 from .checkers import CheckOutcome
 from .models import CheckState, MonitoringEngine, OutpostRelease
 from .worker import ingest_results
@@ -619,10 +620,18 @@ def outpost_sweep_work_view(request):
     eng.last_seen_at = timezone.now()
     eng.sweep_requested_at = None
     eng.save(update_fields=["last_seen_at", "sweep_requested_at"])
+    _sweep_polled(eng)
+    work = sweep_work_for_engine(eng)
+    sweeps.handed_out(w["prefix_id"] for w in work)
     return Response({
-        "prefixes": sweep_work_for_engine(eng),
+        "prefixes": work,
         "interval_seconds": SWEEP_INTERVAL_SECONDS,
     })
+
+
+def _sweep_polled(eng) -> None:
+    """The Outpost's next round is counted from here."""
+    MonitoringEngine.objects.filter(pk=eng.pk).update(sweep_polled_at=timezone.now())
 
 
 @extend_schema(
@@ -664,6 +673,7 @@ def outpost_discovered_view(request):
         pid = row.get("prefix_id")
         if pid:
             created += ingest_discovered(pid, row.get("alive") or [], eng.tenant)
+    _sweep_polled(eng)
     return Response({"created": created})
 
 

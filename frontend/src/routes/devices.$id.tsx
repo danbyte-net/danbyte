@@ -764,13 +764,8 @@ function Body({ device: d }: { device: Device }) {
       </DetailTab>
       <DetailTab value="monitoring">
         <div className="space-y-6">
+          <DeviceChecksPanel deviceId={d.id} prtgSync={d.prtg_sync} />
           <ObjectSlaPanel objectType="api.device" objectId={d.id} />
-          <DeviceChecksPanel
-            deviceId={d.id}
-            prtgSync={d.prtg_sync}
-            state={search.state}
-            onState={setStateFilter}
-          />
         </div>
       </DetailTab>
       <DetailTab value="sensors">

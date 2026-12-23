@@ -622,9 +622,6 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
       </DetailTab>
 
       <DetailTab value="monitoring">
-        <div className="mb-6">
-          <ObjectSlaPanel objectType="api.ipaddress" objectId={ip.id} />
-        </div>
         <IpMonitoring
           ip={{
             id: ip.id,
@@ -633,6 +630,9 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           }}
           canChange={objCan(ip, "change", canDo("ipaddress", "change"))}
         />
+        <div className="mt-6">
+          <ObjectSlaPanel objectType="api.ipaddress" objectId={ip.id} />
+        </div>
       </DetailTab>
 
       <DetailTab value="sensors">

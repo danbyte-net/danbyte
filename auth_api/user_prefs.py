@@ -58,6 +58,10 @@ DEFAULTS: dict[str, Any] = {
     # prefixes and those without a role too.
     "space_map_names": False,
 
+    # ─── Monitoring ──────────────────────────────────────────────────────
+    # A square per address over the table on a prefix's Monitoring tab.
+    "monitoring_board": True,
+
     # ─── Prefix list ─────────────────────────────────────────────────────
     # What the list is grouped by while it shows all sites: vrf | site.
     "prefix_group": "vrf",

@@ -69,10 +69,8 @@ import { IpRailToggles } from "@/components/ip-rail-toggles"
 import { PrefixDeleteDialog } from "@/components/prefix-delete-dialog"
 import { PrefixRenumberDialog } from "@/components/prefix-renumber-dialog"
 import { PrefixPlanDialog } from "@/components/prefix-plan-dialog"
-import {
-  AutoDiscoverButton,
-  PrefixScanGroup,
-} from "@/components/monitoring/auto-discover-button"
+import { PrefixScanGroup } from "@/components/monitoring/auto-discover-button"
+import { AutoDiscoverButton } from "@/components/monitoring/auto-discover-toggle"
 import { PrefixBulkBar } from "@/components/prefix-bulk-bar"
 import { IpDeleteDialog } from "@/components/ip-delete-dialog"
 import { IpPoolDialog } from "@/components/ip-pool-dialog"
@@ -99,7 +97,6 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ScrollFrame } from "@/components/table-scroll"
-import { ObjectSlaPanel } from "@/components/monitoring/sla-add"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
 import { Loading } from "@/components/loading"
 import { EmptyState } from "@/components/empty-state"
@@ -477,16 +474,7 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
       </DetailTab>
 
       <DetailTab value="monitoring">
-        <div className="mb-6">
-          <ObjectSlaPanel objectType="api.prefix" objectId={p.id} />
-        </div>
-        <PrefixMonitoring
-          prefix={{
-            id: p.id,
-            cidr: p.cidr,
-            auto_discover: p.auto_discover,
-          }}
-        />
+        <PrefixMonitoring prefix={{ id: p.id, cidr: p.cidr }} />
       </DetailTab>
 
       <DetailTab value="dns">
