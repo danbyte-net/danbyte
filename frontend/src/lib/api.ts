@@ -22826,6 +22826,25 @@ export interface HostPackage {
   cves?: { count: number; severity: VulnSeverity | "" } | null
 }
 
+export interface WindowsHotfix {
+  /** "KB5044281"; "" for a cumulative update from the registry, which has a
+   * `build` ("26300.10251") and no KB number. */
+  id: string
+  build?: string
+  description: string
+  installed_on: string
+}
+
+export type WindowsPartName =
+  "hotfixes" | "features" | "architecture" | "programs"
+
+export interface WindowsPart {
+  state: "read" | "refused" | "failed" | "not_applicable"
+  source: "" | "cim" | "registry"
+  /** Windows' own code, short. */
+  error: string
+}
+
 export interface HostOsFact {
   os_id: string
   version_id: string
@@ -22842,8 +22861,11 @@ export interface HostOsFact {
    * `Server Core`, `Client`) and the OS architecture (`x64`, `arm64`, `x86`). */
   installation_type: string
   architecture: string
-  hotfixes: { id: string; description: string; installed_on: string }[]
+  hotfixes: WindowsHotfix[]
   features: string[]
+  /** Windows: whether each part was read. Empty for a read from before that
+   * was asked. */
+  windows_parts: Partial<Record<WindowsPartName, WindowsPart>>
   transport: InventoryTransport | ""
   collected_at: string
 }

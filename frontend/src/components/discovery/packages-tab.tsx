@@ -16,6 +16,7 @@ import {
   TRANSPORT_LABELS,
   useDiscoveryStatus,
 } from "@/components/discovery/status"
+import { WindowsParts } from "@/components/discovery/windows-parts"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Badge } from "@/components/ui/badge"
 import { AdvisoryNote } from "@/components/discovery/advisory-note"
@@ -138,26 +139,17 @@ export function PackagesTab({ kind, id }: { kind: PackageHost; id: string }) {
                   </span>
                 </span>
               )}
-              {os.display_version && <span>{os.display_version}</span>}
+              {os.display_version &&
+                !os.pretty_name.includes(os.display_version) && (
+                  <span>{os.display_version}</span>
+                )}
               {installationLabel(os.installation_type) && (
                 <span>{installationLabel(os.installation_type)}</span>
               )}
               {os.architecture && (
                 <span className="font-mono">{os.architecture}</span>
               )}
-              {os.os_id === "windows" && (
-                <span className="flex items-center gap-1">
-                  {os.hotfixes.length}{" "}
-                  {os.hotfixes.length === 1 ? "hotfix" : "hotfixes"}
-                  {os.hotfixes.length > 0 && (
-                    <InfoTip>
-                      <span className="font-mono">
-                        {os.hotfixes.map((h) => h.id).join(", ")}
-                      </span>
-                    </InfoTip>
-                  )}
-                </span>
-              )}
+              {os.os_id === "windows" && <WindowsParts os={os} />}
               {os.transport && (
                 <span>{TRANSPORT_LABELS[os.transport] ?? os.transport}</span>
               )}

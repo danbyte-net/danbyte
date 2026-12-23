@@ -132,7 +132,7 @@ the IP tabs of a device, interface or prefix included, read it as null.
 
 | Method, path | Purpose | Needs |
 |---|---|---|
-| `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The host's current packages, paginated, `?search=` on name, source and publisher. Each row: `id`, `name`, `version`, `arch`, `source_name`, `source_version`, `type` (`deb`, `rpm`, `apk`, `generic`), `ecosystem`, `purl`, `publisher`, `first_seen`, `last_seen`, `application` (`{id, name}` or null), `cves` (`{count, severity}`, null while vulnerability data is off). Also `os` (the OS facts, Windows fields included), `advisories`, and `os_build` for a Windows host (`product`, `build`, `flag`: `product_unknown` or `ubr_unknown` or blank, `open`). | *view* on the host and on installed software |
+| `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The host's current packages, paginated, `?search=` on name, source and publisher. Each row: `id`, `name`, `version`, `arch`, `source_name`, `source_version`, `type` (`deb`, `rpm`, `apk`, `generic`), `ecosystem`, `purl`, `publisher`, `first_seen`, `last_seen`, `application` (`{id, name}` or null), `cves` (`{count, severity}`, null while vulnerability data is off). Also `os` (the OS facts, Windows fields included; `windows_parts` says for `hotfixes`, `features`, `architecture` and `programs` whether each was `read`, `refused`, `failed` or `not_applicable`, so that an empty list is not taken for none), `advisories`, and `os_build` for a Windows host (`product`, `build`, `flag`: `product_unknown` or `ubr_unknown` or blank, `open`). | *view* on the host and on installed software |
 
 ## Service scans and findings
 

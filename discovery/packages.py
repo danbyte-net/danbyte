@@ -19,6 +19,7 @@ from urllib.parse import quote
 from django.db import transaction
 from django.utils import timezone
 
+from danbyte_checks.inventory_windows import product_label
 from vulnerabilities.identifiers import (
     DEBIAN_CODENAMES,
     distro_release,
@@ -147,6 +148,18 @@ _OS_COMPARED = ("os_id", "version_id", "build", "ubr", "edition", "display_versi
                 "pretty_name", "installation_type", "architecture")
 
 
+def _name(os_facts: dict, win: dict) -> str:
+    """What the host is called. Worked out for Windows here too: an older Outpost
+    sends the name in the registry, which is Windows 10 on Windows 11."""
+    name = os_facts.get("pretty_name", "")
+    if os_facts.get("id") != "windows":
+        return name
+    return product_label(name, build=str(win.get("build") or ""),
+                         edition=str(win.get("edition") or ""),
+                         display_version=str(win.get("display_version") or ""),
+                         installation_type=str(win.get("installation_type") or ""))
+
+
 def store(tenant, host, run, result, now=None, transport="") -> dict:
     """Replace ``host``'s packages with ``result`` (a successful
     :class:`danbyte_checks.inventory.InventoryResult`) and record its OS
@@ -165,7 +178,7 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
                 "id_like": result.os.get("id_like") or [],
                 "version_id": result.os.get("version_id", "")[:32],
                 "codename": result.os.get("version_codename", "")[:32],
-                "pretty_name": result.os.get("pretty_name", "")[:128],
+                "pretty_name": _name(result.os, win)[:128],
                 "ecosystem": ecosystem, "package_manager": result.manager,
                 "build": str(win.get("build") or "")[:16], "ubr": win.get("ubr"),
                 "edition": str(win.get("edition") or "")[:64],
@@ -174,6 +187,7 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
                 "architecture": normalise_arch(str(win.get("architecture") or "")),
                 "hotfixes": list(win.get("hotfixes") or []),
                 "features": list(win.get("features") or []),
+                "windows_parts": dict(win.get("parts") or {}),
                 "transport": transport[:16], "collected_at": now, "run": run}
         if fact is None:
             fact = HostOsFact.objects.create(**on_host, **fields)
