@@ -39,6 +39,7 @@ from django.utils.encoding import force_bytes, force_str
 from django.utils.http import base36_to_int, urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.http import require_POST
 
+from audit.context import by_the_owner, cause
 from core.public_url import public_url
 
 from . import login_api
@@ -137,27 +138,6 @@ def end_sessions(user, keep: str | None = None) -> int:
     return len(doomed)
 
 
-def _audit_password(user, actor, cause: str) -> None:
-    """A change-log line saying the password changed - never the password."""
-    from audit.context import current_request_id
-    from audit.models import ChangeAction, ChangeLogEntry
-
-    ChangeLogEntry.objects.create(
-        tenant_id=None,
-        user=actor,
-        user_name=actor.get_username() if actor else "",
-        action=ChangeAction.UPDATE,
-        object_type="auth.user",
-        object_label="User",
-        object_id=str(user.pk),
-        object_repr=user.get_username(),
-        changes={"password": {"old": "", "new": "changed"}},
-        request_id=current_request_id(),
-        via="ui",
-        cause=cause,
-    )
-
-
 def _validation_errors(password: str, user) -> list[str]:
     try:
         validate_password(password, user)
@@ -217,12 +197,12 @@ def password_change_api(request):
         return JsonResponse({"new_password": errors}, status=400)
 
     user.set_password(new)
-    user.save(update_fields=["password"])
+    with cause("Password changed by the account owner"):
+        user.save(update_fields=["password"])
     # Keeps this session signed in (and gives it a new key) ...
     update_session_auth_hash(request, user)
     # ... and ends every other one.
     ended = end_sessions(user, keep=request.session.session_key)
-    _audit_password(user, user, "Password changed by the account owner")
     return JsonResponse({"ok": True, "sessions_ended": ended})
 
 
@@ -381,7 +361,7 @@ def password_reset_confirm_api(request):
         if errors:
             return JsonResponse({"password": errors, "detail": " ".join(errors)}, status=400)
         user.set_password(password)
-        user.save(update_fields=["password"])
-        _audit_password(user, user, "Password reset through an emailed link")
+        with by_the_owner(user, "Password reset through an emailed link"):
+            user.save(update_fields=["password"])
     end_sessions(user)
     return JsonResponse({"ok": True})

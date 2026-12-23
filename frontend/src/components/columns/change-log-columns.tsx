@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react"
 
 import type { ChangeAction, ChangeLogEntry } from "@/lib/api"
 import { VIA_LABEL } from "@/lib/audit-source"
-import { objectDetailRoute, objectListRoute } from "@/lib/object-routes"
+import { changeLogRoute, objectListRoute } from "@/lib/object-routes"
 import { DIFF_NEW, DIFF_OLD } from "@/components/diff-value"
 import { Badge } from "@/components/ui/badge"
 import { TimeCell } from "@/components/cells/time-ago"
@@ -41,6 +41,16 @@ export const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "api.status", label: "Status" },
   { value: "api.iprole", label: "IP role" },
   { value: "api.prefixrole", label: "Prefix role" },
+]
+
+/** Read by administrators only. "Access" is all of them, with the separation,
+ * directory and approval settings. */
+export const ACCESS_OPTIONS: { value: string; label: string }[] = [
+  { value: "access", label: "Access" },
+  { value: "auth.user", label: "User" },
+  { value: "auth.group", label: "Group" },
+  { value: "auth_api.objectpermission", label: "Permission" },
+  { value: "auth_api.apitoken", label: "API token" },
 ]
 
 export function buildChangeLogColumns(
@@ -112,7 +122,7 @@ export function buildChangeLogColumns(
       cell: ({ row }) => {
         const e = row.original
         const alive = e.action !== "delete" && e.object_exists
-        const route = alive ? objectDetailRoute(e.object_type) : undefined
+        const route = alive ? changeLogRoute(e.object_type) : undefined
         // Types without a detail page (e.g. port reservations) link to the
         // list page that shows them instead of rendering plain text.
         const listRoute =
@@ -156,10 +166,14 @@ export function buildChangeLogColumns(
 function ChangesCell({ e }: { e: ChangeLogEntry }) {
   const [open, setOpen] = useState(false)
   const fields = Object.entries(e.changes)
+  const cause = e.cause ? (
+    <div className="text-xs text-muted-foreground">{e.cause}</div>
+  ) : null
   if (fields.length === 0)
-    return <span className="text-muted-foreground">-</span>
+    return cause ?? <span className="text-muted-foreground">-</span>
   return (
     <div className="space-y-1.5">
+      {cause}
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -174,7 +188,7 @@ function ChangesCell({ e }: { e: ChangeLogEntry }) {
         // Values can be whole JSON blobs; wrap them and cap the columns so a
         // long one can't push the diff past the container (#83). Anything
         // still too wide scrolls inside its own box, never the page.
-        <div className="max-w-full overflow-x-auto">
+        <div className="max-w-full min-w-80 overflow-x-auto">
           <table className="w-full text-[12px]">
             <tbody>
               {fields.map(([f, c]) => (

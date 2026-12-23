@@ -18,6 +18,8 @@ import logging
 
 from django.contrib.auth.backends import ModelBackend
 
+from audit.context import by_the_system
+
 logger = logging.getLogger("danbyte.ldap")
 
 
@@ -337,10 +339,12 @@ class DanbyteLDAPBackend(ModelBackend):
             backend = _configured_backend(cfg, django_username_map=username_map)
             if backend is None:
                 return None  # deps missing - no point trying further
+            where = f"{owner_tenant.name}'s directory" if owner_tenant else "the directory"
             try:
-                user = backend.authenticate(
-                    request, username=search_name, password=password
-                )
+                with by_the_system(f"Sign-in through {where}"):
+                    user = backend.authenticate(
+                        request, username=search_name, password=password
+                    )
             except Exception:  # noqa: BLE001
                 logger.exception(
                     "LDAP authentication error (%s directory)",
@@ -357,14 +361,15 @@ class DanbyteLDAPBackend(ModelBackend):
                 )
                 return None
             try:
-                mark_ldap_user(user, owner_tenant)
-                if owner_tenant is not None:
-                    _grant_tenant_membership(user, owner_tenant)
-                group_dns = getattr(
-                    getattr(user, "ldap_user", None), "group_dns", None
-                )
-                if group_dns is not None:
-                    sync_user_groups(user, group_dns, tenant=owner_tenant)
+                with by_the_system(f"Sign-in through {where}"):
+                    mark_ldap_user(user, owner_tenant)
+                    if owner_tenant is not None:
+                        _grant_tenant_membership(user, owner_tenant)
+                    group_dns = getattr(
+                        getattr(user, "ldap_user", None), "group_dns", None
+                    )
+                    if group_dns is not None:
+                        sync_user_groups(user, group_dns, tenant=owner_tenant)
             except Exception:  # noqa: BLE001
                 logger.exception("LDAP group sync failed for %s", username)
             return user

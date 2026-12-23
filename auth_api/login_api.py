@@ -23,7 +23,11 @@ from datetime import UTC, datetime
 from django.conf import settings
 from django.contrib.auth import (
     authenticate,
+)
+from django.contrib.auth import (
     login as auth_login,
+)
+from django.contrib.auth import (
     logout as auth_logout,
 )
 from django.contrib.auth.models import User
@@ -581,6 +585,9 @@ def send_invite_email(request, user) -> None:
     mail = invite_mail(user.get_username(), build_set_password_url(request, user),
                        known=user.last_login is not None or user.has_usable_password())
     ek.send_mail(mail, [user.email], tenant=mail_tenant_for(user, _get_active_tenant(request)))
+    from audit import access
+
+    access.note(access.USER, user, "link_to_choose_a_password", "sent")
 
 
 @require_POST
@@ -618,7 +625,10 @@ def set_password_api(request):
         return JsonResponse({"detail": " ".join(exc.messages)}, status=400)
 
     user.set_password(password)
-    user.save(update_fields=["password"])
+    from audit.context import by_the_owner
+
+    with by_the_owner(user, "Password set through an emailed link"):
+        user.save(update_fields=["password"])
     return JsonResponse({"ok": True, "username": user.get_username()})
 
 

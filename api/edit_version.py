@@ -654,7 +654,8 @@ class Attribution:
         self.audited = label in {m.lower() for m in (*AUDITED_MODELS, *_DYNAMIC_AUDITED)}
         self.entries = list(
             ChangeLogEntry.objects.filter(
-                object_type=label, object_id=str(instance.pk), action="update"
+                object_type=label, object_id=str(instance.pk), action="update",
+                routine=False,
             ).order_by("-timestamp")[:50]
         )
         self._people = None
@@ -676,6 +677,7 @@ class Attribution:
         if change is None:
             return False
         if t.model_field is None or t.kind == "set" or "changed_keys" in change \
+                or "cut" in change \
                 or _is_secret(self.instance, t.model_field):
             return True
         now = json.loads(json.dumps(_ser(getattr(self.instance, t.model_field.attname)),

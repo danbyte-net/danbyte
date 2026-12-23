@@ -169,9 +169,10 @@ class AllowTests(_Ways):
         p = self.made()
         self.assertEqual((p.object_types, p.actions, list(p.tenants.all()), list(p.sites.all())),
                          (["changeset"], ["view", "approve"], [self.tenant], [self.site_y]))
-        entry = ChangeLogEntry.objects.get(object_type="auth_api.objectpermission")
-        self.assertEqual((entry.user, entry.object_repr, entry.tenant),
-                         (self.otto, p.name, self.tenant))
+        entry = ChangeLogEntry.objects.get(  # one, from audit.access
+            object_type="auth_api.objectpermission", object_id=str(p.pk))
+        self.assertEqual((entry.user, entry.object_repr, entry.about_tenants, entry.cause),
+                         (self.otto, p.name, [str(self.tenant.pk)], "Given from an approval rule"))
         self.allow(400, says=says)  # once
 
     def test_no_limit_where_the_work_has_none(self):
@@ -227,9 +228,10 @@ class PeopleTests(_Ways):
         self.anna.groups.add(kept)
         self.do("people", {"group": self.office.pk, "users": [self.anna.pk, self.bob.pk]}, 200)
         self.assertEqual(set(self.anna.groups.all()), {kept, self.office})
-        entry = ChangeLogEntry.objects.get(object_type="auth.user", object_repr="anna")
-        self.assertEqual(entry.changes["groups"],
-                         {"old": ["Network"], "new": ["Head office (T)", "Network"]})
+        entry = ChangeLogEntry.objects.get(
+            object_type="auth.user", object_repr="anna", cause="Added from an approval rule")
+        self.assertIsNone(entry.changes["groups"]["old"])
+        self.assertEqual([g["n"] for g in entry.changes["groups"]["new"]], ["Head office (T)"])
 
     def test_nobody_from_elsewhere_and_no_superuser(self):
         out = User.objects.create_user("out")

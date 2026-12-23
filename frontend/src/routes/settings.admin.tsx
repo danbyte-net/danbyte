@@ -33,6 +33,7 @@ import {
 } from "@/components/settings/settings-card"
 import { ZoneChoice } from "@/components/settings/zone-choice"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
+import { ChangeLogCard } from "@/components/settings/change-log-card"
 import { EolSettingsCard } from "@/components/settings/eol-settings-card"
 import { VulnerabilitySettingsCard } from "@/components/settings/vulnerability-settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -75,6 +76,7 @@ function AdminPage() {
       </SettingsHeader>
       <SettingsGrid>
         <IdentityCard />
+        <ChangeLogCard />
         <DateTimeCard />
         <HumanIdsCard />
         <FaceplatesCard />
@@ -89,12 +91,10 @@ function AdminPage() {
 function IdentityCard() {
   const { data, save, savingKey } = useDeploymentSettings()
   const [name, setName] = useState<string | null>(null)
-  const [days, setDays] = useState<string | null>(null)
 
   useEffect(() => {
     if (data) {
       setName(data.deployment_name)
-      setDays(String(data.changelog_retention_days))
     }
   }, [data])
 
@@ -102,20 +102,16 @@ function IdentityCard() {
   return (
     <SettingsCard
       title="Identity"
-      description="What this install calls itself, and how long it keeps history."
+      description="What this install calls itself."
       onSave={() =>
         save.mutate({
           key: "identity",
           patch: {
             deployment_name: name ?? "",
-            changelog_retention_days: Math.max(0, Number(days) || 0),
           },
         })
       }
-      dirty={
-        name !== data.deployment_name ||
-        days !== String(data.changelog_retention_days)
-      }
+      dirty={name !== data.deployment_name}
       saving={savingKey === "identity"}
       saveLabel="Save identity"
     >
@@ -130,18 +126,6 @@ function IdentityCard() {
           value={name ?? ""}
           onChange={(e) => setName(e.target.value)}
           placeholder="Danbyte"
-        />
-      </Field>
-      <Field
-        label="Change log retention (days)"
-        hint="Change-log entries older than this are pruned daily. 0 = keep forever."
-      >
-        <Input
-          type="number"
-          min={0}
-          value={days ?? ""}
-          onChange={(e) => setDays(e.target.value)}
-          className="w-40"
         />
       </Field>
       <FaviconField faviconUrl={data.favicon_url} />

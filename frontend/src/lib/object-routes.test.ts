@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import { objectDetailRoute, objectForPath } from "./object-routes"
+import {
+  changeLogRoute,
+  objectDetailRoute,
+  objectForPath,
+} from "./object-routes"
 
 const ID = "6f1b8a52-2c1d-4c4e-9a43-1f0e2d3c4b5a"
 
@@ -20,5 +24,14 @@ describe("objectForPath", () => {
       id: ID,
     })
     expect(objectForPath("/devices")).toBeNull()
+  })
+})
+
+describe("changeLogRoute", () => {
+  it("opens the form of an object without a page", () => {
+    expect(changeLogRoute("auth.user")).toBe("/users/$id/edit")
+    expect(changeLogRoute("api.device")).toBe("/devices/$id")
+    // Revoked or not, a token has nowhere to go.
+    expect(changeLogRoute("auth_api.apitoken")).toBeUndefined()
   })
 })

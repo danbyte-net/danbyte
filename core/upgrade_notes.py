@@ -712,6 +712,19 @@ NOTES: tuple[UpgradeNote, ...] = (
         check=_no_plan_secrets_cleaned,
     ),
     UpgradeNote(
+        id="0.22.0-changelog-detail",
+        version="0.22.0",
+        title="The change log no longer records every sync",
+        body=(
+            "Each read of a source used to be logged as an edit of its connection. "
+            "From this version the change log holds what people change and what a sync "
+            "changes on an object. To log every sync and poll as well, set Change log "
+            "detail to Everything under Settings → Branding & identity. The entries "
+            "from before stay until a superuser removes them."
+        ),
+        docs="features/change-log/#syncs-and-polls",
+    ),
+    UpgradeNote(
         id="0.22.0-nginx-library-csp",
         version="0.22.0",
         title="Let the browser read the device library",
