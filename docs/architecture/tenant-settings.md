@@ -118,9 +118,18 @@ back is never refused.
 `date_format` / `time_style` / `timezone` prefs whose default is `"auto"` =
 inherit the tenant-effective value; `datetime_prefs(user, tenant)` resolves
 the full cascade (user → tenant → deployment; a blank stored timezone falls
-back to the server's `TIME_ZONE`). `/api/me/` exposes the **resolved** values
+back to the server's `TIME_ZONE`). For the timezone, the browser's comes
+between: `useMe()` sends it as `X-Danbyte-Timezone` with `/api/me/`, which
+keeps the last one in `UserProfile.browser_timezone` (session requests only)
+for mails and exports. `one_timezone` on the tenant or deployment row skips
+it: one zone for everybody. `effective_datetime_values(tenant)` never asks a
+person and is for reports, digests and channel messages. `/api/me/` exposes the **resolved** values
 as `datetime` - the SPA's single read point for date/time formatting
 (`frontend/src/lib/datetime.ts`, `useDateFormat()`).
+
+A time somebody acts on goes through `formatSpan()` (or `zoneSaid()`), which
+adds *Kyiv time* when the zone shown isn't the computer's, and nothing when it
+is. In messages, `auth_api.user_prefs.Clock` names the zone every time.
 
 **Nothing formats a date on its own.** `new Date(x).toLocaleString()` renders
 in the *browser's* timezone, which is a different instant from every other

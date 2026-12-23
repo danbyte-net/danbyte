@@ -16,6 +16,7 @@ export const ACTION_VARIANT: Record<
   delete: "destructive",
   reveal: "warning",
   connect: "secondary",
+  disconnect: "secondary",
   provision: "secondary",
 }
 

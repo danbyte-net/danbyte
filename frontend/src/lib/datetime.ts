@@ -2,6 +2,7 @@ import { useMemo } from "react"
 
 import type { DateFormat, DateTimeSettings, TimeStyle } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
+import { browserZone, zoneSaid } from "@/lib/zones"
 
 // Date/time formatting per the user's EFFECTIVE display settings (user pref →
 // tenant default → deployment default), resolved server-side and read from
@@ -16,7 +17,7 @@ export function defaultDateTimeSettings(): DateTimeSettings {
   return {
     date_format: "YYYY-MM-DD",
     time_style: "24h",
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    timezone: browserZone(),
   }
 }
 
@@ -144,6 +145,20 @@ export function formatDateTime(value: DateInput, s: DateTimeSettings): string {
   return `${assembleDate(d, s.date_format, tz)} ${assembleTime(d, s.time_style, tz)}`
 }
 
+/** "2026-12-23 23:00 to 23:30", the day once when it is the same one. In a
+ * zone that isn't the computer's it says whose time it is: "… Kyiv time". For
+ * a time somebody acts on - a planned change, a maintenance window. */
+export function formatSpan(
+  from: string,
+  to: string | null | undefined,
+  s: DateTimeSettings
+): string {
+  const sameDay = to && formatDate(from, s) === formatDate(to, s)
+  const end = to && (sameDay ? formatTime(to, s) : formatDateTime(to, s))
+  const zone = zoneSaid(from, s.timezone)
+  return `${formatDateTime(from, s)}${end ? ` to ${end}` : ""}${zone && ` ${zone}`}`
+}
+
 /** A caller-shaped Intl format - a chart axis wants "14:00" or "3 Feb", not
  * a full timestamp - rendered in the EFFECTIVE timezone. The options are the
  * caller's; the zone never is, so an axis and the rows beside it agree on
@@ -181,7 +196,12 @@ function withClock(
  * the effective display zone (not the browser's) keeps a Copenhagen team and a
  * Denver team agreeing on which cell is today. */
 export function todayIso(timezone: string): string {
-  const { y, m, d } = dateParts(new Date(), timezone)
+  return dayIn(Date.now(), timezone)
+}
+
+/** The day a moment falls on in a timezone, as `YYYY-MM-DD`. */
+export function dayIn(at: number, timezone: string): string {
+  const { y, m, d } = dateParts(new Date(at), timezone)
   return `${y}-${m}-${d}`
 }
 
@@ -224,6 +244,7 @@ export function useDateFormat() {
       formatDate: (v: DateInput) => formatDate(v, s),
       formatTime: (v: DateInput) => formatTime(v, s),
       formatDateTime: (v: DateInput) => formatDateTime(v, s),
+      formatSpan: (from: string, to?: string | null) => formatSpan(from, to, s),
       /** Intl options of your own, the effective timezone regardless. */
       formatCustom: (v: DateInput, opts: Intl.DateTimeFormatOptions) =>
         formatCustom(v, opts, s),

@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('auth_api', '0077_people_pages'),
+        ('auth_api', '0078_own_timezone'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

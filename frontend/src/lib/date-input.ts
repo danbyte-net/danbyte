@@ -1,5 +1,12 @@
 import type { DateFormat, DateTimeSettings, TimeStyle } from "@/lib/api"
 import { addDays, formatDate, isIsoDate } from "@/lib/datetime"
+import {
+  browserZone,
+  isOtherZone,
+  offsetAt,
+  placeOf,
+  zoneName,
+} from "@/lib/zones"
 
 // Reading and writing dates and times the way the person has them set, for
 // the three pickers (ui/date-picker, ui/time-picker, ui/date-time-picker).
@@ -16,40 +23,6 @@ const pad = (n: number) => String(n).padStart(2, "0")
 const MINUTE = 60_000
 
 // ─── Zones ──────────────────────────────────────────────────────────────
-
-const clocks = new Map<string, Intl.DateTimeFormat>()
-
-function clock(zone: string): Intl.DateTimeFormat {
-  let fmt = clocks.get(zone)
-  if (!fmt) {
-    const options: Intl.DateTimeFormatOptions = {
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    }
-    try {
-      fmt = new Intl.DateTimeFormat("en-GB", { ...options, timeZone: zone })
-    } catch {
-      // A zone this browser does not know: its own, as in lib/datetime.
-      fmt = new Intl.DateTimeFormat("en-GB", options)
-    }
-    clocks.set(zone, fmt)
-  }
-  return fmt
-}
-
-/** How far ahead of UTC a zone is at a moment, in milliseconds. */
-export function offsetAt(ms: number, zone: string): number {
-  const p: Record<string, number> = {}
-  for (const part of clock(zone).formatToParts(new Date(ms)))
-    if (part.type !== "literal") p[part.type] = Number(part.value)
-  const wall = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
-  return wall - Math.floor(ms / 1000) * 1000
-}
 
 /** What the clock says in a zone at a moment; null for no moment. */
 export function wallOf(
@@ -80,30 +53,27 @@ export function momentsOf(wall: Wall, zone: string): string[] {
     .map((ms) => new Date(ms).toISOString())
 }
 
+/** A moment as a zone's clock writes it, `YYYY-MM-DDTHH:MM`, for drawing it
+ * on a calendar. */
+export function wallStamp(iso: string, zone: string): string {
+  const w = wallOf(iso, zone)
+  return w ? `${w.date}T${w.time}` : ""
+}
+
+/** The moment a day begins in a zone; midnight, or later where the clocks
+ * skip it. */
+export function dayStart(date: string, zone: string): string {
+  for (const time of ["00:00", "00:30", "01:00"]) {
+    const at = momentsOf({ date, time }, zone).at(0)
+    if (at) return at
+  }
+  return ""
+}
+
 /** The moment this many minutes from now, on the minute. */
 export function fromNow(minutes: number): string {
   const now = Math.floor(Date.now() / MINUTE) * MINUTE
   return new Date(now + minutes * MINUTE).toISOString()
-}
-
-/** The zone's short name at a moment: "CET", "GMT-5". */
-export function zoneName(iso: string, zone: string): string {
-  const options = { hour: "2-digit", timeZoneName: "short" } as const
-  try {
-    return (
-      new Intl.DateTimeFormat("en-GB", { ...options, timeZone: zone })
-        .formatToParts(new Date(iso))
-        .find((p) => p.type === "timeZoneName")?.value ?? zone
-    )
-  } catch {
-    return zone
-  }
-}
-
-/** Whether the zone's clock says something else than the browser's own. */
-export function isOtherZone(iso: string, zone: string): boolean {
-  const ms = Date.parse(iso)
-  return offsetAt(ms, zone) !== -new Date(ms).getTimezoneOffset() * MINUTE
 }
 
 // ─── Writing ────────────────────────────────────────────────────────────
@@ -124,6 +94,21 @@ export function writeDate(date: string, s: DateTimeSettings): string {
 export function writeWall(wall: Wall | null, s: DateTimeSettings): string {
   if (!wall) return ""
   return `${writeDate(wall.date, s)} ${writeTime(wall.time, s.time_style)}`
+}
+
+/** What a time in a zone that isn't the computer's means there: "01:30 Kyiv
+ * is 00:30 where you are." "" when the two clocks agree. */
+export function whereYouAre(iso: string, s: DateTimeSettings): string {
+  if (!isOtherZone(iso, s.timezone)) return ""
+  const [there, here] = [wallOf(iso, s.timezone), wallOf(iso, browserZone())]
+  if (!there || !here) return ""
+  const day = there.date === here.date ? "" : ` on ${writeDate(here.date, s)}`
+  // A time the clocks say twice says which one it is.
+  const which =
+    momentsOf(there, s.timezone).length > 1
+      ? ` (${zoneName(iso, s.timezone)})`
+      : ""
+  return `${writeTime(there.time, s.time_style)} ${placeOf(s.timezone)}${which} is ${writeTime(here.time, s.time_style)}${day} where you are.`
 }
 
 // ─── Reading ────────────────────────────────────────────────────────────

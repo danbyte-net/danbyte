@@ -36,12 +36,8 @@ export function ChangePanel({
   const f = useDateFormat()
   if (!event) return null
   const { starts_at: from, ends_at: to } = event
-  const sameDay = to && f.formatDate(from) === f.formatDate(to)
   const rows = [
-    [
-      "Planned",
-      `${f.formatDateTime(from)}${to ? ` to ${sameDay ? f.formatTime(to) : f.formatDateTime(to)}` : ""}`,
-    ],
+    ["Planned", f.formatSpan(from, to)],
     [
       "Sites",
       event.sites?.length

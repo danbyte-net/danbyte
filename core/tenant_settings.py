@@ -90,6 +90,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "date_format",
             "time_style",
             "display_timezone",
+            "one_timezone",
             # email digest (its own override group)
             "override_digest",
             "digest_enabled",
@@ -187,7 +188,9 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         return validate_topology_card_overrides(value)
 
     def validate(self, attrs):
-        attrs = super().validate(attrs)
+        from core.deployment import ask_one_timezone
+
+        attrs = ask_one_timezone(super().validate(attrs))
         inst = self.instance
         require_smtp_password(inst, attrs)
         warn = attrs.get("capacity_warn_pct", getattr(inst, "capacity_warn_pct", 80))
@@ -290,6 +293,7 @@ def _deployment_defaults() -> dict:
         "time_style": dep.time_style,
         # Resolved for the "inherit" summary - blank means the server default.
         "display_timezone": dep.display_timezone or settings.TIME_ZONE,
+        "one_timezone": dep.one_timezone,
     }
 
 

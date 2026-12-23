@@ -24,6 +24,7 @@ import {
   ChangeSetGuard,
   ChangeSetLine,
 } from "@/components/change-sets/change-set-line"
+import { Terminals } from "@/components/terminal-sessions"
 import { SiteHeader } from "@/components/site-header"
 import { SetupWizard } from "@/components/setup/setup-wizard"
 import { GettingStartedDialog } from "@/components/setup/checklist"
@@ -293,6 +294,8 @@ function AppLayout() {
             <WhatsNew me={me} />
             {/* Incoming deliveries: one card, until opened or closed. */}
             <IncomingDeliveriesCard />
+            {/* Browser terminals stay open from page to page. */}
+            <Terminals />
           </SidebarInset>
           {/* Docked beside the app rather than over it, so the page stays
             usable while the assistant is open. */}

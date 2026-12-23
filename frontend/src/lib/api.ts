@@ -513,8 +513,11 @@ export type TimeStyle = "24h" | "12h"
 export interface DateTimeSettings {
   date_format: DateFormat
   time_style: TimeStyle
-  /** IANA name, always resolved (never blank). */
+  /** IANA name, always resolved (never blank): the person's pick, else their
+   * computer's, else the install's. */
   timezone: string
+  /** The tenant or install shows one zone to everybody. */
+  one_timezone?: boolean
 }
 
 // ─── Identity + permissions (GET /auth/me/) ─────────────────────────────
@@ -12582,6 +12585,8 @@ export interface DeploymentSettings {
   time_style: TimeStyle
   /** Raw stored value - blank inherits the server's TIME_ZONE. */
   display_timezone: string
+  /** Everybody sees times in `display_timezone`, not in their own zone. */
+  one_timezone: boolean
   release_repo_url: string
   release_repo_token_set: boolean
   disable_update_check: boolean
@@ -12646,6 +12651,8 @@ export interface TenantSettingsDefaults {
   time_style: TimeStyle
   /** Resolved for the "inherit" summary - never blank. */
   display_timezone: string
+  /** Everybody sees times in `display_timezone`, not in their own zone. */
+  one_timezone: boolean
 }
 
 export interface TenantSettings {
@@ -12682,6 +12689,8 @@ export interface TenantSettings {
   time_style: TimeStyle
   /** Raw stored value - blank inherits the server's TIME_ZONE. */
   display_timezone: string
+  /** Everybody sees times in `display_timezone`, not in their own zone. */
+  one_timezone: boolean
   /** Rack capacity levels in percent: above warn a rack is filling up,
    * above critical it is full. warn < critical. */
   capacity_warn_pct: number

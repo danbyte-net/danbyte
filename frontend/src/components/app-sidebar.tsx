@@ -166,6 +166,7 @@ import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
 import { openWhatsNew } from "@/lib/whats-new"
 import { openGettingStarted } from "@/components/setup/checklist"
+import { closeAllTerminals } from "@/lib/terminal-sessions"
 import { useMe } from "@/lib/use-me"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
@@ -2499,7 +2500,11 @@ function UserMenu() {
   })
 
   const logout = useMutation({
-    mutationFn: () => auth.logout(),
+    mutationFn: () => {
+      // The server ends them too; here at once, with what they show.
+      closeAllTerminals()
+      return auth.logout()
+    },
     onSuccess: async () => {
       // Drop every cached query so the next account in this browser can't be
       // served the previous user's data (cross-account cache leak).

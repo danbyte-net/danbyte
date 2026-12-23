@@ -143,6 +143,7 @@ class DatetimeEndpointTests(APITestCase):
                 "date_format": "DD.MM.YYYY",   # tenant override
                 "time_style": "12h",           # user override
                 "timezone": "Europe/Copenhagen",
+                "one_timezone": False,
             },
         )
 
@@ -275,3 +276,125 @@ class LegacyTimezoneNameTests(APITestCase):
 
         for z in zones:
             clean_display_timezone(z)
+
+
+class OwnTimezoneTests(APITestCase):
+    """A person sees times where their computer is, unless they picked a zone
+    or an administrator shows one to everybody."""
+
+    def setUp(self):
+        org = Organization.objects.create(name="Org", slug="org")
+        self.t = Tenant.objects.create(org=org, name="Acme", slug="acme")
+        self.u = User.objects.create_user("alice", password="x")
+        prof = UserProfile.objects.create(user=self.u, role="reader")
+        prof.tenants.add(self.t)
+        self.client.force_login(self.u)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.t.id)
+        s.save()
+
+    def me(self, zone=None, **extra):
+        if zone is not None:
+            extra["HTTP_X_DANBYTE_TIMEZONE"] = zone
+        return self.client.get("/api/me/", **extra).json()["datetime"]
+
+    def kept(self):
+        return UserProfile.objects.get(user=self.u).browser_timezone
+
+    def install(self, **values):
+        dep = DeploymentSettings.load()
+        for k, v in values.items():
+            setattr(dep, k, v)
+        dep.save()
+
+    def test_the_browser_says_the_zone_and_it_is_kept(self):
+        self.install(display_timezone="Europe/Kyiv")
+        # Nothing said yet: the install's.
+        self.assertEqual(self.me()["timezone"], "Europe/Kyiv")
+        self.assertEqual(self.me("Europe/Copenhagen")["timezone"], "Europe/Copenhagen")
+        self.assertEqual(self.me("America/New_York")["timezone"], "America/New_York")
+        # Overwritten, and used where there is no browser: a mail.
+        self.assertEqual(self.kept(), "America/New_York")
+        self.assertEqual(datetime_prefs(User.objects.get(pk=self.u.pk), self.t)["timezone"],
+                         "America/New_York")
+
+    def test_old_names_are_kept_by_their_new_name_and_nonsense_is_not(self):
+        self.assertEqual(self.me("Asia/Calcutta")["timezone"], "Asia/Kolkata")
+        for said in ("Etc/Unknown", "Mars/Olympus", "../etc/passwd", "x" * 200, ""):
+            self.assertEqual(self.me(said)["timezone"], "Asia/Kolkata", said)
+        self.assertEqual(self.kept(), "Asia/Kolkata")
+
+    def test_a_pick_wins(self):
+        set_user(self.u, "timezone", "Asia/Tokyo")
+        self.assertEqual(self.me("Europe/Copenhagen")["timezone"], "Asia/Tokyo")
+        self.install(display_timezone="Europe/Kyiv", one_timezone=True)
+        self.assertEqual(self.me("Europe/Copenhagen")["timezone"], "Asia/Tokyo")
+
+    def test_one_zone_for_everybody(self):
+        self.install(display_timezone="Europe/Kyiv", one_timezone=True)
+        got = self.me("Europe/Copenhagen")
+        self.assertEqual((got["timezone"], got["one_timezone"]), ("Europe/Kyiv", True))
+        # The tenant's own card decides for the tenant.
+        TenantSettings.objects.create(
+            tenant=self.t, override_datetime=True, display_timezone="Asia/Tokyo")
+        got = self.me("Europe/Copenhagen")
+        self.assertEqual((got["timezone"], got["one_timezone"]), ("Europe/Copenhagen", False))
+
+    def test_a_script_with_a_token_says_nothing_about_the_person(self):
+        from auth_api.models import ApiToken, generate_api_key, hash_api_key
+
+        self.me("Europe/Copenhagen")
+        self.client.logout()
+        key = generate_api_key()
+        ApiToken.objects.create(user=self.u, tenant=self.t, name="s", key_hash=hash_api_key(key))
+        self.client.get("/api/me/", HTTP_AUTHORIZATION=f"Bearer {key}",
+                        HTTP_X_DANBYTE_TIMEZONE="Asia/Tokyo")
+        self.assertEqual(self.kept(), "Europe/Copenhagen")
+
+    def test_a_zone_sent_alone_is_for_everybody_as_before(self):
+        from core.deployment import DeploymentSettingsSerializer
+
+        def save(**data):
+            ser = DeploymentSettingsSerializer(DeploymentSettings.load(), data=data, partial=True)
+            ser.is_valid(raise_exception=True)
+            ser.save()
+            return DeploymentSettings.load().one_timezone
+
+        self.assertTrue(save(display_timezone="Europe/Kyiv"))
+        self.assertFalse(save(display_timezone="Europe/Kyiv", one_timezone=False))
+        self.assertFalse(save(date_format="DD.MM.YYYY"))
+
+    def test_an_upgrade_keeps_a_saved_zone_and_says_so(self):
+        import importlib
+
+        from django.apps import apps
+
+        from core.upgrade_notes import NOTES
+
+        keep = importlib.import_module("core.migrations.0082_own_timezone").keep_chosen
+        note = next(n for n in NOTES if n.id == "0.22.0-own-timezone")
+        ts = TenantSettings.objects.create(tenant=self.t, override_datetime=True)
+        keep(apps, None)
+        self.assertFalse(DeploymentSettings.load().one_timezone)
+        self.assertIn("nobody had saved a zone", note.as_dict()["body"])
+        self.install(display_timezone="Europe/Kyiv")
+        TenantSettings.objects.filter(pk=ts.pk).update(display_timezone="Asia/Tokyo")
+        keep(apps, None)
+        self.assertTrue(DeploymentSettings.load().one_timezone)
+        body = note.as_dict()["body"]
+        self.assertIn("everybody still sees times in Europe/Kyiv", body)
+        self.assertIn("Acme (Asia/Tokyo)", body)
+
+    def test_a_moment_in_words_names_its_zone(self):
+        from datetime import UTC, datetime
+
+        from auth_api.user_prefs import Clock
+
+        at, end = datetime(2026, 12, 23, 22, 0, tzinfo=UTC), datetime(2026, 12, 24, 1, 0, tzinfo=UTC)
+        self.me("Europe/Copenhagen")
+        mine = Clock(User.objects.get(pk=self.u.pk), self.t)
+        self.assertEqual(mine.at(at), "2026-12-23 23:00 CET")
+        self.assertEqual(mine.span(at, end), "2026-12-23 23:00 to 02:00 CET")
+        self.me("Asia/Kathmandu")
+        self.assertEqual(Clock(User.objects.get(pk=self.u.pk), self.t).at(at),
+                         "2026-12-24 03:45 UTC+0545")
