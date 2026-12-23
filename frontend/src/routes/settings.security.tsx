@@ -28,6 +28,7 @@ import {
   SettingsRow,
   SettingsHeader,
 } from "@/components/settings/settings-card"
+import { OpenTerminals } from "@/components/open-terminals"
 import { PersonalLoginsRules } from "@/components/settings/personal-logins-rules"
 import { TokenSecretsCard } from "@/components/settings/token-secrets-card"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
@@ -545,6 +546,16 @@ function SshTerminalCard() {
         the <span className="font-mono">connect</span> verb narrowly, and record
         each host&apos;s SSH host key so sessions can be verified.
       </p>
+      {data.ssh_terminal_enabled && (
+        <OpenTerminals
+          heading={(title, table) => (
+            <div className="space-y-2">
+              <h3 className="text-sm font-medium">{title}</h3>
+              {table}
+            </div>
+          )}
+        />
+      )}
     </SettingsCard>
   )
 }

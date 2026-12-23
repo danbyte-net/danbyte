@@ -24,6 +24,7 @@ LABELS = {
     "token": "API token",
     "lasted": "Lasted",
     "ended": "Ended",
+    "ended_by": "Ended by",
     "picked_up_again": "Picked up again",
     "machines_added": "Given to machines",
     "machines_removed": "Taken from machines",

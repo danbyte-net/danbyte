@@ -40,7 +40,7 @@ ANSWER = "X-Danbyte-View"
 _ASIDE = re.compile(
     r"^/api/(?:me|auth|prefs|bookmarks|bookmark-folders|saved-filters|dashboards|notifications"
     r"|presence|whats-new|change-sets|background-runs|schema|docs|system|deployment|setup"
-    r"|jobs|csp-report)(?:/|$)")
+    r"|jobs|csp-report|terminal-sessions)(?:/|$)")
 
 #: Files. A picture of what may never be must not leave as one that is.
 _FILES = re.compile(

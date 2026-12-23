@@ -38,6 +38,8 @@ from urllib.parse import parse_qs
 import asyncssh
 from channels.db import database_sync_to_async
 
+from auth_api.socket_auth import key_of
+
 from . import terminal_login
 from .ssh_sessions import (
     WINDOW,
@@ -45,7 +47,6 @@ from .ssh_sessions import (
     SshSession,
     TerminalSocket,
     _int,
-    key_of,
     login_facts,
     registry,
     write_log,
@@ -240,6 +241,7 @@ class SshTerminalConsumer(TerminalSocket):
             "username": pick.username,
             "login": pick.label,
             "login_logged": pick.logged,
+            "login_source": pick.source,
             "login_ok": pick.why_not,
             "user_id": user.id,
             "user_name": user.get_username(),

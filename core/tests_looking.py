@@ -61,6 +61,7 @@ KEPT = {
     "monitoring/secret_store.py": WIRED, "monitoring/secret_store_azure.py":
         "a sign-in at the secret store, which is not asked while looking",
     "monitoring/secrets.py": "the server's settings",
+    "monitoring/terminal_list.py": "whether the list was written the last time",
     "planning/approval_rules.py": CODE, "planning/change_set_writes.py": CODE, "planning/change_sets.py": CODE,
     "planning/hanging.py": CODE, "planning/looking.py": "the tables' columns and the views",
     "planning/undo.py": CODE, "plugins/ui_registry.py": WIRED,

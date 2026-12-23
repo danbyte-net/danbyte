@@ -53,6 +53,10 @@ import asyncssh
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
+from auth_api.socket_auth import key_of, signed_in_user
+
+from . import terminal_list
+
 log = logging.getLogger(__name__)
 
 #: How often the rights are read again and the clocks are looked at.
@@ -120,6 +124,7 @@ class Registry:
         self._places: dict[object, int] = {}
         self._ending: set[asyncio.Task] = set()
         self._told_of_shutdown = False
+        self._listing: asyncio.Task | None = None
 
     def take(self, user_id: int, limits: Limits):
         """A place, or why there is none. Nothing is awaited between the count
@@ -155,6 +160,19 @@ class Registry:
         self._ending.add(task)
         task.add_done_callback(self._ending.discard)
         return task
+
+    def be_listed(self) -> None:
+        """Keep the administrators' list while there are sessions."""
+        if self._listing is None or self._listing.done():
+            self._listing = asyncio.get_running_loop().create_task(self._list())
+
+    async def _list(self) -> None:
+        while True:
+            told = list(self.sessions.values())
+            await terminal_list.round_(told)
+            if not told and not self.sessions:
+                return  # the list says so, and none began meanwhile
+            await asyncio.sleep(terminal_list.EVERY)
 
     async def end_all(self, reason: str, code: str) -> None:
         for session in list(self.sessions.values()):
@@ -199,9 +217,12 @@ class SshSession:
         self.user_id, self.session_key = ctx["user_id"], session_key
         self.limits, self.place = limits, place
         self.id = secrets.token_urlsafe(16)
+        #: What the administrators' list calls it. Opens nothing.
+        self.ref = secrets.token_hex(12)
         self.token = secrets.token_urlsafe(32)
         self.token_hash = _hash(self.token)
         self.started_at = time.time()
+        self.input_at: float | None = None
         self._start = self._last_input = self._checked = _now()
         self._alone_since: float | None = None
         self._unsure = 0
@@ -218,7 +239,7 @@ class SshSession:
         self._room.set()
         self._writing = asyncio.Lock()
         self._tasks: list[asyncio.Task] = []
-        self.ended, self.reason = False, ""
+        self.ended, self.reason, self._ended_by = False, "", ""
 
     # ── the window ──────────────────────────────────────────────────────────
 
@@ -296,7 +317,7 @@ class SshSession:
         if len(raw) > MAX_INPUT or self._pending_input() > MAX_PENDING_INPUT:
             self.end("Too much was typed or pasted at once.", "input")
             return
-        self._last_input = _now()
+        self._last_input, self.input_at = _now(), time.time()
         with contextlib.suppress(asyncssh.Error, OSError):
             self.proc.stdin.write(raw)
 
@@ -314,6 +335,7 @@ class SshSession:
         hold_the_line(self)
         registry.sessions[self.id] = self
         registry.watch_shutdown()
+        registry.be_listed()
         loop = asyncio.get_running_loop()
         self._tasks = [loop.create_task(self._pump()), loop.create_task(self._watch())]
 
@@ -416,10 +438,12 @@ class SshSession:
 
     # ── the end ─────────────────────────────────────────────────────────────
 
-    def end(self, reason: str, code: str) -> None:
-        """Once, from anywhere. The shell goes first, and the place with it."""
+    def end(self, reason: str, code: str, by: str = "") -> None:
+        """Once, from anywhere. The shell goes first, and the place with it.
+        ``by``: the administrator who ended it, for the change log."""
         if self.ended:
             return
+        self._ended_by = by
         self.ended, self.reason = True, reason
         registry.sessions.pop(self.id, None)
         registry.give_back(self.place)
@@ -455,7 +479,8 @@ class SshSession:
             await write_log(self.about, "disconnect", {
                 **login_facts(self.about),
                 "lasted": _lasted(time.time() - self.started_at),
-                "ended": reason, **({"picked_up_again": self.resumed} if self.resumed else {}),
+                "ended": reason, "ended_by": self._ended_by,
+                **({"picked_up_again": self.resumed} if self.resumed else {}),
             })
         except Exception:  # noqa: BLE001
             log.exception("ssh session: its end could not be logged")
@@ -463,7 +488,8 @@ class SshSession:
 
 #: What of the opening context a session keeps.
 _ABOUT = ("user_id", "user_name", "tenant_id", "tenant_name", "site_id", "site_name", "host",
-          "host_kind", "host_id", "host_repr", "host_noun", "username", "login", "login_logged")
+          "host_kind", "host_id", "host_repr", "host_noun", "username", "login", "login_logged",
+          "login_source")
 
 
 def login_facts(about: dict) -> dict:
@@ -564,11 +590,6 @@ class SshResumeConsumer(TerminalSocket):
             await self.shut()
 
 
-def key_of(scope) -> str:
-    """The browser session the socket was opened in, or "" without one."""
-    return getattr(scope.get("session"), "session_key", None) or ""
-
-
 # ─── the database ────────────────────────────────────────────────────────────
 
 @database_sync_to_async
@@ -578,8 +599,6 @@ def still_allowed(session: SshSession):
 
 
 def why_not(user_id, session_key, about, login_ok=None):
-    from django.contrib.auth import get_user_model
-
     from core.models import DeploymentSettings
 
     from .ssh_terminal_consumer import may_connect
@@ -587,8 +606,8 @@ def why_not(user_id, session_key, about, login_ok=None):
     settings = DeploymentSettings.load()
     if not settings.ssh_terminal_enabled:
         return "The browser terminal was switched off.", "off", None
-    user = get_user_model().objects.filter(pk=user_id).first()
-    if user is None or not user.is_active or not _signed_in(user, session_key):
+    user = signed_in_user(user_id, session_key)
+    if user is None:
         return "You were signed out.", "signed_out", None
     if why := may_connect(user, about["tenant_id"], about["host_kind"], about["host_id"])[1]:
         return why, "rights", None
@@ -597,38 +616,22 @@ def why_not(user_id, session_key, about, login_ok=None):
     return "", "", Limits.of(settings)
 
 
-def _signed_in(user, session_key) -> bool:
-    """Whether the browser session is still this person's. Read only: Django's
-    own ``get_user`` may give the session a new key, and the browser would be
-    signed out by it."""
-    from importlib import import_module
-
-    from django.conf import settings
-    from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
-
-    if not session_key:
-        return False
-    data = import_module(settings.SESSION_ENGINE).SessionStore(session_key).load()
-    if data.get(SESSION_KEY) != str(user.pk):
-        return False
-    if data.get(BACKEND_SESSION_KEY) not in settings.AUTHENTICATION_BACKENDS:
-        return False
-    given = data.get(HASH_SESSION_KEY) or ""
-    return any(hmac.compare_digest(given.encode(), right.encode())
-               for right in (user.get_session_auth_hash(), *user.get_session_auth_fallback_hash()))
-
-
 @database_sync_to_async
 def write_log(about: dict, action: str, facts: dict) -> None:
     """On the machine's own change log. What was typed or shown never is."""
+    from django.contrib.auth import get_user_model
+
     from audit import events
 
     from .ssh_terminal_consumer import _HOSTS
 
+    # Ended because the account was deleted: the entry keeps the name.
+    there = get_user_model().objects.filter(pk=about["user_id"]).exists()
     spec = _HOSTS[about["host_kind"]]
     events.write(
         action, facts, via="ui",
-        tenant_id=about["tenant_id"], user_id=about["user_id"], user_name=about["user_name"],
+        tenant_id=about["tenant_id"], user_id=about["user_id"] if there else None,
+        user_name=about["user_name"],
         object_type=spec["object_type"], object_label=spec["label"],
         object_id=about["host_id"], object_repr=about["host_repr"],
         object_site_id=about.get("site_id"))

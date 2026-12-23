@@ -11,7 +11,7 @@ class Socket {
   readyState = 0
   sent: string[] = []
   onopen?: () => void
-  onclose?: () => void
+  onclose?: (e: { code: number }) => void
   onmessage?: (e: { data: string }) => void
   constructor(public url: string) {
     Socket.all.push(this)
@@ -19,9 +19,9 @@ class Socket {
   send(s: string) {
     this.sent.push(s)
   }
-  close() {
+  close(code = 1006) {
     this.readyState = 3
-    this.onclose?.()
+    this.onclose?.({ code })
   }
   open() {
     this.readyState = 1
@@ -32,17 +32,19 @@ class Socket {
   }
 }
 
+let answer = 200
 const posts: { url: string; client: string }[] = []
 beforeEach(() => {
   vi.useFakeTimers()
   Socket.all = []
   posts.length = 0
+  answer = 200
   vi.stubGlobal("WebSocket", Socket)
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit) => {
       posts.push({ url, client: JSON.parse(init.body as string).client })
-      return Promise.resolve(new Response('{"present":[]}'))
+      return Promise.resolve(new Response('{"present":[]}', { status: answer }))
     })
   )
 })
@@ -98,4 +100,53 @@ it("doesn't keep trying a socket that never worked", () => {
   act(() => vi.advanceTimersByTime(60_000))
   expect(Socket.all).toHaveLength(1)
   expect(posts.length).toBeGreaterThan(3)
+})
+
+const anna = {
+  id: 1,
+  name: "Anna",
+  avatar: null,
+  mode: "viewing",
+} as unknown as PresencePayload["present"][number]
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+it("stops for good when the right to see it is gone", async () => {
+  const { result } = renderHook(() => usePresence("api.device", "d1"))
+  act(() => Socket.all[0].open())
+  act(() => Socket.all[0].says({ present: [anna] }))
+  expect(result.current.present).toHaveLength(1)
+  act(() => Socket.all[0].close(4403))
+  expect(result.current.present).toEqual([])
+  await wait(120_000)
+  expect(Socket.all).toHaveLength(1)
+  expect(posts).toEqual([])
+})
+
+it("asks once after a sign-out, and stops", async () => {
+  renderHook(() => usePresence("api.device", "d1"))
+  act(() => Socket.all[0].open())
+  answer = 401
+  act(() => Socket.all[0].close(4401))
+  await wait(120_000)
+  expect(Socket.all).toHaveLength(1)
+  expect(posts).toHaveLength(1)
+})
+
+it("comes back when only the session was a new one, but not in a loop", async () => {
+  renderHook(() => usePresence("api.device", "d1"))
+  act(() => Socket.all[0].open())
+  act(() => Socket.all[0].close(4401))
+  await wait(0)
+  expect(Socket.all).toHaveLength(2)
+  act(() => Socket.all[1].close(4401))
+  await wait(120_000)
+  expect(Socket.all).toHaveLength(2)
+})
+
+it("stops polling at a no", async () => {
+  answer = 403
+  renderHook(() => usePresence("api.device", "d1"))
+  act(() => Socket.all[0].close())
+  await wait(120_000)
+  expect(posts).toHaveLength(1)
 })

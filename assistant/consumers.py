@@ -25,6 +25,8 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.utils import timezone
 
+from auth_api.socket_auth import key_of, signed_in_user
+
 from .models import Conversation, Message
 
 logger = logging.getLogger(__name__)
@@ -99,7 +101,29 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
         return _get_active_tenant(_Stub())
 
+    @database_sync_to_async
+    def _why_over(self) -> tuple[str, int] | None:
+        """Asked again with every ping and question: the socket was let in with
+        the person as they were then, and answers act with their rights (#615)."""
+        from auth_api.permissions import user_tenants
+        from integrations.toggles import integration_enabled
+
+        user = signed_in_user(self.user.pk, key_of(self.scope))
+        if user is None:
+            return "You were signed out.", CLOSE_UNAUTH
+        self.user = user
+        tenant = user_tenants(user).filter(pk=self.tenant_id).first()
+        if tenant is None:
+            return "You do not have access to this tenant.", CLOSE_DISABLED
+        if not integration_enabled(tenant, "ai_chat"):
+            return "The assistant is switched off for this tenant.", CLOSE_DISABLED
+        return None
+
     async def receive_json(self, content, **kwargs):
+        if over := await self._why_over():
+            await self.send_json({"t": "error", "m": over[0]})
+            await self.close(code=over[1])
+            return
         tag = content.get("t")
         if tag == "ping":
             await self.send_json({"t": "pong"})

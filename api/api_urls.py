@@ -119,6 +119,7 @@ from core.dashboards import DashboardViewSet
 from core.saved_filters import SavedFilterViewSet
 from customization.api_views import customization_meta, object_labels
 from monitoring import my_logins_api as my_logins
+from monitoring.terminal_list import EndTerminal, OpenTerminals
 from integrations.api import (
     AutomationTargetViewSet,
     DeployRunViewSet,
@@ -755,6 +756,10 @@ urlpatterns = [
     path("me/logins/<uuid:pk>/show/", my_logins.ShowMyLogin.as_view(), name="me-login-show"),
     path("personal-logins/locks/preview/", my_logins.WouldLock.as_view(),
          name="personal-logins-would-lock"),
+    # Open SSH terminals, for administrators (monitoring.terminal_list).
+    path("terminal-sessions/", OpenTerminals.as_view(), name="terminal-sessions"),
+    path("terminal-sessions/<str:ref>/end/", EndTerminal.as_view(),
+         name="terminal-session-end"),
     path("monitoring/terminal-logins/", my_logins.TerminalLogins.as_view(),
          name="terminal-logins"),
     path("people/<str:who>/logins/", my_logins.PersonLogins.as_view(), name="person-logins"),

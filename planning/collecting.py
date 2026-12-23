@@ -41,7 +41,7 @@ _OWN = re.compile(
     r"|bookmark-folders|saved-filters|dashboards|change-sets|csp-report"
     r"|planning/(?:boards|statuses|labels|milestones|tasks|links)"
     r"|tenants/[^/]+/switch|setup/checklist/dismiss|system/upgrade-notes/ack"
-    r"|monitoring/notifications)(?:/|$)")
+    r"|monitoring/notifications|terminal-sessions)(?:/|$)")
 
 #: POSTs that only read: the question is too long for a URL.
 _ASKS = re.compile(
