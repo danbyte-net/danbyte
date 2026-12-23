@@ -6,6 +6,7 @@ history/state read endpoints land in later milestones.
 from __future__ import annotations
 
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import serializers
@@ -20,6 +21,7 @@ from drf_spectacular.types import OpenApiTypes
 
 import ipaddress as _ip
 import re
+import uuid
 
 from api.models import (
     VirtualChassis,
@@ -43,6 +45,7 @@ from django.db.models.functions import Coalesce
 
 from django.utils import timezone
 
+from . import drift_facts
 from .models import (
     Alert,
     CheckResult,
@@ -74,12 +77,11 @@ from .snmp_resolve import resolve_device_profile
 from .snmp_poll import poll_target
 from .snmp_util import compute_device_utilization
 from .snmp_drift import (
-    _skip_not_present,
     apply_drift_action,
     compute_device_drift,
     sync_device_from_snmp,
 )
-from .vc_stack import stack_members, stack_owner, stack_state
+from .vc_stack import stack_owner, stack_state
 
 # Cap the per-IP grid on a prefix page so a huge prefix can't return 100k rows.
 GRID_CAP = 1000
@@ -3165,6 +3167,21 @@ _INTERFACE_DRIFT_KINDS = (
 )
 
 
+#: Ids one page may ask about.
+_MAX_PAGE_IDS = 5000
+
+
+def _uuid_set(raw, name) -> set:
+    if raw is None:
+        return set()
+    if not isinstance(raw, list) or len(raw) > _MAX_PAGE_IDS:
+        raise ValidationError({name: f"A list of up to {_MAX_PAGE_IDS} ids."})
+    try:
+        return {uuid.UUID(str(i)) for i in raw}
+    except ValueError:
+        raise ValidationError({name: "Not all of these are ids."}) from None
+
+
 @extend_schema(
     summary="Tenant-wide SNMP drift summary, one row per polled device",
     tags=["monitoring"],
@@ -3193,7 +3210,7 @@ _INTERFACE_DRIFT_KINDS = (
         description="A count and per-device drift summary rows.",
     ),
 )
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def snmp_drift_list_view(request):
     """Tenant-wide SNMP drift: one summary row per polled device, so the
@@ -3210,100 +3227,47 @@ def snmp_drift_list_view(request):
     drift items this view already computes and discards, so it costs no extra
     query, and it is scoped by exactly the same device filter as the rows: a
     caller who cannot see a device learns nothing about its interfaces.
+
+    A page of a list asks with ``POST {"devices": [ids]}``, or ``{"interfaces":
+    [ids]}`` for a table of ports, and gets the same for those devices only. The
+    queries are the same for one device as for a few hundred.
     """
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=403)
 
+    asked = request.data if request.method == "POST" else {}
+    only = None
+    if asked:
+        only = _uuid_set(asked.get("devices"), "devices")
+        ports = _uuid_set(asked.get("interfaces"), "interfaces")
+        if ports:
+            only |= set(Interface.objects.filter(
+                pk__in=ports, device__tenant=tenant).values_list("device_id", flat=True))
+
     # Site-aware: only devices the caller may view appear in the fleet drift list.
-    states = list(
-        working_site.narrow_linked(_scope_device_keyed(
-            request, tenant,
-            DeviceSnmp.objects.filter(tenant=tenant, polled_at__isnull=False),
-        ), request, "device", Device, "device")
-        .select_related("device", "profile")
-        .order_by("-polled_at")
-    )
-
-    # Only list devices that have SNMP *deliberately configured* - an explicit
-    # binding (device / role / type) or a tenant default profile. A device that
-    # was only polled because it's the tenant's single fallback profile has no
-    # real SNMP intent, so showing it as "unreachable" here would be noise.
-    bindings = SnmpProfileBinding.objects.filter(tenant=tenant).values_list(
-        "scope", "object_id"
-    )
-    bound = {SnmpProfileBinding.SCOPE_DEVICE: set(),
-             SnmpProfileBinding.SCOPE_ROLE: set(),
-             SnmpProfileBinding.SCOPE_TYPE: set()}
-    for scope, object_id in bindings:
-        if scope in bound:
-            bound[scope].add(object_id)
-    has_default = SnmpProfile.objects.filter(tenant=tenant, is_default=True).exists()
-
-    def _is_configured(device) -> bool:
-        return (
-            has_default
-            or device.id in bound[SnmpProfileBinding.SCOPE_DEVICE]
-            or device.role_id in bound[SnmpProfileBinding.SCOPE_ROLE]
-            or device.device_type_id in bound[SnmpProfileBinding.SCOPE_TYPE]
-        )
-
-    states = [s for s in states if _is_configured(s.device)]
-
-    # A stack owner's observation covers every member: one row per member,
-    # each compared against its own slice (#148). A member polled in its own
-    # right keeps its own row instead.
-    polled_ids = {s.device_id for s in states}
-    targets_by_state: dict = {}
-    for state in states:
-        targets = [state.device]
-        if state.device.virtual_chassis_id:
-            targets = [
-                m for m in (stack_members(state.device) or [state.device])
-                if m.id == state.device_id or m.id not in polled_ids
-            ]
-        targets_by_state[state.id] = targets
-
-    # Pre-fetch every listed device's intended interfaces in one query (grouped
-    # by device) so the per-device drift compare below doesn't issue an N+1.
-    ifaces_by_device: dict = {}
-    for iface in Interface.objects.filter(
-        device_id__in=[t.id for ts in targets_by_state.values() for t in ts]
-    ).select_related("vlan"):
-        ifaces_by_device.setdefault(iface.device_id, []).append(iface)
+    states = working_site.narrow_linked(_scope_device_keyed(
+        request, tenant,
+        DeviceSnmp.objects.filter(tenant=tenant, polled_at__isnull=False),
+    ), request, "device", Device, "device").filter(drift_facts.configured(tenant))
+    if only is not None:
+        states = states.filter(Q(device_id__in=only) | Q(
+            device__virtual_chassis_id__in=Device.objects.filter(
+                pk__in=only, virtual_chassis__isnull=False).values("virtual_chassis_id")))
 
     want = request.query_params.get("status")
     # Opt-in per-interface lookup (see the docstring). Built from the same items,
     # never from another query.
-    want_ifaces = (request.query_params.get("interfaces") or "").lower() in (
-        "1", "true", "yes",
-    )
+    want_ifaces = bool(asked.get("interfaces")) or (
+        request.query_params.get("interfaces") or "").lower() in ("1", "true", "yes")
     iface_drift: dict[str, dict] = {}
     rows = []
-    # One policy read for the whole fleet, not one per device.
-    skip_absent = _skip_not_present(tenant)
-    for state, target in (
-        (st, t) for st in states for t in targets_by_state[st.id]
-    ):
-        # Only a confirmed-reachable poll has observed state worth comparing;
-        # reachable False *or* None gets its own bucket, never a misleading
-        # "in sync". (A reachable device can't match ?status=unreachable, so skip
-        # it before doing the comparison work.)
-        if state.reachable is not True:
-            if want and want != "unreachable":
-                continue
-            status_, items = "unreachable", []
-        else:
-            if want == "unreachable":
-                continue
-            items = compute_device_drift(
-                target, tenant, state=state,
-                intended_interfaces=ifaces_by_device.get(target.id, []),
-                skip_absent=skip_absent,
-            )
-            status_ = "drift" if items else "in_sync"
-            if want and want != status_:
-                continue
+    for state, target, items in drift_facts.fleet_drift(
+            states, tenant, only, answered=want != "unreachable" if want else None):
+        status_ = "unreachable" if items is None else "drift" if items else "in_sync"
+        items = items or []
+        if want and want != status_:
+            continue
 
         by_kind = {k: 0 for k in _DRIFT_KINDS}
         ifaces_drifted = set()

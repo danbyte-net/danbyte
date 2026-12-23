@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 
@@ -38,8 +38,13 @@ export function EmbeddedDeviceTable({
     queryFn: () => api<Paginated<Device>>(`/api/devices/?${qs}`),
   })
   const rows = q.data?.results ?? []
+  const [pageIds, setPageIds] = useState<string[]>([])
+  const onPageRowsChange = useCallback(
+    (page: Device[]) => setPageIds(page.map((r) => r.id)),
+    []
+  )
 
-  const driftMap = useDriftMap()
+  const driftMap = useDriftMap(pageIds)
   const plannedMap = usePlannedChangeMap()
   const columns = useMemo<ColumnDef<Device>[]>(
     () =>
@@ -65,6 +70,7 @@ export function EmbeddedDeviceTable({
       columns={columns}
       flexColumn="type"
       tableId="embedded-devices"
+      onPageRowsChange={onPageRowsChange}
       searchable={searchable}
       searchPlaceholder="Search devices…"
     />
