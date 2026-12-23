@@ -132,12 +132,13 @@ describe("FieldEditor per kind", () => {
       kind: "date",
     }
     const { onChange, view } = mount(spec)
-    expect(screen.getByText("Keep current")).toBeTruthy()
+    expect(screen.getByPlaceholderText("Keep current")).toBeTruthy()
     fireEvent.click(checkbox())
     expect(onChange).toHaveBeenCalledWith(null)
     view.unmount()
     const second = mount(spec, { value: "2030-05-06" })
-    expect(screen.queryByText("Keep current")).toBeNull()
+    expect(screen.queryByPlaceholderText("Keep current")).toBeNull()
+    expect(screen.getByDisplayValue("2030-05-06")).toBeTruthy()
     fireEvent.click(checkbox())
     expect(second.onClear).toHaveBeenCalled()
   })

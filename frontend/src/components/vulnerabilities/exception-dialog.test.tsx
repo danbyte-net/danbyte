@@ -39,6 +39,11 @@ vi.mock("@/lib/datetime", async (orig) => ({
   ...(await orig<object>()),
   useDateFormat: () => ({
     today: "2026-11-10",
+    settings: {
+      date_format: "YYYY-MM-DD",
+      time_style: "24h",
+      timezone: "UTC",
+    },
     formatDate: (s: string) => s,
     formatDateTime: (s: string) => s,
   }),
@@ -118,7 +123,7 @@ describe("ExceptionDialog", () => {
     open(["device", "virtual_machine"], true, false)
     expect(await screen.findByText("You · Sam Site")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /person search/i })).toBeNull()
-    fireEvent.change(screen.getByRole("textbox"), {
+    fireEvent.change(document.querySelector("textarea")!, {
       target: { value: "HTTP server is off" },
     })
     fireEvent.click(screen.getByRole("button", { name: "Add exception" }))
