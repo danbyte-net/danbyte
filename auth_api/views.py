@@ -198,14 +198,16 @@ def me_json(request):
         effective_separation,
         effective_sharing,
         effective_ui,
+        one_timezone,
     )
     from core.models import DeploymentSettings, TenantSettings
     from .avatars import avatar_for
     from .people_pages import opens_pages
     from .permissions import can_manage_deployment
     from .rbac import editable_sites, effective_actions
-    from .user_prefs import datetime_prefs
+    from .user_prefs import datetime_prefs, note_browser_timezone
 
+    note_browser_timezone(request)
     perms = user_perms(user)  # legacy flat slugs (kept for back-compat)
     tenant = _get_active_tenant(request)
     # New fine-grained map: {object_type_slug: [actions]} in the active tenant.
@@ -307,7 +309,8 @@ def me_json(request):
         "settings_sites": _settings_sites_payload(request.user, tenant),
         # Resolved date/time display settings (user override → tenant default
         # → deployment default) - the SPA's single read point for formatting.
-        "datetime": datetime_prefs(user, tenant),
+        # ``one_timezone``: everybody has the same zone here, not their own.
+        "datetime": {**datetime_prefs(user, tenant), "one_timezone": one_timezone(tenant)},
         # Rack capacity levels (tenant setting): percentages above which
         # space, power and port fill turn amber and red.
         "capacity_thresholds": capacity_thresholds(tenant),

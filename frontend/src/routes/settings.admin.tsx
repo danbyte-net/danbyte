@@ -25,22 +25,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import {
-  Field,
-  FormCheckbox,
-  FormCombobox,
-  FormSelect,
-} from "@/components/forms"
+import { Field, FormCheckbox, FormSelect } from "@/components/forms"
 import {
   SettingsCard,
   SettingsGrid,
   SettingsHeader,
 } from "@/components/settings/settings-card"
+import { ZoneChoice } from "@/components/settings/zone-choice"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 import { EolSettingsCard } from "@/components/settings/eol-settings-card"
 import { VulnerabilitySettingsCard } from "@/components/settings/vulnerability-settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
-import { useTimezoneOptions } from "@/lib/use-timezones"
 
 const DATE_FORMAT_OPTIONS = [
   { value: "YYYY-MM-DD", label: "2026-01-31 (ISO)" },
@@ -156,17 +151,18 @@ function IdentityCard() {
 }
 
 function DateTimeCard() {
-  const timezoneOptions = useTimezoneOptions()
   const { data, save, savingKey } = useDeploymentSettings()
   const [dateFormat, setDateFormat] = useState<string>("YYYY-MM-DD")
   const [timeStyle, setTimeStyle] = useState<string>("24h")
   const [displayTz, setDisplayTz] = useState("")
+  const [oneTz, setOneTz] = useState(false)
 
   useEffect(() => {
     if (data) {
       setDateFormat(data.date_format)
       setTimeStyle(data.time_style)
       setDisplayTz(data.display_timezone)
+      setOneTz(data.one_timezone)
     }
   }, [data])
 
@@ -174,7 +170,7 @@ function DateTimeCard() {
   return (
     <SettingsCard
       title="Date & time"
-      description="Default date format, clock, and timezone for the whole install. Tenants can override under Settings → This tenant; users under Preferences."
+      description="Default date format and clock for the whole install, and whose time zone people see. Tenants can override under Settings → This tenant; users under Preferences."
       onSave={() =>
         save.mutate({
           key: "datetime",
@@ -182,13 +178,15 @@ function DateTimeCard() {
             date_format: dateFormat as DeploymentSettings["date_format"],
             time_style: timeStyle as DeploymentSettings["time_style"],
             display_timezone: displayTz,
+            one_timezone: oneTz,
           },
         })
       }
       dirty={
         dateFormat !== data.date_format ||
         timeStyle !== data.time_style ||
-        displayTz !== data.display_timezone
+        displayTz !== data.display_timezone ||
+        oneTz !== data.one_timezone
       }
       saving={savingKey === "datetime"}
       saveLabel="Save date & time"
@@ -205,15 +203,13 @@ function DateTimeCard() {
         onChange={(v) => v && setTimeStyle(v)}
         options={TIME_STYLE_OPTIONS}
       />
-      <FormCombobox
-        label="Timezone"
-        hint="IANA timezone times render in. Server default = the backend's TIME_ZONE (UTC unless configured)."
-        value={displayTz || null}
-        onChange={(v) => setDisplayTz(v ?? "")}
-        noneLabel="Server default"
-        placeholder="Server default"
-        searchPlaceholder="Search timezones…"
-        options={timezoneOptions}
+      <ZoneChoice
+        value={{ one_timezone: oneTz, display_timezone: displayTz }}
+        onChange={(patch) => {
+          if (patch.one_timezone !== undefined) setOneTz(patch.one_timezone)
+          if (patch.display_timezone !== undefined)
+            setDisplayTz(patch.display_timezone)
+        }}
       />
     </SettingsCard>
   )

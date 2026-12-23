@@ -4,6 +4,7 @@ import { api } from "@/lib/api"
 import type { Me, ObjectPerms, RBACAction } from "@/lib/api"
 import { setPeoplePages } from "@/lib/people-pages"
 import { setCapacityThresholds } from "@/lib/rack-capacity"
+import { browserZone } from "@/lib/zones"
 
 /**
  * Resolve whether the user may `change`/`delete` a *specific* object, preferring
@@ -43,7 +44,11 @@ export function useMe() {
   const q = useQuery({
     queryKey: ["me"],
     queryFn: async () => {
-      const me = await api<Me>("/api/me/")
+      const me = await api<Me>("/api/me/", {
+        // Times are shown in the zone of the person's computer
+        // (auth_api.user_prefs.note_browser_timezone).
+        headers: { "X-Danbyte-Timezone": browserZone() },
+      })
       // The rack capacity levels are read by pure helpers on every surface;
       // set them before anything that colours a rack renders.
       setCapacityThresholds(me.capacity_thresholds)

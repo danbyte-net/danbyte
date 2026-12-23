@@ -78,8 +78,8 @@ class ApprovalMailTests(_Mails):
         self.prefs(cat, timezone="America/New_York", time_style="12h", date_format="MM/DD/YYYY")
         self.submitted()
         by = {m.to[0]: m.body for m in mail.outbox}
-        self.assertIn("Planned: 2026-12-23 23:00 to 00:00", by["bob@x.com"])
-        self.assertIn("Planned: 12/23/2026 5:00 PM to 6:00 PM", by["cat@x.com"])
+        self.assertIn("Planned: 2026-12-23 23:00 to 00:00 CET", by["bob@x.com"])
+        self.assertIn("Planned: 12/23/2026 5:00 PM to 6:00 PM EST", by["cat@x.com"])
 
     def test_markup_in_a_name_stays_text(self):
         self.plan(name="A & B <b>x</b>", impact="Line one\nLine two <i>")
@@ -196,7 +196,7 @@ class SiteMailTests(_Mails):
         self.prefs(self.bob, timezone="Europe/Copenhagen", date_format="DD MMM YYYY")
         self.assertEqual(
             change_set_mail.headline(self.bob, self.set, "South"),
-            "Approved change at South: Office, planned 23 Dec 2026 23:00 to 00:00, "
+            "Approved change at South: Office, planned 23 Dec 2026 23:00 to 00:00 CET, "
             "no interruption expected")
         got = change_set_mail.site_mail(self.bob, self.set, "South", why="You look after South.")
         self.assertIn("You don't have to do anything", got.text)

@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/popover"
 
 import { CONFIG_DRIFT_RULE_ID, invalidateCompliance } from "./compliance-shared"
+import { dayStart } from "@/lib/date-input"
+import { useDateFormat } from "@/lib/datetime"
 
 type TriageAction = "acknowledge" | "snooze" | "clear"
 
@@ -32,18 +34,6 @@ const ACKNOWLEDGE_PRESETS: Preset[] = [
   { label: "90 days", days: 90 },
   { label: "1 year", days: 365 },
 ]
-
-/** The local midnight starting `iso` (YYYY-MM-DD) - "snooze until the 3rd". */
-export function startOfDay(iso: string): Date {
-  const [y, m, d] = iso.split("-").map(Number)
-  return new Date(y, m - 1, d)
-}
-
-/** `YYYY-MM-DD` of the local day `d` falls on. */
-export function localIsoDate(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
 
 /** An end date: a few presets or a picked day. */
 function UntilPopover({
@@ -63,7 +53,7 @@ function UntilPopover({
 }) {
   const [open, setOpen] = useState(false)
   const [date, setDate] = useState("")
-  const today = localIsoDate(new Date())
+  const { settings, today } = useDateFormat()
   const pick = (until: Date) => {
     setOpen(false)
     onPick(until)
@@ -97,7 +87,7 @@ function UntilPopover({
             size="sm"
             className="h-8"
             disabled={pending || !date || date <= today}
-            onClick={() => pick(startOfDay(date))}
+            onClick={() => pick(new Date(dayStart(date, settings.timezone)))}
           >
             {submit}
           </Button>

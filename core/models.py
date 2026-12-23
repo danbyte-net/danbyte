@@ -801,8 +801,15 @@ class DeploymentSettings(TimestampedModel):
         max_length=64,
         blank=True,
         default="",
-        help_text="IANA timezone (e.g. Europe/Copenhagen) the UI renders "
-        "times in. Blank = the server's TIME_ZONE.",
+        help_text="IANA timezone (e.g. Europe/Copenhagen) for what no one "
+        "person reads (reports, digests, channel mails) and, with "
+        "one_timezone, for every page. Blank = the server's TIME_ZONE.",
+    )
+    one_timezone = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="Everybody sees times in display_timezone. Off: each person "
+        "sees them in the zone of their own computer.",
     )
 
     # ─── human-readable object numbers (numid) ───────────────────────────
@@ -1359,6 +1366,7 @@ class TenantSettings(TimestampedModel):
         max_length=4, choices=DeploymentSettings.TIME_STYLE_CHOICES, default="24h"
     )
     display_timezone = models.CharField(max_length=64, blank=True, default="")
+    one_timezone = models.BooleanField(default=False, db_default=False)
 
     # ─── email digest (mirrors DeploymentSettings; own override group) ────
     override_digest = models.BooleanField(default=False)

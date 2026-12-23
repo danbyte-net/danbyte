@@ -227,7 +227,7 @@ export function PickerField({
       {note && !problem && (
         <p
           id={noteId}
-          className="text-[10px] whitespace-nowrap text-muted-foreground"
+          className="text-[10px] whitespace-normal text-amber-700 dark:text-amber-400"
         >
           {note}
         </p>
