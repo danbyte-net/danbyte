@@ -32,6 +32,7 @@ import { RoleChip } from "@/components/role-chip"
 import { IpDeleteDialog } from "@/components/ip-delete-dialog"
 import { IpMonitoring } from "@/components/monitoring/ip-monitoring"
 import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
+import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
 import { IpMonitoringSummary } from "@/components/monitoring/ip-monitoring-summary"
 import { DnsNameLink } from "@/components/cells/dns-name-link"
 import { QueryError } from "@/components/query-error"
@@ -643,7 +644,12 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
       </DetailTab>
 
       <DetailTab value="certificates">
-        <CertificatesPanel objectType="api.ipaddress" objectId={ip.id} />
+        <div className="space-y-6">
+          <CertificatesPanel objectType="api.ipaddress" objectId={ip.id} />
+          {!ip.assigned_device && !ip.assigned_vm && (
+            <SSHHostKeysPanel deviceId={ip.id} hostField="ip_address" />
+          )}
+        </div>
       </DetailTab>
 
       <DetailTab value="flows">

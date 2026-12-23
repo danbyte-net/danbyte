@@ -39,6 +39,13 @@ function getCsrf(): string {
 // rejects a request as unauthenticated (session expired server-side), we
 // notify the app so it can re-resolve auth (invalidate ["me"]) and the
 // layout guard kicks the user to /login - instead of leaving stale chrome.
+/** Asks who is there and settles once they proved it, or rejects when they
+ * closed the question (lib/prove.ts). */
+let onProof: (() => Promise<void>) | null = null
+export function setProofHandler(fn: (() => Promise<void>) | null) {
+  onProof = fn
+}
+
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
@@ -52,6 +59,15 @@ export class ApiError extends Error {
     this.status = status
     this.body = body
   }
+}
+
+/** The server wants to know who is there first (auth_api/prove.py). */
+export function wantsProof(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 403 &&
+    (err.body as { code?: unknown } | null)?.code === "proof_required"
+  )
 }
 
 // ── Versions of what was read (#579) ───────────────────────────────────
@@ -98,7 +114,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 // certificate (dedup by fingerprint), and the UI reports the two differently.
 export async function apiStatus<T>(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  asked = false
 ): Promise<{ data: T; status: number }> {
   const isMutation =
     init.method &&
@@ -138,6 +155,12 @@ export async function apiStatus<T>(
   }
   if (!res.ok) {
     const err = await apiErrorOf(res, path)
+    // Any write may first ask who is there. Asked here, once for all of them,
+    // so no form can forget; then it goes on as if nothing happened.
+    if (isMutation && !asked && onProof && wantsProof(err)) {
+      await onProof()
+      return apiStatus<T>(path, init, true)
+    }
     noteAnswer(res.status, err.body)
     throw err
   }
@@ -8477,6 +8500,8 @@ export interface ZabbixConnection {
    * Its own switch: creating a host is inventory, handing over a community
    * string is handing a credential to another system. */
   send_snmp_credentials: boolean
+  /** Sending waits: the address or token changed (core/secret_routes.py). */
+  logins_held: boolean
   /** Mirror maintenance and outage windows as Zabbix maintenance periods. */
   sync_maintenance: boolean
   last_maintenance_sync_at: string | null
@@ -10397,6 +10422,8 @@ export interface UpgradeNote {
   body: string
   snippet: string
   docs: string
+  page?: string
+  page_label?: string
   platforms: string[]
   /** The combined root-steps card: the steps its one command covers, each
    * with its by-hand snippet. */
@@ -20341,6 +20368,7 @@ export interface PrtgConnection {
   /** Writing to PRTG. */
   seed_device_objid: string
   send_credentials: boolean
+  logins_held: boolean
   /** Send the object's Danbyte tags to PRTG. */
   send_tags?: boolean
   /** Also site-<slug> and role-<slug>. */

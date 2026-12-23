@@ -41,13 +41,24 @@ until somebody accepts it again. Drift is still measured by the key alone.
 
 | To | Needs |
 |---|---|
-| Add the first key of a machine | *add* on SSH host keys |
-| Add a key beside a declared one, accept an observed one, or accept a key again for another address | *change* on SSH host keys |
+| Add the first key of a machine nothing signs in to | *add* on SSH host keys |
+| Add any other key, accept an observed one, or accept a key again for another address | *change* on SSH host keys |
 
-A person is asked to [prove it's them](../access/prove-its-you.md) when the
-machine has an SSH login of its own or the tenant shares any. An API token has to
-be allowed to read stored secrets, also to delete a key: whoever says which key
-is right decides where the logins go.
+Something could sign in to a machine when it has an SSH login of its own, when an
+SSH check with a login runs against it, or when the tenant shares any SSH login. A
+person is then asked to [prove it's them](../access/prove-its-you.md). An API token
+always has to be allowed to read stored secrets, also to delete a key.
+
+!!! warning "As strong as reading the logins"
+    Whoever may change both addresses and host keys, and proves who they are, can
+    have the logins kept for a machine sent to a machine of their own. Give *change*
+    on SSH host keys only to people who may know those logins. Each acceptance is in
+    the change log.
+
+An address that belongs to no device or virtual machine can hold a key too, for the
+SSH checks on it: it is on the address's **Certificates** tab, and in the API
+`"ip_address": "<ip-id>"`. The same rules apply. The key of a machine goes on the
+machine.
 
 The API answers `accepted_here` and `accepted_for`, the places.
 
@@ -82,6 +93,9 @@ device.
 An SSH check with a password or key signs in only where the key is accepted.
 Elsewhere it sends nothing, is **degraded**, and says why; the key it saw is
 listed here to be accepted. A check without credentials needs no accepted key.
+The upgrade to 0.22 keeps checks signing in wherever Danbyte had noted the key.
+The **After an upgrade** card counts the others and lists them
+(`GET /api/monitoring/checks/?sign_in=waiting`).
 An Outpost has to run 0.22 to compare the key itself; an older one gets no
 password for an address nobody accepted, but signs in to whatever answers at an
 accepted one.

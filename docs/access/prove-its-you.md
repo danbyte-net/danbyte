@@ -20,8 +20,19 @@ And for what sends a kept secret somewhere new:
   [SSH host key](../monitoring/ssh-host-keys.md#accepted-for-an-address),
 - moving a credential to another machine, kind or port, changing which machines a
   shared one covers, and **Set login**. Not when you type its secret again,
+- choosing a shared login for a [discovery profile](../features/discovery-credentials.md),
+  or changing the profile's hosts while it has one,
 - **Run now** with **Accept new host keys**,
-- turning a credential Danbyte keeps into an external one.
+- sending logins to [PRTG](../features/prtg.md) or [Zabbix](../monitoring/zabbix.md):
+  turning it on, or another address or key while it is on. This needs *reveal* on
+  those logins as well,
+- enrolling an [Outpost](../monitoring/outposts.md), adding an Outpost build, and
+  putting a site, a location, a prefix, a device, a discovery profile or the whole
+  tenant behind another Outpost,
+- another secret store,
+- pointing a credential at an external path,
+- turning a credential Danbyte keeps into an external one. For an external
+  credential typing a password changes nothing, so moving it always asks.
 
 And for adding, replacing or removing your authenticator, and about once in
 twelve hours for using a [login of your own](../features/personal-logins.md).
@@ -61,8 +72,7 @@ token can be **allowed to read stored secrets**: a switch on the token under
   keys, PPKs and keychains, and the private key of a certificate request you may
   change. Never a personal login.
 - Without the switch a token can't have a kept secret **sent** either: it can't
-  upload, accept or delete an SSH host key, start a run that accepts new ones,
-  move a credential without its secret, or widen what a shared one covers. It can
+  do any of what [asks for a proof](#prove-its-you) above. It can
   still change a machine's address. That makes the accepted key count no longer,
   so nothing is sent there until a person accepts it.
 - Each read is in the change log, with the token's name.

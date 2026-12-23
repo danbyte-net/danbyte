@@ -96,6 +96,8 @@ export function ChecksList({
   const strip = flappingOnly || str(search.strip) === "1"
   const stripDays = flappingOnly ? 1 : 7
   const flapping = flappingOnly ? "1" : str(search.flapping)
+  // From the upgrade card: SSH checks without an accepted host key.
+  const waiting = !flappingOnly && str(search.sign_in) === "waiting"
 
   const [draft, setDraft] = useState(q)
   useEffect(() => setDraft(q), [q])
@@ -125,11 +127,12 @@ export function ChecksList({
     p.set("page_size", String(PAGE))
     if (strip) p.set("strip", String(stripDays))
     if (flapping) p.set("flapping", flapping)
+    if (waiting) p.set("sign_in", "waiting")
     // Window figures from the rollups: one query for the page.
     p.set("with", "figures")
     p.set("days", "7")
     return p.toString()
-  }, [rail, status, q, ordering, page, strip, stripDays, flapping])
+  }, [rail, status, q, ordering, page, strip, stripDays, flapping, waiting])
 
   const query = useQuery({
     queryKey: ["monitoring-checks", params],
@@ -238,15 +241,26 @@ export function ChecksList({
       // The status quick-tabs sit over the table, so the header stays one
       // row: title, saved views, search, the seven-day switch.
       summary={
-        <SegmentedTabs
-          label="Status"
-          wrap
-          value={TABS.some((t) => t.value === status) ? status : "all"}
-          onValueChange={(s) =>
-            patch({ status: s === "all" ? "all" : s, page: undefined })
-          }
-          items={TABS.map((t) => ({ ...t, count: counts[t.value] ?? 0 }))}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {waiting && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => patch({ sign_in: undefined, page: undefined })}
+            >
+              SSH checks that don't sign in <X className="h-3 w-3" />
+            </Button>
+          )}
+          <SegmentedTabs
+            label="Status"
+            wrap
+            value={TABS.some((t) => t.value === status) ? status : "all"}
+            onValueChange={(s) =>
+              patch({ status: s === "all" ? "all" : s, page: undefined })
+            }
+            items={TABS.map((t) => ({ ...t, count: counts[t.value] ?? 0 }))}
+          />
+        </div>
       }
       actions={
         <>

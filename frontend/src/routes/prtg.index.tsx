@@ -20,6 +20,7 @@ import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { VENDORS } from "@/lib/vendors"
 import { Badge } from "@/components/ui/badge"
+import { loginsHeldRow } from "@/components/settings/logins-held"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -644,6 +645,11 @@ function ConnectionCards({
         <Badge variant="secondary">Never read</Badge>
       ),
     },
+    ...loginsHeldRow(
+      conn.logins_held,
+      `/api/prtg/connections/${conn.id}/`,
+      "prtg-connections"
+    ),
     ...(conn.last_error
       ? [
           {

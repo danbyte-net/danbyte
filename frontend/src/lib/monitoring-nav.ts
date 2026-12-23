@@ -37,6 +37,7 @@ export const MONITORING_FILTER_KEYS = [
   "strip",
   "flapping",
   "excluded",
+  "sign_in",
   "dow",
   "hour",
   "group_by",

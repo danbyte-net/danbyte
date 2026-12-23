@@ -48,8 +48,11 @@ tried:
    per kind, the first by name);
 2. the shared credential the profile pins under **Credential** (the picker
    lists enabled SSH keys, SSH passwords and WinRM certificates, grouped by
-   kind) - used for every host of the profile whatever its scope says,
-   while it is enabled and its transport is switched on;
+   kind), while it is enabled and its transport is switched on. It goes to
+   hosts outside its own scope only when whoever chose it, or last changed the
+   profile's hosts, holds *change* on it. Both ask to
+   [prove it's you](../access/prove-its-you.md). Profiles from before 0.22 go on
+   as they were until one of the two is changed;
 3. every enabled shared credential whose scope matches the host, or that was
    [given to it](device-access.md#machines-given-one-by-one): lowest
    **Weight** first (default 100); on a tie the scope that names more

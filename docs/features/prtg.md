@@ -1175,6 +1175,16 @@ copy keeps the original's interface - and need PRTG 26.2.120 or later.
 
 ### Credentials
 
+!!! warning "PRTG can read what it is sent"
+    Turning **Send credentials** on, or having a sensor profile or policy set a
+    login, needs *reveal* on device credentials, SNMP profiles and PRTG credentials,
+    and asks to [prove it's you](../access/prove-its-you.md). When the address, the
+    API key or the certificate check of a connection that sends logins is changed by
+    somebody who can't do that, or by an API token that may not read stored secrets,
+    the change is saved and no login is sent any more: the connection says
+    **Stored logins: Not sent**, with **Send them again** for who may. In the API
+    that is `logins_held`. Connections from before 0.22 go on unchanged.
+
 With **Send credentials** on, a device Danbyte creates gets the credentials
 Danbyte holds for it, as device settings with inheritance off, through
 `PATCH /api/v2/devices/{id}`:

@@ -355,6 +355,12 @@ readable back through the API - and only where the macro is **absent**. A value
 that is already there was set by somebody, and a secret macro's value never
 comes back, so presence is the only honest question to ask.
 
+Turning the switch on needs *reveal* on SNMP profiles and asks to
+[prove it's you](../access/prove-its-you.md). When somebody without that changes the
+address, the token or the certificate check while it is on, nothing is sent until
+somebody who may presses **Send them again** (`logins_held`). Connections from
+before 0.22 go on unchanged.
+
 With the switch off you still get the interface, naming a macro you can fill in
 by hand.
 
