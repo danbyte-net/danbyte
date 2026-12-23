@@ -67,8 +67,8 @@ it("has a square per address, in its place, and says what it is", () => {
 
 it("dims what the filter leaves out, and marks the row's square", () => {
   show(small, { state: "degraded", hot: "b" })
-  expect(square(/\.17,/).className).not.toContain("opacity-20")
-  expect(square(/\.20,/).className).toContain("opacity-20")
+  expect(square(/\.17,/).className).not.toContain("opacity-40")
+  expect(square(/\.20,/).className).toContain("opacity-40")
   expect(square(/\.20,/).className).toContain("ring-foreground")
 })
 

@@ -57,6 +57,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "compliance.eolsettings": ("last_refresh_at", "last_refresh_status", "last_refresh_error",
                                "last_refresh_via"),
     "core.deploymentsettings": ("config_drift_last_run", "version_first_seen"),
+    # Who switched it is on the entry itself.
+    "core.scheduledjob": ("by",),
     "core.tenantsettings": ("digest_last_run", "cert_digest_last_run"),
     "discovery.inventoryprofile": ("last_run_at",),
     "discovery.inventoryrun": ("counts",),
@@ -78,7 +80,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
         "diagnostics", "unplaced"),
     "integrations.windowsserverconnection": (*_SYNC, "last_sync_skipped"),
     "monitoring.certificate": ("last_seen",),
-    "monitoring.monitoringengine": ("last_seen_at", "sweep_requested_at", "snmp_requested_at"),
+    "monitoring.monitoringengine": ("last_seen_at", "sweep_polled_at", "sweep_requested_at",
+                                    "snmp_requested_at"),
     "monitoring.notificationchannel": ("status_change_last_run",),
     "monitoring.redfishendpoint": ("data", "reachable", "error", "polled_at"),
     "monitoring.sshhostkey": ("last_seen",),

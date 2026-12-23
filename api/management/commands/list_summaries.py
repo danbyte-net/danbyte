@@ -25,6 +25,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from api import list_summaries
 from core.models import Tenant
+from core.scheduled_runs import record_run
 
 
 class Command(BaseCommand):
@@ -43,6 +44,12 @@ class Command(BaseCommand):
         parser.add_argument("--batch", type=int, default=list_summaries.BUILD_BATCH)
 
     def handle(self, *args, **opts):
+        if opts["check"]:
+            return self._work(opts)
+        with record_run("list-summaries", "MAC address list and port usage"):
+            self._work(opts)
+
+    def _work(self, opts):
         known = list_summaries.kinds()
         wanted = opts["kind"] or sorted(known)
         bad = [k for k in wanted if k not in known]

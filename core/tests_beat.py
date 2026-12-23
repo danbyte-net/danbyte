@@ -16,6 +16,7 @@ from unittest import mock
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import OperationalError
 from django.test import SimpleTestCase
 
 from core import beat as beat_mod
@@ -57,6 +58,18 @@ class FakeRedis:
         previous = self.store.get(key)
         self.store[key] = value
         return previous
+
+    def get(self, key):
+        return self.store.get(key)
+
+    def set(self, key, value, ex=None):
+        self.store[key] = value
+
+    def delete(self, key):
+        self.store.pop(key, None)
+
+    def exists(self, key):
+        return key in self.store or key in self.locks
 
     def expire(self, key, ttl):
         return True
@@ -413,7 +426,10 @@ class CommandTests(SimpleTestCase):
 
     def test_list_says_where_each_job_runs(self):
         out = io.StringIO()
-        call_command("run_scheduler", "--list", "--bare-metal", stdout=out)
+        with mock.patch("core.management.commands.run_scheduler.job_states",
+                        side_effect=OperationalError):  # says it without the database too
+            call_command("run_scheduler", "--list", "--bare-metal", stdout=out,
+                         stderr=io.StringIO())
         lines = {line.split()[0]: line for line in out.getvalue().splitlines()}
         self.assertIn("scheduler", lines["dispatch"])
         self.assertIn("own timer", lines["backups"])

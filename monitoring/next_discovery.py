@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
-from django.conf import settings
 from django.utils import timezone
 
+from core.job_switch import job_state
 from core.schedule import find
 
 from . import discovery, sweeps
@@ -168,8 +168,10 @@ def _outpost_down(engine, now) -> dict | None:
 def _scheduler_down(now) -> dict | None:
     from core.models import ScheduledRun
 
-    if JOB in settings.SCHEDULER_OFF:
-        return {"code": "job_off"}
+    job = job_state(JOB)
+    if not job.on:
+        # On the server's list, or by the switch on the Jobs page.
+        return {"code": "job_off" if job.off_by == "server" else "job_switched"}
     # Any job says that the scheduler lives: this one may be in a long round.
     latest = ScheduledRun.objects.order_by("-started_at").first()
     two_rounds = 2 * timedelta(seconds=find(JOB).every) + timedelta(minutes=1)

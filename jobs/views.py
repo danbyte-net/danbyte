@@ -19,8 +19,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api.permissions import user_has_perm
+from core.schedule import SCHEDULE
 
 from . import rq_introspect as rq
+from .periodic_api import run_dict, sees_words
 
 PERM = "jobs.manage"
 
@@ -99,49 +101,12 @@ def jobs_list_view(request):
     return Response(payload)
 
 
-# Known periodic tasks (danbyte-scheduler jobs and the four timers) + cadence, so
-# the page shows the whole beat - including a task that has never run yet (its row stays empty).
+# What ``/scheduled/`` lists: one row per name runs are logged under. The Jobs page
+# reads ``/periodic/``, one row per job of the scheduler.
 SCHEDULED_TASKS = [
-    {"name": "dispatch", "label": "Check engine (dispatch)", "cadence": "every minute"},
-    {"name": "drift", "label": "Config-drift dispatch", "cadence": "every minute"},
-    {"name": "outposts", "label": "Drive Outposts", "cadence": "every minute"},
-    {"name": "alert-maintenance", "label": "Alert maintenance", "cadence": "every minute"},
-    {"name": "external-sync", "label": "External sync", "cadence": "every minute"},
-    {"name": "zabbix-sync", "label": "Zabbix sync", "cadence": "every minute"},
-    {"name": "extmon-sync", "label": "External monitoring sync", "cadence": "every minute"},
-    {"name": "oxidized-sync", "label": "Oxidized node sync", "cadence": "every minute"},
-    {"name": "scripts", "label": "Scheduled scripts", "cadence": "every minute"},
-    {"name": "materialise", "label": "Materialise checks", "cadence": "every 5 min"},
-    {"name": "discover", "label": "Subnet discovery", "cadence": "every 5 min"},
-    {"name": "snmp-poll", "label": "Scheduled SNMP polls", "cadence": "every 5 min"},
-    {"name": "utilization", "label": "Interface utilization", "cadence": "every 15 min"},
-    {"name": "inventory", "label": "Package inventory", "cadence": "every 15 min"},
-    {"name": "auto-upgrade", "label": "Auto-upgrade check", "cadence": "every 20 min"},
-    {"name": "digest", "label": "Summary email", "cadence": "daily 07:00"},
-    {"name": "compliance-connections", "label": "Connection checks", "cadence": "daily 02:45"},
-    {"name": "eol-refresh", "label": "End-of-life data", "cadence": "daily 05:35"},
-    {"name": "vuln-refresh", "label": "Vulnerability data", "cadence": "daily 05:50"},
-    {"name": "vuln-maintenance", "label": "Vulnerability upkeep", "cadence": "daily 05:50"},
-    {"name": "acme-renew", "label": "ACME renewal", "cadence": "every 4h"},
-    {"name": "update-check", "label": "Update check", "cadence": "every 6h"},
-    {"name": "cleanup-ips", "label": "Stale-IP cleanup", "cadence": "daily"},
-    {"name": "flow-requirements", "label": "Flow requirements sweep", "cadence": "daily"},
-    {"name": "prune-changelog", "label": "Prune changelog", "cadence": "daily"},
-    {"name": "prune-results", "label": "Prune check results", "cadence": "daily"},
-    {"name": "prune-stored-configs", "label": "Prune stored configs", "cadence": "daily"},
+    {"name": name, "label": task.title, "cadence": task.cadence}
+    for task in SCHEDULE for name in task.run_names
 ]
-
-
-def _run_dict(run):
-    return {
-        "id": str(run.id),
-        "status": run.status,
-        "summary": run.summary,
-        "detail": run.detail,
-        "started_at": run.started_at,
-        "finished_at": run.finished_at,
-        "duration_seconds": run.duration_seconds,
-    }
 
 
 @extend_schema(
@@ -167,6 +132,7 @@ def scheduled_runs_view(request):
     from core.models import ScheduledRun
     from monitoring.models import MonitoringEngine
 
+    words = sees_words(request.user)
     catalog = {
         t["name"]: {**t, "last_run": None, "recent": []} for t in SCHEDULED_TASKS
     }
@@ -185,8 +151,8 @@ def scheduled_runs_view(request):
             ScheduledRun.objects.filter(name=name).order_by("-started_at")[:10]
         )
         if runs:
-            entry["last_run"] = _run_dict(runs[0])
-            entry["recent"] = [_run_dict(r) for r in runs]
+            entry["last_run"] = run_dict(runs[0], words)
+            entry["recent"] = [run_dict(r, words) for r in runs]
 
     def _key(t):
         lr = t["last_run"]

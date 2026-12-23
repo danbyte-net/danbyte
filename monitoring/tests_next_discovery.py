@@ -13,7 +13,7 @@ from django.utils import timezone
 from api.models import VRF, IPAddress, Prefix
 from auth_api.models import ObjectPermission, UserProfile
 from core.beat import Beat
-from core.models import Organization, ScheduledRun, Tenant
+from core.models import Organization, ScheduledJob, ScheduledRun, Tenant
 from core.schedule import find
 
 from . import discovery, next_discovery, sweeps
@@ -204,6 +204,8 @@ class WhyNotTests(_Base):
         self.why(code="failing")
         with override_settings(SCHEDULER_OFF=frozenset({"discover"})):
             self.why(code="job_off")
+        ScheduledJob.objects.create(name="discover", on=False)
+        self.why(code="job_switched")
 
     def test_through_another_prefix(self):
         Prefix.objects.update(auto_discover=False)

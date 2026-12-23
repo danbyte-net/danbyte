@@ -74,6 +74,8 @@ KEPT = {
 #: Who talks to Redis without going through Django's cache, and when.
 RAW = {
     "core/sync_lanes.py": "whether a sync waits or runs, always live",
+    "core/job_switch.py": "what the scheduler says of itself",
+    "jobs/periodic_api.py": "asks the scheduler for a run",
     "core/management/commands/run_scheduler.py": "a service", "core/presence.py":
         "through the cache's client: refused", "monitoring/fastlane.py":
         "through the cache's client: refused", "monitoring/live.py":

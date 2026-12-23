@@ -19,16 +19,20 @@ The rules each run keeps:
 from __future__ import annotations
 
 import io
+import json
 import logging
+import math
 import os
 import signal
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from django.core.management import call_command
 
+from core.job_switch import ALIVE_EVERY, ALIVE_KEY, ALIVE_TTL
 from core.schedule import ScheduledTask
 
 log = logging.getLogger("danbyte.scheduler")
@@ -51,6 +55,8 @@ CATCH_UP_GRACE = 10 * 60
 #: How long a task waits for the one it runs after (dispatch after
 #: materialise) when both fall due in the same pass.
 AFTER_WAIT = 30
+#: Seconds for which it takes the switches of the Jobs page as read.
+OFF_REFRESH = 10
 
 
 def local_now() -> datetime:
@@ -71,7 +77,13 @@ class Run:
 class Beat:
     tasks: tuple[ScheduledTask, ...]
     redis: object | None = None
+    #: DANBYTE_SCHEDULER_OFF, and what reads the switches of the Jobs page.
     off: frozenset[str] = frozenset()
+    read_off: Callable[[], frozenset[str]] | None = None
+    #: Connects to Redis again after it was away.
+    connect: Callable[[], object | None] | None = None
+    #: What it says of itself while it runs (core.job_switch.scheduler).
+    about: dict = field(default_factory=dict)
     #: Starts a run and returns its pid; tests swap it.
     spawn: object = None
     running: dict[str, Run] = field(default_factory=dict)
@@ -79,6 +91,9 @@ class Beat:
     _memory: dict[str, str] = field(default_factory=dict)
     _waiting: dict[str, float] = field(default_factory=dict)
     _refreshed: float = 0.0
+    _switched_off: frozenset[str] = frozenset()
+    _off_read: float = -math.inf
+    _said_alive: float = -math.inf
 
     def __post_init__(self):
         if self.spawn is None:
@@ -91,6 +106,7 @@ class Beat:
         now = now or local_now()
         self.reap()
         self._refresh_locks()
+        self._say_alive()
         for task in self.tasks:
             self._consider(task, now)
         self._requests()
@@ -106,6 +122,11 @@ class Beat:
         self._waiting.pop(task.unit, None)
         self._seen[task.unit] = slot
         if task.name in self.off:
+            return
+        if self._is_switched_off(task):
+            # Taken all the same: what was missed while it was off is not made
+            # up for when it is on again, or after a restart.
+            self._claim(task, slot)
             return
         if task.unit in self.running:
             run = self.running[task.unit]
@@ -123,6 +144,20 @@ class Beat:
             log.info("scheduler: %s next runs at %s", task.name, ", ".join(task.at))
             return
         self.start(task, "schedule")
+
+    def _is_switched_off(self, task: ScheduledTask) -> bool:
+        """Whether somebody switched it off on the Jobs page. Read again when it
+        is older than OFF_REFRESH and something is due, so a click counts from the
+        next run on. A database that is away changes nothing."""
+        if self.read_off is None or task.fixed:
+            return False
+        if time.monotonic() - self._off_read >= OFF_REFRESH:
+            self._off_read = time.monotonic()
+            try:
+                self._switched_off = self.read_off()
+            except Exception:  # noqa: BLE001
+                log.warning("scheduler: can't read which jobs are off", exc_info=True)
+        return task.name in self._switched_off
 
     def start(self, task: ScheduledTask, reason: str) -> bool:
         lock = self._lock(task)
@@ -162,6 +197,27 @@ class Beat:
                           run.task.name, code, took, cpu)
             self._unlock(run.lock)
             del self.running[unit]
+
+    def _say_alive(self) -> None:
+        if time.monotonic() - self._said_alive < ALIVE_EVERY:
+            return
+        self._said_alive = time.monotonic()
+        if self.redis is None and self.connect is not None:
+            self.redis = self.connect()
+        if self.redis is None:
+            return
+        try:
+            self.redis.set(ALIVE_KEY, json.dumps({**self.about, "off": sorted(self.off)}),
+                           ex=ALIVE_TTL)
+        except Exception:  # noqa: BLE001 - the next slot finds out that Redis is gone
+            pass
+
+    def say_stopped(self) -> None:
+        if self.redis is not None:
+            try:
+                self.redis.delete(ALIVE_KEY)
+            except Exception:  # noqa: BLE001 - it ends by itself
+                pass
 
     # ── stopping ─────────────────────────────────────────────────────────────
     def drain(self, stop_waiting) -> None:

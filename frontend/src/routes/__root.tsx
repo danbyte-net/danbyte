@@ -28,6 +28,7 @@ import {
   ChangeSetGuard,
   ChangeSetLine,
 } from "@/components/change-sets/change-set-line"
+import { JobOffLine } from "@/components/jobs/job-off-line"
 import { closeAllTerminals } from "@/lib/terminal-sessions"
 import { Terminals } from "@/components/terminal-sessions"
 import { SiteHeader } from "@/components/site-header"
@@ -284,6 +285,7 @@ function AppLayout() {
             <SiteHeader />
             {/* Which change set this tab saves into, if any (#582). */}
             <ChangeSetLine />
+            <JobOffLine pathname={pathname} />
             {/* min-w-0 is load-bearing on mobile: without it a wide table/tab
               strip forces this column past the viewport and SidebarInset's
               overflow-clip cuts it off (unreachable). With it, the width is

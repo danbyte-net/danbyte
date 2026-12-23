@@ -10,7 +10,6 @@ import type {
   JobBrief,
   SystemJobStatus,
   ScheduledResponse,
-  ScheduledTask,
   EngineHeartbeat,
 } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
@@ -25,85 +24,20 @@ import {
 } from "@/components/columns/job-columns"
 import { workerColumns } from "@/components/columns/worker-columns"
 import { JobBulkBar } from "@/components/job-bulk-bar"
+import { PeriodicJobsTable } from "@/components/jobs/periodic-jobs"
 import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
-import { useUrlText } from "@/lib/use-url-state"
+import { PERIODIC_JOBS, periodicJobs } from "@/lib/periodic-jobs"
+import { useUrlEnum, useUrlText } from "@/lib/use-url-state"
 
 export const Route = createFileRoute("/jobs/")({ component: JobsPage })
-
-type Variant = "secondary" | "info" | "success" | "destructive" | "warning"
 
 // The state badge and duration live with the job columns; the job page and
 // the NetBox import read them from here as before.
 export { STATE_META, StateBadge, fmtDuration }
-
-// Run-log status → badge tint (Scheduled tasks section).
-const RUN_VARIANT: Record<string, Variant> = {
-  ok: "success",
-  failed: "destructive",
-  running: "info",
-  skipped: "secondary",
-}
-
-function RunStatusBadge({ status }: { status: string }) {
-  return <Badge variant={RUN_VARIANT[status] ?? "secondary"}>{status}</Badge>
-}
-
-// The periodic beat - systemd-timer oneshots that never touch RQ. Surfaced so
-// admins can see each one ran and when (digest, discovery, Outpost driver, …).
-function ScheduledTasksCard({ tasks }: { tasks: ScheduledTask[] }) {
-  return (
-    <section className="rounded-lg border border-border">
-      <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-        <h2 className="text-sm font-semibold">Scheduled tasks</h2>
-        <span className="text-xs text-muted-foreground">
-          the periodic beat - runs on a timer, outside the queue
-        </span>
-      </header>
-      <div className="divide-y divide-border">
-        {tasks.map((t) => (
-          <div
-            key={t.name}
-            className="flex items-center gap-3 px-3 py-2 text-[13px]"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{t.label}</span>
-                {t.cadence && (
-                  <span className="text-[11px] text-muted-foreground">
-                    {t.cadence}
-                  </span>
-                )}
-                {t.last_run ? (
-                  <RunStatusBadge status={t.last_run.status} />
-                ) : (
-                  <Badge variant="secondary">never run</Badge>
-                )}
-              </div>
-              {t.last_run?.summary && (
-                <div className="truncate text-xs text-muted-foreground">
-                  {t.last_run.summary}
-                </div>
-              )}
-            </div>
-            <div className="shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
-              {t.last_run ? <TimeCell iso={t.last_run.started_at} /> : "-"}
-              {t.last_run?.duration_seconds != null && (
-                <div className="text-[11px]">
-                  {fmtDuration(t.last_run.duration_seconds)}
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
 
 // Where checks actually run - the local engine + any Outposts - with heartbeats.
 function EnginesCard({ engines }: { engines: EngineHeartbeat[] }) {
@@ -234,15 +168,14 @@ function SystemUpgradeCard({ system }: { system: SystemJobStatus }) {
 }
 
 const PAGE_SIZE = 50
+const TABS = ["scheduled", "engines", "workers", "queue"] as const
 
 // Stable empty selection for the single-select rail facets below.
 const EMPTY_FACET: Set<string> = new Set()
 
 function JobsPage() {
   const { can, me } = useMe()
-  const [tab, setTab] = useState<"scheduled" | "engines" | "workers" | "queue">(
-    "scheduled"
-  )
+  const [tab, setTab] = useUrlEnum("tab", "scheduled", TABS)
   // Status + queue filters live in the URL (`?state=failed&queue=default`).
   const [state, setState] = useUrlText("state", "all", { replace: true })
   const [queue, setQueue] = useUrlText("queue", "all", { replace: true })
@@ -268,7 +201,14 @@ function JobsPage() {
     enabled: can("jobs.manage"),
   })
 
-  // The periodic beat (scheduled tasks) + engine/Outpost heartbeats.
+  const jobs = useQuery({
+    queryKey: PERIODIC_JOBS,
+    queryFn: periodicJobs.list,
+    refetchInterval: 5000,
+    enabled: can("jobs.manage"),
+  })
+
+  // Engine and Outpost heartbeats.
   const sched = useQuery({
     queryKey: ["jobs", "scheduled"],
     queryFn: () => api<ScheduledResponse>("/api/jobs/scheduled/"),
@@ -361,7 +301,7 @@ function JobsPage() {
             {
               value: "scheduled",
               label: "Scheduled",
-              count: sched.data?.tasks.length ?? null,
+              count: jobs.data?.jobs.length ?? null,
             },
             {
               value: "engines",
@@ -382,11 +322,11 @@ function JobsPage() {
       {tab === "scheduled" && (
         <ListPageShell
           title="Jobs"
-          count={sched.data?.tasks.length}
+          count={jobs.data?.jobs.length}
           actions={workerReadout}
-          query={sched}
+          query={jobs}
         >
-          <ScheduledTasksCard tasks={sched.data?.tasks ?? []} />
+          {jobs.data && <PeriodicJobsTable data={jobs.data} />}
         </ListPageShell>
       )}
 

@@ -7,6 +7,7 @@ import { Grid3x3, Search, X } from "lucide-react"
 import { api } from "@/lib/api"
 import type {
   MonitoredAddress,
+  AddressState,
   MonitoredAddresses,
   MonitoringBoard,
 } from "@/lib/api"
@@ -21,6 +22,7 @@ import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Section } from "@/components/ui/section"
@@ -30,7 +32,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { ProblemSection } from "./address-problems"
-import { AddressStates } from "./address-state"
+import { AddressStateBadge, AddressStates } from "./address-state"
 import { StatusBoard } from "./status-board"
 
 export type AddressScope =
@@ -163,7 +165,29 @@ export function MonitoredAddressSection({
           />
           {squares && (
             <div className="row-span-2 xl:order-last xl:row-span-1">
-              <Section title="By address">
+              <Section
+                title="By address"
+                actions={
+                  // The map fades what the filter leaves out: say so here too.
+                  state && (
+                    <span className="flex items-center gap-2 text-xs">
+                      {state === "problem" ? (
+                        <Badge variant="destructive">Problems</Badge>
+                      ) : (
+                        <AddressStateBadge state={state as AddressState} />
+                      )}
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs"
+                        onClick={() => setState(undefined)}
+                      >
+                        Show all
+                      </Button>
+                    </span>
+                  )
+                }
+              >
                 <StatusBoard
                   board={squares}
                   state={state}
