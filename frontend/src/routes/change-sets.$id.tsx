@@ -1001,6 +1001,11 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                   <TimeCell iso={review.at} />
                 </>
               )}
+              {data.outdated && !going && (
+                <span className="text-amber-700 dark:text-amber-400">
+                  {" · Changed since the review"}
+                </span>
+              )}
             </span>
           }
         />

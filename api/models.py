@@ -4,12 +4,23 @@ import re
 import uuid
 
 from django.contrib.contenttypes.fields import GenericForeignKey
-from django.core.validators import MaxValueValidator, MinValueValidator
 from django.contrib.postgres.indexes import GinIndex, GistIndex, OpClass
-from django.db.models.functions import Cast, Greatest, Least, Lower, Trim, Upper
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
+from django.db.models.functions import Cast, Greatest, Least, Lower, Trim, Upper
 from django.utils import timezone
 
+from core import numbers
+from core.batch_memo import remember
+from core.models import (
+    CustomFieldsMixin,
+    TaggableMixin,
+    Tenant,
+    TimestampedModel,
+)
+from core.reserved_ids import stamp
+
+from .config_context import validate_context_object
 from .dcim_choices import (
     AIRFLOW_CHOICES,
     ANTENNA_BAND_CHOICES,
@@ -34,16 +45,16 @@ from .dcim_choices import (
     VIRTUAL_INTERFACE_TYPES,
 )
 from .fields import HostAddressField, split_host_mask
-from .config_context import validate_context_object
 from .led_state import validate_model_leds
 from .natural import natural
-from .software_versions import validate_version_pattern
 from .package_ids import validate_cpe, validate_purl
-from .spdx import validate_license_expression
-from .speed import normalize_speed
 from .pve_vnet import validate_pve_vnet
 from .rack_look import (
-    BASE_CHOICES, DOOR_CHOICES, FRAME_CHOICES, HINGE_CHOICES, TOP_CHOICES,
+    BASE_CHOICES,
+    DOOR_CHOICES,
+    FRAME_CHOICES,
+    HINGE_CHOICES,
+    TOP_CHOICES,
     validate_rack_colour,
 )
 from .rack_pathways import FACE_CHOICES as PATHWAY_FACE_CHOICES
@@ -51,16 +62,9 @@ from .rack_pathways import KIND_CHOICES as PATHWAY_KIND_CHOICES
 from .rack_pathways import SIDE_CHOICES as PATHWAY_SIDE_CHOICES
 from .rack_pathways import SUBKIND_CHOICES as PATHWAY_SUBKIND_CHOICES
 from .rack_pathways import SURFACE_CHOICES as PATHWAY_SURFACE_CHOICES
-from core.batch_memo import remember
-from core.models import (
-    CustomFieldsMixin,
-    Organization,
-    TaggableMixin,
-    Tenant,
-    TimestampedModel,
-)
-from core.reserved_ids import stamp
-
+from .software_versions import validate_version_pattern
+from .spdx import validate_license_expression
+from .speed import normalize_speed
 
 # ─── Human-readable per-tenant object numbers (numid) ──────────────────────
 #
@@ -98,7 +102,15 @@ class NumIdSequence(models.Model):
 
     @classmethod
     def next_value(cls, tenant_id, model_label: str) -> int:
-        """Allocate and return the next numid for ``(tenant_id, model_label)``."""
+        """Allocate and return the next numid for ``(tenant_id, model_label)``.
+        A trial, or a run that took its numbers beforehand, answers from
+        memory (:mod:`core.numbers`)."""
+        first = numbers.ask(tenant_id, model_label)
+        return cls.take(tenant_id, model_label, 1) if first is None else first
+
+    @classmethod
+    def take(cls, tenant_id, model_label: str, n: int) -> int:
+        """The first of ``n`` numbers in a row, from the counter itself."""
         with transaction.atomic(savepoint=False):
             # Lock the counter row for the read-modify-write. The first number
             # of a type has none yet: make it (get_or_create swallows the race
@@ -109,9 +121,10 @@ class NumIdSequence(models.Model):
             if row is None:
                 cls.objects.get_or_create(tenant_id=tenant_id, model_label=model_label)
                 row = rows.get()
-            row.last_value = (row.last_value or 0) + 1
+            first = (row.last_value or 0) + 1
+            row.last_value = first + n - 1
             row.save(update_fields=["last_value"])
-            return row.last_value
+            return first
 
 
 class NumIdMixin(models.Model):
@@ -4726,9 +4739,9 @@ class Status(_LabeledChoice):
 
     def clean(self):
         super().clean()
-        from .status_registry import STATUSABLE_MODEL_VALUES
-
         from django.core.exceptions import ValidationError
+
+        from .status_registry import STATUSABLE_MODEL_VALUES
 
         bad = [m for m in (self.available_to or []) if m not in STATUSABLE_MODEL_VALUES]
         if bad:

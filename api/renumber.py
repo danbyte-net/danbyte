@@ -49,6 +49,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import BooleanField, Q
 from django.db.models.expressions import RawSQL
 
+from core import batch_memo
+
 from .models import IPAddress, IPRange, Prefix
 
 #: Rows returned per list; totals are always exact.
@@ -998,6 +1000,8 @@ def apply_plan(prefix: Prefix, raw_new, user, tenant) -> Plan:
     from audit.models import JournalEntry, JournalKind
     from audit.site_capture import entry_site_id
 
+    from . import search_index
+
     with transaction.atomic():
         root = Prefix.objects.select_for_update().get(pk=prefix.pk)
         plan = build_plan(root, raw_new, lock=True, viewer=Viewer(user, tenant))
@@ -1007,7 +1011,11 @@ def apply_plan(prefix: Prefix, raw_new, user, tenant) -> Plan:
         cause = f"Renumbered {plan.old} to {plan.new}"
         audited = _audited_labels()
         order = list(KINDS)
-        with audit_context.cause(cause):
+        # Each object enters the search index once, at the end, and what every
+        # save asks again is asked once: the shorter it takes, the shorter
+        # everybody else waits for the space.
+        with (audit_context.cause(cause), batch_memo.batch_memo(),
+              search_index.deferred()):
             for c in sorted(plan.changes, key=lambda c: order.index(c.kind)):
                 obj = c.obj
                 if obj._meta.label_lower not in audited:

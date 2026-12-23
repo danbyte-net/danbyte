@@ -50,6 +50,7 @@ hold, members over their cap, zip bombs). Nothing is extracted to disk.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import math
 import os
@@ -60,6 +61,8 @@ from pathlib import Path
 
 import yaml
 from django.core.exceptions import ValidationError
+
+from core import numbers
 
 from .led_state import SOURCES, validate_bindings
 from .model_anchors import EMPTY_MODES
@@ -1079,7 +1082,8 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
     pack = {"name": result.name, "version": result.version}
     if result.id:
         pack["id"] = result.id
-    with cause(label), transaction.atomic():
+    counting = numbers.previewed() if dry_run else contextlib.nullcontext()
+    with cause(label), counting, transaction.atomic():
         # Port parts first: the generated models lay their ports out with
         # them (api.port_parts).
         with transaction.atomic():

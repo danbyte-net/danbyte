@@ -34,6 +34,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from core import numbers
+
 CAUSE = "Package inventory"
 _EPOCH = re.compile(r"^\d+:")
 _APK_REL = re.compile(r"-r\d+$")
@@ -90,12 +92,9 @@ def _reserve_numids(tenant_id, label: str, n: int) -> list[int]:
 
     if n <= 0:
         return []
-    NumIdSequence.objects.get_or_create(tenant_id=tenant_id, model_label=label)
-    row = NumIdSequence.objects.select_for_update().get(tenant_id=tenant_id,
-                                                        model_label=label)
-    start = (row.last_value or 0) + 1
-    row.last_value = start + n - 1
-    row.save(update_fields=["last_value"])
+    start = numbers.ask(tenant_id, label, n)
+    if start is None:
+        start = NumIdSequence.take(tenant_id, label, n)
     return list(range(start, start + n))
 
 

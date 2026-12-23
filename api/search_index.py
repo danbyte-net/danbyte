@@ -935,19 +935,20 @@ def reindex_dependents(label: str, pk, *, inline_max: int | None = None) -> int:
         related = apps.get_model(label)
     except LookupError:
         return 0
-    total = 0
+    # Most rows have none of most kinds, and reading those with all that an
+    # entry needs costs far more than asking whether there are any.
+    there = []
     for slug, attname in _cascade_links().get(related, []):
-        spec = SPECS[slug]
-        model = apps.get_model(spec.model)
-        if inline_max is not None and (
-            model._default_manager.filter(**{attname: pk})[: inline_max + 1].count() > inline_max
-        ):
+        model = apps.get_model(SPECS[slug].model)
+        rows = model._default_manager.filter(**{attname: pk})
+        found = rows[: (inline_max or 0) + 1].count()
+        if inline_max is not None and found > inline_max:
             _enqueue_dependents(label, pk)
-            return total
-    for slug, attname in _cascade_links().get(related, []):
-        spec = SPECS[slug]
-        total += _reindex(slug, spec, apps.get_model(spec.model), **{attname: pk})
-    return total
+            return 0
+        if found:
+            there.append((slug, model, attname))
+    return sum(_reindex(slug, SPECS[slug], model, **{attname: pk})
+               for slug, model, attname in there)
 
 
 def _enqueue_dependents(label: str, pk) -> None:

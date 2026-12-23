@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.db.models import F
 
 from api.models import Cable, Device, Site
 from audit.models import ChangeLogEntry
@@ -94,6 +95,77 @@ class MergeRunTests(_Sets):
         self.assertEqual(self.client.get(
             f"/api/change-sets/{self.set.pk}/").json()["state"], "undone")
 
+    def ask(self, step="review", status=202, **body):
+        r = self.client.post(f"/api/change-sets/{self.set.pk}/{step}/",
+                             {"background": True, **body}, format="json")
+        self.assertEqual(r.status_code, status, r.content)
+        return r.json()
+
+    def test_a_large_set_is_reviewed_as_a_run(self):
+        self.office()
+        run = self.ask()["run"]["id"]
+        # The page can be left: coming back finds it, and asking again too.
+        got = self.rows()
+        self.assertEqual((got["run"]["id"], got["run"]["approves"], got["run"]["total"],
+                          got["review"], got["outdated"]), (run, False, 5, None, None))
+        self.assertEqual(self.ask()["run"]["id"], run)
+        self.assertEqual(runs.work(run), "done")
+        got = self.rows()
+        self.assertTrue(got["review"]["ok"])
+        self.assertIsNone(got["run"])
+        self.assertEqual(Site.objects.filter(name="Utrecht").count(), 0)
+        self.assertEqual(Notification.objects.get().title, "Office Utrecht: reviewed")
+
+    def test_a_change_meanwhile_is_said(self):
+        self.office()
+        run = self.ask()["run"]["id"]
+        after = engine._keep
+
+        def keep(cs, user, report, revision):
+            after(cs, user, report, revision)
+            ChangeSet.objects.filter(pk=cs.pk).update(revision=F("revision") + 1)
+
+        with mock.patch.object(engine, "_keep", keep):
+            self.assertEqual(runs.work(run), "stopped")
+        self.assertIn("changed while it was reviewed", self.run_of(run)["detail"])
+        got = self.rows()
+        self.assertIsNone(got["review"])
+        self.assertEqual(got["outdated"]["by"], "admin")
+
+    def test_what_turns_out_too_much_for_a_request_becomes_a_run(self):
+        self.office()
+        with mock.patch.object(merge_runs, "LARGE", 100):
+            with mock.patch.object(engine, "review", side_effect=engine.TooLong) as tried:
+                self.assertIn("run", self.ask())
+            self.assertEqual(tried.call_args.kwargs["seconds"], merge_runs.TRY_SECONDS)
+            BackgroundRun.objects.all().delete()
+            # A caller that takes no run is told how to get one.
+            with mock.patch.object(engine, "review", side_effect=engine.TooLong):
+                r = self.client.post(f"/api/change-sets/{self.set.pk}/review/")
+            self.assertEqual((r.status_code, r.json()["code"]), (409, "too_long"))
+            self.assertIn("background", r.json()["detail"])
+
+    def test_without_a_queue_it_is_tried_in_the_request(self):
+        self.office()
+        with mock.patch.object(merge_runs, "create", side_effect=runs.QueueDown):
+            self.assertTrue(self.ask(status=200)["review"]["ok"])
+
+    def test_a_large_set_is_approved_as_a_run_with_its_comment(self):
+        row = TenantSettings.for_tenant(self.tenant)
+        row.change_sets_need_approval = True
+        row.save()
+        self.office()
+        self.assertEqual(runs.work(self.ask()["run"]["id"]), "done")
+        self.client.post(f"/api/change-sets/{self.set.pk}/submit/")
+        token = self.rows()["review"]["token"]
+        self.as_user(get_user_model().objects.create_superuser("bob", "b@a.c", "pw"))
+        run = self.ask("approve", token=token, comment="Fine by me")["run"]["id"]
+        self.assertTrue(self.rows()["run"]["approves"])
+        self.assertEqual(runs.work(run), "done")
+        self.set.refresh_from_db()
+        self.assertEqual(self.set.state, "approved")
+        self.assertEqual(self.set.approvals.get().comment, "Fine by me")
+
     def test_a_large_undo_is_approved_the_same_way(self):
         self.office()
         self.assertEqual(runs.work(self.start()), "done")
@@ -122,12 +194,11 @@ class MergeRunTests(_Sets):
         self.assertEqual(approve(bob), ("done", "approved"))
         self.assertEqual(undo.approved_by, bob)
 
-    def test_an_undo_has_more_time_than_its_merge(self):
+    def test_the_undo_of_a_large_merge_is_large(self):
         self.office()
         self.assertEqual(runs.work(self.start()), "done")
         undo = ChangeSet.objects.get(
             pk=self.client.post(f"/api/change-sets/{self.set.pk}/undo/").json()["id"])
-        self.assertGreater(merge_runs.seconds_for(undo), merge_runs.seconds_for(self.set))
         # A merge that took long, or many rows along: its undo is large too,
         # however few its changes.
         with mock.patch.object(merge_runs, "LARGE", 100):

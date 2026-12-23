@@ -8,6 +8,7 @@ has a savepoint, so a refused row undoes only itself.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import csv
 import time
@@ -21,7 +22,7 @@ from rest_framework.response import Response
 
 from auth_api import prove, rbac
 from auth_api.prove import wants_proof
-from core import batch_memo
+from core import batch_memo, numbers
 from core.errors import public_error
 from core.secret_routes import ASKING_TYPES
 from jobs.runs import LOCK_WAIT_MS, is_lock_conflict
@@ -133,7 +134,8 @@ class RowImporter:
         out = Batch(end=start)
         stop = len(rows) if stop is None else stop
         until = time.monotonic() + (BATCH_SECONDS if seconds is None else seconds)
-        with batch_memo.batch_memo():
+        counting = numbers.previewed() if self.dry_run else contextlib.nullcontext()
+        with counting, batch_memo.batch_memo():
             with search_index.deferred(flush=False) as pending:
                 while out.end < stop and out.end - start < limit:
                     self._row(out.end + 1, rows[out.end], out)

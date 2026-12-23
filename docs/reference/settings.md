@@ -42,6 +42,20 @@ setting in force), or turn JIT off on the server instead:
 ALTER DATABASE danbyte SET jit = off;
 ```
 
+### Waiting for a row
+
+A web request waits at most `DB_LOCK_TIMEOUT` seconds (default `10`) for a row
+that somebody else is saving, then answers `409` with *Somebody else is saving
+one of these objects right now*. Nothing was saved, and the form keeps what was
+typed. Without a limit a few such requests hold every web worker, and nobody can
+open a page. It limits only the waiting: a save that takes long itself is not
+cut off.
+
+Only the WSGI app sets it. Workers, the scheduler, daphne and management
+commands wait as long as it takes. Behind PgBouncer in transaction mode a
+setting of one session reaches the others: use `0` there, and set
+`lock_timeout` on a database role that only the web app uses.
+
 ### Persistent connections
 
 The gunicorn web app keeps each worker's database connection open for

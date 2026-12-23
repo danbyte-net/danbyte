@@ -21,6 +21,7 @@ and every prefix above it.
 
 from __future__ import annotations
 
+import contextlib
 import heapq
 from types import SimpleNamespace
 
@@ -31,6 +32,8 @@ from django.db.models.expressions import RawSQL
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
+
+from core import numbers
 
 from . import prefix_space as fs
 from .models import Prefix
@@ -422,7 +425,8 @@ class PrefixSpaceMixin:
         created = []
         try:
             nets = fs.parse_space(body.get("space"))
-            with transaction.atomic():
+            counting = numbers.previewed() if dry_run else contextlib.nullcontext()
+            with counting, transaction.atomic():
                 lock_holders(tenant.pk, vrf_id, *nets)
                 self._site_space_check(tenant, site, vrf_id, nets)
                 with audit_context.cause("Added as address space"):

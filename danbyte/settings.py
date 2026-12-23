@@ -249,6 +249,16 @@ TEMPLATES = [
     },
 ]
 
+# Taken out of the environment: a command this process starts (an upgrade, a
+# migration) is no web request, and would inherit it.
+WSGI_SERVER = os.environ.pop("DANBYTE_WSGI_SERVER", "") == "1"
+
+# How many seconds a web request waits for a row somebody else is saving before
+# it says so (core/db_session.py, api/exception_handler.py): a few requests
+# waiting for one long save would hold every web worker, and the whole site with
+# them. Workers, commands and daphne wait as long as it takes. 0: so does the web.
+DB_LOCK_TIMEOUT = max(0, int(os.getenv("DB_LOCK_TIMEOUT", "10")))
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -266,11 +276,16 @@ DATABASES = {
         # runserver, workers and commands keep 0 (a connection per request).
         "CONN_MAX_AGE": (
             int(os.getenv("DB_CONN_MAX_AGE", "60"))
-            if os.getenv("DANBYTE_WSGI_SERVER") == "1"
+            if WSGI_SERVER
             else 0
         ),
         "OPTIONS": {
             "connect_timeout": 10,
+            # A review undoes itself for a person's save before a job's
+            # (core/trial.py), so it has to know which connection is whose.
+            "application_name": (
+                "danbyte-web" if WSGI_SERVER else "danbyte"
+            ),
             # JIT off for Danbyte's sessions (#443): its queries are short OLTP
             # queries, but a list with many correlated count subqueries crosses
             # jit_above_cost and Postgres spent seconds compiling it on every

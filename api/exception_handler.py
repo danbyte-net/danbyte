@@ -23,12 +23,14 @@ from __future__ import annotations
 import logging
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, OperationalError
 from django.db.models import ProtectedError
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.serializers import as_serializer_error
 from rest_framework.views import exception_handler as drf_default
+
+from core.trial import GaveWay
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +40,11 @@ _UNIQUE_VIOLATION = "23505"
 _NOT_NULL_VIOLATION = "23502"
 _FOREIGN_KEY_VIOLATION = "23503"
 _CHECK_VIOLATION = "23514"
+#: A row somebody else is saving: waited long enough (settings.DATABASES), or
+#: each waited for the other.
+_LOCK_WAIT = "55P03"
+_DEADLOCK = "40P01"
+BUSY = "Somebody else is saving one of these objects right now. Nothing was saved. Try again."
 
 
 def _sqlstate(exc: BaseException) -> str | None:
@@ -87,6 +94,9 @@ def exception_handler(exc, context):
         named = _protected_names(exc)
         if named:
             return Response({"detail": named}, status=status.HTTP_409_CONFLICT)
+    if isinstance(exc, GaveWay) or (
+            isinstance(exc, OperationalError) and _sqlstate(exc) in (_LOCK_WAIT, _DEADLOCK)):
+        return Response({"detail": BUSY, "code": "busy"}, status=status.HTTP_409_CONFLICT)
     if isinstance(exc, IntegrityError):
         view = context.get("view")
         log.warning(

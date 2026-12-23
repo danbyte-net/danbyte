@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 
-import { ApiError, firstErrorText } from "@/lib/api"
+import { ApiError, apiErrorMessage, firstErrorText } from "@/lib/api"
 import { ProofCancelled } from "@/lib/prove"
 import { SaveStopped } from "@/lib/edit-conflict"
 
@@ -71,7 +71,7 @@ export function useFieldErrors() {
       }
       return general ?? "Couldn't save."
     }
-    return (err as Error)?.message ?? "Unknown error"
+    return apiErrorMessage(err, "Unknown error")
   }, [])
 
   return { fieldErrors, handleApiError, reset }

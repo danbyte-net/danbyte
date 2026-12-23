@@ -20,7 +20,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from api.object_writes import CREATE, UPDATE, write
 from audit.context import cause
 from compliance import whatif
-from core.trial import KeptLocal, inside_only
+from core import trial
+from core.trial import KeptLocal
 
 from .diffing import (
     _display_of,
@@ -113,25 +114,18 @@ def probe(pc, request, *, force=False, rules=None):
     watch = whatif.Watch(pc.tenant, rules)
     new = set()
     try:
-        with inside_only(), transaction.atomic():
+        with trial.undone():
             if pc.kind != PlannedChangeKind.CREATE:
                 watch.starts([(pc.object_type, pc.object_id)], ())
             _write_planned(pc, request, force=force)
             if pc.kind == PlannedChangeKind.CREATE:
                 new.add(str(pc.object_id))
             watch.wrote([(pc.object_type, pc.object_id)])
-            raise _Undo
-    except _Undo:
-        pass
     except KeptLocal:
         return None  # it would reach a server; no rule is about what lives there
     finally:
         pc.refresh_from_db()
     return watch.compare(watch.live()), new
-
-
-class _Undo(Exception):
-    pass
 
 
 @transaction.atomic

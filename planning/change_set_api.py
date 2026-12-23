@@ -459,6 +459,9 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
                                   if cs.state != ChangeSetState.MERGED else frozenset()),
                     "may_override": whatif.may_override(request.user, cs.tenant)},
             },
+            # Reviewed, and changed since: that review says nothing any more.
+            "outdated": {"at": cs.reviewed_at, "by": people_now().username(cs.reviewed_by)}
+            if review is None and cs.review and cs.state in ChangeSetState.live() else None,
             "approval": approval_json(request, cs, hidden),
             # What it does and where, for whoever doesn't read the changes.
             "plainly": plainly(cs, rows, where),
@@ -472,8 +475,9 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
             # Other open sets that change the same objects.
             "others": comparing.others(request, cs.tenant, cs, rows, self._others(request))
             if cs.state in ChangeSetState.live() else [],
-            # The review or approval of a large undo that the reader started.
-            "run": (run := merge_runs.reviewing(cs, request.user) if cs.undoes_id else None) and {
+            # The review or approval in the background that the reader started.
+            "run": (run := merge_runs.reviewing(cs, request.user)
+                    if cs.state in ChangeSetState.live() else None) and {
                 "id": str(run.pk), "approves": bool(run.params["token"]),
                 "done": run.done, "total": run.total, "state": run.state},
         })
@@ -504,13 +508,10 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         """Run every change and undo it all again: what a merge would do now,
         and everything that stands in its way. Writes nothing live."""
         cs = self._whole(request)
-        if self._in_background(request, cs):
-            return _run_response(lambda: merge_runs.start_review(request, cs))
-        try:
-            engine.review(cs.tenant, request.user, cs, outer=request)
-        except (engine.Busy, engine.TooLong) as exc:
-            return _come_back(exc)
-        return self.changes(request, pk=pk)
+        out = self._run_or(
+            request, cs, lambda: merge_runs.start_review(request, cs),
+            lambda how: engine.review(cs.tenant, request.user, cs, outer=request, **how))
+        return out if isinstance(out, Response) else self.changes(request, pk=pk)
 
     @extend_schema(request=None)
     @action(detail=True, methods=["post"], url_path="undo")
@@ -543,10 +544,22 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         return Response(self.get_serializer(undo).data, status=201)
 
     @staticmethod
-    def _in_background(request, cs) -> bool:
-        """Only an undo: it may take longer than a request waits."""
-        return bool(isinstance(request.data, dict) and truthy(request.data.get("background"))
-                    and cs.undoes_id and merge_runs.is_large(cs))
+    def _run_or(request, cs, start, now):
+        """``now(how)``, or the answer of a background run when the caller takes
+        one (``background``) and the set is large - or turns out to be too much
+        for a request. Without a queue it is tried here all the same."""
+        takes_run = isinstance(request.data, dict) and truthy(request.data.get("background"))
+        if takes_run and merge_runs.is_large(cs):
+            out = _run_response(start)
+            if out.status_code != 503:
+                return out
+            takes_run = False
+        try:
+            return now({"seconds": merge_runs.TRY_SECONDS} if takes_run else {})
+        except (engine.Busy, engine.TooLong) as exc:
+            if takes_run and (out := _run_response(start)).status_code != 503:
+                return out
+            return _come_back(exc)
 
     def _answer(self):
         return Response(self.get_serializer(self.get_object()).data)
@@ -567,16 +580,15 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         signed in: never an API token."""
         proposing.by_a_person(request)
         cs, token = self._whole(request), self._token(request)
-        if self._in_background(request, cs):
-            return _run_response(lambda: merge_runs.start_review(request, cs, token))
+        comment = request.data.get("comment")
         try:
-            approval.approve(cs.tenant, request.user, cs, token=token, outer=request,
-                             comment=request.data.get("comment"))
+            out = self._run_or(
+                request, cs, lambda: merge_runs.start_review(request, cs, token, comment),
+                lambda how: approval.approve(cs.tenant, request.user, cs, token=token,
+                                             outer=request, comment=comment, **how))
         except engine.NotReviewed:
             return _review_again()
-        except (engine.Busy, engine.TooLong) as exc:
-            return _come_back(exc)
-        return self._answer()
+        return out if isinstance(out, Response) else self._answer()
 
     @extend_schema(request=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["post"], url_path="send-back")
@@ -617,12 +629,13 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         why = {"unapproved": request.data.get("reason"),
                "past_rule": request.data.get("past_rule"),
                "outside": request.data.get("outside_window")}
-        if truthy(request.data.get("background")):
-            if merge_runs.is_large(cs):
-                return _run_response(lambda: merge_runs.start(request, cs, token, why))
         try:
-            report = engine.merge(
-                cs.tenant, request.user, cs, token=token, outer=request, **why)
+            report = self._run_or(
+                request, cs, lambda: merge_runs.start(request, cs, token, why),
+                lambda how: engine.merge(cs.tenant, request.user, cs, token=token,
+                                         outer=request, **why, **how))
+            if isinstance(report, Response):
+                return report
         except NOT_MERGED as exc:
             detail, code = merge_problem(cs.tenant, request.user, exc=exc)
             return Response({"detail": detail, "code": code}, status=409)
@@ -712,8 +725,11 @@ def merge_problem(tenant, user, *, exc=None, report=None,
         return ("Nothing was merged. " + whatif.summary(tenant, user, exc.found, exc.new),
                 "rule_blocked")
     if isinstance(exc, engine.TooLong):
-        return (f"This took more than {seconds or engine.RUN_SECONDS} seconds, so it was "
-                "undone. Split it into smaller change sets.", "too_long")
+        long = seconds or engine.RUN_SECONDS
+        return (f"This took more than {f'{long // 60} minutes' if long >= 120 else f'{long} seconds'}"
+                ", so it was undone. " + (
+                    "Split it into smaller change sets." if long > engine.RUN_SECONDS
+                    else "Send background: true to run it in the background."), "too_long")
     if exc is not None:
         return _WHY_NOT[type(exc)]
     waiting = report["counts"]["waiting"]
