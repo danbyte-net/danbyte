@@ -270,15 +270,27 @@ DATABASES = {
         ),
         "OPTIONS": {
             "connect_timeout": 10,
+            # A review undoes itself for a person's save before a job's
+            # (core/trial.py), so it has to know which connection is whose.
+            "application_name": (
+                "danbyte-web" if os.getenv("DANBYTE_WSGI_SERVER") == "1" else "danbyte"
+            ),
             # JIT off for Danbyte's sessions (#443): its queries are short OLTP
             # queries, but a list with many correlated count subqueries crosses
             # jit_above_cost and Postgres spent seconds compiling it on every
             # request. DB_JIT=on keeps the server's setting (for a pooler that
             # refuses the "options" startup parameter).
+            #
+            # A web request also waits at most 10 s for a row somebody else is
+            # saving, and is then told so (api/exception_handler.py): with a few
+            # requests waiting for a long merge every worker would hang, and the
+            # whole site with them. Work that knows better sets its own.
             **(
                 {}
                 if os.getenv("DB_JIT", "off").strip().lower() in ("on", "true", "1")
-                else {"options": "-c jit=off"}
+                else {"options": "-c jit=off" + (
+                    " -c lock_timeout=10000"
+                    if os.getenv("DANBYTE_WSGI_SERVER") == "1" else "")}
             ),
         },
     }

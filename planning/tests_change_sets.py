@@ -7,6 +7,7 @@ import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
+from rest_framework.exceptions import PermissionDenied
 
 from api.models import (
     VLAN,
@@ -769,6 +770,27 @@ class WhoTests(_Sets):
 
 
 class EngineTests(_Sets):
+    def test_a_short_answer_still_stays_within_the_sites(self):
+        """A review and a merge skip the page's answer, and the check of the
+        saved row's site reads the id from it (#603)."""
+        here, there = (Site.objects.create(tenant=self.tenant, name=n) for n in ("H", "T"))
+        rack = Rack.objects.create(tenant=self.tenant, name="R", site=here)
+        user = self.member("local", self.EVERY if hasattr(self, "EVERY") else ["rack", "site"],
+                           ["view", "add", "change"], sites=[here])
+        run = engine.Run(self.tenant, user)
+
+        def change(kind, pk, site):
+            return PlannedChange(
+                tenant=self.tenant, change_set=self.set, kind=kind, object_type="api.rack",
+                object_id=pk, created_by=user, before={}, payload={
+                    "name": "R", "site_id": str(site.pk)})
+
+        for kind, pk in (("update", rack.pk), ("create", uuid.uuid4())):
+            with self.subTest(kind), self.assertRaises(PermissionDenied):
+                run.write(change(kind, pk, there))
+        obj, data, _made = run.write(change("update", rack.pk, here))
+        self.assertEqual((obj.pk, data), (rack.pk, {"id": str(rack.pk)}))
+
     def test_type_names(self):
         for model, names in ((IPAddress, ("IP address", "IP addresses")),
                              (VLAN, ("VLAN", "VLANs")), (Device, ("Device", "Devices")),

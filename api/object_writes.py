@@ -83,8 +83,37 @@ def write(tenant, user, model, action, **kwargs):
     return write_response(tenant, user, model, action, **kwargs)[0]
 
 
-def write_response(tenant, user, model, action, *, data=None, pk=None, outer=None):
-    """``(instance, response data)`` of one write.
+def _briefly(ser):
+    """``ser`` answering with the id alone. The id has to be there: the viewsets
+    check by it that the row is still within the caller's sites."""
+    if not getattr(ser, "many", False):
+        ser.to_representation = lambda instance: {
+            "id": str(instance.pk) if instance is not None else None}
+
+
+def _found_plainly(vs, model, pk):
+    """``vs.get_object`` through the page's own rows, but without what the page
+    counts and joins for each: for a device that took longer than saving it."""
+    whole, rows = vs.get_object, vs.get_queryset
+
+    def only():
+        return model._default_manager.filter(
+            pk__in=rows().filter(pk=pk).order_by().values("pk"))
+
+    def get_object():
+        vs.get_queryset = only
+        try:
+            return whole()
+        finally:
+            vs.get_queryset = rows
+
+    vs.get_object = get_object
+
+
+def write_response(tenant, user, model, action, *, data=None, pk=None, outer=None,
+                   answer=True):
+    """``(instance, response data)`` of one write. Without ``answer`` the data
+    is the id only: a page's answer takes longer than the write.
 
     Raises the viewset's own ``ValidationError``/``PermissionDenied``; an
     answer it gives as a refused response (409 "still in use") is raised as a
@@ -102,9 +131,13 @@ def write_response(tenant, user, model, action, *, data=None, pk=None, outer=Non
         ser = make(*args, **kwargs)
         if "data" in kwargs:
             seen.setdefault("write", ser)
+        if not answer:
+            _briefly(ser)
         return ser
 
     vs.get_serializer = get_serializer
+    if pk is not None and not answer:
+        _found_plainly(vs, model, pk)
     vs.check_permissions(request)
     try:
         kwargs = {} if pk is None else dict(vs.kwargs)

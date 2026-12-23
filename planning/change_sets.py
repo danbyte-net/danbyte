@@ -35,6 +35,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.relations import ManyRelatedField, PrimaryKeyRelatedField
 from rest_framework.serializers import ListSerializer
 
+from api import search_index
 from api.field_labels import type_names
 from api.object_writes import (
     CREATE,
@@ -53,6 +54,7 @@ from compliance import whatif
 from compliance.models import CONNECTION_CHECKS
 from compliance.runs import request_run
 from compliance.whatif import safely
+from core import batch_memo, numbers, trial
 from core.reserved_ids import reserve
 from core.trial import inside_only
 
@@ -582,8 +584,10 @@ class Run:
         self.user = user
         self.outer = outer
 
-    def write(self, pc):
-        """``(object or None, response data, rows made along with it)``."""
+    def write(self, pc, *, answer=False):
+        """``(object or None, response data, rows made along with it)``. The
+        data only with ``answer``: a page's answer counts everything around the
+        object, which takes longer than saving it."""
         model = model_for_label(pc.object_type)
         if model is None:
             raise ValidationError("This object type no longer exists.")
@@ -595,7 +599,8 @@ class Run:
             with transaction.atomic(), reserve(
                     model, pk_in(model, pc.object_id), pc.object_id) as res:
                 obj, data = write_response(self.tenant, self.user, model, CREATE,
-                                           data=dict(pc.payload), outer=self.outer)
+                                           data=dict(pc.payload), outer=self.outer,
+                                           answer=answer)
             return obj, data, res.made
         if pc.kind == PlannedChangeKind.DELETE:
             with transaction.atomic():
@@ -610,21 +615,17 @@ class Run:
         with transaction.atomic(), reserve(None, pc.pk) as res:
             obj, data = write_response(self.tenant, self.user, model, UPDATE,
                                        data=payload, pk=pk_in(model, pc.object_id),
-                                       outer=self.outer)
+                                       outer=self.outer, answer=answer)
         return obj, data, res.made
 
 
 @contextmanager
 def _undone():
-    """A transaction that is always rolled back, with deferred checks run at
-    the end of the block as a commit would."""
+    """A transaction that is always rolled back (:func:`core.trial.undone`)."""
     try:
-        with inside_only(), transaction.atomic():
+        with trial.undone():
             _limit_locks()
             yield
-            raise _Rollback
-    except _Rollback:
-        pass
     except OperationalError as exc:
         raise Busy from exc
 
@@ -699,7 +700,10 @@ class Collected:
 
 def lock_open(change_set) -> ChangeSet:
     """The set locked, or a refusal when it takes no changes any more."""
-    cs = ChangeSet.objects.select_for_update().filter(pk=change_set.pk).first()
+    return still_open(ChangeSet.objects.select_for_update().filter(pk=change_set.pk).first())
+
+
+def still_open(cs) -> ChangeSet:
     if cs is None:
         raise ValidationError("This change set no longer exists.")
     if cs.state not in ChangeSetState.live():
@@ -842,7 +846,7 @@ def _save_creates(run, cs, graph, new, model) -> list:
             [*need, *(c for pc in new for c in _may_clash(others, pc))]))
         for pc in new:
             try:
-                obj, data, made = run.write(pc)
+                obj, data, made = run.write(pc, answer=True)
                 _check_deferred()
             except (ValidationError, PermissionDenied) as exc:
                 out.append(exc)
@@ -931,7 +935,7 @@ def _collect_update(run, cs, graph, changes, model, pk, own, payload, maker) -> 
             raise ValidationError({"detail": "Nothing changed.", "code": "nothing_changed"})
         pc.payload, pc.before = json_safe(merged), {} if maker is not None else was
         out["display"] = display_rows(run.tenant, model, pc.payload, was) + _left_out(pc)
-        saved, data, _made = run.write(pc)
+        saved, data, _made = run.write(pc, answer=True)
         try:
             _check_deferred()
         except IntegrityError as exc:
@@ -1233,9 +1237,10 @@ def _choose(cs, pc, keep, user, conflicts=()) -> None:
 
 # ─── Review and merge ────────────────────────────────────────────────────────
 
-def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
+def _run_all(run, cs, deadline, watch=None, tick=None, keep=None, tried=False) -> dict:
     """Run every change of ``cs`` in the open transaction and report.
     ``keep`` follows it, to undo it later (:class:`planning.undo.Keeper`).
+    With ``tried`` it is undone anyway, and locks nothing beforehand.
     ``watch`` compares the compliance rules around it (compliance.whatif);
     ``tick(done)`` hears of every change and may raise to stop."""
     graph = Graph(cs.changes())
@@ -1250,7 +1255,11 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
         if pc.kind in PlannedChangeKind.born() or str(pc.object_id) in graph.maker:
             continue
         model = model_for_label(pc.object_type)
-        obj = lock_target(model, pk_in(model, pc.object_id)) if model is not None else None
+        obj = None
+        if model is not None:
+            pk = pk_in(model, pc.object_id)
+            obj = (model._base_manager.filter(pk=pk).first() if tried
+                   else lock_target(model, pk))
         if obj is None:
             gone.add(pc.pk)
         elif pc.kind == PlannedChangeKind.UPDATE:
@@ -1267,83 +1276,87 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
         clash.update(undoing.look(order))
     wrote: list = []
     rows, failed = [], set()
-    for n, pc in enumerate(order):
-        if time.monotonic() > deadline:
-            raise TooLong
-        if tick is not None:
-            tick(n)
-        row = {"change": str(pc.pk), "kind": pc.kind, "object_type": pc.object_type,
-               "type_label": label_of_type(pc.object_type), "name": pc.title,
-               "object_id": str(pk_in(model_for_label(pc.object_type), pc.object_id)),
-               "display": pc.display, "status": "ok",
-               "errors": [], "conflicts": [], "notes": [],
-               "also": (pc.made or {}).get("also", [])}
-        rows.append(row)
-        waits = [n for n in graph.needs(pc) if n.pk in failed]
-        if undoing is not None and failed:
-            waits += undoing.waits_for(pc, [c for c in order if c.pk in failed])
-        if pc.pk in gone and undoing is not None and pc.kind == PlannedChangeKind.DELETE:
-            row["notes"] = ["Already gone"]
-            continue
-        if pc.pk in gone:
-            row.update(status="error", errors=[
-                "Already deleted live. Take this change out."
-                if pc.kind == PlannedChangeKind.DELETE else "The object no longer exists."])
-        elif clash.get(pc.pk):
-            row.update(status="conflict", conflicts=clash[pc.pk])
-        elif waits:
-            row.update(status="waiting", errors=[f"Waits for {waits[0].title}."])
-        if undoing is not None and pc.pk in undoing.against:
-            row.update(status="conflict", errors=[undoing.against[pc.pk]], against=True,
-                       kept=undoing.kept.get(pc.pk))
-        elif undoing is not None and pc.pk in undoing.kept:
-            row.update(status="kept", kept=undoing.kept[pc.pk], errors=[], also=[])
-            continue
-        if row["status"] != "ok":
-            failed.add(pc.pk)
-            continue
-        model = model_for_label(pc.object_type)
-        try:
-            if pc.kind == PlannedChangeKind.DELETE:
-                obj = model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
-                if obj is None:
-                    continue  # went along with an earlier delete of the set
-                row["also"] = goes_with(obj) if undoing is None else undoing.also(pc)
-            if keep is not None:
-                keep.before(pc, obj if pc.kind == PlannedChangeKind.DELETE else
-                            model._base_manager.filter(pk=pk_in(model, pc.object_id)).first())
-            if pc.kind == PlannedChangeKind.RESTORE:
-                obj, _data, made, row["notes"] = undoing.restore(pc)
-            elif pc.payload or pc.kind != PlannedChangeKind.UPDATE:
-                obj, _data, made = run.write(pc)
-            else:  # only what it did beside the object is left to put back
-                obj, made = model._base_manager.get(pk=pk_in(model, pc.object_id)), []
-            if undoing is not None:
-                beside = undoing.put_back(pc, order)
+    # What a thousand saves ask again and again - the webhooks, the person's
+    # rights - is asked once, and each object enters the search index once.
+    with rbac.short_memo(), batch_memo.batch_memo(), search_index.deferred():
+        for n, pc in enumerate(order):
+            if time.monotonic() > deadline:
+                raise TooLong
+            if tick is not None:
+                tick(n)
+            row = {"change": str(pc.pk), "kind": pc.kind, "object_type": pc.object_type,
+                   "type_label": label_of_type(pc.object_type), "name": pc.title,
+                   "object_id": str(pk_in(model_for_label(pc.object_type), pc.object_id)),
+                   "display": pc.display, "status": "ok",
+                   "errors": [], "conflicts": [], "notes": [],
+                   "also": (pc.made or {}).get("also", [])}
+            rows.append(row)
+            waits = [n for n in graph.needs(pc) if n.pk in failed]
+            if undoing is not None and failed:
+                waits += undoing.waits_for(pc, [c for c in order if c.pk in failed])
+            if pc.pk in gone and undoing is not None and pc.kind == PlannedChangeKind.DELETE:
+                row["notes"] = ["Already gone"]
+                continue
+            if pc.pk in gone:
+                row.update(status="error", errors=[
+                    "Already deleted live. Take this change out."
+                    if pc.kind == PlannedChangeKind.DELETE else "The object no longer exists."])
+            elif clash.get(pc.pk):
+                row.update(status="conflict", conflicts=clash[pc.pk])
+            elif waits:
+                row.update(status="waiting", errors=[f"Waits for {waits[0].title}."])
+            if undoing is not None and pc.pk in undoing.against:
+                row.update(status="conflict", errors=[undoing.against[pc.pk]], against=True,
+                           kept=undoing.kept.get(pc.pk))
+            elif undoing is not None and pc.pk in undoing.kept:
+                row.update(status="kept", kept=undoing.kept[pc.pk], errors=[], also=[])
+                continue
+            if row["status"] != "ok":
+                failed.add(pc.pk)
+                continue
+            model = model_for_label(pc.object_type)
+            try:
+                if pc.kind == PlannedChangeKind.DELETE:
+                    obj = model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
+                    if obj is None:
+                        continue  # went along with an earlier delete of the set
+                    row["also"] = goes_with(obj) if undoing is None else undoing.also(pc)
+                if keep is not None:
+                    keep.before(pc, obj if pc.kind == PlannedChangeKind.DELETE else
+                                model._base_manager.filter(pk=pk_in(model, pc.object_id)).first())
                 if pc.kind == PlannedChangeKind.RESTORE:
-                    obj.refresh_from_db()
-                    undoing.still_fits(pc, obj)
-                wrote += [(o._meta.label_lower, o.pk) for o in beside]
-                back = _counts([o for o in beside if _known(type(o))])
-                if back:
-                    row["notes"] += ["Puts back " + ", ".join(
-                        f"{b['count']} {b['label']}" for b in back)]
-            if keep is not None:
-                keep.after(pc, obj, made)
-        except _REFUSED as exc:
-            failed.add(pc.pk)
-            row.update(status="error", errors=errors_of(exc, pc.title, model))
-            continue
-        if obj is not None:
-            wrote += [(o._meta.label_lower, o.pk) for o in (obj, *made)]
-            row["name"] = name_of(obj)[:120]
-            shown = (undo.told_values(obj) if pc.kind == PlannedChangeKind.RESTORE
-                     else pc.payload)
-            row["display"] = display_rows(run.tenant, model, shown,
-                                          pc.before if pc.kind == PlannedChangeKind.UPDATE
-                                          else None) + _left_out(pc)
-        if pc.kind in PlannedChangeKind.born():
-            row["also"] = _counts([m for m in made if _known(type(m))])
+                    obj, _data, made, row["notes"] = undoing.restore(pc)
+                elif pc.payload or pc.kind != PlannedChangeKind.UPDATE:
+                    obj, _data, made = run.write(pc)
+                else:  # only what it did beside the object is left to put back
+                    obj, made = model._base_manager.get(pk=pk_in(model, pc.object_id)), []
+                if undoing is not None:
+                    beside = undoing.put_back(pc, order)
+                    if pc.kind == PlannedChangeKind.RESTORE:
+                        obj.refresh_from_db()
+                        undoing.still_fits(pc, obj)
+                    wrote += [(o._meta.label_lower, o.pk) for o in beside]
+                    back = _counts([o for o in beside if _known(type(o))])
+                    if back:
+                        row["notes"] += ["Puts back " + ", ".join(
+                            f"{b['count']} {b['label']}" for b in back)]
+                if keep is not None:
+                    keep.after(pc, obj, made)
+            except _REFUSED as exc:
+                failed.add(pc.pk)
+                row.update(status="error", errors=errors_of(exc, pc.title, model))
+                batch_memo.forget()  # what was read of a row that is gone again
+                continue
+            if obj is not None:
+                wrote += [(o._meta.label_lower, o.pk) for o in (obj, *made)]
+                row["name"] = name_of(obj)[:120]
+                shown = (undo.told_values(obj) if pc.kind == PlannedChangeKind.RESTORE
+                         else pc.payload)
+                row["display"] = display_rows(run.tenant, model, shown,
+                                              pc.before if pc.kind == PlannedChangeKind.UPDATE
+                                              else None) + _left_out(pc)
+            if pc.kind in PlannedChangeKind.born():
+                row["also"] = _counts([m for m in made if _known(type(m))])
     report = {"ok": not failed and any(r["status"] != "kept" for r in rows),
               "errors": [], "rows": rows}
     if rows and all(r["status"] == "kept" for r in rows):
@@ -1377,24 +1390,39 @@ def _token(cs, rows) -> str:
     return hashlib.sha256(raw).hexdigest()[:40]
 
 
-def run_undone(tenant, user, change_set, *, outer=None, check=False, seconds=None,
-               tick=None, look=False) -> tuple[dict, int]:
+def run_undone(tenant, user, change_set, *, seconds=None, **how) -> tuple[dict, int]:
     """``(report, revision)`` of running the whole set and undoing it. With
     ``check``, the report's ``checks`` say which compliance rules it would
     newly fail or meet. ``seconds`` and ``tick`` as for :func:`merge`.
     ``check`` and ``look`` keep the rows as the set leaves them, to show the
-    pages with it (:mod:`planning.looking`)."""
+    pages with it (:mod:`planning.looking`).
+
+    It saves nothing, so nobody waits for it: when somebody does, it is undone
+    and starts over once they are through."""
+    until = time.monotonic() + (seconds or RUN_SECONDS)
+    try:
+        return trial.again(lambda: _run_undone(tenant, user, change_set, until, **how),
+                           seconds=seconds or RUN_SECONDS)
+    except (trial.GaveWay, OperationalError) as exc:
+        raise Busy from exc
+
+
+def _run_undone(tenant, user, change_set, until, *, outer=None, check=False, tick=None,
+                look=False) -> tuple[dict, int]:
     report = {}
     started = time.monotonic()
     rules = whatif.rules_for(tenant) if check else []
     watch = whatif.Watch(tenant, rules) if rules else None
     after = looking.After() if check or look else None
     found = None
-    with _undone():
-        cs = lock_open(change_set)
+    # Not locked: with a change added meanwhile this is the review of the set as
+    # it was, and its revision says so.
+    cs = still_open(ChangeSet.objects.filter(pk=change_set.pk).first())
+    with trial.undone(gives_way=True) as taken:
         with after.following() if after else nullcontext():
-            report = _run_all(Run(tenant, user, outer), cs,
-                              started + (seconds or RUN_SECONDS), watch, tick)
+            report = _run_all(Run(tenant, user, outer), cs, until, watch, tick, tried=True)
+        # For the merge, which takes them all at once (core.numbers).
+        report["numbers"] = dict(taken)
         if after is not None:
             found = safely(lambda: after.read(tenant))
     if found is not None:
@@ -1460,13 +1488,26 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
     """
     if not rbac.has_action(user, tenant, SLUG, "merge"):
         raise PermissionDenied("You need the right to merge change sets.")
+    rules = whatif.rules_for(tenant, blocking=True)
+    if rules and not token:
+        review(tenant, user, change_set, outer=outer)
+    # The numbers of its new objects, all at once and beforehand: taken one by
+    # one, nobody could create an object of those types until it is through.
+    known = ChangeSet.objects.filter(
+        pk=change_set.pk, review_revision=F("revision")).values_list("review", flat=True).first()
+    with numbers.reserved(tenant.pk, (known or {}).get("numbers") or {}) as block:
+        report = _merge(tenant, user, change_set, rules, token, outer, unapproved,
+                        past_rule, outside, seconds, tick)
+        block.saved = report["merged"]
+    return report
+
+
+def _merge(tenant, user, change_set, rules, token, outer, unapproved, past_rule, outside,
+           seconds, tick) -> dict:
     report: dict = {}
     deadline = time.monotonic() + (seconds or RUN_SECONDS)
     moved = outdated = short = False
     asked = approval_rules.rules_of(tenant)
-    rules = whatif.rules_for(tenant, blocking=True)
-    if rules and not token:
-        review(tenant, user, change_set, outer=outer)
     try:
         with transaction.atomic():
             _limit_locks()

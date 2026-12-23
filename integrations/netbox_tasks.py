@@ -11,6 +11,8 @@ import logging
 
 from django.utils import timezone
 
+from core import numbers
+
 logger = logging.getLogger(__name__)
 
 
@@ -24,12 +26,12 @@ def run_netbox_import(run_id: str) -> None:
     from django.db import transaction
 
     from api.status_registry import seed_builtin_statuses
-    from integrations.models import NetBoxImportRun
     from integrations.management.commands.import_netbox import (
         NetBoxClient,
         _Importer,
         _Rollback,
     )
+    from integrations.models import NetBoxImportRun
 
     run = NetBoxImportRun.objects.filter(pk=run_id).first()
     if run is None:
@@ -90,7 +92,7 @@ def run_netbox_import(run_id: str) -> None:
         imp = _Importer(_Cmd(), client, run.tenant, opts, on_progress=on_progress)
         if run.dry_run:
             try:
-                with transaction.atomic():
+                with numbers.previewed(), transaction.atomic():
                     imp.run()
                     raise _Rollback()
             except _Rollback:

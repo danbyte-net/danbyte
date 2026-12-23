@@ -26,6 +26,8 @@ from django.db import IntegrityError, transaction
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from core import trial
+
 from . import adopt as adopting
 from . import allocate, schema
 from . import includes as including
@@ -827,7 +829,24 @@ def _clean_choices(overrides, adopt):
     return out, rows
 
 
-def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, commit=False,
+#: How long a review starts over for people who are saving what it needs.
+PATIENCE = 30
+
+
+def trying(commit):
+    """The transaction of a run. A review's is undone in any case, takes no
+    numbers and gives way to whoever waits for it (:mod:`core.trial`)."""
+    return transaction.atomic() if commit else trial.undone(gives_way=True, inside=False)
+
+
+def run(*args, commit=False, **kwargs) -> PlanResult:
+    """:func:`_run`; a review starts over when it was in somebody's way."""
+    if commit:
+        return _run(*args, commit=True, **kwargs)
+    return trial.again(lambda: _run(*args, **kwargs), seconds=PATIENCE)
+
+
+def _run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, commit=False,
         token: str | None = None, overrides=None, adopt=None,
         deployment: BlueprintDeployment | None = None, includes=None) -> PlanResult:
     """Review (``commit=False``) or apply. Apply raises :class:`Conflict`
@@ -862,7 +881,7 @@ def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, co
                         includes=including.record(lookup.includes, steps))
     moved = False
     try:
-        with transaction.atomic():
+        with trying(commit):
             if commit:
                 from api.models import Site
 

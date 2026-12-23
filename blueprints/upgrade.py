@@ -42,6 +42,8 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from core import trial
+
 from . import drift, engine, schema, teardown
 from . import includes as including
 from . import lookup as existing
@@ -453,7 +455,14 @@ def _held(deployment, items) -> tuple:
             sorted(str(it.pk) for it in items))
 
 
-def run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, raw_values=None,
+def run(*args, commit=False, **kwargs) -> UpgradeResult:
+    """:func:`_run`; a review starts over when it was in somebody's way."""
+    if commit:
+        return _run(*args, commit=True, **kwargs)
+    return trial.again(lambda: _run(*args, **kwargs), seconds=engine.PATIENCE)
+
+
+def _run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, raw_values=None,
         *, overrides=None, adopt=None, overwrite=(), remove=(), commit=False,
         token: str | None = None, includes=None) -> UpgradeResult:
     """Review (``commit=False``) or apply an upgrade to ``target`` (see
@@ -539,7 +548,7 @@ def run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, raw
     result.includes = including.record(lookup.includes, steps)
     moved = False
     try:
-        with transaction.atomic():
+        with engine.trying(commit):
             if commit:
                 from api.models import Site
 

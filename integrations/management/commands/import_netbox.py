@@ -33,12 +33,12 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils.text import slugify
 
+from api import models as m
 from api.status_registry import resolve_status, seed_builtin_statuses
-from core.models import Organization, Tenant, Tag
+from core import numbers
+from core.models import Tag, Tenant
 from core.tags import find_visible_tag
 from customization.models import CustomField
-from api import models as m
-
 
 # NetBox custom-field type → Danbyte CustomField.type (text/textarea/integer/
 # decimal/boolean/date/url/select). Unsupported types degrade to text.
@@ -2255,7 +2255,7 @@ class Command(BaseCommand):
         if o["dry_run"]:
             self.stdout.write(self.style.WARNING("DRY RUN - nothing will be saved.\n"))
             try:
-                with transaction.atomic():
+                with numbers.previewed(), transaction.atomic():
                     imp.run()
                     raise _Rollback()
             except _Rollback:

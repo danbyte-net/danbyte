@@ -1126,6 +1126,10 @@ class MonitoringSettings(TimestampedModel):
 
     @classmethod
     def for_tenant(cls, tenant) -> "MonitoringSettings":
+        from core import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(tenant=tenant).first() or cls(tenant=tenant)
         obj, _ = cls.objects.get_or_create(tenant=tenant)
         return obj
 
@@ -1281,6 +1285,11 @@ class MonitoringEngine(TimestampedModel):
     @classmethod
     def local_for(cls, tenant) -> "MonitoringEngine":
         """The tenant's built-in local engine - created on first access."""
+        from core import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(tenant=tenant, kind=cls.LOCAL).first() or cls(
+                tenant=tenant, kind=cls.LOCAL, name="Local (built-in)", slug="local")
         obj, _ = cls.objects.get_or_create(
             tenant=tenant,
             kind=cls.LOCAL,
