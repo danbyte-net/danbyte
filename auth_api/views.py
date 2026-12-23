@@ -222,6 +222,8 @@ def me_json(request):
 
     # Sharing & delegation / UI policy - per-tenant override or deployment
     # default (core.effective_settings). deployment_name stays global.
+    from monitoring.secret_store import where_kept
+
     ds = DeploymentSettings.load()
     sharing = effective_sharing(tenant)
     ui = effective_ui(tenant)
@@ -280,6 +282,8 @@ def me_json(request):
         # only offers the terminal when this is on; the WS consumer re-checks it
         # (and the connect verb) server-side regardless.
         "ssh_terminal_enabled": ds.ssh_terminal_enabled,
+        # Where a password typed into a form is kept (components/kept-by.tsx).
+        "secret_store": where_kept(),
         # First-run wizard: dismissed once per tenant (read-only here, no row
         # created - the /api/onboarding/ endpoint owns the write).
         "onboarding_dismissed": bool(

@@ -117,6 +117,27 @@ class RunTests(_Rows):
         runs.work(run)
         self.assertEqual(DeviceCredential.objects.count(), 5)
 
+    def test_going_on_with_a_cancelled_one_asks_again(self):
+        proved(self.client)
+        run = self.file(self.rows(5), background=True).json()["run"]["id"]
+        url = f"/api/background-runs/{run}/continue/"
+        BackgroundRun.objects.filter(pk=run).update(state="cancelled")
+        self.later()
+        self.asked(self.client.post(url))
+        r = self.token().post(url)
+        self.assertEqual((r.status_code, r.json()["code"]), (403, "token_no_secrets"))
+        self.assertEqual(BackgroundRun.objects.get(pk=run).state, "cancelled")
+        proved(self.client)
+        self.assertEqual(self.client.post(url).status_code, 200)
+        self.assertEqual(runs.work(run), "done")
+        self.assertEqual(DeviceCredential.objects.count(), 5)
+
+    def test_going_on_with_any_other_asks_nothing(self):
+        run = self.file(self.names(5), slug="site", background=True).json()["run"]["id"]
+        BackgroundRun.objects.filter(pk=run).update(state="cancelled")
+        r = self.client.post(f"/api/background-runs/{run}/continue/")
+        self.assertEqual(r.status_code, 200, r.content)
+
     def test_a_run_nobody_answered_for_never_gets_past(self):
         """As one that was queued before this rule."""
         proved(self.client)

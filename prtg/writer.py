@@ -38,6 +38,7 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from core.secret_routes import still_sends
 from monitoring.external.beat import skip_reason
 
 from . import sensor_kinds as sk
@@ -561,9 +562,8 @@ def credentials_hash(sections: dict) -> str:
 
 
 def held(conn) -> bool:
-    """Whether ``conn`` sends no logins now. Asked again of the database: a run
-    of the queue goes on for a while with the connection it started with."""
-    return PrtgConnection.objects.filter(pk=conn.pk, logins_held=False).first() is None
+    """Whether ``conn`` is sent no logins now (``still_sends``)."""
+    return not still_sends(conn)
 
 
 def send_credentials(w: Writer, objid: str, link) -> list[str] | None:

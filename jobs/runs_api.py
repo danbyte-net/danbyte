@@ -14,6 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api.people_scope import current as people_now
+from auth_api.prove import require_reader
 
 from . import run_files, runs
 from .models import BackgroundRun
@@ -170,7 +171,8 @@ def run_cancel(request, run_id):
 
 
 @extend_schema(summary="Continue a stopped or cancelled background run",
-               description="From the first row that was not done. Only for whoever started it.",
+               description="From the first row that was not done. Only for whoever started it, who "
+                           "proves it's them again when the run may send stored logins on.",
                tags=["background-runs"], request=None, responses=_RUN)
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -180,6 +182,10 @@ def run_continue(request, run_id):
         return _gone()
     if run.user_id != request.user.pk:
         return Response({"detail": "Only the person who started it can continue it."}, status=403)
+    if (run.params or {}).get("allowed"):
+        # It was allowed to send stored logins on (api.io_views.ask_for_a_run).
+        # That was for then: whoever goes on with it answers for it again.
+        require_reader(request, f"continue {run.title}")
     try:
         run = runs.resume(run_id)
     except runs.QueueDown:

@@ -203,6 +203,19 @@ class AcceptingKeysTests(_Review):
                 session[key] = {**session[key], "at": session[key]["at"] - seconds}
         session.save()
 
+    def test_the_first_login_says_how_many_were_accepted_before(self):
+        self.grant(self.ann, ["devicecredential"], ["view", "add"])
+        make = lambda name: self.client.post("/api/monitoring/device-credentials/", {  # noqa: E731
+            "device": str(self.device.pk), "name": name, "kind": "ssh_password",
+            "username": "u", "password": "p"}, format="json").json()
+        self.assertNotIn("notice", make("a"), "none was")
+        DeviceCredential.objects.all().delete()
+        self.assertEqual(self.upload_for(self.device).status_code, 201)
+        got = make("b")
+        self.assertEqual(got["notice"], "1 SSH host key was accepted before this first login.")
+        self.assertIn("monitoring.sshhostkey", got["notice_page"])
+        self.assertNotIn("notice", make("c"), "once")
+
     def test_in_the_terminal_as_well(self):
         self.shared()
         self.grant(self.ann, ["sharedcredential"], ["use"])
@@ -585,6 +598,21 @@ class PrtgTests(prtg_tests._Plan):
             w, "2082", {"placement": [{"mode": "device", "section": "windowsconnection"}]}))
         self.assertFalse(w.v2.mock_calls + w.classic.mock_calls)
 
+    def test_a_run_stays_with_the_server_it_started_with(self):
+        """It began at another address, which was put right and released since."""
+        from prtg import writer
+
+        row = type(self.conn).objects.get(pk=self.conn.pk)
+        self.assertFalse(writer.held(row))
+        for was in ({"url": "https://mine.example"}, {"api_v2_url": "https://prtg.corp.example:9"},
+                    {"credentials": {"api_key": "mine"}}, {"verify_tls": False}):
+            old = type(self.conn).objects.get(pk=self.conn.pk)
+            for field, value in was.items():
+                setattr(old, field, value)
+            w = mock.Mock(conn=old, obj=self.dev)
+            self.assertIsNone(writer.send_credentials(w, "1", mock.Mock()), was)
+            self.assertFalse(w.v2.mock_calls + w.classic.mock_calls)
+
     def test_nothing_arrives_while_it_waits(self):
         from prtg.client_v2 import PrtgV2Client
 
@@ -641,6 +669,11 @@ class ZabbixTests(TestCase):
         self.assertFalse(sends_logins(stale))
         self.assertEqual(self.let_go(boss).status_code, 200)
         self.assertTrue(sends_logins(self.conn))
+        for was in ({"url": "https://other.example"}, {"credentials": {"token": "other"}}):
+            old = type(self.conn).objects.get(pk=self.conn.pk)
+            for field, value in was.items():
+                setattr(old, field, value)
+            self.assertFalse(sends_logins(old), was)
         type(self.conn).objects.update(send_snmp_credentials=False)
         r = self.patch(op, send_snmp_credentials=True)
         self.assertEqual(r.json()["code"], "reveal_required")
