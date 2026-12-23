@@ -269,6 +269,7 @@ AUDITED_MODELS = [
     "core.TenantGroup",
     "core.Tag",
     "core.DeploymentSettings",
+    "core.ScheduledJob",
     "core.SiteCertificate",
     "core.TenantSettings",
     "core.SiteSettings",

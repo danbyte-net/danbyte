@@ -48,30 +48,74 @@ You can also narrow by **queue** (`default`, `high`, `low`, and `discovery` for
 job's function, queue, the worker handling it, when it was enqueued, and how long
 it ran. Click any row to open its detail.
 
-## Scheduled tasks (the periodic beat)
+## Scheduled {#scheduled-tasks-the-periodic-beat}
 
-Not all background work goes through the queue. Much of Danbyte's routine
-activity runs on a **timer** as a self-contained oneshot - the check engine
-dispatch, config-drift dispatch, the Outpost driver, subnet discovery, interface
-utilisation, the [scheduled SNMP polls](snmp-discovery.md#scheduled-polling)
-(which queue one poll job per due device), the
-[Oxidized node sync](oxidized.md#automatic-sync) (one job per due connection),
-alert maintenance, certificate expiry, the daily **email
-digest**, the backup schedule tick, scheduled scripts, the search-index
-rebuild, the [end-of-life data](end-of-life-data.md) refresh, the
-[package inventory](discovery-settings.md#queue-and-timer) beat, and the various
-cleanup/prune jobs. These never appear in the RQ queue, so the **Scheduled
-tasks** section surfaces them directly.
+The **Scheduled** tab lists the jobs that Danbyte runs by the clock: running
+checks, discovering addresses, the syncs, alerts, the summary email and cleaning
+up. The scheduler starts them, not the queue. Each row has:
 
-Each task shows its **cadence** (e.g. *every minute*, *daily 07:00*), the
-outcome of its **last run** (OK / failed / skipped, or *never run*), a one-line
-**summary** of what that run did (e.g. "sent 2 digest(s)", "created 5 IP(s)
-across 2 prefix(es)"), and **when** it ran plus how long it took. Failed tasks
-sort to the top. This is where you confirm a scheduled job actually fired -
-"did last night's digest go out?" is now a glance, not a log dig.
+- the name and what the job does,
+- how often it runs,
+- the result, start and duration of the last run,
+- when it runs next, by the clock of the Danbyte server,
+- whether it is on.
 
-Every task writes a line whether or not it did anything, so a task that runs but
-has nothing to do reads as **skipped** rather than silently leaving no trace.
+Failed jobs come first. Choose a name to see its last 20 runs and what each said.
+
+### Switch a job on or off
+
+A superuser can switch a job with the switch in its row. Before it is off, Danbyte
+says what stops, such as "New addresses are no longer found." The scheduler follows
+within a minute, without a restart. What a job missed while it was off is not
+done later: a daily job runs again at its next time. A job that is running now
+finishes. The [change log](change-log.md) has each change as an access entry.
+
+- **Off on the server (.env)**: the job is in
+  [`DANBYTE_SCHEDULER_OFF`](../getting-started/installation.md#switch-a-job-off).
+  That wins, and the switch can't change it.
+- **Always on** or **Own setting**: Danbyte needs the job itself, or the job is set
+  somewhere else:
+
+| Job | Why it has no switch |
+|---|---|
+| Continue interrupted work | An interrupted import or job would never finish |
+| Delete old data | The disk fills up without it |
+| Renew certificates | An expired certificate can lock everyone out |
+| Start backups | Each [backup schedule](../getting-started/backup-restore.md) has its own switch |
+| Automatic updates | Set in **Settings → Updates** |
+
+A page that needs a job says at the top when that job is off and what stops, for
+example **Alerts**, **Scripts**, **Certificates** and **Zabbix**.
+
+### Run now
+
+**Run now** starts a job at once, also one that is switched off. Superusers have it
+for every job of the scheduler except the ones that email people, and not for a job
+that is off on the server. A job that is already running is not started twice.
+
+### When the scheduler is not running
+
+The tab says so at the top, with how to start it. Nothing on the tab runs until
+then. [Periodic jobs](../getting-started/installation.md#periodic-jobs) has more
+about the scheduler.
+
+### Who sees what
+
+Who may open **Jobs** sees the tab. The jobs work for all tenants, so a tenant
+administrator sees when a job ran and how it ended, and not its messages.
+
+### API
+
+| Request | |
+|---|---|
+| `GET /api/jobs/periodic/` | The jobs, and whether the scheduler runs |
+| `GET /api/jobs/periodic/<name>/` | One job with its last runs |
+| `PATCH /api/jobs/periodic/<name>/` with `{"on": false}` | Switch it (superusers) |
+| `POST /api/jobs/periodic/<name>/run/` | Run it now (superusers) |
+| `GET /api/jobs/periodic/off/` | The jobs that are off, for every signed-in user |
+
+`<name>` is the short name, such as `discover`. `manage.py run_scheduler --list`
+prints the names and the same on and off.
 
 ## Engines & Outposts
 

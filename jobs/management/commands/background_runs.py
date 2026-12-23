@@ -6,6 +6,7 @@ import logging
 
 from django.core.management.base import BaseCommand
 
+from core.scheduled_runs import record_run
 from jobs import followups
 from jobs.runs import sweep
 
@@ -18,12 +19,15 @@ class Command(BaseCommand):
     requires_system_checks: list = []
 
     def handle(self, *args, **opts):
-        from vulnerabilities.jobs import sweep as changed_hosts
+        with record_run("background-runs", "Continue interrupted work") as run:
+            from vulnerabilities.jobs import sweep as changed_hosts
 
-        out = sweep()
-        for name, step in (("put_back", followups.repair), ("changed_hosts", changed_hosts)):
-            try:
-                out[name] = step()
-            except Exception:  # noqa: BLE001 - Redis away: next minute
-                log.warning("background tick: %s failed", name, exc_info=True)
-        self.stdout.write(", ".join(f"{k.replace('_', ' ')} {v}" for k, v in out.items()))
+            out = sweep()
+            for name, step in (("put_back", followups.repair), ("changed_hosts", changed_hosts)):
+                try:
+                    out[name] = step()
+                except Exception:  # noqa: BLE001 - Redis away: next minute
+                    log.warning("background tick: %s failed", name, exc_info=True)
+            said = ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in out.items())
+            self.stdout.write(said)
+            run.note(said)

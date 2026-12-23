@@ -57,6 +57,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "compliance.eolsettings": ("last_refresh_at", "last_refresh_status", "last_refresh_error",
                                "last_refresh_via"),
     "core.deploymentsettings": ("config_drift_last_run", "version_first_seen"),
+    # Who switched it is on the entry itself.
+    "core.scheduledjob": ("by",),
     "core.tenantsettings": ("digest_last_run", "cert_digest_last_run"),
     "discovery.inventoryprofile": ("last_run_at",),
     "discovery.inventoryrun": ("counts",),

@@ -606,7 +606,14 @@ The log names each job: the scheduler logs `dispatch started (pid …)` and
 starts with `[dispatch]`. The **Jobs** page shows each job's last runs as
 before.
 
-To switch one job off, name it in `DANBYTE_SCHEDULER_OFF` in `.env`
-(`DANBYTE_SCHEDULER_OFF=digest,discover`) and restart `danbyte-scheduler`.
-That replaces switching off its timer; an upgrade from a release with the
-timers carries a timer you had switched off over to this list.
+#### Switch a job off {#switch-a-job-off}
+
+Use the switch on **Jobs → [Scheduled](../features/jobs.md#switch-a-job-on-or-off)**.
+The scheduler follows within a minute.
+
+If you manage the server by files, name the jobs in `DANBYTE_SCHEDULER_OFF` in `.env`
+(`DANBYTE_SCHEDULER_OFF=digest,discover`) and restart `danbyte-scheduler`. This wins:
+the switch then says **Off on the server (.env)** and can't be changed. To give the
+switch back, remove the name and restart. An upgrade from a release with one timer
+per job adds a timer you had switched off to this list. The four jobs with a timer of
+their own don't read it.
