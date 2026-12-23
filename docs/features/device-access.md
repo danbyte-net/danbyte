@@ -210,12 +210,52 @@ Security properties, enforced server-side on every session:
   webhooks and integrations is not applied here; the recorded-address rule is
   the guard, the same for devices and VMs.
 - **Host key verified** - see [which machine a login goes to](#which-machine-a-login-goes-to).
-- **Audited** - opening a session is recorded in the change log against the
-  device or VM (who connected, to which address, and when).
+- **Audited** - opening and ending a session are recorded in the change log of
+  the device or VM: who, to which address, with which login, how long, and why
+  it ended. What was typed or shown is never recorded.
+- **Checked while it is open** - see [below](#terminal-limits).
 
-Idle and maximum-duration limits close forgotten sessions automatically. A
-session already open is not closed when a permission, the setting or the host
-is removed; the next connect is refused.
+### Several at once {#terminal-sessions}
+
+A terminal stays open while you work on. **Minimise** puts it in the top bar as
+a button with the number of open terminals; it shows only while there are any.
+Its list has each host, the login, the tenant and site it belongs to, and since
+when. **New output** marks one that printed something while it was away. Choose
+one to bring it back, end it with the cross, or **End all**. One terminal is on
+the screen at a time.
+
+Clicking beside a terminal minimises it; only **End session** ends it. Escape
+goes to the program in the terminal.
+
+- Terminals belong to the browser tab. Another tab has its own list.
+- Switching tenant or site changes nothing about them: each keeps the tenant it
+  was opened in, and the list says which.
+- The browser asks before it closes a tab with open sessions.
+- **After a reload**, or a connection that broke, the page picks its sessions up
+  again with what they last showed. A session waits for that for two minutes,
+  then ends; a tab that was closed leaves its sessions running for as long.
+- A restart or upgrade of Danbyte ends every session. The terminal says so.
+
+### Limits {#terminal-limits}
+
+Set beside the switch, under **Settings → Security → In-browser SSH terminal**.
+A change also applies to open sessions, except the number of sessions, which
+counts when one is opened.
+
+| Setting | Default | |
+| --- | --- | --- |
+| Open sessions per person | 5 | |
+| Open sessions in all | 50 | |
+| End without input after (minutes) | 30 | Warned of a minute before; **Stay connected** starts it again. Output is not input |
+| Longest session (minutes) | 480 | Warned of five minutes before |
+| Keep after a reload (minutes) | 2 | At most 10. 0 ends a session with its page |
+
+Every ten seconds an open session is checked again, and ended when you signed
+out or changed your password, your account was deactivated, you may no longer
+connect to or view the host, its login was removed, or the terminal was switched
+off.
+
+A program that prints without end is slowed down to what the browser can show.
 
 ### Which machine a login goes to
 
@@ -254,6 +294,8 @@ The WebSocket is `/ws/ssh/<device id>/` for a device and
 agreed to. `GET /api/monitoring/terminal-logins/?device=<id>` (or
 `virtual_machine=`) lists the logins you may use there, without secrets, for a
 signed-in browser only.
+`/ws/ssh/resume/` picks a session up again. Sessions live in the memory of the
+`daphne` process, so run one of it, as the standard install does.
 
 !!! note "WebSockets must be reachable"
     The terminal uses a WebSocket to the `daphne` ASGI process. In a standard

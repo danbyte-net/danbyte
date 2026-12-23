@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { Maximize2, Minimize2, Minus, TerminalSquare } from "lucide-react"
 
 import type { ConnectHost } from "@/lib/connect-host"
@@ -64,15 +64,17 @@ function TerminalWindow({
   onReconnect: () => void
 }) {
   const [maximized, setMaximized] = useState(false)
-  const screen = useRef<HTMLDivElement | null>(null)
+  // State, not a ref: the dialog draws its content a moment later.
+  const [screen, setScreen] = useState<HTMLDivElement | null>(null)
   const open = isOpen(session)
   const minimise = () => showTerminal(null)
   // Ended and looked at: nothing to keep in the top bar.
   const leave = open ? minimise : () => closeTerminal(session.id)
 
-  useEffect(() => {
-    if (screen.current) return terminalClient(session.id)?.mount(screen.current)
-  }, [session.id])
+  useEffect(
+    () => (screen ? terminalClient(session.id)?.mount(screen) : undefined),
+    [session.id, screen]
+  )
 
   return (
     <Dialog open onOpenChange={(next) => !next && leave()}>
@@ -99,7 +101,10 @@ function TerminalWindow({
             )}
             <IconButton
               label={maximized ? "Restore" : "Maximise"}
-              onClick={() => setMaximized((m) => !m)}
+              onClick={() => {
+                setMaximized((m) => !m)
+                terminalClient(session.id)?.term.focus()
+              }}
             >
               {maximized ? <Minimize2 /> : <Maximize2 />}
             </IconButton>
@@ -113,7 +118,7 @@ function TerminalWindow({
           </div>
         </DialogHeader>
         <div
-          ref={screen}
+          ref={setScreen}
           className="min-h-0 w-full flex-1 overflow-hidden rounded-md border border-border bg-[#09090b] p-2"
         />
         <Status session={session} onReconnect={onReconnect} />

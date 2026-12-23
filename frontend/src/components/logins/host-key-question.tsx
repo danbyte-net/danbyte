@@ -1,4 +1,4 @@
-import type { HostKeyQuestion as Question } from "@/lib/terminal-client"
+import type { HostKeyQuestion as Question } from "@/lib/logins"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/kv-card"
 

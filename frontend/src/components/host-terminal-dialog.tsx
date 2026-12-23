@@ -5,8 +5,8 @@ import { TerminalSquare, TriangleAlert } from "lucide-react"
 
 import type { ConnectHost } from "@/lib/connect-host"
 import { useLoginChoices, whose } from "@/lib/logins"
+import type { HostKeyQuestion as Question } from "@/lib/logins"
 import { TerminalClient } from "@/lib/terminal-client"
-import type { HostKeyQuestion as Question } from "@/lib/terminal-client"
 import { useMe } from "@/lib/use-me"
 import { Loading } from "@/components/loading"
 import { HostKeyQuestion } from "@/components/logins/host-key-question"
@@ -166,8 +166,9 @@ function TerminalOpener({
       }
       setCode(got.code)
       setMessage(got.message)
-      setQuestion(got.question ?? null)
-      setPhase(got.question ? "question" : "error")
+      const asks = got.code === "hostkey_confirm"
+      setQuestion(asks ? (got.frame as unknown as Question) : null)
+      setPhase(asks ? "question" : "error")
     },
     [host, me.id, onClose, password, username]
   )

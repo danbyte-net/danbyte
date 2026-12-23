@@ -348,6 +348,30 @@ class LifeTests(_Sessions):
         self.assertIn("restarted", entry.changes["ended"])
 
 
+class LoggedLoginTests(_Sessions):
+    def test_the_log_has_its_own_name_for_a_login(self):
+        """"Yours" would be somebody else's to whoever reads the log."""
+        from . import ssh_terminal_consumer
+
+        real = ssh_terminal_consumer.SshTerminalConsumer._open_ssh
+
+        async def named(consumer, ctx, *args):
+            ctx.update(login="AD admin (yours)", login_logged="personal login AD admin")
+            return await real(consumer, ctx, *args)
+
+        async def scene(_host):
+            with mock.patch.object(ssh_terminal_consumer.SshTerminalConsumer, "_open_ssh", named):
+                page = await self.opened()
+            await page.say(t="end")
+            await page.get("end")
+            return page.ready["login"]
+
+        self.assertEqual(self.run_(scene), "AD admin (yours)")
+        self.assertEqual(
+            {e.changes["login"] for e in ChangeLogEntry.objects.filter(
+                action__in=["connect", "disconnect"])}, {"personal login AD admin"})
+
+
 class RightsTests(_Sessions):
     """Asked again while the session lives, with a window and without."""
 
@@ -655,6 +679,26 @@ class NoiseTests(_Sessions):
         self.assertLess(waiting * 4096, limit * 4)
         self.assertLessEqual(same, waiting + 1)
         self.assertLessEqual(kept, ssh_sessions.KEEP_CHARS + ssh_sessions.READ_CHUNK)
+
+    def test_a_fast_host_does_not_fill_the_server(self):
+        """Read at a tenth of what the host can send: the rest has to wait at
+        the host, not here. Fails when asyncssh changes under us."""
+        async def scene(_host):
+            page = await self.opened()
+            session = next(iter(registry.sessions.values()))
+            waiting = []
+            with mock.patch.object(ssh_sessions, "MAX_RATE", 1_000_000):
+                await page.say(t="i", d="flood\n")
+                start = asyncio.get_running_loop().time()
+                while asyncio.get_running_loop().time() - start < 4:
+                    await page.get("o")
+                    channel, reader = session.proc.channel, session.proc.stdout
+                    waiting.append(sum(len(d) for d, _t in channel._recv_buf)
+                                   + reader._session._recv_buf_len)
+            return max(waiting)
+
+        # The window, and what one read of the socket held.
+        self.assertLess(self.run_(scene), 4 * ssh_sessions.WINDOW)
 
     def test_what_is_kept_stays_bounded_with_nobody_looking(self):
         async def scene(_host):

@@ -472,26 +472,49 @@ function SessionsCard() {
   )
 }
 
+const TERMINAL_LIMITS = [
+  ["ssh_terminal_per_person", "Open sessions per person", ""],
+  ["ssh_terminal_total", "Open sessions in all", ""],
+  ["ssh_terminal_idle_minutes", "End without input after (minutes)", ""],
+  ["ssh_terminal_max_minutes", "Longest session (minutes)", ""],
+  [
+    "ssh_terminal_keep_minutes",
+    "Keep after a reload (minutes)",
+    "How long a session waits for its page to come back. 0 ends it with the page.",
+  ],
+] as const
+
 function SshTerminalCard() {
   const { data, save, savingKey } = useDeploymentSettings()
   const [enabled, setEnabled] = useState(false)
+  const [limits, setLimits] = useState<Record<string, string>>({})
 
   useEffect(() => {
-    if (data) setEnabled(data.ssh_terminal_enabled ?? false)
+    if (!data) return
+    setEnabled(data.ssh_terminal_enabled)
+    setLimits(
+      Object.fromEntries(TERMINAL_LIMITS.map(([k]) => [k, String(data[k])]))
+    )
   }, [data])
 
   if (!data) return null
+  const changed = Object.fromEntries(
+    TERMINAL_LIMITS.filter(
+      ([k]) => k in limits && limits[k] !== String(data[k])
+    ).map(([k]) => [k, Number(limits[k])])
+  )
+  const patch = {
+    ...changed,
+    ...(enabled !== data.ssh_terminal_enabled && {
+      ssh_terminal_enabled: enabled,
+    }),
+  }
   return (
     <SettingsCard
       title="In-browser SSH terminal"
       description="Let operators open a device shell from the browser, brokered by Danbyte."
-      onSave={() =>
-        save.mutate({
-          key: "ssh_terminal",
-          patch: { ssh_terminal_enabled: enabled },
-        })
-      }
-      dirty={enabled !== (data.ssh_terminal_enabled ?? false)}
+      onSave={() => save.mutate({ key: "ssh_terminal", patch })}
+      dirty={Object.keys(patch).length > 0}
       saving={savingKey === "ssh_terminal"}
       saveLabel="Save terminal setting"
     >
@@ -499,8 +522,22 @@ function SshTerminalCard() {
         label="Enable the in-browser SSH terminal"
         checked={enabled}
         onChange={setEnabled}
-        hint="Off by default. When on, a user with the 'connect' permission on devices or virtual machines can open an SSH session to one through Danbyte. Each session verifies the host's SSH host key, uses a stored credential without exposing it, and is audited."
+        hint="Off by default. When on, a user with the 'connect' permission on devices or virtual machines can open an SSH session to one through Danbyte. Each session verifies the host's SSH host key, uses a stored credential without exposing it, and is audited. Switching it off ends open sessions."
       />
+      {enabled && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {TERMINAL_LIMITS.map(([k, label, hint]) => (
+            <FormText
+              key={k}
+              label={label}
+              type="number"
+              value={limits[k] ?? ""}
+              onChange={(v) => setLimits((l) => ({ ...l, [k]: v }))}
+              hint={hint || undefined}
+            />
+          ))}
+        </div>
+      )}
       <p className="text-[11px] text-muted-foreground">
         A high-trust capability: it bridges the browser to a device shell. Grant
         the <span className="font-mono">connect</span> verb narrowly, and record

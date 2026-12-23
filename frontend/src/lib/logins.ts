@@ -74,6 +74,20 @@ export interface LoginChoices {
   keys_only: boolean
 }
 
+/** A host key the person has to agree to (monitoring/terminal_login.py). */
+export interface HostKeyQuestion {
+  address: string
+  key_type: string
+  fingerprint: string
+  /** Seen on this machine before, or accepted for it by somebody. */
+  seen: boolean
+  accepted: boolean
+  /** What is another one than last time, for this login. */
+  changed: "" | "key" | "address"
+  /** Agreeing accepts the key for everybody, not for this login alone. */
+  whole: boolean
+}
+
 export function useLoginChoices(host: ConnectHost, enabled: boolean) {
   return useQuery({
     queryKey: ["login-choices", host.kind, host.id],

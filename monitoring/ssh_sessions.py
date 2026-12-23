@@ -79,6 +79,9 @@ MAX_RATE = 4 * 1024 * 1024
 MAX_INPUT = 256 * 1024
 MAX_PENDING_INPUT = 1024 * 1024
 
+#: What the host may send ahead of us, passed to ``create_process``.
+WINDOW = 256 * 1024
+
 #: Tells a page that comes back after a restart why its session is gone.
 BOOT = secrets.token_hex(4)
 
@@ -302,6 +305,7 @@ class SshSession:
     # ── to the browser ──────────────────────────────────────────────────────
 
     def begin(self) -> None:
+        hold_the_line(self.conn, self.proc)
         registry.sessions[self.id] = self
         registry.watch_shutdown()
         loop = asyncio.get_running_loop()
@@ -621,6 +625,18 @@ def write_log(about: dict, action: str, facts: dict) -> None:
         changes={k: v for k, v in facts.items() if v not in (None, "")},
         request_id=current_request_id(), via=current_via() or "system",
     )
+
+
+def hold_the_line(conn, proc) -> None:
+    """Let a pause in reading stop the host. asyncssh (2.24) pauses the channel
+    only: it goes on taking in data, and grants the whole window again for every
+    piece that is read, so a host that sends faster than we read fills the
+    server's memory. Pausing the connection itself stops it at the sender. There
+    is one shell on it, so nothing else waits."""
+    line, channel = getattr(conn, "_transport", None), getattr(proc, "channel", None)
+    if line is None or channel is None:
+        return
+    channel.pause_reading, channel.resume_reading = line.pause_reading, line.resume_reading
 
 
 # ─── small things ────────────────────────────────────────────────────────────

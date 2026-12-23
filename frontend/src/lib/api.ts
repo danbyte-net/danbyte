@@ -12584,6 +12584,12 @@ export interface DeploymentSettings {
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null
   personal_login_show_own: boolean
+  ssh_terminal_per_person: number
+  ssh_terminal_total: number
+  ssh_terminal_idle_minutes: number
+  ssh_terminal_max_minutes: number
+  /** How long a session waits for its page to come back; 0 ends it. */
+  ssh_terminal_keep_minutes: number
   hide_local_login: boolean
   digest_enabled: boolean
   digest_frequency: "daily" | "weekly"

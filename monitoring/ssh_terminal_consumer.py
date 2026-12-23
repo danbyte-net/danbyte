@@ -40,6 +40,7 @@ from channels.db import database_sync_to_async
 
 from . import terminal_login
 from .ssh_sessions import (
+    WINDOW,
     Limits,
     SshSession,
     TerminalSocket,
@@ -149,7 +150,8 @@ class SshTerminalConsumer(TerminalSocket):
         self._conn = await terminal_login.open_ssh(
             ctx["pick"], ctx["host"], accept=self._accept, typed=typed)
         self._proc = await self._conn.create_process(
-            term_type="xterm-256color", term_size=(cols, rows), encoding=None
+            term_type="xterm-256color", term_size=(cols, rows), encoding=None,
+            window=WINDOW,
         )
 
     async def first(self, msg):
