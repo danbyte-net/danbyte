@@ -93,7 +93,7 @@ export function TwoFactorSection() {
             </Button>
           </div>
         ) : setup ? (
-          <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
+          <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
             <div className="rounded-md bg-white p-2">
               <QRCodeSVG value={setup.otpauth_uri} size={148} />
             </div>
@@ -108,7 +108,7 @@ export function TwoFactorSection() {
                 <Label htmlFor="totp-code" className="text-xs">
                   Enter the 6-digit code to confirm
                 </Label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Input
                     id="totp-code"
                     inputMode="numeric"

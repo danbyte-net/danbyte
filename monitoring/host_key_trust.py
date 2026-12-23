@@ -42,9 +42,8 @@ def address_of(host) -> str:
 
 
 class Reach:
-    """On which ports the machines of one tenant are signed in to: 22, and
-    those of the SSH logins kept on them or shared with them. Made once for many
-    machines."""
+    """On which ports the machines of one tenant are signed in to, by the SSH
+    logins kept on them or shared with them. Made once for many machines."""
 
     def __init__(self, tenant):
         from .credentials import CredentialResolver
@@ -57,9 +56,13 @@ class Reach:
                 "device_id", "virtual_machine_id", "port"):
             self.own.setdefault(device or vm, set()).add(port or 22)
 
+    def of_logins(self, host) -> set[int]:
+        return {*self.own.get(host.pk, ()),
+                *(c.port or 22 for c in self.shared.shared_for(host))} or {22}
+
     def ports(self, host) -> list[int]:
-        return sorted({22, *self.own.get(host.pk, ()),
-                       *(c.port or 22 for c in self.shared.shared_for(host))})[:MAX_PORTS]
+        """Those, and 22: a typed login goes there."""
+        return sorted({22, *self.of_logins(host)})[:MAX_PORTS]
 
     def counts_here(self, key) -> bool:
         """Whether ``key`` is accepted where its machine is reached now, on
@@ -68,7 +71,7 @@ class Reach:
         address = address_of(host)
         have = {a.port for a in key.acceptances.all()
                 if not a.checks_only and bare(a.address) == address}
-        return bool(address) and have >= set(self.ports(host))
+        return bool(address) and have >= self.of_logins(host)
 
 
 def _checked(host) -> list[tuple[str, int]]:
