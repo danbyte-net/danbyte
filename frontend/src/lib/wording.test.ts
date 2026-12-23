@@ -113,7 +113,7 @@ const FILES = [
   ...listed("components/logins"),
   "components/api-tokens-section.tsx",
   "components/discovery/host-discovery-settings.tsx",
-  "components/monitoring/settings-form.tsx",
+  "components/monitoring/settings-cards.tsx",
   "components/open-terminals.tsx",
   "components/password-section.tsx",
   "components/two-factor-section.tsx",

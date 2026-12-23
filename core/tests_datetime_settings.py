@@ -382,7 +382,7 @@ class OwnTimezoneTests(APITestCase):
         keep(apps, None)
         self.assertTrue(DeploymentSettings.load().one_timezone)
         body = note.as_dict()["body"]
-        self.assertIn("everybody still sees times in Europe/Kyiv", body)
+        self.assertIn("Everyone still sees times in Europe/Kyiv", body)
         self.assertIn("Acme (Asia/Tokyo)", body)
 
     def test_a_moment_in_words_names_its_zone(self):

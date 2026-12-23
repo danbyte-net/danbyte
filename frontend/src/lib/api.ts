@@ -12950,6 +12950,11 @@ export interface TenantSettingsDefaults {
   display_timezone: string
   /** Everybody sees times in `display_timezone`, not in their own zone. */
   one_timezone: boolean
+  /** Without the recipients: they are not the tenant's to see. */
+  digest_enabled: boolean
+  digest_frequency: "daily" | "weekly"
+  digest_weekday: number
+  cert_digest_enabled: boolean
 }
 
 export interface TenantSettings {

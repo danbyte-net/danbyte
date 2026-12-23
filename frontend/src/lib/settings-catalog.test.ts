@@ -161,7 +161,8 @@ describe("settings search", () => {
   })
 
   it("offers nobody a card they can't open", () => {
-    expect(keys("digest", TENANT)).not.toContain("email.digest")
+    expect(keys("digest", TENANT)).toContain("email.digest")
+    expect(keys("digest", SITE)).not.toContain("email.digest")
     expect(keys("last seen", { ...ALL, superuser: false })).not.toContain(
       "people.last-seen"
     )
@@ -240,8 +241,12 @@ describe("what was there before", () => {
         [...c.scopes, ...(c.who ? [c.who] : [])],
       ])
     )
+    // A tenant can now have a summary email of its own.
+    const wider: Record<string, string[]> = {
+      "email.digest": ["deployment", "tenant"],
+    }
     for (const [key, rights] of Object.entries(before.rights))
-      expect(now[key], key).toEqual(rights)
+      expect(now[key], key).toEqual(wider[key] ?? rights)
   })
 
   it("has a page at every old address", async () => {

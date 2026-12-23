@@ -12,7 +12,7 @@ Linux hosts ([Package inventory](discovery-packages.md)).
 
 !!! info "Where to find it"
     - Transports: **SSH key login**, **SSH password login** and **WinRM over
-      HTTPS** in the **Host discovery** section of **Monitoring → Settings**
+      HTTPS** in the **Host discovery** section of **Settings → Monitoring → Discovery**
       (`/monitoring/settings`).
     - A host's own WinRM certificate: kind **WinRM certificate** on the
       **Logins** tab of the device or VM. Shared ones: **DCIM → Device access**.

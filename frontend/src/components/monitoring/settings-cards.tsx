@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type ReactNode } from "react"
+import { useEffect, useId, useState } from "react"
+import type { ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -9,7 +10,6 @@ import type {
   MonitoringSettings,
   VRFOption,
 } from "@/lib/api"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { FormText } from "@/components/forms/text"
 import { FormCombobox } from "@/components/forms/combobox"
@@ -27,10 +27,11 @@ import {
 import { DevicePicker } from "@/components/device-picker"
 import { Loading } from "@/components/loading"
 import { InfoTip } from "@/components/ui/info-tip"
-import { SettingsGrid, cardAnchor } from "@/components/settings/settings-card"
-import { CatalogLevel } from "@/components/settings/levels"
+import { SettingsCard } from "@/components/settings/settings-card"
+import { QueryError } from "@/components/query-error"
 import { HostDiscoverySettings } from "@/components/discovery/host-discovery-settings"
 import { INTERVALS } from "./check-fields"
+import { changedOnly } from "@/lib/changed-only"
 import { apiErrorToast } from "@/lib/api-toast"
 import { cn } from "@/lib/utils"
 
@@ -53,44 +54,47 @@ interface IpStatus {
   available_to: string[]
 }
 
-export function MonitoringSettingsForm() {
+type Edits = Partial<MonitoringSettings>
+
+/**
+ * A card of this tenant's monitoring settings: it edits and saves its own
+ * fields, and sends those that changed.
+ */
+function MonitoringCard({
+  title,
+  description,
+  fields,
+  children,
+}: {
+  title: string
+  description?: ReactNode
+  fields: readonly (keyof MonitoringSettings)[]
+  children: (form: {
+    draft: MonitoringSettings
+    saved: MonitoringSettings
+    set: <TKey extends keyof MonitoringSettings>(
+      key: TKey,
+      value: MonitoringSettings[TKey]
+    ) => void
+    patch: (edit: (now: MonitoringSettings) => Edits) => void
+  }) => ReactNode
+}) {
   const qc = useQueryClient()
-  const settingsQ = useQuery({
+  const { data: saved, error } = useQuery({
     queryKey: ["monitoring-settings"],
     queryFn: () => api<MonitoringSettings>("/api/monitoring/settings/"),
   })
-  const vrfsQ = useQuery({
-    queryKey: ["vrfs-picker"],
-    queryFn: () => apiAll<VRFOption>("/api/vrfs/?picker=1"),
-    staleTime: 5 * 60_000,
-  })
-  const statusesQ = useQuery({
-    queryKey: ["statuses-all"],
-    queryFn: () => apiAll<IpStatus>("/api/statuses/"),
-    staleTime: 5 * 60_000,
-  })
-
-  const [draft, setDraft] = useState<MonitoringSettings | null>(null)
-  useEffect(() => {
-    if (settingsQ.data) setDraft(settingsQ.data)
-  }, [settingsQ.data])
-  // IP statuses only, plus any already ticked so it can still be unticked.
-  const ipStatuses = (statusesQ.data?.results ?? []).filter(
-    (s) =>
-      s.available_to.includes("ipaddress") ||
-      draft?.skip_ip_statuses.includes(s.id) ||
-      draft?.flap_exclude_ip_statuses.includes(s.id)
-  )
-
+  const [edits, setEdits] = useState<Edits>({})
   const save = useMutation({
-    mutationFn: (body: Partial<MonitoringSettings>) =>
+    mutationFn: (body: Edits) =>
       api<MonitoringSettings>("/api/monitoring/settings/", {
         method: "PATCH",
         body: JSON.stringify(body),
       }),
     onSuccess: (data) => {
       qc.setQueryData(["monitoring-settings"], data)
-      qc.invalidateQueries({ queryKey: ["monitoring-stats"] })
+      setEdits({})
+      void qc.invalidateQueries({ queryKey: ["monitoring-stats"] })
       // The MAC lists apply the MAC tracking settings when served (#305).
       for (const queryKey of [
         ["device-macs"],
@@ -103,97 +107,106 @@ export function MonitoringSettingsForm() {
     },
     onError: (err) => apiErrorToast(err),
   })
-
-  if (!draft) return <Loading />
-
-  const vrfOptions = vrfsQ.data?.results ?? []
-
-  const set = <K extends keyof MonitoringSettings>(
-    k: K,
-    v: MonitoringSettings[K]
-  ) => setDraft({ ...draft, [k]: v })
-
-  const toggleSkip = (id: string) => {
-    const has = draft.skip_ip_statuses.includes(id)
-    set(
-      "skip_ip_statuses",
-      has
-        ? draft.skip_ip_statuses.filter((x) => x !== id)
-        : [...draft.skip_ip_statuses, id]
+  if (!saved)
+    return (
+      <SettingsCard title={title} description={description}>
+        {error ? <QueryError error={error} /> : <Loading />}
+      </SettingsCard>
     )
-  }
-
-  const toggleFlapExclude = (id: string) => {
-    const has = draft.flap_exclude_ip_statuses.includes(id)
-    set(
-      "flap_exclude_ip_statuses",
-      has
-        ? draft.flap_exclude_ip_statuses.filter((x) => x !== id)
-        : [...draft.flap_exclude_ip_statuses, id]
-    )
-  }
-
+  const draft = { ...saved, ...edits }
+  const changed = changedOnly(
+    Object.fromEntries(fields.map((k) => [k, draft[k]])),
+    saved
+  ) as Edits
+  const { snmp_default_vrf: vrf, ...body } = changed
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
+    <SettingsCard
+      title={title}
+      description={description}
+      dirty={Object.keys(changed).length > 0}
+      saving={save.isPending}
+      onSave={() =>
         save.mutate({
-          global_enabled: draft.global_enabled,
-          default_interval_seconds: Number(draft.default_interval_seconds),
-          stale_after_scans: Number(draft.stale_after_scans),
-          stale_after_days: Number(draft.stale_after_days),
-          skip_ip_statuses: draft.skip_ip_statuses,
-          snmp_import_not_present: draft.snmp_import_not_present,
-          snmp_update_only: draft.snmp_update_only,
-          snmp_skip_unrouted_vlans: draft.snmp_skip_unrouted_vlans,
-          snmp_mac_from_fdb: draft.snmp_mac_from_fdb,
-          snmp_default_vrf_id: draft.snmp_default_vrf?.id ?? null,
-          dns_sync_enabled: draft.dns_sync_enabled,
-          dns_clear_on_missing: draft.dns_clear_on_missing,
-          dns_preserve_if_alive: draft.dns_preserve_if_alive,
-          dns_resolvers: draft.dns_resolvers,
-          renotify_enabled: draft.renotify_enabled,
-          renotify_interval_minutes: Number(draft.renotify_interval_minutes),
-          escalate_enabled: draft.escalate_enabled,
-          escalate_after_minutes: Number(draft.escalate_after_minutes),
-          flap_threshold: Number(draft.flap_threshold),
-          flap_window_minutes: Number(draft.flap_window_minutes),
-          availability_frame: draft.availability_frame,
-          fast_lane_max_checks: Number(draft.fast_lane_max_checks),
-          auto_clear_flapping: draft.auto_clear_flapping,
-          auto_clear_flapping_after_minutes: Number(
-            draft.auto_clear_flapping_after_minutes
-          ),
-          group_notifications: draft.group_notifications,
-          group_threshold: Number(draft.group_threshold),
-          root_cause_enabled: draft.root_cause_enabled,
-          root_cause_hold_seconds: Number(draft.root_cause_hold_seconds),
-          root_cause_hold_mode: draft.root_cause_hold_mode,
-          discovery_enabled: draft.discovery_enabled,
-          discovery_min_prefix_length: Number(
-            draft.discovery_min_prefix_length
-          ),
-          discovery_interval_minutes: Number(draft.discovery_interval_minutes),
-          discovery_all_prefixes: draft.discovery_all_prefixes,
-          cleanup_enabled: draft.cleanup_enabled,
-          cleanup_after_days: Number(draft.cleanup_after_days),
-          flap_exclude_ip_statuses: draft.flap_exclude_ip_statuses,
-          arp_source_devices: draft.arp_source_devices ?? [],
-          engine_offline_after_minutes: Number(
-            draft.engine_offline_after_minutes
-          ),
-          mac_port_display_limit: Number(draft.mac_port_display_limit),
-          mac_uplink_threshold: Number(draft.mac_uplink_threshold),
-          mac_uplink_lldp: draft.mac_uplink_lldp,
-          mac_retention_days: Number(draft.mac_retention_days),
-          snmp_poll_interval_minutes: Number(draft.snmp_poll_interval_minutes),
+          ...body,
+          // Read as an object, written as its id.
+          ...(vrf === undefined
+            ? {}
+            : { snmp_default_vrf_id: vrf?.id ?? null }),
         })
-      }}
+      }
     >
-      {/* Masonry: the groups pack into balanced columns instead of one narrow
-          stack, so a wide screen isn't ~70% empty. */}
-      <SettingsGrid>
-        <Section title="Schedule">
+      <div className="space-y-3">
+        {children({
+          draft,
+          saved,
+          set: (key, value) => setEdits((e) => ({ ...e, [key]: value })),
+          patch: (edit) =>
+            setEdits((e) => ({ ...e, ...edit({ ...saved, ...e }) })),
+        })}
+      </div>
+    </SettingsCard>
+  )
+}
+
+/** The statuses an IP address can have, and those already ticked, so that
+ * they can be unticked. */
+function StatusChecks({
+  value,
+  onChange,
+}: {
+  value: string[]
+  onChange: (ids: string[]) => void
+}) {
+  const { data } = useQuery({
+    queryKey: ["statuses-all"],
+    queryFn: () => apiAll<IpStatus>("/api/statuses/"),
+    staleTime: 5 * 60_000,
+  })
+  const statuses = (data?.results ?? []).filter(
+    (s) => s.available_to.includes("ipaddress") || value.includes(s.id)
+  )
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+      {statuses.map((s) => (
+        <label key={s.id} className="flex items-center gap-2 text-[13px]">
+          <Checkbox
+            checked={value.includes(s.id)}
+            onCheckedChange={() =>
+              onChange(
+                value.includes(s.id)
+                  ? value.filter((x) => x !== s.id)
+                  : [...value, s.id]
+              )
+            }
+          />
+          <span>{s.name}</span>
+        </label>
+      ))}
+      {data && statuses.length === 0 && (
+        <span className="text-[13px] text-muted-foreground">
+          No IP statuses defined yet.
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function ScheduleCard() {
+  return (
+    <MonitoringCard
+      title="Schedule"
+      fields={[
+        "global_enabled",
+        "default_interval_seconds",
+        "stale_after_scans",
+        "stale_after_days",
+        "engine_offline_after_minutes",
+        "fast_lane_max_checks",
+        "availability_frame",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
           <label className="flex items-start gap-2">
             <Checkbox
               checked={draft.global_enabled}
@@ -234,6 +247,12 @@ export function MonitoringSettingsForm() {
               value={draft.engine_offline_after_minutes}
               onChange={(v) => set("engine_offline_after_minutes", v)}
             />
+            <NumberField
+              label="Checks under a minute"
+              info="How many checks can run more often than once a minute. Other checks run at their normal interval. 0 = none."
+              value={draft.fast_lane_max_checks}
+              onChange={(v) => set("fast_lane_max_checks", v)}
+            />
             <FormSelect
               label="Availability period"
               hint="Used in the Availability column of lists."
@@ -247,173 +266,48 @@ export function MonitoringSettingsForm() {
               }))}
             />
           </div>
-        </Section>
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
 
-        <Section
-          title="Do not check IP addresses with this status"
-          hint={
-            <>
-              They are shown as <span className="font-medium">Skipped</span>.
-            </>
-          }
-        >
-          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
-            {ipStatuses.map((s) => (
-              <label key={s.id} className="flex items-center gap-2 text-[13px]">
-                <Checkbox
-                  checked={draft.skip_ip_statuses.includes(s.id)}
-                  onCheckedChange={() => toggleSkip(s.id)}
-                />
-                <span>{s.name}</span>
-              </label>
-            ))}
-            {statusesQ.data && ipStatuses.length === 0 && (
-              <span className="text-[13px] text-muted-foreground">
-                No IP statuses defined yet.
-              </span>
-            )}
-          </div>
-        </Section>
-
-        <Section title="SNMP discovery">
-          <label className="flex items-start gap-2">
-            <Checkbox
-              checked={draft.snmp_import_not_present}
-              onCheckedChange={(v) => set("snmp_import_not_present", !!v)}
-              className="mt-0.5"
-            />
-            <span className="flex flex-col">
-              <span className="text-sm font-medium">
-                Import ports of missing stack members
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Stack switches also report ports of members that are not
-                installed.
-              </span>
-            </span>
-          </label>
-          <label className="flex items-start gap-2">
-            <Checkbox
-              checked={draft.snmp_update_only}
-              onCheckedChange={(v) => set("snmp_update_only", !!v)}
-              className="mt-0.5"
-            />
-            <span className="flex flex-col">
-              <span className="text-sm font-medium">Never add interfaces</span>
-              <span className="text-[11px] text-muted-foreground">
-                SNMP then only updates the MAC address, speed and VLAN of
-                interfaces you have.
-              </span>
-            </span>
-          </label>
-          <label className="flex items-start gap-2">
-            <Checkbox
-              checked={draft.snmp_skip_unrouted_vlans}
-              onCheckedChange={(v) => set("snmp_skip_unrouted_vlans", !!v)}
-              className="mt-0.5"
-            />
-            <span className="flex flex-col">
-              <span className="text-sm font-medium">
-                Skip VLANs without routing
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Cisco switches list every VLAN as an interface. SVIs are still
-                imported.
-              </span>
-            </span>
-          </label>
-          <FormCombobox
-            label="Default VRF for discovered IPs"
-            hint="If the interface and the device don't name a VRF."
-            value={draft.snmp_default_vrf?.id ?? null}
-            onChange={(v: string | null) =>
-              set(
-                "snmp_default_vrf",
-                v
-                  ? {
-                      id: v,
-                      name: vrfOptions.find((o) => o.id === v)?.name ?? "",
-                    }
-                  : null
-              )
-            }
-            noneLabel="None"
-            options={vrfOptions.map((o) => ({ value: o.id, label: o.name }))}
-            searchPlaceholder="Search VRFs…"
-            emptyText="No VRFs."
+export function SkipStatusesCard() {
+  return (
+    <MonitoringCard
+      title="Do not check IP addresses with this status"
+      description={
+        <>
+          They are shown as <span className="font-medium">Skipped</span>.
+        </>
+      }
+      fields={["skip_ip_statuses"]}
+    >
+      {({ draft, set }) => (
+        <>
+          <StatusChecks
+            value={draft.skip_ip_statuses}
+            onChange={(v) => set("skip_ip_statuses", v)}
           />
-          <label className="flex items-start gap-2">
-            <Checkbox
-              checked={draft.snmp_mac_from_fdb}
-              onCheckedChange={(v) => set("snmp_mac_from_fdb", !!v)}
-              className="mt-0.5"
-            />
-            <span className="flex flex-col">
-              <span className="text-sm font-medium">
-                Use the MAC address of the connected device
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Saves the MAC address learned on the port, not the address of
-                the port itself. Ports with several MAC addresses are not
-                changed.
-              </span>
-            </span>
-          </label>
-        </Section>
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
 
-        <Section title="MAC tracking">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <NumberField
-              label="MAC addresses shown per port"
-              info="0 shows all."
-              value={draft.mac_port_display_limit}
-              onChange={(v) => set("mac_port_display_limit", v)}
-            />
-            <NumberField
-              label="Uplink if more than"
-              unit="MACs"
-              info="A port with more MAC addresses than this is an uplink. 0 turns this off."
-              value={draft.mac_uplink_threshold}
-              onChange={(v) => set("mac_uplink_threshold", v)}
-            />
-          </div>
-          <label className="flex items-start gap-2">
-            <Checkbox
-              checked={draft.mac_uplink_lldp}
-              onCheckedChange={(v) => set("mac_uplink_lldp", !!v)}
-              className="mt-0.5"
-            />
-            <span className="flex flex-col">
-              <span className="text-sm font-medium">
-                Ports with a switch as LLDP neighbour are uplinks
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                A port with an IP phone is not an uplink.
-              </span>
-            </span>
-          </label>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <NumberField
-              label="Delete MACs not seen for"
-              unit="days"
-              info="Until then you see them in the history of the port."
-              min={1}
-              value={draft.mac_retention_days}
-              onChange={(v) => set("mac_retention_days", v)}
-            />
-            <FormSelect
-              label="Poll devices every"
-              info="For all devices that this server polls, with MAC table and interface counters. Outposts poll their own devices."
-              value={String(draft.snmp_poll_interval_minutes)}
-              onChange={(v: string | null) =>
-                set("snmp_poll_interval_minutes", Number(v ?? 0))
-              }
-              options={SNMP_POLL_OPTIONS}
-            />
-          </div>
-        </Section>
-
-        <Section title="Reverse DNS">
+export function ReverseDnsCard() {
+  return (
+    <MonitoringCard
+      title="Reverse DNS"
+      fields={[
+        "dns_sync_enabled",
+        "dns_clear_on_missing",
+        "dns_preserve_if_alive",
+        "dns_resolvers",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
           <label className="flex items-start gap-2">
             <Checkbox
               checked={draft.dns_sync_enabled}
@@ -461,9 +355,30 @@ export function MonitoringSettingsForm() {
               />
             </div>
           )}
-        </Section>
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
 
-        <Section title="Alerting">
+export function AlertingCard() {
+  return (
+    <MonitoringCard
+      title="Alerting"
+      fields={[
+        "group_notifications",
+        "group_threshold",
+        "root_cause_enabled",
+        "root_cause_hold_seconds",
+        "root_cause_hold_mode",
+        "renotify_enabled",
+        "renotify_interval_minutes",
+        "escalate_enabled",
+        "escalate_after_minutes",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
           {/* Grouping */}
           <label className="flex items-start gap-2">
             <Checkbox
@@ -573,42 +488,38 @@ export function MonitoringSettingsForm() {
               />
             </div>
           )}
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
 
-          {/* The fast lane */}
+export function FlappingCard() {
+  return (
+    <MonitoringCard
+      title="Flapping"
+      fields={[
+        "flap_threshold",
+        "flap_window_minutes",
+        "auto_clear_flapping",
+        "auto_clear_flapping_after_minutes",
+        "flap_exclude_ip_statuses",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
           <div className="space-y-2">
-            <div className="flex flex-col">
-              <span className="text-sm font-medium">Checks under a minute</span>
-              <span className="text-[11px] text-muted-foreground">
-                How many checks can run more often than once a minute. Other
-                checks run at their normal interval. 0 = none.
-              </span>
-            </div>
-            <div className="max-w-xs">
-              <NumberField
-                label="Checks"
-                hint="For this tenant."
-                value={draft.fast_lane_max_checks}
-                onChange={(v) => set("fast_lane_max_checks", v)}
-              />
-            </div>
-          </div>
-
-          {/* Flap dampening */}
-          <div className="space-y-2">
-            <div className="flex flex-col">
-              <span className="text-sm font-medium">Flapping</span>
-              <span className="text-[11px] text-muted-foreground">
-                A check that fails{" "}
-                <span className="font-medium">{draft.flap_threshold || 5}</span>{" "}
-                times in{" "}
-                <span className="font-medium">
-                  {draft.flap_window_minutes || 30}
-                </span>{" "}
-                minutes is <span className="font-medium">flapping</span>.
-                Danbyte then sends no more reminders until someone confirms that
-                the check is fine.
-              </span>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              A check that fails{" "}
+              <span className="font-medium">{draft.flap_threshold || 5}</span>{" "}
+              times in{" "}
+              <span className="font-medium">
+                {draft.flap_window_minutes || 30}
+              </span>{" "}
+              minutes is <span className="font-medium">flapping</span>. Danbyte
+              then sends no more reminders until someone confirms that the check
+              is fine.
+            </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <NumberField
                 label="Flapping after (failures)"
@@ -656,33 +567,34 @@ export function MonitoringSettingsForm() {
                 Useful for DHCP addresses, for example. You can exclude a single
                 address on its Monitoring tab.
               </p>
-              <div className="flex flex-wrap gap-x-5 gap-y-1.5">
-                {ipStatuses.map((s) => (
-                  <label
-                    key={s.id}
-                    className="flex items-center gap-2 text-[13px]"
-                  >
-                    <Checkbox
-                      checked={draft.flap_exclude_ip_statuses.includes(s.id)}
-                      onCheckedChange={() => toggleFlapExclude(s.id)}
-                    />
-                    <span>{s.name}</span>
-                  </label>
-                ))}
-                {statusesQ.data && ipStatuses.length === 0 && (
-                  <span className="text-[13px] text-muted-foreground">
-                    No IP statuses defined yet.
-                  </span>
-                )}
-              </div>
+              <StatusChecks
+                value={draft.flap_exclude_ip_statuses}
+                onChange={(v) => set("flap_exclude_ip_statuses", v)}
+              />
             </div>
           </div>
-        </Section>
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
 
-        <Section
-          title="Address discovery"
-          hint="Danbyte pings the prefixes and adds addresses that answer. Turn it on for a prefix on its Monitoring tab."
-        >
+export function AddressDiscoveryCard() {
+  return (
+    <MonitoringCard
+      title="Address discovery"
+      description="Danbyte pings the prefixes and adds addresses that answer. Turn it on for a prefix on its Monitoring tab."
+      fields={[
+        "discovery_enabled",
+        "discovery_all_prefixes",
+        "discovery_interval_minutes",
+        "discovery_min_prefix_length",
+        "cleanup_enabled",
+        "cleanup_after_days",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
           <label className="flex items-start gap-2">
             <Checkbox
               checked={draft.discovery_enabled}
@@ -747,23 +659,199 @@ export function MonitoringSettingsForm() {
               />
             </div>
           )}
-        </Section>
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
 
-        {/* Beside the sweep on purpose: both are "discovery", and an
-            operator looking for one should find the other. Host discovery
-            saves as it changes and holds no <form>, so it can sit in this
-            one. */}
-        <Section
-          title="Host discovery"
-          hint="Reads packages and open ports of devices and VMs. Changes here are saved at once."
-        >
-          <HostDiscoverySettings />
-        </Section>
+export function SnmpDiscoveryCard() {
+  const vrfsQ = useQuery({
+    queryKey: ["vrfs-picker"],
+    queryFn: () => apiAll<VRFOption>("/api/vrfs/?picker=1"),
+    staleTime: 5 * 60_000,
+  })
+  const vrfOptions = vrfsQ.data?.results ?? []
+  return (
+    <MonitoringCard
+      title="SNMP discovery"
+      fields={[
+        "snmp_import_not_present",
+        "snmp_update_only",
+        "snmp_skip_unrouted_vlans",
+        "snmp_default_vrf",
+        "snmp_mac_from_fdb",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={draft.snmp_import_not_present}
+              onCheckedChange={(v) => set("snmp_import_not_present", !!v)}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col">
+              <span className="text-sm font-medium">
+                Import ports of missing stack members
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                Stack switches also report ports of members that are not
+                installed.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={draft.snmp_update_only}
+              onCheckedChange={(v) => set("snmp_update_only", !!v)}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col">
+              <span className="text-sm font-medium">Never add interfaces</span>
+              <span className="text-[11px] text-muted-foreground">
+                SNMP then only updates the MAC address, speed and VLAN of
+                interfaces you have.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={draft.snmp_skip_unrouted_vlans}
+              onCheckedChange={(v) => set("snmp_skip_unrouted_vlans", !!v)}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col">
+              <span className="text-sm font-medium">
+                Skip VLANs without routing
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                Cisco switches list every VLAN as an interface. SVIs are still
+                imported.
+              </span>
+            </span>
+          </label>
+          <FormCombobox
+            label="Default VRF for discovered IPs"
+            hint="If the interface and the device don't name a VRF."
+            value={draft.snmp_default_vrf?.id ?? null}
+            onChange={(v: string | null) =>
+              set(
+                "snmp_default_vrf",
+                v
+                  ? {
+                      id: v,
+                      name: vrfOptions.find((o) => o.id === v)?.name ?? "",
+                    }
+                  : null
+              )
+            }
+            noneLabel="None"
+            options={vrfOptions.map((o) => ({ value: o.id, label: o.name }))}
+            searchPlaceholder="Search VRFs…"
+            emptyText="No VRFs."
+          />
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={draft.snmp_mac_from_fdb}
+              onCheckedChange={(v) => set("snmp_mac_from_fdb", !!v)}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col">
+              <span className="text-sm font-medium">
+                Use the MAC address of the connected device
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                Saves the MAC address learned on the port, not the address of
+                the port itself. Ports with several MAC addresses are not
+                changed.
+              </span>
+            </span>
+          </label>
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
 
-        <Section
-          title="Switch port suggestions"
-          hint="Suggests the switch port of each IP address, from the ARP and MAC tables."
-        >
+export function MacTrackingCard() {
+  return (
+    <MonitoringCard
+      title="MAC tracking"
+      fields={[
+        "mac_port_display_limit",
+        "mac_uplink_threshold",
+        "mac_uplink_lldp",
+        "mac_retention_days",
+        "snmp_poll_interval_minutes",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <NumberField
+              label="MAC addresses shown per port"
+              info="0 shows all."
+              value={draft.mac_port_display_limit}
+              onChange={(v) => set("mac_port_display_limit", v)}
+            />
+            <NumberField
+              label="Uplink if more than"
+              unit="MACs"
+              info="A port with more MAC addresses than this is an uplink. 0 turns this off."
+              value={draft.mac_uplink_threshold}
+              onChange={(v) => set("mac_uplink_threshold", v)}
+            />
+          </div>
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={draft.mac_uplink_lldp}
+              onCheckedChange={(v) => set("mac_uplink_lldp", !!v)}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col">
+              <span className="text-sm font-medium">
+                Ports with a switch as LLDP neighbour are uplinks
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                A port with an IP phone is not an uplink.
+              </span>
+            </span>
+          </label>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <NumberField
+              label="Delete MACs not seen for"
+              unit="days"
+              info="Until then you see them in the history of the port."
+              min={1}
+              value={draft.mac_retention_days}
+              onChange={(v) => set("mac_retention_days", v)}
+            />
+            <FormSelect
+              label="Poll devices every"
+              info="For all devices that this server polls, with MAC table and interface counters. Outposts poll their own devices."
+              value={String(draft.snmp_poll_interval_minutes)}
+              onChange={(v: string | null) =>
+                set("snmp_poll_interval_minutes", Number(v ?? 0))
+              }
+              options={SNMP_POLL_OPTIONS}
+            />
+          </div>
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
+
+export function SwitchPortCard() {
+  return (
+    <MonitoringCard
+      title="Switch port suggestions"
+      description="Suggests the switch port of each IP address, from the ARP and MAC tables."
+      fields={["arp_source_devices"]}
+    >
+      {({ draft, saved, patch }) => (
+        <>
           {(draft.arp_source_devices_detail ?? []).length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {(draft.arp_source_devices_detail ?? []).map((d) => (
@@ -773,7 +861,7 @@ export function MonitoringSettingsForm() {
                   // list is whatever the server last returned.
                   className={cn(
                     "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs",
-                    (settingsQ.data?.arp_source_devices ?? []).includes(d.id)
+                    (saved.arp_source_devices ?? []).includes(d.id)
                       ? "border-border"
                       : "border-dashed border-primary/60"
                   )}
@@ -784,22 +872,14 @@ export function MonitoringSettingsForm() {
                     aria-label={`Remove ${d.name}`}
                     className="text-muted-foreground hover:text-foreground"
                     onClick={() =>
-                      // One atomic update: two set() calls in a row both
-                      // spread the same stale draft, so the second silently
-                      // discarded the first - the ids list never changed and
-                      // saves went out empty (issue #127).
-                      setDraft(
-                        (cur) =>
-                          cur && {
-                            ...cur,
-                            arp_source_devices: (
-                              cur.arp_source_devices ?? []
-                            ).filter((id) => id !== d.id),
-                            arp_source_devices_detail: (
-                              cur.arp_source_devices_detail ?? []
-                            ).filter((x) => x.id !== d.id),
-                          }
-                      )
+                      patch((cur) => ({
+                        arp_source_devices: (
+                          cur.arp_source_devices ?? []
+                        ).filter((id) => id !== d.id),
+                        arp_source_devices_detail: (
+                          cur.arp_source_devices_detail ?? []
+                        ).filter((x) => x.id !== d.id),
+                      }))
                     }
                   >
                     ×
@@ -814,15 +894,11 @@ export function MonitoringSettingsForm() {
             excludeIds={draft.arp_source_devices ?? []}
             onPickMany={(items) => {
               // The picker hands the display names over with the ids, so the
-              // chips show the real devices immediately - dashed until Save.
-              // One atomic update (see the remove handler / issue #127).
-              setDraft((cur) => {
-                if (!cur) return cur
+              // chips show the real devices at once - dashed until Save.
+              patch((cur) => {
                 const have = new Set(cur.arp_source_devices ?? [])
                 const fresh = items.filter((o) => !have.has(o.id))
-                if (!fresh.length) return cur
                 return {
-                  ...cur,
                   arp_source_devices: [
                     ...(cur.arp_source_devices ?? []),
                     ...fresh.map((o) => o.id),
@@ -843,30 +919,24 @@ export function MonitoringSettingsForm() {
             <span className="font-medium">Uplink</span> to{" "}
             <span className="font-medium">Always</span> on the interface.
           </p>
-        </Section>
-      </SettingsGrid>
-
-      {/* Sticky, and named: every group above is one settings object, so one
-          save is honest - but it must say so and stay reachable rather than
-          hiding at the bottom of a long page. */}
-      <div className="sticky bottom-0 -mx-4 mt-4 flex items-center gap-2 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">
-        <Button
-          writes="PATCH /api/monitoring/settings/"
-          type="submit"
-          className="ml-auto"
-          disabled={save.isPending}
-          aria-label={save.isPending ? undefined : "Save monitoring settings"}
-        >
-          {save.isPending ? "Saving…" : "Save"}
-        </Button>
-      </div>
-    </form>
+        </>
+      )}
+    </MonitoringCard>
   )
 }
 
-/** One titled group. A card rather than a border-t divider, so the groups can
- * flow into a masonry grid and use the page width instead of stacking in one
- * narrow column. */
+/** Saves as it changes. */
+export function HostDiscoveryCard() {
+  return (
+    <SettingsCard
+      title="Host discovery"
+      description="Reads packages and open ports of devices and VMs. Changes here are saved at once."
+    >
+      <HostDiscoverySettings />
+    </SettingsCard>
+  )
+}
+
 const parseList = (text: string) =>
   text
     .split(",")
@@ -910,33 +980,6 @@ function ListText({
       }}
       placeholder={placeholder}
     />
-  )
-}
-
-function Section({
-  title,
-  hint,
-  children,
-}: {
-  title: string
-  hint?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    // The anchor lets a settings search result scroll to the group.
-    <section
-      id={cardAnchor(title)}
-      className="scroll-mt-6 rounded-lg border border-border bg-card"
-    >
-      <header className="border-b border-border px-4 py-3">
-        <div className="flex items-start justify-between gap-4">
-          <h3 className="text-sm font-semibold">{title}</h3>
-          <CatalogLevel title={title} />
-        </div>
-        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-      </header>
-      <div className="space-y-3 p-4">{children}</div>
-    </section>
   )
 }
 

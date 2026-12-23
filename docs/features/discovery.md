@@ -17,7 +17,7 @@ after someone has written down who authorised it.
       (`/discovery/findings`) and **Open ports** (`/discovery/services`).
       Profile and run pages are under `/discovery/…`.
     - **Switches, transports, nmap, deny subnets**: the **Host discovery**
-      section of **Monitoring → Settings** (`/monitoring/settings`, under
+      section of **Settings → Monitoring → Discovery** (under
       *Setup*; also **Settings → Monitoring**).
     - **The tenant switch**: the **Discovery** card under **Settings →
       Integrations**.

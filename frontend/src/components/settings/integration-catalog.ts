@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 
 /**
- * The integration catalog: one card per switch on Settings → Integrations,
+ * The integration catalog: one row per switch on Settings → Integrations,
  * also offered by the setup wizard's Integrations step. Both write through
  * {@link putIntegrationSettings}, the tenant-admin `PUT
  * /api/integrations/settings/` (integrations/connections_api.py).
@@ -38,13 +38,29 @@ export interface IntegrationCard {
   /** Not tried against the real product yet. */
   preview?: boolean
   /** Where the connection itself is configured, when that is a page. */
-  configure?: { to: string; label: string }
+  configure?: { to: string; hash?: string; label: string }
 }
 
 export const INTEGRATION_SETTINGS_KEY = ["integration-settings"] as const
 
 export function getIntegrationSettings() {
   return api<IntegrationSettings>("/api/integrations/settings/")
+}
+
+/** How the connections of one integration are doing. */
+export interface ConnectionState {
+  count: number
+  /** With one connection, its name. */
+  name: string
+  off: number
+  failed: number
+  last_at: string | null
+}
+
+export function getIntegrationConnections() {
+  return api<Partial<Record<keyof IntegrationSettings, ConnectionState>>>(
+    "/api/integrations/settings/connections/"
+  )
 }
 
 export function putIntegrationSettings(patch: Partial<IntegrationSettings>) {
@@ -60,6 +76,7 @@ export function afterIntegrationsSaved(
   data: IntegrationSettings
 ) {
   qc.setQueryData(INTEGRATION_SETTINGS_KEY, data)
+  void qc.invalidateQueries({ queryKey: ["integration-connections"] })
   void qc.invalidateQueries({ queryKey: ["integrations-enabled"] })
   void qc.invalidateQueries({ queryKey: ["discovery", "status"] })
   void qc.invalidateQueries({ queryKey: ["setup-checklist"] })
@@ -175,7 +192,7 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
   {
     key: "discovery_enabled",
     label: "Discovery",
-    info: "Signs in to devices and VMs with their login or a shared login and runs fixed commands, without sudo. It also scans TCP ports. Only hosts in a discovery profile are read, and only after someone authorizes it. Discovery must also be on for the installation, under Monitoring → Settings.",
+    info: "Signs in to devices and VMs with their login or a shared login and runs fixed commands, without sudo. It also scans TCP ports. Only hosts in a discovery profile are read, and only after someone authorizes it. Discovery must also be on for the installation, under Settings → Monitoring → Discovery.",
     description:
       "Read installed packages and open ports, to find known vulnerabilities.",
   },
@@ -198,6 +215,10 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     label: "Assistant chat",
     info: "Your questions and the data the chat reads go to the model provider that the administrator chose. With a local model they stay in your network.",
     description: "Ask questions about the data of this tenant.",
-    configure: { to: "/settings/security", label: "Model" },
+    configure: {
+      to: "/settings/integrations",
+      hash: "assistant-model",
+      label: "Model",
+    },
   },
 ]

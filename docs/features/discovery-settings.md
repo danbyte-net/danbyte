@@ -10,7 +10,7 @@ upgrade. Profile fields are on [Scope and safety](discovery-safety.md#profile-fi
 
 !!! info "Where to find it"
     - **All tenants**, the transports, **nmap**, **Never scan these prefixes**: the
-      **Host discovery** section of **Monitoring → Settings**
+      **Host discovery** section of **Settings → Monitoring → Discovery**
       (`/monitoring/settings`, under *Setup*; also **Settings →
       Monitoring**).
     - The tenant switch: the **Discovery** card under **Settings →

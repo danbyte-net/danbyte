@@ -200,7 +200,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/users": "features/permissions/",
   "/groups": "features/permissions/",
   "/permissions": "features/permissions/",
-  "/settings/monitoring": "features/monitoring/",
+  "/settings/monitoring": "features/monitoring/#the-settings-tab",
   "/monitoring/snmp": "features/snmp-discovery/",
   "/device-library": "dcim/model-packs/",
   "/device-access": "features/device-access/",

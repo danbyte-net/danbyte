@@ -1005,28 +1005,24 @@ or schedules a scan.
 
 ### The Settings tab
 
-**Monitoring → Settings** (`/monitoring/settings`, also reachable from
-**Settings → Monitoring**) is where you set the per-tenant monitoring
-options. It is a page of its own rather than a card at the foot of
-Overview: a dashboard is for reading and settings are for changing, and a
-form below the charts was easy to miss. It appears for users with
-`users.manage`.
+**Monitoring → Settings** in the menu opens **Settings → Monitoring**
+(`/settings/monitoring`; `/monitoring/settings` leads there). It is for users with
+`users.manage`. Every card has its own **Save**, which sends only what you changed.
 
-Deployment-wide scheduling for config-drift runs and the email digest is a
-separate, deployment-admin concern: **Deployment settings** at the top of the
-page opens it, on the deployment half of **Settings → Monitoring**.
-
-| Setting | What it controls |
-|---|---|
-| **Global schedule switch** | Master on/off for checks in *Follow global* mode. |
-| **Default interval** | How often *Follow global* checks run. |
-| **Stale thresholds** | After how many consecutive failures, or how many days, a down check becomes *stale*. |
-| **Skip statuses** | IP statuses whose IPs should never be checked. |
-| **Reverse-DNS sync** | Keep IPs' DNS names current automatically (see below). |
-| **Address discovery** | The ping sweep that finds live addresses in prefixes, and stale-IP cleanup (see [below](#auto-discovery-and-cleanup)). |
-| **Host discovery** | [Discovery](discovery.md)'s switches, transports, nmap and deny subnets ([Discovery: settings](discovery-settings.md#switches-in-danbyte)). They save as they change and are changed only here. |
-| **MAC tracking** | How learned MACs are shown, which ports count as uplinks, and how long they are kept (see below). |
-| **Find the root cause** | Explain alerts behind a down upstream, the **Hold** in seconds (default 60, at most 600) and **Hold when** (see [Root causes](#root-causes)). |
+| Tab | Card | What it controls |
+|---|---|---|
+| **Checks** | *Schedule* | **Run checks**, the default interval, when a down check becomes *stale*, when an Outpost counts as offline, the period of the Availability column, and how many **Checks under a minute** may run. |
+| | *Do not check IP addresses with this status* | IP statuses whose addresses are never checked. |
+| | *Reverse DNS* | Keeps DNS names current from PTR records (see below). |
+| | *Config drift* | How often device configs are compared. For all tenants, so only for administrators of all tenants. |
+| **Alerts** | *Alerting* | Grouping, the root cause and its **Hold** in seconds (default 60, at most 600) and **Hold when** (see [Root causes](#root-causes)), reminders and escalation. |
+| | *Flapping* | When a check counts as [flapping](#flapping) and how that ends. |
+| **Discovery** | *Address discovery* | The ping sweep that finds addresses in prefixes, and the cleanup of old ones (see [below](#auto-discovery-and-cleanup)). |
+| | *Host discovery* | [Discovery](discovery.md)'s switches, transports, nmap and deny subnets ([Discovery: settings](discovery-settings.md#switches-in-danbyte)). They save as you change them. |
+| **SNMP** | *SNMP discovery* | What a poll fills in on interfaces and addresses. |
+| | *MAC tracking* | How learned MACs are shown, which ports are uplinks, and how long MACs are kept (see below). |
+| | *Switch port suggestions* | The routers whose ARP tables are read. |
+| | *MAC vendors* | The list of vendors behind MAC addresses. For all tenants. |
 
 ### MAC tracking {#mac-tracking}
 
@@ -1620,7 +1616,7 @@ table: `state`, `search`, `ordering`, `page` and `page_size`.
 ## Auto-discovery and cleanup
 
 Two **opt-in** background jobs manage the IP lifecycle of monitored subnets. Both
-default off and are controlled from **Monitoring → Settings**.
+default off and are controlled from **Settings → Monitoring**.
 
 ### Address discovery {#address-discovery}
 
@@ -1628,7 +1624,7 @@ Not to be confused with **host discovery** - [package inventory and service
 scans](discovery.md), which log in to devices and VMs or connect to their
 ports under an authorised profile. Address discovery logs in
 nowhere and only finds which addresses answer a ping. The two sit side by
-side under **Monitoring → Settings** and have separate switches and backends.
+side under **Settings → Monitoring → Discovery** and have separate switches and backends.
 
 When enabled, Danbyte periodically ICMP-sweeps the prefixes you've enrolled and
 records the responders it finds as new IPs.
@@ -1737,14 +1733,14 @@ glance. Down and stale are red, everything else is black, and a heavily-flapping
 network is capped so the mail stays a
 reasonable size.
 
-Configure it under **Settings → Email → Delivery → Summary email**
-(deployment-wide default) - enable it, choose **daily** or **weekly** (with a
+Configure it under **Settings → Email → Delivery → Summary email**: enable it, choose **daily** or **weekly** (with a
 weekday), and set the **recipients** (comma/newline-separated). The subject says
 what is wrong first: *3 down, 5 alerts: monitoring digest for Acme*. Times are in
 the tenant's timezone. A tenant can
-have its own schedule and recipients (`override_digest` in
-`/api/tenant-settings/`), so an MSP sends each customer their own digest. The
-API is the only way to set this today. **Send test** sends the digest of
+have its own schedule and recipients: choose the tenant on the card and turn on
+**Own settings** (`override_digest` in `/api/tenant-settings/`). So an MSP sends
+each customer their own digest. Tenant administrators can do this too; they do
+not see the recipients for all tenants, and add their own. **Send test** sends the digest of
 the active tenant to your own email address, or to the recipients when your
 account has no address.
 
