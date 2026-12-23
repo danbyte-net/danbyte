@@ -6,7 +6,7 @@ icon: lucide/boxes
 
 Danbyte imports a Proxmox® Virtual Environment cluster's inventory into the
 existing cluster/VM model - agentless, over the Proxmox VE REST API. Enable
-the **Proxmox VE sync** toggle under **Settings → Integrations** and add a
+**Settings → Integrations → Integrations → Proxmox VE sync** and add a
 source under **Integrations → Virtualization sources**; see
 [External sync](external-sync.md) for the shared ground rules.
 

@@ -88,7 +88,7 @@ deployment's [secret store](../architecture/tenant-settings.md) - the same
 
 !!! warning "No secret store, no PSK"
     If no secret store is enabled, saving a PSK is **refused** with a message
-    pointing at **Settings → Security → Secret store**. Danbyte does not fall
+    pointing at [**Settings → Security → Secret store**](../reference/app-settings.md#security-secrets). Danbyte does not fall
     back to keeping the key in the database in the clear - the same
     fail-closed rule every other key-bearing feature follows. Everything else
     about an SSID still saves normally; only the key needs a store.

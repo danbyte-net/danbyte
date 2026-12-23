@@ -34,7 +34,8 @@ airgapped install can use the feature.
 
 Two steps, deliberately at different levels.
 
-**1. Connect a model** (deployment admin, Settings → Integrations → Assistant → Assistant model):
+**1. Connect a model** (deployment admin, **Settings → Integrations → Assistant →
+Assistant model**):
 
 | Provider | For |
 |---|---|
@@ -49,8 +50,8 @@ The key is stored encrypted and never returned by the API. Only a
 deployment admin can set any of this: it decides where your data goes, so
 a tenant admin must not be able to change it.
 
-**2. Turn the chat on** (tenant admin, Settings → Integrations →
-**Assistant chat**). The top-bar button appears for everyone in that
+**2. Turn the chat on** (tenant admin, **Settings → Integrations → Assistant →
+Assistant chat**). The top-bar button appears for everyone in that
 tenant.
 
 ## Using it
@@ -138,7 +139,7 @@ deploys**: you review and deploy from the blueprint's page.
 | What you see | Why |
 |---|---|
 | No button in the top bar | The chat is off for this tenant. |
-| "No model is configured" | Nobody has connected a model under Settings → Security. |
+| "No model is configured" | Nobody has connected a model under **Settings → Integrations → Assistant → Assistant model**. |
 | "The model provider refused the API key" | Wrong or expired key. |
 | "Could not reach …" | The endpoint is wrong, or a local model server is not running. |
 | "… is not a public address" | A public provider was pointed at an internal host. Use the local provider for a model on your own network. |

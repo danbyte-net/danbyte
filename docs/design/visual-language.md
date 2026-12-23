@@ -617,7 +617,7 @@ tenant, site, change set, Outpost, faceplate, stale, flapping, trunk, SVI, LAG.
 5. **Say what happens.** No images, no "X, not Y", no "whatever the …".
    "Entries here punch specific holes" → "Everyone who can add a webhook or import can then reach these addresses."
 6. **Use the word list,** and page names exactly as on the screen.
-   "Settings → This site section" → "Settings → Email → This site"
+   "the mail card in the settings" → "Settings → Email → Delivery → Mail server"
 7. **A number shows its unit, and the help says what 0 or empty means.**
    "Stale after N scans" → "Stale after failed checks", with "0 = never."
 8. **Say what "off" does, or what goes wrong,** when a user can't guess it. The danger first.
@@ -628,6 +628,91 @@ tenant, site, change set, Outpost, faceplate, stale, flapping, trunk, SVI, LAG.
     the button is "Save" (its `aria-label` has the title of the card) and the toast "Saved".
     Sentence case. "…" is one character, for something that runs or opens a dialog.
     "Regenerate", "Opening…" → "Create", "Creating…"
+
+## Docs {#docs}
+
+A page answers one question for a network engineer who is in the middle of something. [§ Words](#words) applies here too.
+
+There are four kinds of page. Don't mix them.
+
+| Kind | Holds | Length |
+|---|---|---|
+| **Feature** (`features/`, `dcim/`, `monitoring/`) | What it is in two sentences, a table *To / See* when there are sub-pages, numbered steps for the first task, then a section per task | Up to 1,200 words |
+| **Guide** (`getting-started/`) | What you need, the steps, how you see that it worked, what to do when it didn't | Up to 1,500 words |
+| **Reference** (`reference/`) | Tables: settings, commands, calls, limits. No reasons | As long as the table |
+| **How it works** (`architecture/`) | For developers of Danbyte: how it is built, the numbers and the reasons | As long as needed |
+
+1. **Say what it is, then how to start.** The first screen has both.
+
+    | Before | After |
+    |---|---|
+    | "Everything is self-contained: an SVG canvas, uploaded background images served from your own deployment, no external tile servers." | "A floor plan shows where racks, cabinets and devices stand in a room, a hall or on a whole site." |
+
+2. **Steps are numbered, one action each, with the exact words on the button.**
+
+    | Before | After |
+    |---|---|
+    | "With the floor-plan add permission, **+** beside the switcher adds a floor. **Above** adds a floor (on top, or below a chosen floor above ground)…" | "1. Open the plan and press **+** beside the floor's name. 2. Choose **Above** for a floor, or **Below** for a basement." |
+
+3. **No design talk on a user's page.** How it is built, why it was decided and pixel sizes go on the developers' page, see rule 11. A release's change goes in the release notes.
+
+    | Before | After |
+    |---|---|
+    | "A tile smaller than that draws grown to 28 px along its longer side, its aspect kept, centred on its true place…" | "**Readable** keeps small objects large enough to see." |
+
+4. **A table cell holds a fact, not a paragraph.** At most 25 words. Move the rest under the table.
+
+    | Before | After |
+    |---|---|
+    | One cell of 359 words about `POST …/map/` | The call and its fields in the cell, the refusals as a list under the table |
+
+5. **Bold is for words on the screen.** Not for emphasis, and not to start each item of a list.
+
+    | Before | After |
+    |---|---|
+    | "**Rows stay rows.** Racks in a row never spread…" | "Crowded objects are grouped with a count." |
+
+6. **Say who may do it, where the task is.** "It needs *change* on floor plans." A page with many permissions has one table for them.
+
+    | Before | After |
+    |---|---|
+    | "gated by `floorplan · change` (site-scoped grants apply)" | "You need *change* on floor plans." |
+
+7. **Keep every limit, warning and default, but shorter.** Limits go in one table or note. A warning is a `!!! warning` with one or two sentences.
+
+    | Before | After |
+    |---|---|
+    | "Uploads are capped at **50 MB**. The file's name and its first bytes must agree (…)" | "File size: 50 MB" |
+
+8. **Calls go on the area's page in `reference/api/`.** A feature page links there. The API page has what the OpenAPI reference can't say: units, limits, refusals.
+
+    | Before | After |
+    |---|---|
+    | Three pages of tables at the end of a feature page | "Use the API: [Floor plans API](../reference/api/floor-plans.md)" |
+
+9. **One picture where a reader would otherwise have to imagine the screen.** Light and dark, from the demo data, in `docs/assets/screens/`.
+
+    | Before | After |
+    |---|---|
+    | Four paragraphs on how a prefix's tab is laid out | A picture and one table |
+
+10. **Moving a section keeps its address.** Add the old `#anchor` to `docs/javascripts/moved.js`, or the old page to `redirect_maps` in `zensical.toml`. Then run `make docs-build` and `python3 scripts/check_docs_moved.py`.
+
+    | Before | After |
+    |---|---|
+    | A bookmark that opens the top of the page | The bookmark opens the section on its new page |
+
+11. **The technical why has its own page.** An area with something to explain has two pages: the user's, and `architecture/<area>.md`, *<Area>: how it works*.
+
+    It holds how it is built, why, what was tried or rejected, thresholds, formulas, where limits come from, the order things load, and the modules and tests. It doesn't repeat the user's page, tell what each release changed, or keep what is no longer true.
+
+    Give only reasons that the code, a test or the older text gives. Check every number against the code. What can't be confirmed goes in a note at the end.
+
+    The user's page ends with one line, *How it works inside: …*. The developers' page begins with a link back.
+
+    | Before | After, for users | After, for developers |
+    |---|---|---|
+    | "**Readable** (the default…) keeps every placed object at least 28 px on screen…" in the middle of a guide | "**Readable** keeps small objects large enough to see." | A table: smallest object 28 px on the screen, 5 mm on paper (`readable.ts`) |
 
 ## The action ribbon
 

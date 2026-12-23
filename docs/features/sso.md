@@ -16,7 +16,7 @@ and local logins; you can run any mix.
 ## How it works
 
 1. An administrator adds an **identity provider** under **Settings →
-   Sign-in → Single sign-on (SSO)**.
+   Sign-in → Single sign-on → Identity providers**.
 2. Each enabled provider shows a **Sign in with…** button on the login page.
 3. On sign-in, Danbyte reads the person's **email, username, and name** from the
    provider and either matches an existing account or - with **just-in-time
@@ -77,7 +77,7 @@ provider (never a tenant-scoped one).
 - *(Optional, for group mapping)* under *Token configuration*, add the **groups**
   claim. Entra emits group **object IDs**.
 
-**In Danbyte → Settings → Sign-in → Single sign-on (SSO) → add:**
+**In Danbyte: Settings → Sign-in → Single sign-on → Identity providers → Add provider:**
 
 | Field | Value |
 |---|---|
@@ -100,7 +100,8 @@ The default claim mapping (`preferred_username`, `email`, `given_name`,
 ## Hiding the local sign-in form
 
 When everyone signs in through SSO, the username/password form is noise. Turn
-on **Hide username and password on the sign-in page** under **Settings → Sign-in → Single sign-on** and the login page
+on **Hide username and password on the sign-in page** under
+**Settings → Sign-in → Single sign-on → Local sign-in** and the login page
 leads with the provider buttons instead; a **Sign in with a local account**
 link underneath reveals the form for the accounts that still need it.
 

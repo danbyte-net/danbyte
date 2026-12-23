@@ -50,8 +50,8 @@ and goes away once the site has `ssl_protocols` and `ssl_ciphers`.
 
 Danbyte asks a signed-in person for their password or a code again before a stored
 password or key is shown or sent somewhere new, and every 12 hours for using a login
-of their own. Leave **Settings → Security → Confirm it's you** on **Always** unless
-that gets in the way. **Off** means that a browser somebody left signed in is
+of their own. Leave [**Settings → Security → Confirm it's you**](../reference/app-settings.md#security-confirm) on **Always** unless
+that gets in the way. **Never** means that a browser somebody left signed in is
 enough to read stored passwords. See [how often it asks](../access/prove-its-you.md#how-often).
 
 ## Edge rate limits
@@ -196,7 +196,7 @@ on a shared host, give Redis a password or a socket only Danbyte can open.
 
 Danbyte reads one Redis setting for all of them - `REDIS_PASSWORD`
 (and `REDIS_USERNAME` for an ACL user), a `rediss://` URL or a unix socket;
-see [Settings → Redis](../reference/settings.md#redis-redis_url-redis_password-redis_socket).
+see [Redis in the settings on the server](../reference/settings.md#redis-redis_url-redis_password-redis_socket).
 With none of them set, nothing changes.
 
 **Fresh install.** `install.sh --redis-password` gives the distro's Redis a

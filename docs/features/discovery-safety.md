@@ -13,8 +13,7 @@ tenant narrowing.
 !!! info "Where to find it"
     - Profiles: **Monitoring → Discovery** (`/discovery`); each profile's
       **Hosts** (or **Addresses**) tab previews its scope.
-    - **Never scan these prefixes**: the **Host discovery** section of **Monitoring →
-      Settings** (`/monitoring/settings`).
+    - **Never scan these prefixes**: [**Settings → Monitoring → Discovery → Host discovery**](../reference/app-settings.md#monitoring-host-discovery).
     - **Do not scan**: the edit form of a device, VM, IP address or prefix.
     - A monitoring policy's **Discovery** section: the policy's menu on
       **Monitoring → Policies** (`/monitoring/policies`).

@@ -193,7 +193,7 @@ filters by **kind** (with a count each), **late only**, **site**, **person**
 
 Each row is shown only to who may view it, by that kind's own permission - a
 planned change also needs view on its object - and the list follows the
-[working site](site-separation.md): rows at that site plus rows with no site
+[working site](../access/working-site.md): rows at that site plus rows with no site
 (a task linked to nothing at another site, a window touching no site). A
 row's site is its object's site for a change, the destination (else the
 origin) for a delivery, and the sites of a window's impacts. The person is a

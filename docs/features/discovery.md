@@ -16,11 +16,8 @@ after someone has written down who authorised it.
       the sidebar (`/discovery`), with the tabs **Profiles**, **Findings**
       (`/discovery/findings`) and **Open ports** (`/discovery/services`).
       Profile and run pages are under `/discovery/…`.
-    - **Switches, transports, nmap, deny subnets**: the **Host discovery**
-      section of **Settings → Monitoring → Discovery** (under
-      *Setup*; also **Settings → Monitoring**).
-    - **The tenant switch**: the **Discovery** card under **Settings →
-      Integrations**.
+    - **Switches, transports, nmap, deny subnets**: [**Settings → Monitoring → Discovery → Host discovery**](../reference/app-settings.md#monitoring-host-discovery).
+    - **The tenant switch**: **Settings → Integrations → Integrations → Discovery**.
     - **Results on a host**: the **Packages** and **Vulnerabilities** tabs of
       a device or VM.
 
@@ -57,7 +54,7 @@ profile is one of two kinds, fixed when it is created:
 Neither is the **address discovery** sweep. That one pings the addresses of
 enrolled prefixes and records the ones that answer as new IPs in IPAM; it
 logs in nowhere, has no profiles and has its own switch
-([Monitoring: Address discovery](monitoring.md#address-discovery)). Discovery
+([Monitoring: Address discovery](../monitoring/address-discovery.md)). Discovery
 reads only hosts and addresses that are already in IPAM.
 
 ## How the data flows

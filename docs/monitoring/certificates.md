@@ -201,7 +201,8 @@ configured. There is no separate certificate-notification path to set up.
 | **Expiring (critical)** | critical | Within `cert_expiry_critical_days` (default **7**). |
 | **Expired** | critical | Past `not_after`. Its own state, not merely "very urgent" - anything validating this certificate is *already* failing, so it is recorded with the `down` check status while an approaching expiry is `degraded`. |
 
-Thresholds live in **Monitoring settings**, per tenant. A tenant with no
+Thresholds are set per tenant, only through the API
+(`/api/monitoring/settings/`). A tenant with no
 settings row still alerts, on the defaults above.
 
 Only **leaf** certificates raise alerts. An expiring intermediate or root in a

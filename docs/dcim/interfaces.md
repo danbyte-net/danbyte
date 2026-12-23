@@ -128,7 +128,7 @@ rest checkboxes:
 Bulk add is the one to use for a whole
 switch face: it does the work server-side, keeps zero-padding, and skips
 existing names. See
-[Adding many components at once](devices.md#adding-many-components-at-once).
+[Adding many components at once](components.md#adding-many-components-at-once).
 
 ## Edit many at once
 

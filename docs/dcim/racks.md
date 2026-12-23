@@ -516,12 +516,12 @@ the rack's 3D view with the cable's way lit.
 - A way someone sets is *manual*: it is never replaced. An automatic one
   follows the cable's ends.
 
-**Propose or record.** Settings → Devices & maps → Floor plans → **Cable routes**, per
-tenant: *Propose* (the default) shows the worked-out way on the cable until
+**Suggest or save.** [**Settings → Devices & maps → Floor plans → Cable routes**](../reference/app-settings.md#devices-cable-routes), per
+tenant: *Suggest* (the default) shows the worked-out way on the cable until
 someone accepts it, and it counts (Pathways tab, lengths) only then.
-*Save the route* records it when the cable is made or its ends
+*Save* records it when the cable is made or its ends
 change; when the ends change again, an automatic way is worked out again.
-In Propose mode an accepted automatic way whose proposal changes goes back
+With *Suggest* an accepted automatic way whose proposal changes goes back
 to Proposed.
 
 Every writer of cable ends counts, not only the cable form and the API: a
@@ -588,7 +588,7 @@ from unit 1 where the 3D rack stands it (its kit's, else 100 mm up), the
 ports a little in front of the front rail (behind the rear one), and the
 roof entries at the rack's height.
 
-When the cable has a stored [floor-plan route](../features/floor-plans.md#lengths)
+When the cable has a stored [floor-plan route](../features/floor-plans/cables.md#lengths)
 between racks, the route's first or last tray at each rack chooses the way
 out: a tray at or above half the rack's height means the **roof** entry
 (overhead), below it the **floor** entry (underfloor or on the floor). With
@@ -710,8 +710,8 @@ the cables along their ways:
 `manage.py propose_cable_ways --tenant <slug> [--rack <name or id>]
 [--cable <id>]` prints the way it would propose for each cable with an end
 in those racks, its length and reasons; nothing is written without
-`--apply`, which records them (Record automatically) or stores them as
-proposals to accept (Propose). Manual and dismissed ways are kept.
+`--apply`, which records them (**Save**) or stores them as
+proposals to accept (**Suggest**). Manual and dismissed ways are kept.
 
 ## Rack elevations
 
@@ -822,18 +822,18 @@ one request while the Overview is open (the
   hardware marker wears its part's status and a module bay its occupancy.
   Where the device is polled over SNMP, a port also wears its **live dot**.
 - **Hover** a port for the device page's hover card - the fields set under
-  **Settings → Devices & maps → Devices → Port pop-up**, including **Far end**: the device and
+  [**Settings → Devices & maps → Devices → Port pop-up**](../reference/app-settings.md#devices-port-popup), including **Far end**: the device and
   port its cable reaches, named only when you can view that device.
 - **Click** a cabled port to open the trace of its run in a dialog; a free
   port opens its own page, and a click between ports opens the device, as
   before. A disk bay or another hardware marker shows its part, and its
   card - or a right-click on it - sets the part's
-  [status](devices.md#part-status); the rest of the part is edited on the
+  [status](device-panel.md#part-status); the rest of the part is edited on the
   device.
 - **Right-click** a port for the device's port menu - connect a cable,
   trace, disconnect, reserve, mark connected, edit - and a module bay on a
   photo for its module menu (install, replace, edit, remove), the
-  [device page's menus](devices.md#right-click-menus), each item shown only
+  [device page's menus](device-panel.md#right-click-menus), each item shown only
   when you may do it. The [rack in 3D](#the-rack-in-3d) offers the same on its
   devices' photo ports, mapped model ports and module bays.
 - Every block shows its **ports in use** over its counted ports - `38 / 48`,
@@ -876,8 +876,8 @@ devices you can view.
 
 **2D | 3D**, first on the Elevation toolbar, swaps the drawing for the rack in
 3D (`?viz=3d` keeps it in the URL) - the same cabinet, devices and photo
-faceplates as the floor plan's [3D room](../features/floor-plans.md#the-3d-room-view),
-this rack alone. Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does; **Front** and **Rear**
+faceplates as the floor plan's [3D room](../features/floor-plans/3d.md),
+this rack alone. Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans/3d.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does; **Front** and **Rear**
 look straight at either face, and a double-click on a device frames it.
 Ports on the photos are coloured as the room colours them - cabled by
 speed, free faint, disabled grey, live SNMP where it is polled - and a port
@@ -1092,7 +1092,7 @@ follows the same rule. A far end is named only when its device (or, for a
 PDU inlet, its power feed) is one you can view.
 
 `GET /api/racks/{id}/scene/` returns the rack alone for a 3D view. It is the
-same object a [floor plan's](../features/floor-plans.md#the-3d-room-view) 3D
+same object a [floor plan's](../features/floor-plans/3d.md) 3D
 scene carries for a rack tile: size, numbering and outer dimensions (its
 type's when the rack has none), plus the
 positioned and side-mounted devices with their photos, port markers, power
