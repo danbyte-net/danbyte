@@ -63,7 +63,7 @@ anything until **Back to live**.
 - Live edits show at once. Where one conflicts with the set, the page has
   the live value until the conflict is settled.
 - A set of up to 100 changes follows each change you add. A larger one shows
-  its last review, and a line under the top bar offers **Review again**.
+  its last review, and a line under the top bar offers **Check again**.
 - What needs another system, such as monitoring totals or the records on a DNS
   server, stays live, and the line says so.
 - Exports, reports and PDFs are refused in this view. A picture or table that
@@ -125,6 +125,11 @@ reads *Ready*, or says what is in its way:
 A row also says what comes along (*With 28 interfaces*) and what a delete
 takes with it. The review stays until something in the set changes.
 
+**Check again** compares the set with the live data and the rules once more. It
+is under **More** until a new check is needed, and then in the bar. Approvals
+stay, unless the set comes out differently now: then they are withdrawn and it
+waits for approval again.
+
 A review holds locks on the rows it touches while it runs, a second or two for
 an office, so somebody saving one of those objects waits that long.
 
@@ -185,7 +190,7 @@ naming the objects, and does all of it in one step, or nothing.
 You are then back on the set's own page. It reads **Undone**, by whom and when,
 and offers **Merge again**, which works the same way and makes it **Merged** once
 more. You can go back and forth as often as you like: it stays one set with one
-state. Under **Steps** is every time, with a link to what it did.
+state. Under **Activity** is every time, with a link to what it did.
 
 An undo in preparation is a change set like any other. The same rights,
 compliance rules and approval apply, checked for the person who does it. It
@@ -215,7 +220,7 @@ addresses with their prefix, and the VLANs on its ports, through any number of
 links. Its row says so, *Also keeps rack R01 and site Aarhus*, and theirs say
 what they are kept for. **Don't keep it** takes the choice back and releases
 them. Any other new object is kept the same way, with the button at the end of
-its row. Make all your choices, then **Review again** once.
+its row. Make all your choices, then **Check again** once.
 
 **Some things can't be brought back.** The page lists them before you put
 anything back, for each deleted object:
@@ -245,7 +250,10 @@ no rules, the default, they are merged without it. Otherwise:
    most once in ten minutes.
 2. They open the set and pick **Approve**, or **Send back** with what has to
    change. Whoever worked on the set is told.
-3. Once every approval is given, the set can be merged.
+3. Once every approval is given, the set can be merged. The bar then has
+   **Merge**, for who may, and the rest under **More**. Before the planned time it
+   reads **Merge from 21:00**; **More → Merge before the planned time…** does it
+   now, with a reason.
 
 There are two kinds of approval, and a rule asks for one or both:
 
@@ -281,12 +289,52 @@ goes back for a new review.
 | Planned time, expected impact, rollback plan, a higher risk | The business approval is withdrawn |
 | A lower risk | Both are withdrawn: it might ask for fewer people now |
 
-**Steps** on the set's page lists who submitted, approved or sent it back, when,
-and what they said. **More → Report (PDF)** holds that with what the set does, the
+**Withdraw approval** takes your own approval back, until the set is merged. A
+reason is optional. What others approved stays, and the set waits for approval
+again. Whoever worked on it or approved it is told, those who can approve are
+asked again, and the people at its sites who heard that it was coming hear that
+it was called off. **Send back** is for a set that has to change; once it is
+approved it is under **More**.
+
+**More → Report (PDF)** holds the [activity](#activity) with what the set does, the
 rules that applied and every change, for an auditor.
 
 **Change sets → Waiting for me** lists the sets that wait for your approval. The
 bell counts them too. Both are there only for people who approve.
+
+### Activity {#activity}
+
+**Activity** on the set's page is everything that happened to it and what people
+said about it, latest first. Its last three lines are on **Overview** too.
+
+| Line | Says |
+| --- | --- |
+| Made | By whom, and through which token or script |
+| Changed, Moved | Its name, risk, planned time or change number, before and after; for longer texts that they changed. *Moved* is another planned time |
+| Reviewed | Whether it can go live. One person's reviews in a row are one line |
+| Submitted, Approved, Sent back, Approval withdrawn | Who, and what they wrote |
+| Merged, Undone, Merged again, Closed, Reopened | Who, and the reason when one was asked for |
+| Told | Who got the bell, and what became of the email: sent, failed, or why there was none |
+| Comment | What somebody wrote. It opens for who was told |
+
+**Anybody who can see the set can comment**, in every state, also when it is
+closed or merged. A comment changes nothing: the approvals stay, and writing one
+does not count as working on the set. You can edit and delete your own for an
+hour; an edited one says so. An API token can't comment.
+
+**Ask about this**, the button on a change, writes a comment about that change.
+Only people who can view the change can read it or are told of it.
+
+Type **@** to name somebody. The list has people who can see the set. A new
+comment reaches, by bell and mail, whoever wrote or was named in one before,
+worked on the set or decided on it, and while it waits, those who can approve it.
+It mails the same person at most once in ten minutes; the bell has the rest. The
+mails follow the change-set preference under **Settings → Preferences**. Somebody
+named in an edit is told then; nobody else hears of an edit.
+
+Names follow [whose names people see](../access/local-it.md#whose-names-they-see),
+and an email address shows only to people who may view users. A set from before
+0.22.0-dev2 has no lines for its reviews, its edits and who was told up to then.
 
 ### Approval rules
 
@@ -518,6 +566,8 @@ the approvers too when it waits for them. Merge it, or close it.
 | Give the technical approval | **approve** on change sets, and those same rights |
 | Give the business approval | **approve_business** on change sets, and **view** on everything in the set |
 | Send back | Either of the two |
+| Withdraw your own approval | **view** on change sets |
+| Comment | **view** on change sets |
 | Set the approval rules | Tenant administrator: **change** on users |
 | Merge past a compliance rule that blocks | **merge**, and **override_block** on compliance rules, by a grant that names them |
 | Merge without the approval the tenant asks for | **merge_unapproved**, by a grant that names change sets |
@@ -553,6 +603,10 @@ them to the people who should review and decide.
 | `GET /api/change-sets/{id}/report/` | The report, as PDF |
 | `GET`, `POST /api/change-sets/rules/`, `PATCH`, `DELETE …/{id}/` | The approval rules: `when` (`always`, `sites`, `types`, `tags`, `roles`, `risk`, `deletes`), `match` (ids, type labels or one risk), `technical` and `business` (how many people), `technical_group` and `business_group`. `stuck` says why an approval can't be given. `why/`, `allow/` and `people/` under it are what the form uses to say and solve that; an API token may not `change_sets_need_approval` in the tenant settings is whether there are any |
 | `POST /api/change-sets/{id}/send-back/` | `{comment}` |
+| `POST /api/change-sets/{id}/withdraw-approval/` | Take your own approval back, with an optional `comment`. `approval.mine` of `changes/` says which you gave |
+| `GET /api/change-sets/{id}/activity/` | What happened, who was told, and the comments |
+| `POST /api/change-sets/{id}/comments/` | `{text}`, and `change`, the id of one change, to write about that. `comments/{comment}/edit/` with `{text}` and `comments/{comment}/delete/` for your own, for an hour. A person signed in, never an API token |
+| `GET /api/change-sets/{id}/mentions/?search=` | The first few people who can see the set, to @name |
 | `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated`, `outside_window` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks, `{outside_window}` the one to merge outside the planned time. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it and what it needs, `mine` deletes it, `ask` takes the choice back. A change's `kept` says what stays and why |

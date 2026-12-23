@@ -201,7 +201,7 @@ export function ChangeSetLine() {
               disabled={reviewing.isPending}
               onClick={() => reviewing.mutate()}
             >
-              {reviewing.isPending ? "Reviewing…" : "Review again"}
+              {reviewing.isPending ? "Reviewing…" : "Check again"}
             </Button>
           )
         }

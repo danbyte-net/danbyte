@@ -4,6 +4,7 @@ import { ChevronRight, Eye } from "lucide-react"
 
 import type { ChangeSetChange } from "@/lib/api"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
+import { AskAbout } from "@/components/change-sets/activity"
 import { DIFF_NEW, DiffValues } from "@/components/diff-value"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -89,11 +90,13 @@ function One({
   sign,
   className,
   linked,
+  set,
 }: {
   c: ChangeSetChange
   sign: string
   className: string
   linked: boolean
+  set: string
 }) {
   const also = c.also.map((a) => `${a.count} ${a.label}`).join(", ")
   const said = [
@@ -122,6 +125,9 @@ function One({
           </ul>
         )}
       </div>
+      <span className="-my-1 ml-auto shrink-0">
+        <AskAbout set={set} change={c} />
+      </span>
     </li>
   )
 }
@@ -163,11 +169,14 @@ function Folded({
 }
 
 export function WhatChanges({
+  set,
   changes,
   hidden,
   looking,
   onLook,
 }: {
+  /** The change set's id. */
+  set: string
   changes: ChangeSetChange[]
   /** Changes the reader can't see. */
   hidden: number
@@ -213,6 +222,7 @@ export function WhatChanges({
               sign={sign}
               className={className}
               linked={looking}
+              set={set}
             />
           )
           return (

@@ -69,7 +69,7 @@ def _shown(request, tenant, qs, every, sets) -> list:
         pc for pc in every
         if pc.created_by_id == user.pk
         or (scope is None or pc.object_site_id in scope)
-        and (pc.pk in seen_live if pc.pk in live else _may_view_new(user, tenant, pc))
+        and (pc.pk in seen_live if pc.pk in live else may_view_new(user, tenant, pc))
     ]
 
 
@@ -202,7 +202,7 @@ def _made(pc):
     return made_ids(pc)
 
 
-def _may_view_new(user, tenant, pc) -> bool:
+def may_view_new(user, tenant, pc) -> bool:
     slug = pc.object_type.split(".")[-1]
     if not rbac.has_action(user, tenant, slug, "view"):
         return False

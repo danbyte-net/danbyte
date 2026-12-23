@@ -25,6 +25,7 @@ from compliance import whatif
 from jobs.runs import QueueDown
 
 from . import (
+    activity,
     approval,
     brief,
     change_set_types,
@@ -277,18 +278,25 @@ def _steps(cs) -> list[dict]:
     people = people_now()
     steps = [{"id": str(e.pk), "kind": e.kind, "label": e.get_kind_display(),
               "by": people.stored(e.user_name, e.user_id), "by_id": people.id(e.user_id),
-              "comment": people.scrub(e.comment) if e.kind == "withdrawn" else e.comment,
+              "comment": people.scrub(e.comment) if e.kind == "withdrawn" and not e.data.get("own")
+              else e.comment, "own": bool(e.data.get("own")),
               "at": e.created_at, "round": None}
-             for e in cs.events.exclude(kind=ChangeSetEvent.Kind.UNDONE)]
-    if cs.state == ChangeSetState.MERGED and not cs.origin_id:
-        steps += [{"id": str(r.pk), "kind": "merged_again" if r.redo else "undone",
-                   "label": "Merged again" if r.redo else "Undone",
-                   "by": people.username(r.merged_by) or "", "by_id": people.id(r.merged_by_id),
-                   "comment": r.merge_reason, "at": r.merged_at,
-                   "round": {"id": str(r.pk), "name": r.name}}
-                  for r in undoing.rounds_of(cs)]
-        steps.sort(key=lambda s: s["at"], reverse=True)
-    return steps
+             for e in cs.events.exclude(kind__in=activity.BESIDE)]
+    again = [{**{k: v for k, v in r.items() if k != "user"},
+              "by": people.username(r["user"]) or "",
+              "by_id": people.id(r["user"].pk if r["user"] else None)} for r in rounds(cs)]
+    return sorted(steps + again, key=lambda s: s["at"], reverse=True) if again else steps
+
+
+def rounds(cs) -> list[dict]:
+    """The times a merged set was undone or merged again."""
+    if cs.state != ChangeSetState.MERGED or cs.origin_id:
+        return []
+    return [{"id": str(r.pk), "kind": "merged_again" if r.redo else "undone",
+             "label": "Merged again" if r.redo else "Undone", "user": r.merged_by,
+             "comment": r.merge_reason, "at": r.merged_at,
+             "round": {"id": str(r.pk), "name": r.name}}
+            for r in undoing.rounds_of(cs)]
 
 
 class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
@@ -305,6 +313,9 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         # Either approver sends back: approval.may_send_back.
         "send_back": "view", "approve_business": "approve_business", "waiting": "view",
         "report": "view",
+        # Taking back one's own word, and talking, take no more than seeing it.
+        "withdraw_approval": "view", "activity": "view", "comment": "view",
+        "edit_comment": "view", "delete_comment": "view", "mentions": "view",
         "merge": "merge", "close": "change", "reopen": "change", "take_out": "change",
         "settle": "change", "undo": "add",
     }
@@ -352,10 +363,11 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
     def perform_update(self, serializer):
         if serializer.instance.state == ChangeSetState.MERGED:
             raise ValidationError("A merged change set is history and can't be edited.")
-        before = {f: getattr(serializer.instance, f) for f in approval.DECIDED}
+        before = activity.before(serializer.instance)
         had = missing(serializer.instance)
         with transaction.atomic():
             cs = serializer.save()
+            activity.changed(cs, self.request.user, before)
             approval.edited(cs, self.request.user, before)
             approval.check_fields(cs, had)
 

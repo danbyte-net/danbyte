@@ -4,6 +4,7 @@ waits for a person, and the report of who decided what
 (docs/features/change-sets.md)."""
 from __future__ import annotations
 
+import uuid
 from collections import defaultdict
 from datetime import timedelta
 from html import escape
@@ -16,7 +17,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -25,7 +26,7 @@ from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin
 
-from . import approval, approval_rules, approval_ways, proposing
+from . import activity, approval, approval_rules, approval_ways, proposing
 from . import change_set_access as access
 from . import change_sets as engine
 from .approval_rules import BUSINESS, TECHNICAL, When
@@ -436,6 +437,9 @@ def approval_json(request, cs, hidden: int) -> dict:
         "business_blocked": blocked(BUSINESS) if wants[BUSINESS] else "",
         # Working on it, they need the rest of the buttons at hand.
         "worked": user.pk in approval.workers_of(cs),
+        # The approvals the reader gave and can withdraw.
+        "mine": sorted(set(cs.approvals.filter(user=user).values_list("kind", flat=True)))
+        if cs.state in (ChangeSetState.SUBMITTED, ChangeSetState.APPROVED) else [],
         "may_send_back": live and not hidden and approval.may_send_back(user, cs),
         # What the reader looked at besides the changes; sent back with the
         # business approval.
@@ -485,6 +489,63 @@ class ApprovalActions:
             return _review_again()
         return self._answer()
 
+    @extend_schema(request=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="withdraw-approval")
+    def withdraw_approval(self, request, pk=None):
+        """The caller takes back the approval they gave, until it is merged.
+        ``{comment}``: why, if they say so. A person's, never an API token's."""
+        proposing.by_a_person(request)
+        approval.take_back(request.user, self.get_object(), _body(request).get("comment"))
+        return self._answer()
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"], url_path="activity")
+    def activity(self, request, pk=None):
+        """What happened to the set, who was told and what people wrote, latest
+        first."""
+        return Response({"results": activity.lines(request, self.get_object())})
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="comments")
+    def comment(self, request, pk=None):
+        """``{text, change}``: write a comment, on one change when named. Anybody
+        who can see the set, in every state; a person, never an API token."""
+        proposing.by_a_person(request)
+        body = _body(request)
+        with transaction.atomic():
+            made = activity.add_comment(
+                request, self.get_object(), body.get("text"), body.get("change"))
+        return Response({"id": str(made.pk)}, status=201)
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"],
+            url_path=r"comments/(?P<comment_id>[0-9a-f-]{36})/edit")
+    def edit_comment(self, request, pk=None, comment_id=None):
+        """``{text}``: only its writer, for an hour."""
+        proposing.by_a_person(request)
+        with transaction.atomic():
+            activity.edit_comment(
+                request, self.get_object(), _uuid(comment_id), _body(request).get("text"))
+        return Response({"id": comment_id})
+
+    @extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"],
+            url_path=r"comments/(?P<comment_id>[0-9a-f-]{36})/delete")
+    def delete_comment(self, request, pk=None, comment_id=None):
+        """Only its writer, for an hour."""
+        proposing.by_a_person(request)
+        with transaction.atomic():
+            activity.delete_comment(request, self.get_object(), _uuid(comment_id))
+        return Response({"id": comment_id})
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"], url_path="mentions")
+    def mentions(self, request, pk=None):
+        """``?search=``: the first few people who can see the set, to name in a
+        comment."""
+        return Response({"results": activity.people_to_name(
+            request.user, self.get_object(), request.query_params.get("search"))})
+
     def _waiting(self, request):
         """The sets that wait for the reader, all of whose changes they see."""
         tenant = self._tenant_or_403()
@@ -532,6 +593,17 @@ class ApprovalActions:
         return report_pdf(request, self.get_object())
 
 
+def _body(request) -> dict:
+    return request.data if isinstance(request.data, dict) else {}
+
+
+def _uuid(raw):
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        raise NotFound("That comment is gone.") from None
+
+
 _DID = {PlannedChangeKind.CREATE: "Add", PlannedChangeKind.RESTORE: "Bring back",
         PlannedChangeKind.UPDATE: "Change", PlannedChangeKind.DELETE: "Delete"}
 
@@ -562,7 +634,7 @@ def report_pdf(request, cs):
     from api.reports.engine import ReportContext, document_html
     from api.reports.marking import marking_for
 
-    from .change_set_api import _steps, change_row
+    from .change_set_api import change_row
 
     tenant, people = cs.tenant, people_now()
     zone = reader_zone(request.user, tenant)
@@ -605,9 +677,10 @@ def report_pdf(request, cs):
                (12, 8, 24, 36, 20)) if asked
         else "<p>No rule asked for approval.</p>") + "</section>")
     parts.append("<section class='list'><h2>What happened</h2>" + _table(
-        ["When", "What", "By", "Comment"],
-        [[at(s["at"]), s["label"], s["by"], s["comment"]] for s in reversed(_steps(cs))],
-        (20, 22, 14, 44)) + "</section>")
+        ["When", "What", "By", "Details"],
+        [[at(s["at"]), s["label"], (s["by"] or {}).get("display_name"), activity.in_a_line(s)]
+         for s in reversed(activity.lines(request, cs))],
+        (20, 18, 16, 46)) + "</section>")
     lines = []
     for pc in rows[:rep.MAX_TOTAL_ROWS]:
         row = change_row(pc)

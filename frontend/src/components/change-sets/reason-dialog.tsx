@@ -15,6 +15,7 @@ export function ReasonDialog({
   title,
   label,
   note,
+  optional = false,
   confirmLabel,
   pendingLabel,
   pending,
@@ -24,6 +25,8 @@ export function ReasonDialog({
   title: string
   label: string
   note?: string
+  /** It can be left empty. */
+  optional?: boolean
   confirmLabel: string
   pendingLabel: string
   pending: boolean
@@ -41,14 +44,14 @@ export function ReasonDialog({
           className="grid gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (text.trim() && !pending) onConfirm(text.trim())
+            if ((optional || text.trim()) && !pending) onConfirm(text.trim())
           }}
         >
           <FormTextarea
             label={label}
             value={text}
             onChange={setText}
-            required
+            required={!optional}
           />
           {note && <p className="text-[13px] text-muted-foreground">{note}</p>}
           <div className="mt-2 flex justify-end gap-2">
@@ -60,7 +63,10 @@ export function ReasonDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!text.trim() || pending}>
+            <Button
+              type="submit"
+              disabled={(!optional && !text.trim()) || pending}
+            >
               {pending ? pendingLabel : confirmLabel}
             </Button>
           </div>
