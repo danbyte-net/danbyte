@@ -20,6 +20,7 @@ from auth_api.api import assemble_site_role
 from auth_api.builtin_groups import ensure_builtin_groups
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
+from core.text_testing import without_ids
 
 COST = ("cost", "currency")
 
@@ -71,7 +72,7 @@ class ReadTests(_Case):
         rows = self._list()
         self.assertEqual(len(rows), 1)
         self.assertFalse(set(COST) & set(rows[0]))
-        self.assertNotIn("12345", json.dumps(rows))
+        self.assertNotIn("12345", without_ids(rows))
 
     def test_view_cost_shows_it(self):
         self._login(self.finance)
@@ -113,7 +114,7 @@ class ReadTests(_Case):
             with self.subTest(group=name):
                 self._login(self._builtin(name))
                 self.assertFalse(set(COST) & set(self._detail()))
-                self.assertNotIn("12345", json.dumps(self._list()))
+                self.assertNotIn("12345", without_ids(self._list()))
 
     def test_wildcard_grant_naming_the_verb_shows_it(self):
         u = self._user("star", ["view", "view_cost"], types=["*"])
@@ -155,7 +156,7 @@ class ExportTests(_Case):
         cols, rows = self._csv()
         self.assertEqual(len(rows), 1)
         self.assertFalse(set(COST) & set(cols))
-        self.assertNotIn("12345", json.dumps(rows))
+        self.assertNotIn("12345", without_ids(rows))
         resp = self.client.get("/api/io/supportcontract/export/?fmt=json")
         rows = json.loads(b"".join(resp.streaming_content))
         self.assertFalse(set(COST) & set(rows[0]))
@@ -290,7 +291,7 @@ class ChangeLogTests(_Case):
         self.assertTrue(rows)
         for row in rows:
             self.assertFalse(set(COST) & set(row["changes"]))
-        self.assertNotIn("12345", json.dumps(rows))
+        self.assertNotIn("12345", without_ids(rows))
         self.assertNotIn("500.00", json.dumps(rows))
         detail = self.client.get(f"/api/changelog/{self.entry.id}/").json()
         self.assertIn("description", detail["changes"])

@@ -6,12 +6,12 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from audit.models import ChangeLogEntry
 from auth_api.models import UserProfile
+from core.migration_testing import OldTables
 from core.models import Organization, Tenant
 
 from .models import Device, DeviceType, FloorPlan, FloorPlanTile, Site
@@ -159,15 +159,13 @@ class MigrationTests(TestCase):
     def test_reverses_and_applies_on_existing_rows(self):
         org = Organization.objects.create(name="O", slug="o")
         tenant = Tenant.objects.create(org=org, name="T", slug="t")
-        dev = Device.objects.create(tenant=tenant, name="d1")
-        with connection.cursor() as c:
-            c.execute("SET CONSTRAINTS ALL IMMEDIATE")
-        MigrationExecutor(connection).migrate([BEFORE])
-        self.assertNotIn("width_mm", _columns())
-        MigrationExecutor(connection).migrate([AFTER])
-        self.assertTrue({"width_mm", "height_mm", "depth_mm"} <= _columns())
-        # Back to the latest state: the model has columns added after AFTER.
-        executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes())
-        dev.refresh_from_db()
-        self.assertIsNone(dev.width_mm)
+        old = OldTables(AFTER, models=[("api", "Device")])
+        dev = old.apps.get_model("api", "Device").objects.create(tenant_id=tenant.pk, name="d1")
+        size = {"width_mm", "height_mm", "depth_mm"}
+        for _ in range(2):
+            self.assertFalse(size & _columns())
+            new = old.migrate(AFTER).get_model("api", "Device")
+            self.assertTrue(size <= _columns())
+            row = new.objects.get(pk=dev.pk)
+            self.assertEqual((row.name, row.width_mm), ("d1", None))
+            old.migrate(BEFORE)
