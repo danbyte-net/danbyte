@@ -118,8 +118,10 @@ class HostileHostTests(SimpleTestCase):
         return asyncio.run(scene())
 
     def test_questions_nobody_reads_the_answers_to(self):
+        # It ends when the host is caught. How long the sockets between them take
+        # to fill depends on the machine: 20 s were too few on a busy one.
         with mock.patch.object(ssh_line, "UNSENT_SECONDS", 1.5):
-            worst, (reason, _unsent) = self._run("asks", 1_000_000, seconds=20)
+            worst, (reason, _unsent) = self._run("asks", 20_000_000, seconds=120)
         self.assertLess(worst, 0.5)
         self.assertEqual(reason, ssh_line.DEAF)
 
