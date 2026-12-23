@@ -75,6 +75,9 @@ SETTINGS = frozenset({
     # What is logged, and for how long.
     "changelog_detail", "changelog_retention_days", "access_log_retention_days",
     "routine_log_retention_days",
+    # Who gets a shell from the browser, and for how long it lives.
+    "ssh_terminal_enabled", "ssh_terminal_per_person", "ssh_terminal_total",
+    "ssh_terminal_idle_minutes", "ssh_terminal_max_minutes", "ssh_terminal_keep_minutes",
 })
 _SETTINGS_ROWS = frozenset({"core.tenantsettings", "core.deploymentsettings"})
 #: Rows that are about access whatever changes on them.
