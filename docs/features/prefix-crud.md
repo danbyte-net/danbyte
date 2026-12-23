@@ -38,9 +38,9 @@ filled in. The same happens when you start from a free row or from the space map
 | **Gateway** | Leave it empty, and Danbyte can [create it](#gateway) |
 | **Location** | A part of the site, such as a building |
 | **Assign IPs in this range to the site** | New addresses in the prefix get its site |
-| **Allocate only from ranges** | Only the IP ranges inside the prefix are free to use. For a part of a provider's network. See [IP ranges](ipam-objects.md#ip-ranges) |
+| **Allocate only from ranges** | Only the IP ranges inside the prefix are free to use. For a part of a provider's network. See [IP ranges](../ipam/ranges.md#ip-ranges) |
 
-The same prefix can exist once in each VRF. A network between two sites, such as a tunnel or a WAN link, gets no site. It can then be picked
+Each VRF can hold the same prefix once. A network between two sites, such as a tunnel or a WAN link, gets no site. It can then be picked
 from both.
 
 !!! note "Addresses move into the new prefix"
@@ -58,7 +58,7 @@ When you save a new prefix without a gateway, Danbyte adds the address for you, 
 | **Last usable address** | `10.0.10.254` |
 | **No automatic gateway** | None |
 
-If the address exists already, it gets the gateway role. If it is in a prefix of the same size or a smaller one, it isn't changed.
+If the address exists already, it gets the gateway role.
 
 No gateway is added when:
 

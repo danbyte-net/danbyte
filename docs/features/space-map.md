@@ -16,7 +16,7 @@ Each row is one size, such as `/24`, and each box is one network of that size. T
 | Empty and grey | Something smaller is in it, so it can't be used as a whole. Zoom in to see the room around it |
 | Faded | Not available. Point at it to see why: in use, [reserved](../ipam/address-plan.md#reserved-space), or a prefix you can't view |
 | A small number | [Addresses](#stray-ips) that aren't in a smaller prefix |
-| An amber line | An [IP range](ipam-objects.md#ip-ranges) |
+| An amber line | An [IP range](../ipam/ranges.md#ip-ranges) |
 
 A thin line on top of a box has the color of the role it lies in.
 

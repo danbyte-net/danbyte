@@ -11,7 +11,7 @@ An IP address is always in a prefix, and gets its VRF from it. It can be on an i
 |---|---|
 | Put an address on an interface | [IP addresses on interfaces](../dcim/ip-assignment.md) |
 | Let Danbyte find the addresses in use | [Address discovery](../monitoring/address-discovery.md) |
-| Set apart a part of a prefix | [IP ranges](../features/ipam-objects.md#ip-ranges) |
+| Set apart a part of a prefix | [IP ranges](ranges.md#ip-ranges) |
 | Use the API | [Prefixes API](../reference/api/prefixes.md#addresses) |
 
 ## Add an address {#add-an-address}

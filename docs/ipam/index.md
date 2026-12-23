@@ -10,8 +10,8 @@ IPAM is where your address space is: networks, addresses, and the VLANs and VRFs
 | See a network as a map | [Space map](../features/space-map.md) |
 | Split the space of a site | [Address plan of a site](address-plan.md) |
 | Move a network to new numbers | [Renumber a prefix](renumber.md) |
-| Set up VLANs, VRFs and ranges | [VLANs, VRFs & numbering](../features/ipam-objects.md) |
-| Find where a MAC address is connected | [MAC addresses & search](../features/search-and-macs.md) |
+| Set up VLANs, VRFs and ranges | [VLANs](vlans.md), [VRFs](vrfs.md) and [ranges](ranges.md) |
+| Find where a MAC address is connected | [MAC addresses](mac-addresses.md) |
 
 ## Start here
 
