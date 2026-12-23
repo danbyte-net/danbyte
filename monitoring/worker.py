@@ -139,12 +139,16 @@ def next_turn(state: CheckState, interval: int, started):
 
     What an integration answers for (Zabbix, PRTG) has one place: it asks its
     system about all of them in one go."""
-    at = started.timestamp()
+    wait = turn_in(state, interval, started)
+    if interval >= 300 and wait < interval / 4:
+        wait += interval
+    return started + timedelta(seconds=wait)
+
+
+def turn_in(state: CheckState, interval: int, now) -> float:
+    """Seconds until this check's place in the interval comes round."""
     place = 0 if state.kind in driver_kinds() else state.pk.int % interval
-    turn = (at - place) // interval * interval + place + interval
-    if interval >= 300 and turn - at < interval / 4:
-        turn += interval
-    return started + timedelta(seconds=turn - at)
+    return interval - (now.timestamp() - place) % interval
 
 
 def _resolved_from_state(state: CheckState) -> ResolvedCheck:

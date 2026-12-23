@@ -1,4 +1,4 @@
-import type { SiteMapCableBundle } from "@/lib/api"
+import type { SiteMapCable, SiteMapCableBundle } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -8,6 +8,11 @@ export const bundleTitle = (b: SiteMapCableBundle) =>
   b.a.site_id === b.z.site_id
     ? `${b.count.toLocaleString()} cables in ${b.a.name}`
     : `${b.count.toLocaleString()} cables, ${b.a.name} ↔ ${b.z.name}`
+
+const byLabel = (cables: SiteMapCable[]) =>
+  [...cables].sort((a, b) =>
+    a.label.localeCompare(b.label, undefined, { numeric: true })
+  )
 
 /** The cables of a line that stands for many. Click one to follow it. */
 export function BundleCables({
@@ -24,7 +29,7 @@ export function BundleCables({
   if (!q.data) return <QueryError error={q.error} />
   return (
     <ul className={cn("-mx-1 overflow-y-auto", className)}>
-      {q.data.cables.map((c) => (
+      {byLabel(q.data.cables).map((c) => (
         <li key={c.id}>
           <button
             type="button"

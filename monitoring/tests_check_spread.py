@@ -99,10 +99,10 @@ class AfterAStopTests(TestCase):
         self.assertLess(len(now), 5)
         waits = [(s.next_run - START).total_seconds() for s in
                  CheckState.objects.filter(next_run__gt=START).select_related("assignment")]
-        self.assertLess(max(waits), 300)
+        self.assertLessEqual(max(waits), 300)
         self.assertGreater(len(set(waits)), 15)
         often = CheckState.objects.exclude(assignment=None).order_by("-next_run").first()
-        self.assertLess(often.next_run, START + timedelta(seconds=60))
+        self.assertLessEqual(often.next_run, START + timedelta(seconds=60))
 
     def test_a_few_or_a_busy_server_just_run(self):
         self.assertEqual(len(self.due(timedelta(hours=1), most=1000)), 30)

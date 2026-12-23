@@ -24,16 +24,8 @@ disk, see [below](#disk).
 This is a starting point, not a promise. Your devices, integrations and habits
 differ from [what was measured](#how-this-was-measured), so look again after a few weeks.
 
-!!! warning "Two things that are slow with many devices in 0.22"
-    More vCPU doesn't help much with either.
-
-    - **SNMP drift.** With SNMP polling on, the device list also works out the drift of
-      every polled device: 10 seconds with 1,100 of them, two minutes with 5,500. It holds a
-      web worker that long, and other pages wait. Beyond a few hundred polled devices, leave
-      [scheduled polling](../features/snmp-discovery.md#scheduled-polling) off or poll
-      only the devices you need it for.
-    - **Site map** on the dashboard. With 30,000 cables it takes 10 seconds and more, and keeps
-      two web workers busy. At Large, take it off the dashboard people start on.
+One page still takes its time at Large: **Config drift → SNMP** compares every polled
+device, ten seconds and more for 6,000 of them.
 
 ## What makes it bigger
 
@@ -137,5 +129,5 @@ ports and cables, prefixes, addresses, VMs and a year of changes.
 Medium was run again with 11 days of check results (12 GB) and was as quick. Large was
 not run with a full 30 days.
 
-Not in it: the two slow spots named at the top, checks that time out, which hold a worker longer, slow networks, scripts and
+Not in it: checks that time out, which hold a worker longer, slow networks, scripts and
 the assistant.

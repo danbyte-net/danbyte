@@ -40,6 +40,7 @@ from .worker import (
     effective_interval,
     run_generic,
     run_icmp_sweep,
+    turn_in,
 )
 
 log = logging.getLogger("monitoring.scheduler")
@@ -475,7 +476,7 @@ def _spread_after_a_stop(due: list, now) -> list:
     for s in late:
         span = min(effective_interval(s, _cfg(configs, s.tenant_id)) or CATCH_UP_SECONDS,
                    CATCH_UP_SECONDS)
-        s.next_run = now + timedelta(seconds=s.pk.int % span)
+        s.next_run = now + timedelta(seconds=turn_in(s, span, now))
     CheckState.objects.bulk_update(late, ["next_run"], batch_size=2000)
     log.info("dispatch: %d check(s) spread after a stop", len(late))
     return [s for s in due if s.next_run <= now]
