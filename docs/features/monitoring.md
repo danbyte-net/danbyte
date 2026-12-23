@@ -1580,6 +1580,7 @@ alternative, the only markup every mail client agrees on.
 From top to bottom:
 
 - **Problems**: the addresses in trouble, the worst first and of those the newest.
+  When there are none it says how many addresses are monitored, and that they are up.
 - **Discovery**: when new addresses are looked for next, and what the last scan found.
 - **By address**: a square for each address, sixteen to a line, in address order, in
   the colour of its status. An outline is an address that nothing checks; a fainter
@@ -1589,14 +1590,16 @@ From top to bottom:
   and an even larger one or IPv6 a square per child prefix, up to 256. The button
   beside the search box hides the squares, for you and on every prefix.
 - **Addresses**: every address with its status, name, device, since when, checks, the
-  last 7 days, latency and when it was last checked. The numbers beside the title are
-  filters. An address with one check down and another degraded is counted under both.
+  last 7 days, latency and when it was last checked. The numbers per status, beside the
+  title or under **Problems** when there are none, are filters. An address with one check down and another degraded is counted under both.
   Each check is a badge with its name: an outline when it is fine, in the colour of its
   status when it isn't. With more than three, the failing ones are shown and the others
   counted. Point at a badge for since when, and the last answer. On a narrow window
   names and check names are cut, and show whole when you point at them.
 - **Checks**: what runs in the prefix, how often, and where each check is set: on this
-  prefix, on a prefix around it, by a monitoring policy or on the address.
+  prefix, on a prefix around it, by a monitoring policy or on the address. The interval
+  is the one it runs at: a check that follows the tenant's schedule has the tenant's.
+  **Varies** means that it differs between the addresses.
 - **SLAs**: the agreements that count the prefix.
 
 A device's tab has the same table for its addresses, then what Zabbix and PRTG say, the

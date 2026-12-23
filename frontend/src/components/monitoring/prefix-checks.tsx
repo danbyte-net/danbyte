@@ -32,8 +32,9 @@ export const SCHEDULE_LABELS: Record<ScheduleMode, string> = {
   custom_off: "Off",
 }
 
-/** "30 s", "5 min", "1 h 30 min". */
-export function everyText(seconds: number): string {
+/** "30 s", "5 min", "1 h 30 min"; without one it doesn't run. */
+export function everyText(seconds: number | null): string {
+  if (seconds === null) return "Doesn't run"
   if (seconds < 60 || seconds % 60) return `${seconds} s`
   const m = seconds / 60
   if (m < 60) return `${m} min`
@@ -104,18 +105,19 @@ export function PrefixChecks({
       id: "interval",
       header: "Interval",
       cell: ({ own, from }) =>
-        from?.interval_ms ? (
+        from?.varies.includes("interval") ? (
+          "Varies"
+        ) : from?.interval_ms ? (
           <FastBadge intervalMs={from.interval_ms} />
         ) : (
-          <span className="num">
-            {everyText((own ?? from).interval_seconds)}
-          </span>
+          <span className="num">{everyText((own ?? from).runs_every)}</span>
         ),
     },
     {
       id: "schedule",
       header: "Schedule",
       cell: ({ own, from }) => {
+        if (from?.varies.includes("schedule")) return "Varies"
         const mode = own ? own.schedule_mode : from.schedule_mode
         return mode ? SCHEDULE_LABELS[mode] : dash
       },
@@ -137,9 +139,11 @@ export function PrefixChecks({
             </Link>
           )
         if (from.source === "address")
-          return from.addresses === 1
-            ? "1 address"
-            : `${from.addresses.toLocaleString()} addresses`
+          return from.address ? (
+            <span className="font-mono text-[13px]">{from.address}</span>
+          ) : (
+            `${from.addresses.toLocaleString()} addresses`
+          )
         return from.prefix ? (
           <Link
             to="/prefixes/$id"
@@ -206,6 +210,7 @@ export function PrefixChecks({
       {editing && (
         <EditPrefixCheckDialog
           prefixId={prefix.id}
+          tenantInterval={data.tenant_interval}
           check={editing}
           onClose={() => setEditing(null)}
         />

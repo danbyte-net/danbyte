@@ -137,6 +137,12 @@ export function MonitoredAddressSection({
   }, [at, q.isPlaceholderData, d])
 
   const table = useFitTable(d)
+  const states = d && d.total > 0 && (
+    <AddressStates counts={d.counts} state={state} onState={setState} />
+  )
+  // Nothing wrong: the counts take the place of the problems, and the table
+  // starts a row higher.
+  const calm = !!board && board.problem_count === 0
 
   if (atLeast && (!d || d.total < atLeast)) return null
   return (
@@ -150,7 +156,11 @@ export function MonitoredAddressSection({
               : "lg:grid-cols-2"
           )}
         >
-          <ProblemSection board={board} onAll={setState} />
+          <ProblemSection
+            board={board}
+            counts={calm && states}
+            onAll={setState}
+          />
           {squares && (
             <div className="row-span-2 xl:order-last xl:row-span-1">
               <Section title="By address">
@@ -181,13 +191,7 @@ export function MonitoredAddressSection({
         badge={
           <>
             {badge}
-            {d && d.total > 0 && (
-              <AddressStates
-                counts={d.counts}
-                state={state}
-                onState={setState}
-              />
-            )}
+            {!calm && states}
           </>
         }
         actions={actions}

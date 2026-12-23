@@ -10,9 +10,12 @@ import { AddressStateBadge } from "./address-state"
  * nothing wrong, since when. */
 export function ProblemSection({
   board,
+  counts,
   onAll,
 }: {
   board?: AddressProblems
+  /** The counts per state, which have room here while nothing is wrong. */
+  counts?: React.ReactNode
   /** Show them all in the table. */
   onAll: (state: "problem") => void
 }) {
@@ -33,24 +36,43 @@ export function ProblemSection({
         )
       }
     >
-      {board ? <List board={board} /> : <Loading />}
+      {!board ? (
+        <Loading />
+      ) : board.problems.length ? (
+        <List problems={board.problems} />
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm">{fineText(board)}</p>
+          {counts}
+        </div>
+      )}
     </Section>
   )
 }
 
-function List({
-  board: { problems, checked, fine_since },
-}: {
-  board: AddressProblems
-}) {
-  if (!problems.length)
-    return (
-      <p className="text-sm text-muted-foreground">
-        {checked === 0
-          ? "No address is checked."
-          : `Everything is up${fine_since ? `, for ${lasted(fine_since)}` : ""}.`}
-      </p>
-    )
+/** What there is to say when nothing is wrong, and of how many addresses. */
+export function fineText({
+  checked,
+  up,
+  total,
+  fine_since,
+}: Omit<AddressProblems, "problems" | "problem_count">): string {
+  if (checked === 0) return "No address is monitored."
+  const since = fine_since ? `, for ${lasted(fine_since)}` : ""
+  const some = checked < total
+  const monitored = some
+    ? `${checked.toLocaleString()} of ${total.toLocaleString()} addresses ${checked === 1 ? "is" : "are"} monitored. `
+    : ""
+  // Skipped ones are neither up nor a problem.
+  if (up < checked) return `${monitored}No problems.`
+  if (some)
+    return `${monitored}${checked === 1 ? "It is" : "All are"} up${since}.`
+  return total === 1
+    ? `The address is up${since}.`
+    : `All ${total.toLocaleString()} addresses are up${since}.`
+}
+
+function List({ problems }: { problems: AddressProblems["problems"] }) {
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <ul className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] divide-y divide-border">

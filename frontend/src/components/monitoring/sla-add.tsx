@@ -25,6 +25,7 @@ import type { BatchProgress } from "@/lib/bulk-batches"
 import { useMe } from "@/lib/use-me"
 import { FormCombobox, FormText } from "@/components/forms"
 import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
 import { PendingLabel } from "@/components/pending-label"
 import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
@@ -295,7 +296,11 @@ export function ObjectSlaPanel({
     queryFn: () =>
       api<SlaStatusResponse>("/api/monitoring/sla-status/", {
         method: "POST",
-        body: JSON.stringify({ kind: KIND[objectType], ids: [objectId] }),
+        body: JSON.stringify({
+          kind: KIND[objectType],
+          ids: [objectId],
+          availability: false,
+        }),
       }),
     enabled: canDo("slaagreement", "view"),
   })
@@ -322,6 +327,8 @@ export function ObjectSlaPanel({
     >
       {q.isLoading ? (
         <Loading />
+      ) : q.isError ? (
+        <QueryError error={q.error} />
       ) : rows.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">In no agreement.</p>
       ) : (

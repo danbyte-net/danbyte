@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from "vitest"
 
 import { StatusBoard } from "@/components/monitoring/status-board"
 import type { DrawnBoard } from "@/components/monitoring/status-board"
-import { ProblemSection } from "@/components/monitoring/address-problems"
+import {
+  fineText,
+  ProblemSection,
+} from "@/components/monitoring/address-problems"
 
 const { go } = vi.hoisted(() => ({ go: vi.fn() }))
 vi.mock("@tanstack/react-router", async (real) => ({
@@ -15,7 +18,14 @@ vi.mock("@tanstack/react-router", async (real) => ({
 }))
 afterEach(cleanup)
 
-const none = { problems: [], problem_count: 0, checked: 2, fine_since: null }
+const none = {
+  problems: [],
+  problem_count: 0,
+  checked: 2,
+  up: 2,
+  total: 2,
+  fine_since: null,
+}
 const small: DrawnBoard = {
   ...none,
   kind: "addresses",
@@ -112,8 +122,17 @@ it("lists what is wrong, or says that nothing is", () => {
   expect(all).toHaveBeenCalledWith("problem")
   cleanup()
   render(<ProblemSection board={none} onAll={all} />)
-  expect(screen.getByText("Everything is up.")).toBeTruthy()
+  expect(screen.getByText("All 2 addresses are up.")).toBeTruthy()
   cleanup()
   render(<ProblemSection board={{ ...none, checked: 0 }} onAll={all} />)
-  expect(screen.getByText("No address is checked.")).toBeTruthy()
+  expect(screen.getByText("No address is monitored.")).toBeTruthy()
+})
+
+it("says how many addresses it speaks for", () => {
+  const text = (checked: number, up: number, total: number) =>
+    fineText({ checked, up, total, fine_since: null })
+  expect(text(1, 1, 4)).toBe("1 of 4 addresses is monitored. It is up.")
+  expect(text(3, 3, 4)).toBe("3 of 4 addresses are monitored. All are up.")
+  expect(text(3, 2, 4)).toBe("3 of 4 addresses are monitored. No problems.")
+  expect(text(1, 1, 1)).toBe("The address is up.")
 })

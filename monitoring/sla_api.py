@@ -1514,7 +1514,8 @@ def sla_status_view(request):
       agreement's current period (read from the stored result, never
       recomputed here), and ``lowest``, the strictest of them;
     * ``availability`` - plain availability over ``frame`` from the rollups,
-      every check on the object's addresses, SLA or not;
+      every check on the object's addresses, SLA or not. ``availability: false``
+      in the body leaves it out, which is much faster;
     * ``measured`` (``vc`` only) - the member and primary address that stand
       for the stack in an agreement.
 
@@ -1571,7 +1572,9 @@ def sla_status_view(request):
             out[vc]["measured"] = measured
 
     win = frame_window(frame, sla.agreement_tz_for_tenant(tenant))
-    if field is None:
+    if request.data.get("availability") is False:
+        got = {}  # adds up every check of a month, and a page has no use for it
+    elif field is None:
         got = _circuit_sums(win, tenant, keep, sums)
     else:
         got = sums(
