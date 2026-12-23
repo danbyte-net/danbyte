@@ -791,7 +791,7 @@
       "scopes": ["deployment", "tenant"],
       "tab": "topology",
       "was": ["/settings/topology#card-lines"],
-      "docs": "features/topology/#card-lines"
+      "docs": "features/topology/diagram/#card-lines"
     },
     {
       "key": "devices.street-map",
