@@ -35,6 +35,7 @@ from .engine import (
     preview_rule,
     type_label,
     valid_pk,
+    why_not_read,
 )
 from .fields import REF_MODELS, ref_model, refs_of
 from .installed import SUBJECTS, not_seen, there
@@ -676,14 +677,18 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
                     rows[state].select_related("site").order_by("name", "pk"))
         except (DatabaseError, TooBroad) as exc:
             raise serializers.ValidationError({"detail": _query_error(exc)}) from exc
-        text = found_details(rule.tenant, [(rule, t, o.pk) for o in page], scope.may_view)
+        text = found_details(
+            rule.tenant, [(rule, t, o.pk) for o in page], scope.may_view,
+        ) if state != "unknown" else {
+            (rule.id, str(pk)): why for pk, why in why_not_read(
+                rule.tenant, t, rule, [o.pk for o in page], scope.may_view).items()}
         out = []
         for o in page:
             site_id, site_name = _site_of(t, o)
             out.append({
                 "object_type": t, "object_id": str(o.pk), "object_repr": str(o)[:120],
                 "site_id": site_id, "site_name": site_name, "state": state,
-                "detail": text.get((rule.id, str(o.pk)), "") if state != "unknown" else NOT_READ,
+                "detail": text.get((rule.id, str(o.pk)), ""),
                 "link": _link(rule, t, o)})
         response = self.get_paginated_response(out)
         response.data |= {"counts": counts, "checked_at": None, "error": error}
@@ -1027,15 +1032,13 @@ def compliance_device_status(request, device_id):
                  "detail": undecided_text[rule.id, str(device.pk)]}
                 for rule, _facts in undecided
             ] + [
-                {"rule_id": str(rule.id), "rule_name": rule.name, "detail": NOT_READ}
+                {"rule_id": str(rule.id), "rule_name": rule.name, "detail":
+                 why_not_read(tenant, "device", rule, [device.pk], scope.may_view).get(
+                     device.pk, "")}
                 for rule in not_read_for(tenant, "device", device)
             ],
         }
     )
-
-
-#: Why a rule on software or services can't tell of a host.
-NOT_READ = "Danbyte has not read this host, or its version can't be compared."
 
 
 def _check_fields(rule, refs: dict) -> dict:

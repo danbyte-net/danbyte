@@ -444,6 +444,15 @@ def _has_nodes(rule) -> list[dict]:
     return [node for _path, node in leaves(rule.condition) if node.get("kind") == "has"]
 
 
+def why_not_read(tenant, object_type: str, rule, hosts, may_view) -> dict:
+    """``{host id: why the rule can't tell of it}``, for what the reader may see."""
+    from .installed import SUBJECTS, why_not
+
+    nodes = [node for ast in (rule.scope, rule.condition) for _path, node in leaves(ast)
+             if node.get("kind") == "has" and may_view(SUBJECTS[node["field"]].slug)]
+    return why_not(tenant, object_type, nodes, hosts)
+
+
 def valid_pk(model, value) -> bool:
     """Is ``value`` shaped like ``model``'s primary key? Tags count from 1;
     every other catalog has a UUID."""

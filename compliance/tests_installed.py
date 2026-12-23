@@ -189,6 +189,30 @@ class PackageTests(Base):
         # What was found is there; what was not may be.
         self.assertEqual((list(failing), unknown), (["pc"], 3))
 
+    def test_a_profile_that_runs_seldom(self):
+        """Every 90 days: its reads count until the second turn is missed."""
+        rule = self.rule(self.has(negated=True, names=["TeamViewer*"]))
+        profile = InventoryProfile.objects.create(
+            tenant=self.tenant, name="quarter", interval_hours=90 * 24)
+        run = InventoryRun.objects.create(tenant=self.tenant, profile=profile)
+        HostOsFact.objects.filter(device=self.old).update(run=run)
+        failing, unknown = self.judge(rule)
+        self.assertEqual((sorted(failing), unknown), (["old", "pc"], 1))
+        HostOsFact.objects.filter(device=self.old).update(
+            collected_at=self.now - timedelta(days=181))
+        self.assertEqual((sorted(self.judge(rule)[0]), self.judge(rule)[1]), (["pc"], 2))
+
+    def test_why_a_host_is_not_checked(self):
+        self.read(self.srv, parts={"programs": {"state": "refused"}})
+        version = [self.has(names=["IGSS"], version={"cmp": "lt", "value": "11"})]
+        hosts = [self.pc.pk, self.srv.pk, self.never.pk, self.old.pk]
+        self.assertEqual(installed.why_not(self.tenant, "device", version, hosts), {
+            self.srv.pk: "The version can't be compared: IGSS R2",
+            self.never.pk: "Never read", self.old.pk: "Last read 60 days ago"})
+        self.assertEqual(installed.why_not(
+            self.tenant, "device", [self.has(names=["Nothing"])], [self.srv.pk]),
+            {self.srv.pk: "The login can't read all programs"})
+
     def test_publisher_and_new_ones(self):
         self.assertEqual(sorted(self.judge(self.rule(self.has(
             negated=True, publisher="acme")))[0]), ["pc", "srv"])
@@ -270,6 +294,10 @@ class OtherSubjectTests(Base):
         self.assertEqual(list(failing), ["pc"])
         self.assertTrue(failing["pc"].startswith("23/tcp telnet, first seen "))
         self.assertEqual(unknown, 2)
+        self.assertEqual(installed.why_not(self.tenant, "device", [rule.condition], [
+            self.never.pk, self.old.pk, self.srv.pk]), {
+            self.never.pk: "No service scan looks at port 23",
+            self.old.pk: "Last scanned 40 days ago"})
         new = self.rule(self.has("port", True, ports=[23], accepted=False))
         self.assertEqual(list(self.judge(new)[0]), ["pc"])
         Service.objects.create(tenant=self.tenant, name="Telnet", protocol="tcp", ports=[22, 23],
@@ -309,7 +337,8 @@ class ApiTests(Base):
         self.assertEqual(got["failed"]["counts"], {"failed": 1, "unknown": 2, "passed": 1})
         self.assertEqual(got["failed"]["results"][0]["link"],
                          f"/devices/{self.pc.pk}?tab=packages")
-        self.assertIn("not read", got["unknown"]["results"][0]["detail"])
+        self.assertEqual([o["detail"] for o in got["unknown"]["results"]],
+                         ["Never read", "Last read 60 days ago"])
         status = self.client.get(f"/api/compliance/devices/{self.never.pk}/")
         if status.status_code == 200:
             self.assertEqual([u["rule_name"] for u in status.json()["unknown"]],
@@ -348,6 +377,8 @@ class ApiTests(Base):
         self.login(user)
         r = self.client.get(f"{self.URL}{rule.pk}/results/").json()
         self.assertEqual([(o["object_repr"], o["detail"]) for o in r["results"]], [("pc", "")])
+        r = self.client.get(f"{self.URL}{rule.pk}/results/", {"state": "unknown"}).json()
+        self.assertEqual({o["detail"] for o in r["results"]}, {""})
         got = self.client.get("/api/compliance/evaluate/").json()["violations"]
         self.assertEqual([v["detail"] for v in got], [""])
         r = self.client.post(f"{self.URL}preview/", self.body(self.has(names=["x"])),

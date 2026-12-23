@@ -4,7 +4,7 @@ software, a service, an open port (#616).
 Each :class:`Subject` answers one question about all hosts of a type at once, with
 three sets: the hosts that have it, the hosts of which that is known, and the hosts
 where only a version that can't be compared stands in the way. **"None" is only true
-for a host that was read**: one that never was, or not for :data:`FRESH`, is in none
+for a host that was read**: one that never was, or too long ago, is in none
 of the first two sets and the rule says *Not checked*.
 
 Name and version are asked of the same row, so "IGSS, 11 or older" is never one
@@ -34,7 +34,8 @@ from django.utils import timezone
 
 from . import version_match
 
-#: A read or a scan older than this no longer says what a host has.
+#: A read or a scan older than this no longer says what a host has - or older than
+#: twice the interval of the profile that made it, when that is longer.
 FRESH = timedelta(days=30)
 MAX_NAMES = 20
 MAX_NAME = 128
@@ -244,6 +245,27 @@ class Subject:
                                       version_match.words(match.get("version"))]))
 
 
+def _age_limits(tenant) -> dict:
+    """``{age: [profiles]}`` for the profiles that run so seldom that their reads
+    count for longer than :data:`FRESH`."""
+    from discovery.models import InventoryProfile
+
+    out: dict = {}
+    for pk, hours in InventoryProfile.objects.filter(
+            tenant=tenant, interval_hours__gt=FRESH / timedelta(hours=2)).values_list(
+            "pk", "interval_hours"):
+        out.setdefault(timedelta(hours=2 * hours), []).append(pk)
+    return out
+
+
+def _fresh(tenant, at: str, now) -> Q:
+    """Rows whose ``at`` still counts, by the profile of the ``run`` that made them."""
+    q = Q(**{f"{at}__gte": now - FRESH})
+    for age, profiles in _age_limits(tenant).items():
+        q |= Q(**{f"{at}__gte": now - age}, run__profile__in=profiles)
+    return q
+
+
 def _host(object_type: str) -> dict:
     return {"host": F(_HOST[object_type])}
 
@@ -251,9 +273,11 @@ def _host(object_type: str) -> dict:
 def _packages(tenant, object_type, match, now):
     from discovery.models import HostPackage
 
+    column = _HOST[object_type]
     rows = HostPackage.objects.filter(
-        tenant=tenant, removed_at__isnull=True, last_seen__gte=now - FRESH,
-        **{f"{_HOST[object_type]}__isnull": False}).annotate(**_host(object_type))
+        tenant=tenant, removed_at__isnull=True,
+        **{f"{column}__in": _read(tenant, object_type, now).values(column)}).annotate(
+        **_host(object_type))
     if match.get("names"):
         rows = rows.filter(name_q("name", match["names"]))
     if match.get("publisher"):
@@ -264,18 +288,25 @@ def _packages(tenant, object_type, match, now):
 
 
 def _read(tenant, object_type, now):
-    """Hosts whose packages were read lately, as far as the account could."""
+    """The hosts that were read lately."""
     from discovery.models import HostOsFact
 
-    column = _HOST[object_type]
-    state = "windows_parts__programs__state"
     return HostOsFact.objects.filter(
-        Q(**{f"{state}__isnull": True}) | ~Q(**{f"{state}__in": ["refused", "failed"]}),
-        tenant=tenant, collected_at__gte=now - FRESH, **{f"{column}__isnull": False})
+        _fresh(tenant, "collected_at", now),
+        tenant=tenant, **{f"{_HOST[object_type]}__isnull": False})
+
+
+_PROGRAMS = "windows_parts__programs__state"
+
+
+def _read_all(tenant, object_type, now):
+    """Of those, the ones whose login could read all programs."""
+    return _read(tenant, object_type, now).filter(
+        Q(**{f"{_PROGRAMS}__isnull": True}) | ~Q(**{f"{_PROGRAMS}__in": ["refused", "failed"]}))
 
 
 def _known_packages(tenant, object_type, match, now):
-    return _read(tenant, object_type, now).values(_HOST[object_type])
+    return _read_all(tenant, object_type, now).values(_HOST[object_type])
 
 
 def _software(tenant, object_type, match, now):
@@ -310,7 +341,7 @@ def _known_software(tenant, object_type, match, now):
     column = _HOST[object_type]
     return InstalledSoftware.objects.filter(
         tenant=tenant, **{f"{column}__isnull": False}).order_by().values(column).union(
-        _read(tenant, object_type, now).values(column), all=True)
+        _read_all(tenant, object_type, now).values(column), all=True)
 
 
 def _services(tenant, object_type, match, now):
@@ -353,7 +384,7 @@ def _open_ports(tenant, object_type, match, now):
 
     column = _HOST[object_type]
     rows = ObservedService.objects.filter(
-        tenant=tenant, gone_at__isnull=True, last_seen__gte=now - FRESH,
+        _fresh(tenant, "last_seen", now), tenant=tenant, gone_at__isnull=True,
         **{f"{column}__isnull": False}).annotate(**_host(object_type))
     if match.get("ports"):
         rows = rows.filter(port__in=match["ports"])
@@ -377,7 +408,7 @@ def _scanned(tenant, object_type, ports, now):
 
     column = _HOST[object_type]
     done = InventoryHostResult.objects.filter(
-        tenant=tenant, status="ok", finished_at__gte=now - FRESH,
+        _fresh(tenant, "finished_at", now), tenant=tenant, status="ok",
         run__profile__kind="service_scan", **{f"{column}__isnull": False})
     if ports:
         covering = []
@@ -480,6 +511,73 @@ def found(tenant, object_type: str, nodes, hosts, now=None) -> dict:
                              + (f": {', '.join(_line(subject, r) for _f, r in have[:SHOWN])}"
                                 if have else ""))
     return {pk: "; ".join(dict.fromkeys(lines)) for pk, lines in out.items() if lines}
+
+
+def _ago(at, now) -> str:
+    days = (now - at).days
+    return "today" if days < 1 else f"{days} {'day' if days == 1 else 'days'} ago"
+
+
+def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
+    """``{host id: "Last read 74 days ago"}``: why ``nodes`` can't be told of
+    ``hosts``."""
+    from django.db.models import Max
+
+    from discovery.models import HostOsFact, InventoryHostResult
+
+    now, column, hosts = now or timezone.now(), _HOST[object_type], list(hosts)
+    here = {"tenant": tenant, f"{column}__in": hosts}
+    out: dict = {pk: [] for pk in hosts}
+    read = {pk: (at, state) for pk, at, state in HostOsFact.objects.filter(
+        **here).values_list(column, "collected_at", _PROGRAMS)}
+    scanned, lately = None, set()
+    for node in nodes:
+        subject, match = SUBJECTS[node["field"]], node["match"]
+        have, known, unsure = subject.sets(tenant, object_type, match, now)
+        there, known, odd = (_ids(ids, hosts) for ids in (have, known, unsure))
+        versions = _odd_versions(subject, tenant, object_type, match, odd - there, now)
+        if subject.key in ("service", "port") and scanned is None:
+            scanned = dict(InventoryHostResult.objects.filter(
+                **here, status="ok", run__profile__kind="service_scan").order_by().values(
+                column).annotate(at=Max("finished_at")).values_list(column, "at"))
+            lately = _ids(_scanned(tenant, object_type, (), now), hosts)
+        for pk in hosts:
+            if pk in there or (pk in known and pk not in odd):
+                continue
+            if pk in versions:
+                why = f"The version can't be compared: {versions[pk]}"
+            elif subject.key in ("service", "port"):
+                at = scanned.get(pk)
+                ports = ", ".join(map(str, match.get("ports") or ()))
+                why = ("Never scanned" if at is None
+                       else f"No service scan looks at port {ports}" if pk in lately
+                       else f"Last scanned {_ago(at, now)}")
+            elif pk not in read:
+                why = "Never read"
+            elif read[pk][1] in ("refused", "failed"):
+                why = "The login can't read all programs"
+            else:
+                why = f"Last read {_ago(read[pk][0], now)}"
+            out[pk].append(why)
+    return {pk: "; ".join(dict.fromkeys(lines)) for pk, lines in out.items() if lines}
+
+
+def _ids(query, among) -> set:
+    """Which of ``among`` a set of :meth:`Subject.sets` has."""
+    return {next(iter(row.values())) for row in query} & set(among)
+
+
+def _odd_versions(subject, tenant, object_type, match, hosts, now) -> dict:
+    """``{host id: "IGSS R2"}`` for hosts with a version that can't be compared."""
+    if not hosts or not match.get("version"):
+        return {}
+    out: dict = {}
+    for row in subject.rows(tenant, object_type, match, now).filter(host__in=hosts):
+        version = getattr(row, subject.version)
+        if version_match.fits(version, match["version"],
+                              getattr(row, subject.kind) if subject.kind else "") is None:
+            out[row.host] = f"{getattr(row, subject.name)} {version or 'without a version'}".strip()
+    return out
 
 
 def link(object_type: str, pk, nodes) -> str:

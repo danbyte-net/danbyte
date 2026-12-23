@@ -67,14 +67,17 @@ Some versions are not numbers, such as "2019 SP1" or "R2". Danbyte doesn't guess
 ## Not checked {#not-checked}
 
 "Is not installed" is only true for a host that was read. The other hosts are on the **Not checked** list of the rule's
-**Results** tab. They neither fail nor pass.
+**Results** tab, with the reason, such as "Never read" or "Last read 74 days ago". They neither fail nor pass.
 
 | Field | A host is checked when |
 |---|---|
-| **Package or program** | Its packages were read in the last 30 days, and the login could read all programs |
+| **Package or program** | Its packages were read lately, and the login could read all programs |
 | **Software** | The same, or it has software on its **Software** tab |
-| **Service** | A service scan reached it in the last 30 days, or it has a service |
-| **Open port** | A service scan of those ports reached it in the last 30 days |
+| **Service** | A service scan reached it lately, or it has a service |
+| **Open port** | A service scan of those ports reached it lately |
+
+"Lately" is the last 30 days. For a discovery profile that runs less often than every 15 days, it is twice its interval: a host
+read every 90 days is checked for 180 days.
 
 A program that was found counts, also when the login could not read everything.
 
