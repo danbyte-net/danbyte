@@ -82,7 +82,9 @@ describe("VulnerabilityPolicyCard", () => {
     expect(await screen.findByText("Vulnerability notifications")).toBeTruthy()
     expect(screen.getByText("Vulnerability priority")).toBeTruthy()
     fireEvent.click(screen.getByRole("checkbox", { name: "Critical CVSS" }))
-    fireEvent.click(screen.getByRole("button", { name: "Save notifications" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save Vulnerability notifications" })
+    )
     await waitFor(() =>
       expect(apiMock.mock.calls.some(([, i]) => i?.method === "PATCH")).toBe(
         true

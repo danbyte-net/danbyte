@@ -9,8 +9,8 @@ import { useDeploymentSettings } from "@/components/settings/use-deployment-sett
 import { Input } from "@/components/ui/input"
 
 const DETAIL = [
-  { value: "changes", label: "Changes" },
-  { value: "everything", label: "Everything" },
+  { value: "changes", label: "Changes only" },
+  { value: "everything", label: "Changes and all syncs" },
 ]
 
 type Days =
@@ -22,10 +22,10 @@ const KEEP: { key: Days; label: string; info?: string }[] = [
   { key: "changelog_retention_days", label: "Keep changes for" },
   {
     key: "access_log_retention_days",
-    label: "Keep access changes for",
-    info: "Users, groups, permissions and API tokens. Never kept shorter than the other changes.",
+    label: "Keep user and permission changes for",
+    info: "Changes to users, groups, permissions and API tokens. Kept at least as long as other changes.",
   },
-  { key: "routine_log_retention_days", label: "Keep syncs for" },
+  { key: "routine_log_retention_days", label: "Keep sync entries for" },
 ]
 
 /** What the change log records and for how long
@@ -51,7 +51,7 @@ export function ChangeLogCard() {
   return (
     <SettingsCard
       title="Change log"
-      description="What is recorded, and for how many days. 0 keeps it forever."
+      description="What is saved in the change log, and for how long. 0 keeps it forever."
       onSave={() =>
         save.mutate({
           key: "change-log",
@@ -70,8 +70,8 @@ export function ChangeLogCard() {
       saving={savingKey === "change-log"}
     >
       <FormSelect
-        label="Change log detail"
-        info="Changes: what people change, and what a sync changes on an object. Everything: each sync and poll as well, about 0.6 MB a day for one PRTG connection and 4 MB for a Windows DHCP and DNS server. They stay out of the change log until you turn on Show syncs. Only a superuser changes this."
+        label="What to save"
+        info="Changes by users, and changes a sync makes to an object, are always saved. All syncs: also syncs and polls that change nothing. That can be 0.6 to 4 MB a day for each connection. Only a superuser can change this."
         value={draft.changelog_detail}
         onChange={(v) =>
           setDraft({

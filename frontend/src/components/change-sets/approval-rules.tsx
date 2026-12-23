@@ -50,15 +50,15 @@ const KEY = ["approval-rules"]
 
 const WHEN: { value: ApprovalRule["when"]; label: string }[] = [
   { value: "always", label: "Always" },
-  { value: "sites", label: "Something changes at a site" },
-  { value: "types", label: "It changes a type of object" },
-  { value: "tags", label: "It touches something tagged" },
-  { value: "roles", label: "It touches a device role" },
-  { value: "risk", label: "The risk is at least" },
-  { value: "deletes", label: "It deletes something" },
+  { value: "sites", label: "Changes something at a site" },
+  { value: "types", label: "Changes a type of object" },
+  { value: "tags", label: "Changes something with a tag" },
+  { value: "roles", label: "Changes something with a device role" },
+  { value: "risk", label: "Risk is at least" },
+  { value: "deletes", label: "Deletes something" },
 ]
 
-const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`
+const people = (n: number) => `${n} ${n === 1 ? "user" : "users"}`
 
 function needs(n: number, group: string) {
   if (!n) return <span className="text-muted-foreground">-</span>
@@ -145,23 +145,23 @@ export function ApprovalRulesCard({
         <InfoTip>
           <span className="grid gap-1.5">
             <span>
-              Every rule that applies to a change set counts, and of each kind
-              the strictest.
+              All rules that match a change set count. The strictest one
+              decides.
             </span>
             <span>
-              A technical approval comes from somebody who could make the
-              changes themselves. A business approval comes from somebody who
-              decides whether and when it goes live, and needs no right to edit.
+              Technical approval: from a user who can make the changes. Business
+              approval: from a user who decides if and when they go live. This
+              user does not need edit permission.
             </span>
-            <span>Nobody approves a set they worked on.</span>
+            <span>Nobody can approve a change set they worked on.</span>
             <span>
-              Where a rule names a group, only its members count. A superuser
-              who isn’t in it doesn’t.
+              If a rule names a group, only its members can approve. A superuser
+              outside the group can't.
             </span>
           </span>
         </InfoTip>
       }
-      description="Which change sets need approval before they go live."
+      description="Which change sets need approval."
       layout="plain"
     >
       <div className="grid gap-4">
@@ -174,7 +174,7 @@ export function ApprovalRulesCard({
             columns={columns}
             data={rows}
             getRowKey={(r) => r.id}
-            empty="No rules: change sets are merged without approval."
+            empty="No rules. Change sets need no approval."
           />
         )}
         <div>
@@ -185,7 +185,7 @@ export function ApprovalRulesCard({
         {business && (
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-xs font-medium">
-              Needed before a business approval
+              Comes before the business approval
             </legend>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {(Object.keys(FIELD_LABELS) as ChangeSetField[]).map((f) => (
@@ -224,7 +224,7 @@ export function ApprovalRulesCard({
         description={
           deleting &&
           (rows.length === 1
-            ? "It is the only one: change sets go live without approval after this."
+            ? "This is the only rule. Change sets then need no approval."
             : deleting.condition)
         }
         pending={remove.isPending}
@@ -324,9 +324,9 @@ function RuleDialog({
               onChange={(v) =>
                 setGroup((g) => ({ ...g, [k]: v ? Number(v) : null }))
               }
-              noneLabel="Anybody with the right"
-              placeholder="Anybody with the right"
-              info="Only members of the group count, and a superuser who isn’t in it doesn’t. Nobody approves a set they worked on, so one person is not enough for their own."
+              noneLabel="Everyone with permission"
+              placeholder="Everyone with permission"
+              info="Only members of the group can approve, also not a superuser outside it. Nobody can approve their own change set, so the group needs at least two members."
               options={groupOptions(o?.groups ?? [], k)}
               error={fieldErrors[`${k}_group`]}
             />
@@ -337,7 +337,8 @@ function RuleDialog({
         )}
         {ask[k] > 0 && ask[k] === 1 && able?.only_you.includes(k) && (
           <p className="text-[13px] text-muted-foreground">
-            Only you can give it, so your own change sets need somebody else.
+            Only you can approve this, so nobody can approve your own change
+            sets.
           </p>
         )}
         {k === "business" && ask.business > 0 && o?.group_to_make && (
@@ -364,7 +365,7 @@ function RuleDialog({
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>
-            {rule ? "Edit approval rule" : "New approval rule"}
+            {rule ? "Edit approval rule" : "Add approval rule"}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -424,9 +425,9 @@ function groupOptions(groups: ApprovalRuleOptions["groups"], k: ApprovalKind) {
     .map((g) => ({
       value: String(g.id),
       label: g.name,
-      group: g.here ? "Groups of this tenant" : "No rights in this tenant",
+      group: g.here ? "Groups of this tenant" : "No permissions in this tenant",
       hint: g.made_for
-        ? `Made for ${g.made_for}`
+        ? `Created for ${g.made_for}`
         : g[k]
           ? `${g[k]} can ${verb}`
           : `Nobody can ${verb} yet`,
@@ -488,7 +489,7 @@ function Match({
         value={value.at(0) ?? null}
         onChange={(v) => onChange(v ? [v] : [])}
         options={RISKS}
-        info="A set nobody chose a risk for counts as high."
+        info="A change set without a risk counts as high."
         error={error}
       />
     )
@@ -506,7 +507,7 @@ function Match({
       label={list?.label ?? "Types"}
       info={
         when === "sites"
-          ? "Also counts for what is at no site, a VRF for example: it reaches every site."
+          ? "Also for objects without a site, such as a VRF, because they affect every site."
           : undefined
       }
       error={error}

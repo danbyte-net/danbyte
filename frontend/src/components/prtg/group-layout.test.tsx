@@ -91,7 +91,13 @@ describe("PrtgGroupLayoutCard", () => {
     expect(screen.getByText("sw-core-1")).toBeTruthy()
     const call = apiMock.mock.calls.find(([p]) => p.includes("layout-preview"))
     expect(call?.[0]).toContain("layout=sites_roles")
-    await waitFor(() => expect(screen.queryByText("Save")).toBeNull())
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: "Save Group layout",
+        }).disabled
+      ).toBe(true)
+    )
   })
 })
 

@@ -3,12 +3,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import {
-  api,
-  type DeploymentSettings,
-  type OuiImportRun,
-  type OuiStatus,
-} from "@/lib/api"
+import { api, type OuiImportRun, type OuiStatus } from "@/lib/api"
 import { timeAgo } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
 import type { PortLabelSource } from "@/lib/api"
@@ -31,58 +26,40 @@ import {
   SettingsGrid,
   SettingsHeader,
 } from "@/components/settings/settings-card"
-import { ZoneChoice } from "@/components/settings/zone-choice"
+import { Loading } from "@/components/loading"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
+import { DateTimeCard } from "@/components/settings/date-time-card"
+import { ObjectNumbersCard } from "@/components/settings/object-numbers-card"
 import { ChangeLogCard } from "@/components/settings/change-log-card"
 import { EolSettingsCard } from "@/components/settings/eol-settings-card"
 import { VulnerabilitySettingsCard } from "@/components/settings/vulnerability-settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
-
-const DATE_FORMAT_OPTIONS = [
-  { value: "YYYY-MM-DD", label: "2026-01-31 (ISO)" },
-  { value: "DD.MM.YYYY", label: "31.01.2026" },
-  { value: "DD/MM/YYYY", label: "31/01/2026" },
-  { value: "MM/DD/YYYY", label: "01/31/2026" },
-  { value: "DD MMM YYYY", label: "31 Jan 2026" },
-]
-
-const TIME_STYLE_OPTIONS = [
-  { value: "24h", label: "24-hour (14:30)" },
-  { value: "12h", label: "12-hour (2:30 PM)" },
-]
 
 export const Route = createFileRoute("/settings/admin")({
   component: AdminPage,
 })
 
 function AdminPage() {
-  const { canManageDeployment: canManage, isLoading } = useMe()
-  if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>
-  }
-  if (!canManage) {
+  const { canManage, canManageDeployment, isLoading } = useMe()
+  if (isLoading) return <Loading />
+  if (!canManage)
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to manage deployment settings.
+        Only administrators can open this page.
       </p>
     )
-  }
   return (
     <div className="space-y-6">
-      <SettingsHeader title="General">
-        Core identity, formats, and IDs for this whole install. Each card saves
-        on its own - the button only writes the fields above it.
-      </SettingsHeader>
+      <SettingsHeader title="General" />
       <SettingsGrid>
-        <IdentityCard />
-        <ChangeLogCard />
+        {canManageDeployment && <IdentityCard />}
+        {canManageDeployment && <ChangeLogCard />}
         <DateTimeCard />
-        <HumanIdsCard />
-        <FaceplatesCard />
-        <MacVendorsCard />
-        <EolSettingsCard />
-        <VulnerabilitySettingsCard />
+        <ObjectNumbersCard />
+        {canManageDeployment && <FaceplatesCard />}
+        {canManageDeployment && <MacVendorsCard />}
+        {canManageDeployment && <EolSettingsCard />}
+        {canManageDeployment && <VulnerabilitySettingsCard />}
       </SettingsGrid>
     </div>
   )
@@ -102,7 +79,6 @@ function IdentityCard() {
   return (
     <SettingsCard
       title="Identity"
-      description="What this install calls itself."
       onSave={() =>
         save.mutate({
           key: "identity",
@@ -113,13 +89,12 @@ function IdentityCard() {
       }
       dirty={name !== data.deployment_name}
       saving={savingKey === "identity"}
-      saveLabel="Save identity"
     >
       <Field
-        label="Deployment name"
+        label="Name"
         hint={
-          "The app name - shown in the sidebar header, the browser tab title, " +
-          'and the login page. Blank = "Danbyte".'
+          "Shown in the sidebar, the browser tab and on the sign-in page. " +
+          'Empty uses "Danbyte".'
         }
       >
         <Input
@@ -130,110 +105,6 @@ function IdentityCard() {
       </Field>
       <FaviconField faviconUrl={data.favicon_url} />
       <LogoField logoUrl={data.login_logo_url} />
-    </SettingsCard>
-  )
-}
-
-function DateTimeCard() {
-  const { data, save, savingKey } = useDeploymentSettings()
-  const [dateFormat, setDateFormat] = useState<string>("YYYY-MM-DD")
-  const [timeStyle, setTimeStyle] = useState<string>("24h")
-  const [displayTz, setDisplayTz] = useState("")
-  const [oneTz, setOneTz] = useState(false)
-
-  useEffect(() => {
-    if (data) {
-      setDateFormat(data.date_format)
-      setTimeStyle(data.time_style)
-      setDisplayTz(data.display_timezone)
-      setOneTz(data.one_timezone)
-    }
-  }, [data])
-
-  if (!data) return null
-  return (
-    <SettingsCard
-      title="Date & time"
-      own="datetime"
-      description="Default date format and clock for the whole install, and whose time zone people see. Tenants can override under Settings → This tenant; users under Preferences."
-      onSave={() =>
-        save.mutate({
-          key: "datetime",
-          patch: {
-            date_format: dateFormat as DeploymentSettings["date_format"],
-            time_style: timeStyle as DeploymentSettings["time_style"],
-            display_timezone: displayTz,
-            one_timezone: oneTz,
-          },
-        })
-      }
-      dirty={
-        dateFormat !== data.date_format ||
-        timeStyle !== data.time_style ||
-        displayTz !== data.display_timezone ||
-        oneTz !== data.one_timezone
-      }
-      saving={savingKey === "datetime"}
-      saveLabel="Save date & time"
-    >
-      <FormSelect
-        label="Date format"
-        value={dateFormat}
-        onChange={(v) => v && setDateFormat(v)}
-        options={DATE_FORMAT_OPTIONS}
-      />
-      <FormSelect
-        label="Clock"
-        value={timeStyle}
-        onChange={(v) => v && setTimeStyle(v)}
-        options={TIME_STYLE_OPTIONS}
-      />
-      <ZoneChoice
-        value={{ one_timezone: oneTz, display_timezone: displayTz }}
-        onChange={(patch) => {
-          if (patch.one_timezone !== undefined) setOneTz(patch.one_timezone)
-          if (patch.display_timezone !== undefined)
-            setDisplayTz(patch.display_timezone)
-        }}
-      />
-    </SettingsCard>
-  )
-}
-
-function HumanIdsCard() {
-  const { data, save, savingKey } = useDeploymentSettings()
-  const [humanIds, setHumanIds] = useState(true)
-
-  useEffect(() => {
-    if (data) setHumanIds(data.human_ids_enabled)
-  }, [data])
-
-  if (!data) return null
-  return (
-    <SettingsCard
-      title="Human-readable IDs"
-      own="ui"
-      description={
-        <>
-          Show a short per-tenant number (e.g. <span className="num">#27</span>)
-          alongside each object's ID - handy when migrating from a tool whose
-          integer IDs are printed on physical labels. Numbers are assigned per
-          tenant, so each tenant counts from 1 independently.
-        </>
-      }
-      onSave={() =>
-        save.mutate({ key: "ids", patch: { human_ids_enabled: humanIds } })
-      }
-      dirty={humanIds !== data.human_ids_enabled}
-      saving={savingKey === "ids"}
-      saveLabel="Save IDs"
-    >
-      <FormCheckbox
-        label="Show human-readable object numbers"
-        checked={humanIds}
-        onChange={setHumanIds}
-        hint="Turning this off hides the numbers in the UI; it does not delete them."
-      />
     </SettingsCard>
   )
 }
@@ -265,7 +136,7 @@ function FaceplatesCard() {
   return (
     <SettingsCard
       title="Faceplates"
-      description="How the drawn faceplates and photo panels colour their ports."
+      description="How ports look on drawn front and rear panels and on photos."
       onSave={() =>
         save.mutate({
           key: "faceplates",
@@ -284,19 +155,18 @@ function FaceplatesCard() {
         portLabelColor !== (data.faceplate_port_label_color || "#ffffff")
       }
       saving={savingKey === "faceplates"}
-      saveLabel="Save faceplates"
     >
       <FormCheckbox
-        label="Light up ports marked connected"
+        label="Show ports marked as connected like cabled ports"
         checked={lit}
         onChange={setLit}
-        hint="A port with an undocumented cable draws like a cabled one."
+        hint="For ports that are in use but have no cable in Danbyte."
       />
       <FormCheckbox
-        label="Show interface prefixes on rendered faceplates"
+        label="Show the interface prefix"
         checked={groupLabels}
         onChange={setGroupLabels}
-        hint="The Ethernet1/ label in front of each port group. Off keeps dense panels inside their card."
+        hint="The text before each port group, such as Ethernet1/. Long prefixes can make the panel wider than its card."
       />
       <div className="grid gap-3 @md:grid-cols-2">
         <FormSelect
@@ -305,10 +175,10 @@ function FaceplatesCard() {
           onChange={(v) => setPortLabels((v ?? "") as PortLabelSource)}
           noneLabel="Off"
           options={PORT_LABEL_SOURCES}
-          hint="Printed inside each port marker on drawn faceplates, photo panels and the 3D room. Five characters or fewer read best. A device can force it on or off; a port can opt out."
+          hint="Shown inside each port, also in the 3D room. Up to 5 characters fit well. A device or a port can have its own choice."
         />
         <FormColor
-          label="Label colour"
+          label="Label color"
           value={portLabelColor}
           onChange={(v) => setPortLabelColor(v || "#ffffff")}
           allowEmpty={false}
@@ -365,7 +235,7 @@ function MacVendorsCard() {
       qc.invalidateQueries({ queryKey: ["oui-status"] })
       qc.invalidateQueries({ queryKey: ["macs"] })
     },
-    onError: (e) => apiErrorToast(e, "Import failed to start"),
+    onError: (e) => apiErrorToast(e, "Could not start the import"),
   })
 
   const fetchUrl = async () => {
@@ -384,7 +254,7 @@ function MacVendorsCard() {
       start.mutate(fd)
     } catch {
       toast.error(
-        "The browser couldn't download that URL (blocked by the source or CORS). Download the file and use Upload CSV."
+        "Your browser could not download this file. Download it yourself and use Upload CSV."
       )
     } finally {
       setDownloading(false)
@@ -398,11 +268,11 @@ function MacVendorsCard() {
   return (
     <SettingsCard
       title="MAC vendors"
-      description="The IEEE OUI registry that turns a MAC prefix into a vendor. Load it from a CSV (maclookup.app or the IEEE oui.csv) - it is not bundled, and air-gapped installs upload the file."
+      description="Shows the vendor of a MAC address. Import the IEEE list as a CSV file, for example from maclookup.app."
     >
       <p className="text-sm">
         <span className="num font-medium">{status.data?.prefixes ?? 0}</span>{" "}
-        prefixes loaded
+        vendor prefixes loaded
         {last && (
           <span className="text-muted-foreground">
             {" "}
@@ -432,7 +302,7 @@ function MacVendorsCard() {
         }}
       />
       <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-        <Field label="Fetch from URL">
+        <Field label="Download from URL">
           <Input
             placeholder="https://maclookup.app/downloads/csv-database/get-db"
             value={url}
@@ -446,7 +316,7 @@ function MacVendorsCard() {
           disabled={!url.trim() || running || start.isPending || downloading}
           onClick={() => void fetchUrl()}
         >
-          {downloading ? "Downloading..." : "Fetch"}
+          {downloading ? "Downloading…" : "Download"}
         </Button>
         <Button
           writes="POST /api/oui/import/"
@@ -458,10 +328,10 @@ function MacVendorsCard() {
         </Button>
       </div>
       <FormCheckbox
-        label="Fetch through the browser"
+        label="Download with my browser"
         checked={fetchInBrowser}
         onChange={setViaBrowser}
-        hint="Your browser downloads the CSV and posts it, so the server never needs internet. On by default for an airgapped install."
+        hint="For a server without internet access. On by default when update checks are off."
       />
     </SettingsCard>
   )
@@ -486,7 +356,7 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
       body.append("logo", file)
       await api("/api/deployment/logo/", { method: "POST", body })
       refresh()
-      toast.success("Logo updated")
+      toast.success("Logo saved")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -500,7 +370,7 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
       await api("/api/deployment/logo/", { method: "DELETE" })
       refresh()
       setConfirming(false)
-      toast.success("Logo reset to the Danbyte default")
+      toast.success("Logo reset")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -510,8 +380,8 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
 
   return (
     <Field
-      label="Login-page logo"
-      hint="Shown above the sign-in form. A wide transparent PNG works best; max 2 MB. Blank = the Danbyte logo."
+      label="Logo on the sign-in page"
+      hint="Wide PNG with transparent background, at most 2 MB."
     >
       <div className="flex items-center gap-3">
         <img
@@ -554,8 +424,8 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
       <ResetBrandingDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Reset the login-page logo?"
-        description="This removes the uploaded logo and restores the bundled Danbyte one. You can upload it again."
+        title="Reset the sign-in page logo?"
+        description="Your logo is deleted and the Danbyte logo is shown."
         pending={busy === "reset"}
         onConfirm={() => void reset()}
       />
@@ -583,7 +453,7 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
       body.append("favicon", file)
       await api("/api/deployment/favicon/", { method: "POST", body })
       refresh()
-      toast.success("Favicon updated")
+      toast.success("Icon saved")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -597,7 +467,7 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
       await api("/api/deployment/favicon/", { method: "DELETE" })
       refresh()
       setConfirming(false)
-      toast.success("Favicon reset to the Danbyte default")
+      toast.success("Icon reset")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -607,8 +477,8 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
 
   return (
     <Field
-      label="Browser-tab icon"
-      hint="Shown in the browser tab and bookmarks. A small square PNG or ICO works best; max 1 MB. Blank = the Danbyte icon."
+      label="Browser tab icon"
+      hint="Small square PNG or ICO, at most 1 MB."
     >
       <div className="flex items-center gap-3">
         <img
@@ -651,8 +521,8 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
       <ResetBrandingDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Reset the browser-tab icon?"
-        description="This removes the uploaded icon and restores the bundled Danbyte one. You can upload it again."
+        title="Reset the browser tab icon?"
+        description="Your icon is deleted and the Danbyte icon is shown."
         pending={busy === "reset"}
         onConfirm={() => void reset()}
       />

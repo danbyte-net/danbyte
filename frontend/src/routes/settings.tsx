@@ -17,6 +17,7 @@ import {
   useSettingsFilter,
   useSettingsHits,
 } from "@/components/settings/settings-filter"
+import { SettingsPageContext } from "@/components/settings/levels"
 import { useCardLink } from "@/components/settings/use-card-link"
 import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 
@@ -119,7 +120,11 @@ function SettingsLayout() {
         )}
         <div className="min-h-0 flex-1 overflow-auto p-4 lg:p-6">
           <div data-settings-page>
-            <Outlet />
+            <SettingsPageContext.Provider
+              value={SETTINGS_PAGES.find((p) => p.to === pathname)?.key ?? null}
+            >
+              <Outlet />
+            </SettingsPageContext.Provider>
           </div>
         </div>
       </div>

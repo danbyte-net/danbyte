@@ -1,8 +1,7 @@
 import { useEffect } from "react"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
-import { cardAt } from "@/lib/settings-catalog"
-import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
+import { movedTo } from "@/lib/settings-catalog"
 
 /** How long a card may take to load before the link gives up on it. */
 const WAIT_MS = 10_000
@@ -12,12 +11,10 @@ const MARK_MS = 2500
 const HANDS = ["wheel", "pointerdown", "keydown", "touchstart"] as const
 
 /**
- * Lands a link on the card it names (`#mail-server`): opens the level the
- * card is at, waits until the card is there, brings it into view and marks
- * it for a moment. It stops following once somebody scrolls or clicks.
+ * Lands a link on the card it names (`#mail-server`): waits until the card is
+ * there, brings it into view and marks it for a moment. It stops following once somebody scrolls or clicks.
  */
 export function useCardLink() {
-  const held = useSettingsScopes()
   const navigate = useNavigate()
   const location = useRouterState({ select: (s) => s.location })
   const { pathname, hash } = location
@@ -25,22 +22,22 @@ export function useCardLink() {
   // The same link again is a new visit.
   const visit = (location.state as { __TSR_key?: string }).__TSR_key
 
-  const level =
-    hash && scope === undefined
-      ? cardAt(pathname, hash, held)?.level
-      : undefined
+  // A card that moved: go where it is now.
+  const moved = hash ? movedTo(pathname, hash) : undefined
   useEffect(() => {
-    if (!level) return
-    void navigate({
-      to: ".",
-      search: (prev: Record<string, unknown>) => ({ ...prev, scope: level }),
-      hash,
-      replace: true,
-    })
-  }, [level, hash, navigate])
+    if (moved)
+      void navigate({
+        to: moved.to,
+        hash: moved.hash,
+        search: scope === undefined ? {} : { scope },
+        replace: true,
+      } as never)
+    // `moved` is made anew each time; the address stands for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname, hash, navigate])
 
   useEffect(() => {
-    if (!hash || level || typeof ResizeObserver === "undefined") return
+    if (!hash || moved || typeof ResizeObserver === "undefined") return
     let card: HTMLElement | null = null
     const timers: ReturnType<typeof setTimeout>[] = []
     const show = () => card?.scrollIntoView({ block: "start" })
@@ -76,5 +73,5 @@ export function useCardLink() {
       timers.forEach(clearTimeout)
       card?.removeAttribute("data-marked")
     }
-  }, [hash, level, visit])
+  }, [pathname, hash, visit])
 }

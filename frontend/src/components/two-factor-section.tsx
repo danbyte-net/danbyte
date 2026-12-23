@@ -67,11 +67,11 @@ export function TwoFactorSection() {
       }
       description={
         <>
-          Add a second factor to your sign-in. Scan the QR with an authenticator
-          app (1Password, Authy, Google Authenticator) for a rolling 6-digit
-          code. Once set up, every password sign-in asks for it.{" "}
-          {me.mfa?.email_available && "A code sent to your email also works. "}
-          Single sign-on uses your identity provider's two-factor instead.
+          After your password, Danbyte asks for a 6-digit code from an
+          authenticator app.{" "}
+          {me.mfa?.email_available && "You can also get the code by email. "}
+          With single sign-on, your identity provider asks for the second
+          factor.
         </>
       }
     >
@@ -99,14 +99,14 @@ export function TwoFactorSection() {
             </div>
             <div className="grid gap-3">
               <div className="text-xs text-muted-foreground">
-                Can't scan? Enter this key manually:
+                Can't scan? Enter this key:
                 <code className="mt-1 block font-mono text-[11px] break-all text-foreground">
                   {setup.secret}
                 </code>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="totp-code" className="text-xs">
-                  Enter the 6-digit code to confirm
+                  Enter the 6-digit code
                 </Label>
                 <div className="flex flex-wrap gap-2">
                   <Input
@@ -143,14 +143,14 @@ export function TwoFactorSection() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <ShieldOff className="size-4" />
-              No authenticator configured.
+              Not set up.
             </div>
             <Button
               size="sm"
               onClick={() => begin.mutate()}
               disabled={begin.isPending}
             >
-              <ShieldCheck className="size-4" /> Set up authenticator
+              <ShieldCheck className="size-4" /> Set up
             </Button>
           </div>
         )}

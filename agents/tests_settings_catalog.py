@@ -22,7 +22,7 @@ class FindTests(SimpleTestCase):
 
     def test_the_words_people_use(self):
         for query, setting in (
-                ("logo", "Identity"), ("proxy", "Outbound delivery"),
+                ("logo", "Identity"), ("proxy", "Notification channels"),
                 ("where do I change the logo", "Identity"),
                 ("who may approve change sets", "Change sets"),
                 ("change log", "Change log"), ("warranty", "Support coverage"),
@@ -36,9 +36,9 @@ class FindTests(SimpleTestCase):
         self.assertNotIn("Sessions", [m["setting"] for m in cat.find("logo")])
         self.assertIn("Site certificate", [m["setting"] for m in cat.find("certif")])
 
-    def test_the_level_is_in_the_link(self):
+    def test_the_link_is_the_card(self):
         self.assertEqual(self.first("config drift")["url"],
-                         "/settings/monitoring?scope=deployment#config-drift")
+                         "/settings/monitoring#config-drift")
         self.assertEqual(self.first("alerting")["url"], "/settings/monitoring#alerting")
         self.assertEqual(self.first("last seen")["who"], "superuser")
 
@@ -73,8 +73,7 @@ class LinkTests(SimpleTestCase):
                     card = next((c for c in data["cards"] if c["page"] == page["key"]
                                  and cat.anchor(c["label"]) == parts.fragment), None)
                     self.assertIsNotNone(card, "no such card")
-                    if page.get("defaultScope"):
-                        self.assertIn(level or page["defaultScope"],
-                                      card.get("scopes", page["scopes"]))
-        self.assertIn("/settings/monitoring?scope=deployment#email-digest", seen)
+                    if level:
+                        self.assertIn(level, card["scopes"])
+        self.assertIn("/settings/monitoring#summary-email", seen)
         self.assertGreater(len(seen), 10)

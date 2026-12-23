@@ -227,13 +227,11 @@ lines after its name in the caption. Admins choose them under
   starting from that list, and the role is then marked **Custom** in the
   list. Going back to **Inherit** drops its list; **Custom** again before
   you save puts it back.
-- **This tenant / Deployment default** - a tenant uses the deployment's
-  lines, shown read-only, until its switch is on; turning it on starts
-  from the deployment's lists. The deployment tier needs a deployment
-  admin.
+- **All tenants**, or one tenant's **Own settings** - see
+  [levels](catalogs-and-settings.md#levels). Own lines start as a copy of
+  the common ones.
 
-**Save card lines** stores the card; **Discard** drops the changes you
-have not saved.
+**Save** stores the card; **Undo changes** drops what you have not saved.
 
 The most specific list wins, and it replaces the ones below it rather
 than adding to them - the (i) beside the page title sums it up as
@@ -264,8 +262,8 @@ defaults** puts All devices back on the built-in list, which then follows
 future releases. What each line prints is under
 [Card lines API](#card-lines-api).
 
-The page opens on one role with `?role=<slug>`, and on the deployment tier
-with `?scope=deployment`.
+The page opens on one role with `?role=<slug>`, and on the lines for
+all tenants with `?scope=deployment`.
 
 **For one saved view** - the Diagram's **Display** popover has a **Card
 lines** section, open to anyone who can see the map:

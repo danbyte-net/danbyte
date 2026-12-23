@@ -39,6 +39,8 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
     smtp_password_set = serializers.SerializerMethodField()
+    # One switch for the two above, until 0.22. Written, it still sets both.
+    override_ui = serializers.BooleanField(required=False)
     report_cover_image_set = serializers.SerializerMethodField()
     document_builtin_extensions = serializers.SerializerMethodField()
 
@@ -46,6 +48,8 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         model = TenantSettings
         fields = [
             "override_email",
+            "override_human_ids",
+            "override_device_fields",
             "override_ui",
             "override_sharing",
             # email (mirrors DeploymentSettings)
@@ -236,6 +240,10 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         from core.deployment import clean_topology_card_overrides, topology_card_list
 
         data = super().to_representation(instance)
+        # As it counts: a field the tenant never set has the server's default.
+        data["device_field_visibility"] = DEVICE_FIELD_VISIBILITY_DEFAULTS | {
+            k: bool(v) for k, v in (instance.device_field_visibility or {}).items()
+            if k in DEVICE_FIELD_VISIBILITY_DEFAULTS}
         data["topology_card_fields"] = topology_card_list(instance.topology_card_fields)
         data["topology_card_role_overrides"] = clean_topology_card_overrides(
             instance.topology_card_role_overrides
@@ -248,6 +256,12 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             secrets = dict(instance.secrets or {})
             secrets["password"] = pw
             instance.secrets = secrets
+        # The old switch over the API. One read and sent back unchanged is no
+        # wish to change either.
+        both = validated_data.pop("override_ui", None)
+        if both is not None and both != instance.override_ui:
+            validated_data = {
+                "override_human_ids": both, "override_device_fields": both, **validated_data}
         # Behind the old switch are the rules now: on makes the one it stood
         # for, off takes that one away.
         asks = validated_data.pop("change_sets_need_approval", None)

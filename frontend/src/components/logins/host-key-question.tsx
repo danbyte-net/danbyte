@@ -24,21 +24,21 @@ export function HostKeyQuestion({
   const said = moved
     ? `The SSH host key of ${machine} was accepted for another address or port.`
     : q.whole
-      ? `Nobody has accepted the SSH host key of ${machine} yet.`
+      ? `The SSH host key of ${machine} is not accepted yet.`
       : q.changed === "key"
-        ? `${machine} has another SSH host key than last time.`
+        ? `${machine} has a different SSH host key than last time.`
         : q.changed === "address"
-          ? `${machine} has another address than last time.`
+          ? `${machine} has a different address than last time.`
           : login
-            ? `First time ${login} goes to ${machine}.`
-            : `First time you sign in to ${machine} with this key.`
+            ? `${login} was never used on ${machine} before.`
+            : `You never signed in to ${machine} with this key before.`
   const known = moved
-    ? "Accept it only when you know the machine moved here."
+    ? "Accept it only if you know why it changed."
     : q.accepted
-      ? "This key was accepted for the machine."
+      ? "This key is accepted for this host."
       : q.seen
-        ? "Danbyte has seen this key here before, but nobody has accepted it."
-        : "Compare its host key with the one the machine shows on its console."
+        ? "Danbyte saw this key here before, but nobody accepted it."
+        : "Compare the host key with the one on the console of the host."
   return (
     <div className="space-y-4">
       <div className="space-y-1 text-sm">
@@ -60,7 +60,7 @@ export function HostKeyQuestion({
       </dl>
       {q.whole && (
         <p className="text-xs text-muted-foreground">
-          Accepting counts for everybody and is recorded in the change log.
+          You accept the key for all users. This is saved in the change log.
         </p>
       )}
       <div className="flex justify-end gap-2">
@@ -72,7 +72,7 @@ export function HostKeyQuestion({
             ? "Connecting…"
             : q.whole
               ? "Accept and connect"
-              : "Trust and connect"}
+              : "Accept and connect"}
         </Button>
       </div>
     </div>

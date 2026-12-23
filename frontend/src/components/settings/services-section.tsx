@@ -30,7 +30,7 @@ export function ServicesSection() {
   const restart = useMutation({
     mutationFn: (path: string) => api(path, { method: "POST" }),
     onSuccess: () => {
-      toast.success("Restart scheduled.")
+      toast.success("Danbyte restarts")
       setTimeout(() => qc.invalidateQueries({ queryKey: ["services"] }), 4000)
     },
     onError: (e) => apiErrorToast(e),
@@ -51,14 +51,14 @@ export function ServicesSection() {
   return (
     <SettingsCard
       title="Services"
-      description="Restart Danbyte or an individual background service. The database is never affected."
+      description="Restart Danbyte or one of its services. The database keeps running."
     >
       <div className="mb-3">
         <ConfirmButton
           label="Restart Danbyte"
           pendingLabel="Restarting…"
           title="Restart Danbyte?"
-          body="This restarts the core Danbyte services (web, workers, websocket). Active users will briefly lose connectivity."
+          body="The web server, workers and WebSocket service restart. Danbyte is not available for a short time."
           onConfirm={() => restart.mutate("/api/system/services/restart-all/")}
           disabled={restart.isPending}
           destructive
@@ -71,7 +71,7 @@ export function ServicesSection() {
       )}
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No manageable services detected in this environment.
+          No services found on this server.
         </p>
       ) : (
         <div className="divide-y rounded-lg border border-border">
@@ -104,7 +104,7 @@ function WorkersControl({ workers }: { workers: WorkerConfig }) {
     onSuccess: (r) => {
       toast.success(
         r.ok
-          ? `Worker pool set to ${r.rq_workers} - restarting…`
+          ? `Workers set to ${r.rq_workers}. They restart now.`
           : (r.detail ?? "Saved.")
       )
       setTimeout(() => qc.invalidateQueries({ queryKey: ["services"] }), 4000)
@@ -120,12 +120,11 @@ function WorkersControl({ workers }: { workers: WorkerConfig }) {
     <div className="mb-3 rounded-lg border border-border bg-card p-3">
       <div className="flex items-center gap-2 text-[13px] font-medium">
         <Cpu className="size-4 text-muted-foreground" />
-        Background workers (RQ pool)
+        Background workers
       </div>
       <p className="mt-0.5 text-[12px] text-muted-foreground">
-        How many worker processes run jobs in parallel - more workers clear
-        queued scans/imports faster (uses more RAM/CPU). Applying restarts the
-        worker pool; other services are untouched.
+        How many jobs run at the same time. More workers use more memory and
+        CPU. Saving restarts the workers.
       </p>
       <div className="mt-2 flex items-center gap-2">
         <Input
@@ -143,11 +142,11 @@ function WorkersControl({ workers }: { workers: WorkerConfig }) {
           onClick={() => apply.mutate()}
           disabled={!dirty || !valid || apply.isPending}
         >
-          {apply.isPending ? "Applying…" : "Apply"}
+          {apply.isPending ? "Saving…" : "Save"}
         </Button>
         <span className="text-[11px] text-muted-foreground">
           {workers.min}–{workers.max}
-          {!workers.managed && " · not managed in this environment"}
+          {!workers.managed && " Not managed on this server"}
         </span>
       </div>
     </div>
@@ -182,7 +181,7 @@ function ServiceRow({
       </div>
       {unused ? (
         <Badge variant="outline" className="text-muted-foreground">
-          not in use here
+          not used here
         </Badge>
       ) : (
         <Badge
@@ -202,7 +201,7 @@ function ServiceRow({
           label="Restart"
           pendingLabel="Restarting…"
           title={`Restart ${service.label}?`}
-          body="This restarts the service; requests it handles will briefly fail."
+          body="The service is not available for a short time."
           onConfirm={onRestart}
           disabled={disabled}
           small

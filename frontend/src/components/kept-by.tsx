@@ -28,7 +28,7 @@ export function KeptBy({
   if (!kept && !inDatabase && managed) return null
   return (
     <div className="space-y-0.5 text-xs">
-      {label && managed && <p className="font-medium">Kept by Danbyte</p>}
+      {label && managed && <p className="font-medium">Saved by Danbyte</p>}
       <p className="text-muted-foreground">
         {!managed ? (
           "Read from a path you manage"
@@ -42,7 +42,7 @@ export function KeptBy({
             </Link>
           </>
         ) : (
-          "No secret store is set up. An administrator has to do that first."
+          "No secret store is set up. Ask an administrator to set one up."
         )}
       </p>
     </div>

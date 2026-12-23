@@ -12,7 +12,7 @@ import { SETTINGS_PAGES } from "./settings-catalog"
 const SRC = join(process.cwd(), "src")
 
 /** A card is one of these elements with a `title`. */
-const CARDS = new Set(["SettingsCard", "Section", "OverrideCard"])
+const CARDS = new Set(["SettingsCard", "Section", "LevelCard"])
 
 /** Settings routes that are lists or steps of a page, not settings. */
 const NOT_SETTINGS = /device-library_|vulnerabilities\.sync/
@@ -146,7 +146,11 @@ function walk(
         (p): p is ts.PropertyAssignment =>
           ts.isPropertyAssignment(p) && p.name.getText() === name
       )
-    const label = prop("key") ? text(prop("label")?.initializer) : undefined
+    // Nor is a filter of an object picker.
+    const label =
+      prop("key") && !prop("endpoint") && !prop("options")
+        ? text(prop("label")?.initializer)
+        : undefined
     if (label && !here.fields.includes(label)) here.fields.push(label)
   }
   if (

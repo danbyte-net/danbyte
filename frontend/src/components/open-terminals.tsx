@@ -61,7 +61,7 @@ export function OpenTerminals({
         body: JSON.stringify({ reason }),
       }),
     onSuccess: () => {
-      toast.success("Terminal ended")
+      toast.success("Terminal closed")
       setEnding(null)
     },
     onError: (err) => apiErrorToast(err),
@@ -76,7 +76,7 @@ export function OpenTerminals({
       : [
           {
             id: "who",
-            header: "Person",
+            header: "User",
             cell: (t: OpenTerminal) => (
               <PersonLink name={t.user} id={t.user_id} />
             ),
@@ -84,7 +84,7 @@ export function OpenTerminals({
         ]),
     {
       id: "host",
-      header: "Machine",
+      header: "Host",
       // The settings card is narrow: a name there scrolls, and is never cut.
       flex: !!userId,
       cell: (t) => <Machine terminal={t} link={t.tenant_id === here} />,
@@ -125,7 +125,7 @@ export function OpenTerminals({
             setEnding(t)
           }}
         >
-          End
+          Close
         </Button>
       ),
     },
@@ -144,10 +144,10 @@ export function OpenTerminals({
       <ConfirmDialog
         open={!!ending}
         onOpenChange={(o) => !o && setEnding(null)}
-        title={`End the terminal of ${ending?.user ?? ""}?`}
+        title={`Close the terminal of ${ending?.user ?? ""}?`}
         description={ending?.host.name || undefined}
-        confirmLabel="End"
-        pendingLabel="Ending…"
+        confirmLabel="Close terminal"
+        pendingLabel="Closing…"
         pending={end.isPending}
         writes={END}
         onConfirm={() => ending && end.mutate(ending)}
@@ -156,7 +156,7 @@ export function OpenTerminals({
           label="Reason"
           value={reason}
           onChange={setReason}
-          hint="Shown to them, and kept in the change log."
+          hint="The user sees this. It is also in the change log."
         />
       </ConfirmDialog>
     </>
@@ -171,7 +171,9 @@ function Machine({
   link: boolean
 }) {
   if (!host.id)
-    return <span className="text-muted-foreground">Not visible to you</span>
+    return (
+      <span className="text-muted-foreground">You can't see this host</span>
+    )
   if (!link) return <>{host.name}</>
   return (
     <Link

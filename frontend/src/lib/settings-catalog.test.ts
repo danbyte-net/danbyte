@@ -9,7 +9,8 @@ import {
   SETTINGS_CARDS,
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
-  cardAt,
+  movedTo,
+  pageOf,
   scoreOf,
   searchSettings,
   settingsDoor,
@@ -17,6 +18,7 @@ import {
   visiblePages,
 } from "./settings-catalog"
 import type { HeldScopes } from "./settings-catalog"
+import before from "./settings-before.fixture.json"
 import { sourceCards, strayRoutes } from "./settings-sources"
 
 describe("settings catalog", () => {
@@ -75,7 +77,7 @@ describe("settings catalog", () => {
         "Name,Kind,Enabled,Edit,Delete,Add,When,From,Default,Description," +
         "Provider,Port,Version scheme,Search,Reason,Mail,CPE,Package URL," +
         "File kind,Dashboard,Restart,Risk,Give this right,This deployment," +
-        "Tables,Presets,Horizon,Wave,Crest,Address,Ask,Target,Hours,All devices"
+        "Tables,Presets,Horizon,Wave,Crest,Address,Ask,Target,Hours,All devices,Site"
       ).split(",")
     )
     const lost: string[] = []
@@ -147,7 +149,7 @@ describe("settings search", () => {
     expect(keys("last seen", { ...ALL, superuser: false })).not.toContain(
       "separation.last-seen"
     )
-    expect(keys("hide field", TENANT)).toContain("tenant.ui")
+    expect(keys("hide field", TENANT)).toContain("data.device-fields")
     expect(keys("mail server", SITE)).toContain("email.server")
     expect(keys("clock", PERSON)).toEqual(["prefs.dates"])
     // Tags only for who may see them.
@@ -157,35 +159,47 @@ describe("settings search", () => {
     ).toContain("tags")
   })
 
-  it("links a card at the level it is on", () => {
-    const target = (q: string, key: string, held = ALL) =>
-      searchSettings(held, q).find((h) => h.key === key)?.target
-    expect(target("drift", "monitoring.drift")).toEqual({
-      to: "/settings/monitoring",
-      hash: "config-drift",
-      search: { scope: "deployment" },
-    })
-    expect(target("mail server", "email.server", TENANT)?.search).toEqual({
-      scope: "tenant",
-    })
-    expect(target("mail server", "email.server", SITE)?.search).toEqual({
-      scope: "site",
-    })
-    expect(target("deliveries", "separation.deliveries")?.search).toEqual({
+  it("links a card by its page and name", () => {
+    expect(
+      searchSettings(ALL, "drift").find((h) => h.key === "monitoring.drift")
+        ?.target
+    ).toEqual({ to: "/settings/monitoring", hash: "config-drift" })
+    expect(toSetting("email.server", "tenant").search).toEqual({
       scope: "tenant",
     })
   })
+})
 
-  it("opens an old link without a level at the right one", () => {
-    const level = (path: string, hash: string, held = ALL) =>
-      cardAt(path, hash, held)?.level
-    expect(level("/settings/monitoring", "config-drift")).toBe("deployment")
-    expect(level("/settings/monitoring", "schedule")).toBeUndefined()
-    expect(level("/settings/separation", "deliveries")).toBe("tenant")
-    // Not theirs: nothing to open.
-    expect(level("/settings/monitoring", "config-drift", TENANT)).toBe(
-      undefined
+// How things were called and where they were before 0.22 (and in its previews).
+describe("what was there before", () => {
+  it("is found by its old name", () => {
+    const lost = Object.entries(before.words).filter(
+      ([word, cards]) =>
+        !cards.some((key) =>
+          searchSettings(ALL, word).some((h) => h.key === key)
+        )
     )
+    expect(lost).toEqual([])
+  })
+
+  it("is reached at its old address", () => {
+    const at = (address: string) => {
+      const [path, hash] = address.split("#")
+      const now = SETTINGS_CARDS.find(
+        (c) => pageOf(c)?.to === path && cardAnchor(c.label) === hash
+      )
+      const to = movedTo(path, hash)
+      return (
+        now ??
+        SETTINGS_CARDS.find(
+          (c) => pageOf(c)?.to === to?.to && cardAnchor(c.label) === to?.hash
+        )
+      )?.key
+    }
+    const wrong = Object.entries(before.addresses)
+      .map(([address, key]) => ({ address, key, leads: at(address) }))
+      .filter((x) => x.leads !== x.key)
+    expect(wrong).toEqual([])
   })
 })
 
@@ -197,7 +211,7 @@ describe("the way into Settings", () => {
       return page.key
     }
     expect(door(ALL)).toBe("branding")
-    expect(door(TENANT)).toBe("tenant-policy")
+    expect(door(TENANT)).toBe("branding")
     expect(door(SITE)).toBe("email")
     expect(door(PERSON)).toBe("preferences")
     expect(visiblePages(PERSON)).toHaveLength(1)

@@ -831,7 +831,7 @@ NOTES: tuple[UpgradeNote, ...] = (
         body=(
             "Each person now sees times in the zone of their own computer, unless "
             "you show one zone to everybody. Change it under Settings → "
-            "General → Date & time, or per tenant under Settings → Tenant policy."
+            "General → Date & time, for all tenants or for one."
         ),
         says=_whose_timezone,
         docs="getting-started/upgrading/#time-zones-022",

@@ -76,25 +76,22 @@ function PlaceholderTip() {
         </button>
       </HoverCardTrigger>
       <HoverCardContent className="w-80 text-xs leading-relaxed text-muted-foreground">
-        <p>
-          A launch URL with placeholders filled in per device when someone picks
-          it from the device Connect menu:
-        </p>
+        <p>The URL to open. Danbyte fills in these values for each device:</p>
         <ul className="mt-2 space-y-1">
           <li>
-            <code className="font-mono">{"{host}"}</code> - the device's primary
-            IP (then OOB IP, then its name), mask stripped
+            <code className="font-mono">{"{host}"}</code>: primary IP address,
+            else OOB IP address, else name
           </li>
           <li>
-            <code className="font-mono">{"{username}"}</code> - chosen at launch
-            time
+            <code className="font-mono">{"{username}"}</code>: asked when you
+            connect
           </li>
           <li>
-            <code className="font-mono">{"{port}"}</code> - the default port
-            below, if set
+            <code className="font-mono">{"{port}"}</code>: the default port
+            below
           </li>
           <li>
-            <code className="font-mono">{"{name}"}</code> - the device name
+            <code className="font-mono">{"{name}"}</code>: name of the device
           </li>
         </ul>
         <p className="mt-2">
@@ -153,13 +150,11 @@ function ConnectProtocolsSettingsPage() {
   return (
     <div className="max-w-5xl space-y-4">
       <SettingsHeader title="Connect protocols" badge={<PlaceholderTip />}>
-        Launch actions offered from a device's Connect menu. Each is a URL
-        template handed to the operator's OS (ssh://, rdp://, https://, …).
+        The links in the Connect menu of a device, such as ssh:// or https://.
       </SettingsHeader>
 
       <SettingsCard
         title="Protocols"
-        description="Offered in weight order, lowest first."
         layout="plain"
         footer={
           canAdd ? (
@@ -179,13 +174,7 @@ function ConnectProtocolsSettingsPage() {
         ) : list.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            None yet. Add one - for example{" "}
-            <code className="font-mono">
-              ssh://{"{username}"}@{"{host}"}
-            </code>{" "}
-            - so it appears on every device's Connect menu.
-          </p>
+          <p className="text-sm text-muted-foreground">None yet.</p>
         ) : (
           <DataTable data={rows} columns={columns} flexColumn="url_template" />
         )}
@@ -425,7 +414,7 @@ function ProtocolDialog({
             value={urlTemplate}
             onChange={setUrlTemplate}
             placeholder="ssh://{username}@{host}"
-            hint="Placeholders: {host} {username} {port} {name}"
+            hint="{host}, {username}, {port}, {name}"
             error={fieldErrors.url_template}
           />
           <FormIcon
@@ -448,7 +437,7 @@ function ProtocolDialog({
               type="number"
               value={weight}
               onChange={setWeight}
-              hint="Lower sorts first"
+              hint="Lowest first"
               error={fieldErrors.weight}
             />
           </FormRow>
@@ -460,7 +449,7 @@ function ProtocolDialog({
           />
           <Field
             label="Applies to"
-            info="Leave empty to offer this protocol on every device. Restricting by device type and/or role limits which devices show it in the Connect menu - a device matches when its type is in the list OR its role is."
+            info="Empty shows the link on every device. Otherwise the device must have one of these device types or one of these roles."
           >
             <div className="space-y-2">
               <div className="space-y-1">
@@ -491,7 +480,6 @@ function ProtocolDialog({
           </Field>
           <FormCheckbox
             label="Enabled"
-            hint="Offered on the device Connect menu"
             checked={enabled}
             onChange={setEnabled}
           />
@@ -533,8 +521,7 @@ function DeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {protocol?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            It will no longer appear on any device's Connect menu. This can't be
-            undone.
+            It is removed from the Connect menu of all devices.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

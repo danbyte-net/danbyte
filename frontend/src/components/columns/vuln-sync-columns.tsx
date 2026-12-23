@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 export const SYNC_STATE_LABEL: Record<ItemState, string> = {
   waiting: "Waiting",
   fetching: "Fetching",
-  done: "Posted",
+  done: "Done",
   failed: "Failed",
 }
 
@@ -48,7 +48,7 @@ export function vulnSyncProductColumns(opts: {
     {
       id: "state",
       accessorKey: "state",
-      header: "State",
+      header: "Status",
       cell: ({ row }) => <SyncStateBadge state={row.original.state} />,
     },
     {
@@ -66,7 +66,7 @@ export function vulnSyncProductColumns(opts: {
     {
       id: "error",
       accessorKey: "error",
-      header: "Problem",
+      header: "Error",
       cell: ({ row }) => (
         <span className="text-xs text-destructive">{row.original.error}</span>
       ),

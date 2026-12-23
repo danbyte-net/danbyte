@@ -102,9 +102,9 @@ const POST_RETRY_MS = 10_000
 const OSV_MAX_ROUNDS = 50
 
 export const NETWORK_MESSAGE =
-  "The browser could not reach the service (offline, blocked by a proxy, or refused by the browser's cross-origin or content-security rules)."
+  "The browser could not reach the service. The network, a proxy or a browser rule blocks it."
 export const KEY_MESSAGE =
-  "NVD could not be reached with the API key from this browser. Clear the key to continue at the slower pace."
+  "NVD did not accept the connection with the API key. Delete the key to continue without it, only slower."
 export const OFFLINE_MESSAGE = "This browser is offline."
 
 class Paused extends Error {}
@@ -390,7 +390,7 @@ export class SyncEngine {
         products,
         status: isRunClosed(e) ? "paused" : "failed",
         message: isRunClosed(e)
-          ? "The run was closed on the server. Resume reopens it where it stopped."
+          ? "The sync was stopped on the server. Press Resume to continue."
           : detail(e),
       })
       return
@@ -449,7 +449,7 @@ export class SyncEngine {
       const error = `${host} answered HTTP ${res.status}`
       if (!RETRY_STATUSES.has(res.status) || attempt >= RETRY_BACKOFF_MS.length)
         return { ok: false, error }
-      this.emit({ message: `${error}; trying again shortly.` })
+      this.emit({ message: `${error}. Danbyte tries again soon.` })
       await this.deps.sleep(RETRY_BACKOFF_MS[attempt], this.abort.signal)
       if (this.abort.signal.aborted) throw new Paused("")
     }
@@ -622,7 +622,7 @@ export class SyncEngine {
           }
         ).results
         if (!Array.isArray(results) || results.length !== pending.length)
-          throw new Error("OSV answered a batch that does not fit the request.")
+          throw new Error("OSV sent an answer that does not fit the request.")
         const next: object[] = []
         results.forEach((r, j) => {
           for (const v of r?.vulns ?? [])
@@ -686,7 +686,7 @@ export class SyncEngine {
       }
     }
     if (failed)
-      this.errors.push(`OSV: ${failed} advisories could not be fetched.`)
+      this.errors.push(`OSV: ${failed} records could not be downloaded.`)
     this.emit({ osv: { ...this.snap.osv, state: failed ? "failed" : "done" } })
   }
 }

@@ -35,17 +35,17 @@ const CHOICES: { value: Ask; label: string; hint: string }[] = [
   {
     value: "always",
     label: "Always",
-    hint: "Before a stored password or key is shown or sent somewhere new, and every 12 hours for using a login of your own.",
+    hint: "Also every 12 hours for your own saved logins.",
   },
   {
     value: "secrets",
-    label: "Only for secrets",
-    hint: "Before a stored password or key is shown or sent somewhere new. Using a login of your own on a machine you know doesn't ask.",
+    label: "Only before showing or sending a password or key",
+    hint: "Not for your own saved logins on a host you used before.",
   },
   {
     value: "off",
-    label: "Off",
-    hint: "Never, except for changing an authenticator or this setting. Permissions, accepted host keys and the change log stay as they are.",
+    label: "Never",
+    hint: "Danbyte still asks before you change your authenticator app or this setting.",
   },
 ]
 const rank = (ask: Ask) => CHOICES.findIndex((c) => c.value === ask)
@@ -81,8 +81,8 @@ export function ProveSettingCard() {
   const less = rank(ask) > rank(d.ask)
   return (
     <SettingsCard
-      title="Prove it's you"
-      description="A signed-in person types their password or a code again before a stored secret is shown or sent."
+      title="Confirm it's you"
+      description="Danbyte asks before it shows a saved password or key, or sends it to a new host. Users confirm with their password, a code or by signing in again."
       onSave={
         d.may_change ? () => (less ? setSure(true) : save.mutate()) : undefined
       }
@@ -98,7 +98,7 @@ export function ProveSettingCard() {
       }
     >
       <FormSelect
-        label="Ask"
+        label="When"
         value={ask}
         onChange={(v) => setAsk(v as Ask)}
         options={CHOICES.map(({ value, label }) => ({ value, label }))}
@@ -107,27 +107,29 @@ export function ProveSettingCard() {
       <p className="text-xs text-muted-foreground">{CHOICES[rank(ask)].hint}</p>
       {ask !== "off" && (
         <FormText
-          label="How long a proof counts, in minutes"
+          label="Ask again after (minutes)"
           type="number"
           min={1}
           max={60}
           value={minutes}
           onChange={setMinutes}
           disabled={!d.may_change}
-          error={valid ? undefined : "1 to 60."}
+          error={valid ? undefined : "Enter 1 to 60."}
         />
       )}
       <AlertDialog open={sure} onOpenChange={setSure}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {ask === "off" ? "Stop asking?" : "Ask only for secrets?"}
+              {ask === "off"
+                ? "Never ask users to confirm?"
+                : "Ask only before showing or sending a password or key?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {ask === "off"
-                ? "Somebody with a signed-in browser can then see and use stored passwords without a password."
-                : "Somebody with a signed-in browser can then use a person's own logins, on machines they have used them on, without a password."}{" "}
-              The other superusers are told.
+                ? "Anyone who uses a signed-in browser can then see and use saved passwords."
+                : "Anyone who uses a signed-in browser can then use the saved logins of that user, on hosts where that user used them before."}{" "}
+              The other superusers get a message.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -136,7 +138,7 @@ export function ProveSettingCard() {
               variant="destructive"
               onClick={() => save.mutate()}
             >
-              {ask === "off" ? "Turn off" : "Ask less"}
+              {ask === "off" ? "Never ask" : "Save"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

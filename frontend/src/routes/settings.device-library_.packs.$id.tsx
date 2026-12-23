@@ -68,7 +68,7 @@ function ModelPackPage() {
   const forget = useMutation({
     mutationFn: () => api(`/api/model-packs/${id}/`, { method: "DELETE" }),
     onSuccess: () => {
-      toast.success("Pack forgotten")
+      toast.success("Pack removed from the list")
       void qc.invalidateQueries({ queryKey: ["model-packs"] })
       void navigate({ to: "/settings/device-library" })
     },
@@ -97,7 +97,10 @@ function ModelPackPage() {
         />
         <div className="ml-auto">
           {limits.data?.can_install && (
-            <DeleteButton label="Forget" onClick={() => setForgetting(true)} />
+            <DeleteButton
+              label="Remove from list"
+              onClick={() => setForgetting(true)}
+            />
           )}
         </div>
       </div>
@@ -301,9 +304,11 @@ function ModelPackPage() {
       <AlertDialog open={forgetting} onOpenChange={setForgetting}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Forget {packLabel(p)}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Remove {packLabel(p)} from the list?
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              The record goes. The device and module types stay as they are.
+              Its device types and module types stay.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -316,7 +321,7 @@ function ModelPackPage() {
                 forget.mutate()
               }}
             >
-              {forget.isPending ? "Forgetting…" : "Forget"}
+              {forget.isPending ? "Removing…" : "Remove"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

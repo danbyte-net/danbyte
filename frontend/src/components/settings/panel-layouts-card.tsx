@@ -166,7 +166,7 @@ export function PanelLayoutsCard() {
       void qc.invalidateQueries({ queryKey: ["panel-layouts"] })
       void qc.invalidateQueries({ queryKey: ["floor-plan-tile-panel"] })
       void qc.invalidateQueries({ queryKey: ["floor-plan-callouts"] })
-      toast.success("Panel layout saved")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -198,10 +198,9 @@ export function PanelLayoutsCard() {
         <span className="inline-flex items-center gap-1.5">
           What a device, rack or cabinet panel on a floor plan shows.
           <InfoTip>
-            A device takes the layout of its device type, else its role, else
-            its first profile with one, else the default. A rack or cabinet
-            takes its type&apos;s, else its role&apos;s, else the default. A
-            field with nothing to say is left out.
+            The first layout found is used. Device: device type, role, profile,
+            default. Rack and cabinet: type, role, default. Fields without a
+            value are not shown.
           </InfoTip>
         </span>
       }
@@ -209,7 +208,6 @@ export function PanelLayoutsCard() {
       onSave={() => save.mutate()}
       dirty={dirty}
       saving={save.isPending}
-      saveLabel="Save layout"
       footer={
         <>
           <Button
@@ -244,7 +242,7 @@ export function PanelLayoutsCard() {
               onClick={() => remove.mutate()}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              {remove.isPending ? "Removing…" : "Inherit"}
+              {remove.isPending ? "Removing…" : "Use default"}
             </Button>
           )}
         </>
@@ -287,7 +285,7 @@ export function PanelLayoutsCard() {
                         key={r.id}
                         active={sel === keyOf(r.scope, r.scope_id)}
                         onSelect={() => setSel(keyOf(r.scope, r.scope_id))}
-                        label={r.scope_name || "Missing"}
+                        label={r.scope_name || "Deleted"}
                         custom
                       />
                     ))}
@@ -471,7 +469,7 @@ export function LayoutEditor({
             ))}
             {entries.length === 0 && (
               <li className="rounded-md border border-dashed border-border px-2 py-3 text-center text-[13px] text-muted-foreground">
-                Nothing - the panel shows only its title.
+                Nothing. Only the name is shown.
               </li>
             )}
           </ul>
@@ -548,11 +546,10 @@ export function CalloutEditor({
   return (
     <div className="mt-6 border-t border-border pt-4" data-callout-editor>
       <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-        Callout
+        Label next to the tile{" "}
         <InfoTip>
-          Zoomed out, a name that will not sit clearly by its tile goes in a box
-          beside the room, with a line to the tile. These fields show under the
-          name, at most {max}.
+          If a name does not fit on its tile, it is shown next to it with a
+          line. These fields are shown under the name, at most {max}.
         </InfoTip>
       </h3>
       <ul className="mt-2 flex flex-col gap-1">
@@ -582,7 +579,7 @@ export function CalloutEditor({
               size="sm"
               className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
               onClick={() => onChange(value.filter((x) => x !== k))}
-              aria-label={`Remove ${label(k)} from the callout`}
+              aria-label={`Remove ${label(k)} from the label`}
             >
               <X className="h-3.5 w-3.5" />
             </Button>
@@ -590,7 +587,7 @@ export function CalloutEditor({
         ))}
         {value.length === 0 && (
           <li className="rounded-md border border-dashed border-border px-2 py-3 text-center text-[13px] text-muted-foreground">
-            The name alone.
+            Name only
           </li>
         )}
       </ul>
@@ -601,7 +598,7 @@ export function CalloutEditor({
               key={k}
               type="button"
               onClick={() => onChange([...value, k])}
-              aria-label={`Add ${label(k)} to the callout`}
+              aria-label={`Add ${label(k)} to the label`}
               className="inline-flex items-center gap-1 rounded-md border border-dashed border-border px-2 py-0.5 text-[12px] text-muted-foreground hover:border-solid hover:text-foreground"
             >
               <Plus className="h-3 w-3" />
@@ -723,7 +720,7 @@ function LayoutPreview({
   if ("empty" in p && p.empty)
     return (
       <p className="text-[13px] text-muted-foreground">
-        Nothing to preview with yet.
+        No object to show as an example yet.
       </p>
     )
   if (!("layout" in p)) return null

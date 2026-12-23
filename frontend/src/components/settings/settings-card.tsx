@@ -12,12 +12,15 @@ import {
 
 import { PageGate } from "@/components/change-sets/write-gate"
 import { Button } from "@/components/ui/button"
-import { Switch } from "@/components/ui/switch"
 import { CARD_GAP, arrangeCards, columnsFor } from "@/lib/card-columns"
 import { cardAnchor } from "@/lib/card-anchor"
 import { cn } from "@/lib/utils"
-import { OwnValues } from "@/components/settings/own-values"
-import type { OwnGroup } from "@/components/settings/own-values"
+import {
+  CatalogLevel,
+  LevelChoice,
+  LevelContext,
+  LevelMark,
+} from "@/components/settings/levels"
 
 /**
  * The settings surface primitives.
@@ -32,10 +35,9 @@ import type { OwnGroup } from "@/components/settings/own-values"
  *    which of the six things above it were about to be written. A `SettingsCard`
  *    owns its own footer save, scoped to that card and labelled with it, and
  *    only lights up when that card is dirty.
- * 3. **Two cards drawing one box.** `OverrideCard` was a second component with
- *    the same border, radius and header, differing only by an inherit switch.
- *    That switch is the more useful card, so it lives here as `inherit` and
- *    `OverrideCard` is a thin alias (#51).
+ * 3. **Whom it is for.** The right of the header says it on every card
+ *    (`components/settings/levels.tsx`); one with several levels is a
+ *    `LevelCard`.
  */
 export function SettingsGrid({
   children,
@@ -93,49 +95,52 @@ export function SettingsGrid({
     // One grid of 1 px rows: every card stays where it is in the document and
     // only its cell changes, so nothing in it is lost when the columns do.
     //
-    // The last row's gap stays inside the grid; `-mb-4` takes it out again.
-    <div
-      ref={root}
-      data-settings-grid
-      onPointerDownCapture={settle}
-      onKeyDownCapture={settle}
-      className={cn(
-        "-mb-4 grid gap-x-4",
-        // Forms on their own do not run across a wide screen.
-        layout?.count === 1 && "max-w-[62.5rem]",
-        className
-      )}
-      style={
-        layout
-          ? {
-              gridTemplateColumns: `repeat(${layout.count}, minmax(0, 1fr))`,
-              gridAutoRows: "1px",
-            }
-          : undefined
-      }
-    >
-      {cards.map((card, i) => {
-        let cell: React.CSSProperties | undefined
-        const h = layout?.heights.at(i)
-        if (layout && h !== undefined) {
-          const c = layout.columns[i]
-          const rows = h > 0 ? h + CARD_GAP : 0
-          cell = {
-            gridColumn: c + 1,
-            gridRow: `${next[c]} / span ${rows || 1}`,
-          }
-          next[c] += rows
+    // The last row's gap stays inside the grid; `-mb-4` takes it out again, in
+    // a box of its own so that no margin of the page meets it.
+    <div className="flow-root">
+      <div
+        ref={root}
+        data-settings-grid
+        onPointerDownCapture={settle}
+        onKeyDownCapture={settle}
+        className={cn(
+          "-mb-4 grid gap-x-4",
+          // Forms on their own do not run across a wide screen.
+          layout?.count === 1 && "max-w-[62.5rem]",
+          className
+        )}
+        style={
+          layout
+            ? {
+                gridTemplateColumns: `repeat(${layout.count}, minmax(0, 1fr))`,
+                gridAutoRows: "1px",
+              }
+            : undefined
         }
-        return (
-          <div
-            key={isValidElement(card) ? card.key : i}
-            className={cn("min-w-0", !layout && "pb-4")}
-            style={cell}
-          >
-            <div className="grid grid-cols-1 gap-4">{card}</div>
-          </div>
-        )
-      })}
+      >
+        {cards.map((card, i) => {
+          let cell: React.CSSProperties | undefined
+          const h = layout?.heights.at(i)
+          if (layout && h !== undefined) {
+            const c = layout.columns[i]
+            const rows = h > 0 ? h + CARD_GAP : 0
+            cell = {
+              gridColumn: c + 1,
+              gridRow: `${next[c]} / span ${rows || 1}`,
+            }
+            next[c] += rows
+          }
+          return (
+            <div
+              key={isValidElement(card) ? card.key : i}
+              className={cn("min-w-0", !layout && "pb-4")}
+              style={cell}
+            >
+              <div className="grid grid-cols-1 gap-4">{card}</div>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -180,20 +185,6 @@ export function SettingsHeader({
   )
 }
 
-/** What a card inherits, and whether it currently does. */
-export interface SettingsInherit {
-  overridden: boolean
-  onChange: (v: boolean) => void
-  /** What "inherit" currently means - the value it falls back to, read-only. */
-  summary: React.ReactNode
-  /** Defaults read "Overriding" / "Using deployment default"; a site-level
-   * card inherits from the tenant, so it says so. */
-  labels?: { on: string; off: string }
-  /** Whose value `summary` is, shown while overriding. Default the
-   * deployment's. */
-  from?: string
-}
-
 /**
  * How the body lays its children out.
  *
@@ -223,13 +214,16 @@ export function SettingsCard({
   /** Enables the save + shows the "unsaved" marker. */
   dirty,
   saving,
-  /** Overrides the footer verb - default "Save <title>". */
+  /** The button says "Save", and its accessible name adds the title. Give a
+   * verb of its own only where "Save" would be wrong ("Change password"). */
   saveLabel,
   footer,
-  /** Turns the card into an inherit/override group. */
-  inherit,
-  /** On a deployment's card: says which tenants have values of their own. */
-  own,
+  /** The right of the header: the level (components/settings/levels.tsx). */
+  aside,
+  /** Rows between the header and the body: whose settings these are. */
+  bar,
+  /** Shown, not to be changed: the default a tenant follows. */
+  locked,
   layout = "stack",
   className,
 }: {
@@ -242,13 +236,12 @@ export function SettingsCard({
   saving?: boolean
   saveLabel?: string
   footer?: React.ReactNode
-  inherit?: SettingsInherit
-  own?: OwnGroup
+  aside?: React.ReactNode
+  bar?: React.ReactNode
+  locked?: boolean
   layout?: SettingsLayout
   className?: string
 }) {
-  // Inheriting hides the controls: what a card falls back to is a fact to
-  // read, not a form to fill in.
   const report = useContext(SettingsDirtyContext)
   const unsaved = !!onSave && !!dirty
   useEffect(() => {
@@ -256,7 +249,7 @@ export function SettingsCard({
     report(title, unsaved)
     return () => report(title, false)
   }, [report, title, unsaved])
-  const inheriting = !!inherit && !inherit.overridden
+  const shared = useContext(LevelContext)
 
   return (
     // Full-width cards (long tables) are NOT a variant here - put them after the
@@ -281,44 +274,35 @@ export function SettingsCard({
               {description}
             </p>
           )}
-          {own && <OwnValues group={own} />}
-          {/* While it inherits, the body says the same. */}
-          {inherit?.overridden && (
-            <div className="mt-0.5 flex flex-wrap gap-x-1 text-xs text-muted-foreground">
-              <span>{inherit.from ?? "Deployment"}:</span>
-              {inherit.summary}
-            </div>
-          )}
         </div>
-        {inherit && (
-          <label className="flex shrink-0 items-center gap-2 pt-0.5 text-xs text-muted-foreground">
-            {inherit.overridden
-              ? (inherit.labels?.on ?? "Overriding")
-              : (inherit.labels?.off ?? "Using deployment default")}
-            <PageGate>
-              <Switch
-                checked={inherit.overridden}
-                onCheckedChange={inherit.onChange}
-              />
-            </PageGate>
-          </label>
-        )}
+        {aside ??
+          (shared ? (
+            shared.levels.length > 1 ? (
+              <LevelChoice {...shared} />
+            ) : (
+              <LevelMark level={shared.value} />
+            )
+          ) : (
+            <CatalogLevel title={title} />
+          ))}
       </header>
+      {bar}
 
       <PageGate className="block">
-        {inheriting ? (
-          <div className="p-4 text-sm text-muted-foreground">
-            {inherit.summary}
-          </div>
-        ) : layout === "rows" ? (
-          <div className="divide-y divide-border">{children}</div>
-        ) : layout === "flush" ? (
-          <>{children}</>
-        ) : layout === "plain" ? (
-          <div className="p-4">{children}</div>
-        ) : (
-          <div className="grid gap-3 p-4">{children}</div>
-        )}
+        <fieldset
+          disabled={locked}
+          className={cn("min-w-0", locked && "opacity-60")}
+        >
+          {layout === "rows" ? (
+            <div className="divide-y divide-border">{children}</div>
+          ) : layout === "flush" ? (
+            <>{children}</>
+          ) : layout === "plain" ? (
+            <div className="p-4">{children}</div>
+          ) : (
+            <div className="grid gap-3 p-4">{children}</div>
+          )}
+        </fieldset>
 
         {(onSave || footer) && (
           <footer className="flex items-center gap-2 border-t border-border px-4 py-2.5">
@@ -335,10 +319,9 @@ export function SettingsCard({
                   className="ml-auto"
                   disabled={!dirty || saving}
                   onClick={onSave}
+                  aria-label={saving || saveLabel ? undefined : `Save ${title}`}
                 >
-                  {saving
-                    ? "Saving…"
-                    : (saveLabel ?? `Save ${title.toLowerCase()}`)}
+                  {saving ? "Saving…" : (saveLabel ?? "Save")}
                 </Button>
               </>
             )}

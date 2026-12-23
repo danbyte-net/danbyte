@@ -139,7 +139,7 @@ export function SiteCertificateCard() {
         body: JSON.stringify({}),
       }),
     onSuccess: () => {
-      toast.success("Self-signed pair dropped for the host to apply")
+      toast.success("Certificate saved. The server installs it now.")
       refresh()
     },
     onError: (e) => apiErrorToast(e),
@@ -153,8 +153,8 @@ export function SiteCertificateCard() {
     onSuccess: (r) =>
       toast.success(
         r.created
-          ? `${r.host} is now a watched endpoint`
-          : `${r.host} was already watched`
+          ? `${r.host} is now monitored`
+          : `${r.host} was already monitored`
       ),
     onError: (e) => apiErrorToast(e),
   })
@@ -163,7 +163,7 @@ export function SiteCertificateCard() {
     return (
       <SettingsCard title="Site certificate">
         <p className="text-sm text-muted-foreground">
-          Only superusers can manage the certificate Danbyte is served on.
+          Only superusers can change this certificate.
         </p>
       </SettingsCard>
     )
@@ -192,10 +192,10 @@ export function SiteCertificateCard() {
               : `${s.days_left} days left`}
           </Badge>
         ) : (
-          <Badge variant="destructive">nothing on :443</Badge>
+          <Badge variant="destructive">No certificate on port 443</Badge>
         )
       }
-      description="What Danbyte itself is served on. A new pair is dropped for the host to apply; nginx is never touched from here."
+      description="The TLS certificate of the Danbyte website. The server installs a new certificate by itself."
     >
       {s ? (
         <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
@@ -231,7 +231,7 @@ export function SiteCertificateCard() {
         </dl>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Nothing answered on port 443 for {d.host}.
+          No answer on port 443 of {d.host}.
         </p>
       )}
 
@@ -241,7 +241,7 @@ export function SiteCertificateCard() {
           <Badge variant="secondary">
             {
               {
-                none: "not managed here",
+                none: "Set up by hand on the server",
                 upload: "uploaded",
                 "self-signed": "self-signed",
                 acme: "ACME",
@@ -250,7 +250,7 @@ export function SiteCertificateCard() {
           </Badge>
           {d.acme?.issuer && (
             <span className="text-muted-foreground">
-              via{" "}
+              from{" "}
               <Link to="/certificate-issuers" className="link">
                 {d.acme.issuer.name}
               </Link>
@@ -258,11 +258,11 @@ export function SiteCertificateCard() {
           )}
           <span className="ml-auto flex items-center gap-2">
             {!a.writable ? (
-              <Badge variant="destructive">drop folder not writable</Badge>
+              <Badge variant="destructive">folder is read-only</Badge>
             ) : !a.unit_installed ? (
-              <Badge variant="warning">apply unit not installed</Badge>
+              <Badge variant="warning">installer not set up</Badge>
             ) : a.pending ? (
-              <Badge variant="warning">waiting for the host</Badge>
+              <Badge variant="warning">waiting for the server</Badge>
             ) : applied && d.dropped_sha256 ? (
               <Badge
                 variant={
@@ -274,34 +274,34 @@ export function SiteCertificateCard() {
                 {applied.outcome === "applied"
                   ? appliedMatches
                     ? "applied"
-                    : "applied an older pair"
-                  : "apply failed"}
+                    : "older certificate installed"
+                  : "installation failed"}
               </Badge>
             ) : null}
           </span>
         </div>
         {d.dropped_at && (
           <p className="mt-1 text-xs text-muted-foreground">
-            Dropped {formatDateTime(d.dropped_at)} ({d.dropped_reason})
+            Saved {formatDateTime(d.dropped_at)} ({d.dropped_reason})
             {applied && (
               <>
-                {" "}
-                · host: {applied.detail} at {formatDateTime(applied.at)}
+                . Server: {applied.detail}, {formatDateTime(applied.at)}
               </>
             )}
           </p>
         )}
         {!a.writable && (
           <p className="mt-1 text-xs text-muted-foreground">
-            The app cannot write <code>{a.drop_dir}</code>; give it to the
-            service user: <code>chown -R danbyte:danbyte {a.drop_dir}</code>.
+            Danbyte can't write to <code>{a.drop_dir}</code>. Run on the server:{" "}
+            <code>chown -R danbyte:danbyte {a.drop_dir}</code>
           </p>
         )}
         {!a.unit_installed && (
           <p className="mt-1 text-xs text-muted-foreground">
-            Run <code>sudo ./install.sh --host-only</code> in the unpacked
-            bundle of this release once; until then a dropped pair is installed
-            with <code>danbyte tls install deploy/nginx/certs/</code>.
+            The server can't install certificates by itself yet. Run{" "}
+            <code>sudo ./install.sh --host-only</code> once, from the unpacked
+            release bundle. Until then, install a new certificate with{" "}
+            <code>danbyte tls install deploy/nginx/certs/</code>.
           </p>
         )}
         {d.acme?.order && (
@@ -323,17 +323,13 @@ export function SiteCertificateCard() {
           size="sm"
           onClick={() => setDialog("acme")}
         >
-          Let's Encrypt / ACME
+          Get from Let's Encrypt or ACME
         </Button>
         <ConfirmButton
-          label="Self-signed"
-          pendingLabel="Regenerating…"
-          title="Regenerate the self-signed certificate?"
-          body={`A fresh pair for ${(s?.names.map((n) => n.split(":", 2)[1]) ?? [d.host]).join(", ")}${
-            s?.names.some((n) => n.endsWith(`:${d.host}`))
-              ? ""
-              : ` and ${d.host}`
-          }. Browsers that trusted the old one will ask again.`}
+          label="New self-signed certificate"
+          pendingLabel="Creating…"
+          title="Create a new self-signed certificate?"
+          body={`For ${(s?.names.map((n) => n.split(":", 2)[1]) ?? [d.host]).join(", ")}${s?.names.some((n) => n.endsWith(`:${d.host}`)) ? "" : ` and ${d.host}`}. Browsers show a warning until users trust the new certificate.`}
           onConfirm={() => selfSigned.mutate()}
           disabled={selfSigned.isPending}
           small
@@ -344,7 +340,7 @@ export function SiteCertificateCard() {
           variant="ghost"
           onClick={() => setDialog("self-signed")}
         >
-          Self-signed with other names
+          Self-signed for other names
         </Button>
         <Button
           writes="POST /api/system/site-certificate/upload/"
@@ -352,7 +348,7 @@ export function SiteCertificateCard() {
           variant="outline"
           onClick={() => setDialog("upload")}
         >
-          Upload a pair
+          Upload certificate
         </Button>
         <Button
           writes="POST /api/system/site-certificate/watch/"
@@ -361,7 +357,7 @@ export function SiteCertificateCard() {
           onClick={() => watch.mutate()}
           disabled={watch.isPending}
         >
-          Watch {d.host} for expiry
+          Monitor {d.host}
         </Button>
         {(d.source === "self-signed" || s?.self_signed) && (
           <label className="ml-auto flex items-center gap-2 text-sm">
@@ -372,8 +368,7 @@ export function SiteCertificateCard() {
             />
             Renew self-signed automatically
             <InfoTip>
-              A self-signed certificate with under thirty days left is
-              regenerated for the same names on the daily expiry sweep.
+              When fewer than 30 days are left, for the same names.
             </InfoTip>
           </label>
         )}
@@ -421,7 +416,7 @@ function UploadDialog({
         body: JSON.stringify({ cert, key, chain }),
       }),
     onSuccess: () => {
-      toast.success("Pair dropped for the host to apply")
+      toast.success("Certificate saved. The server installs it now.")
       onDone()
       onClose()
     },
@@ -431,17 +426,14 @@ function UploadDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Upload a certificate pair</DialogTitle>
-          <DialogDescription>
-            PEM text. The key is written to one root-readable file and nowhere
-            else; the chain is appended for nginx.
-          </DialogDescription>
+          <DialogTitle>Upload certificate</DialogTitle>
+          <DialogDescription>As PEM text.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
           <PemField label="Certificate" value={cert} onChange={setCert} />
           <PemField label="Private key" value={key} onChange={setKey} />
           <PemField
-            label="Chain"
+            label="Certificate chain"
             hint="optional"
             value={chain}
             onChange={setChain}
@@ -529,7 +521,7 @@ function SelfSignedDialog({
         }),
       }),
     onSuccess: () => {
-      toast.success("Self-signed pair dropped for the host to apply")
+      toast.success("Certificate saved. The server installs it now.")
       onDone()
       onClose()
     },
@@ -539,10 +531,10 @@ function SelfSignedDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Regenerate the self-signed certificate</DialogTitle>
+          <DialogTitle>New self-signed certificate</DialogTitle>
           <DialogDescription>
-            Every name the site is reached as, comma separated. The first is the
-            common name; localhost is always included.
+            All names of this website, separated with commas. The first is the
+            common name. localhost is added.
           </DialogDescription>
         </DialogHeader>
         <Input
@@ -559,7 +551,7 @@ function SelfSignedDialog({
             onClick={() => m.mutate()}
             disabled={m.isPending || !text.trim()}
           >
-            {m.isPending ? "Generating…" : "Regenerate"}
+            {m.isPending ? "Creating…" : "Create"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -615,7 +607,7 @@ function AcmeDialog({
       }),
     onSuccess: () => {
       toast.success(
-        "Order opened - the pair is dropped when the issuer signs it"
+        "Certificate ordered. The server installs it when it arrives."
       )
       onDone()
       onClose()
@@ -626,16 +618,18 @@ function AcmeDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Get the site's certificate from a CA</DialogTitle>
+          <DialogTitle>
+            Get a certificate from Let's Encrypt or another CA
+          </DialogTitle>
           <DialogDescription>
-            Let's Encrypt out of the box, or any ACME issuer you added under
-            Certificates → Issuers. Renewals run on their own from then on.
+            Danbyte renews it by itself. Add other CAs under Certificates →
+            Issuers.
           </DialogDescription>
         </DialogHeader>
         {!secretStore && (
           <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-            Turn on a secret store first (Settings → Security → Secret store):
-            the site's private key lives there between renewals.
+            Set up a secret store first, under Settings → Security. The private
+            key is saved there.
           </p>
         )}
         <div className="grid gap-3">
@@ -659,10 +653,7 @@ function AcmeDialog({
             <div className="grid gap-1">
               <Label className="flex items-center gap-2">
                 Account email
-                <InfoTip>
-                  Let's Encrypt sends expiry warnings there. Used once, when the
-                  account is created.
-                </InfoTip>
+                <InfoTip>Let's Encrypt sends warnings to this address.</InfoTip>
               </Label>
               <Input
                 aria-label="Account email"
@@ -674,12 +665,11 @@ function AcmeDialog({
           )}
           <div className="grid gap-1">
             <Label className="flex items-center gap-2">
-              Challenge
+              How the CA checks the name{" "}
               <InfoTip>
-                HTTP-01: the CA fetches a token from this site over port 80,
-                which Danbyte answers itself - the site must be reachable from
-                the CA under its name. DNS-01: through the issuer's DNS
-                publisher, for a site the CA cannot reach.
+                HTTP-01: the CA must reach this website on port 80. DNS-01:
+                Danbyte adds a DNS record through the DNS provider of the
+                issuer. Use it if the CA can't reach this website.
               </InfoTip>
             </Label>
             <Select
@@ -690,18 +680,16 @@ function AcmeDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="http-01">
-                  HTTP-01, answered by Danbyte
-                </SelectItem>
+                <SelectItem value="http-01">HTTP-01, over port 80</SelectItem>
                 <SelectItem
                   value="dns-01"
                   disabled={isLE || !chosen?.dns_provider}
                 >
                   DNS-01
                   {isLE
-                    ? " - add Let's Encrypt as an issuer with a DNS publisher for this"
+                    ? ", needs an issuer with a DNS provider"
                     : chosen && !chosen.dns_provider
-                      ? " - this issuer has no DNS publisher"
+                      ? ", this issuer has no DNS provider"
                       : ""}
                 </SelectItem>
               </SelectContent>
@@ -716,16 +704,15 @@ function AcmeDialog({
             />
             {hostIsIp && (
               <p className="text-xs text-muted-foreground">
-                A public CA signs DNS names, not addresses - put the site's DNS
-                name here.
+                Use DNS names. A public CA does not accept IP addresses.
               </p>
             )}
             {unanswered.length > 0 && (
               <p className="text-xs text-muted-foreground">
-                Not in ALLOWED_HOSTS: {unanswered.join(", ")}. The certificate
-                can still be issued, but the site will not open under{" "}
-                {unanswered.length === 1 ? "that name" : "those names"} until it
-                is added.
+                Missing in ALLOWED_HOSTS: {unanswered.join(", ")}. Danbyte does
+                not open under{" "}
+                {unanswered.length === 1 ? "that name" : "those names"} until
+                you add it in .env.
               </p>
             )}
           </div>
@@ -744,7 +731,7 @@ function AcmeDialog({
               (isLE && !email.includes("@"))
             }
           >
-            {m.isPending ? "Opening…" : "Order"}
+            {m.isPending ? "Ordering…" : "Order certificate"}
           </Button>
         </DialogFooter>
       </DialogContent>

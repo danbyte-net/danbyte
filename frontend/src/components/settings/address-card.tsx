@@ -39,17 +39,16 @@ export function AddressCard() {
 
   return (
     <SettingsCard
-      title="Danbyte's address"
+      title="Address of Danbyte"
       badge={missing && <Badge variant="warning">Links are missing</Badge>}
       description={
         missing
-          ? "Mails, chat messages and webhooks have no links until this is set."
-          : "Links in mails, chat messages and webhooks start with it."
+          ? "Emails, chat messages and webhooks have no links until you set this."
+          : "Used for links in emails, chat messages and webhooks."
       }
       onSave={() => put(value.trim())}
       dirty={value.trim() !== data.public_base_url}
       saving={saving}
-      saveLabel="Save address"
     >
       <Field label="Address" error={fieldErrors.public_base_url}>
         <Input
@@ -72,7 +71,8 @@ export function AddressCard() {
             {saving ? "Saving…" : `Use ${offer}`}
           </Button>
           <span className="text-xs text-muted-foreground">
-            The address you use now. Everybody who gets mail must reach it.
+            The address in your browser now. Everyone who gets an email must be
+            able to open it.
           </span>
         </div>
       )}
@@ -86,8 +86,7 @@ export function LinksMissing({ linksTo }: { linksTo: string | undefined }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <Badge variant="warning">Links are missing</Badge>
-      Mails have no links until an administrator of the installation sets
-      Danbyte's address.
+      Emails have no links until an administrator sets the address of Danbyte.
     </div>
   )
 }

@@ -42,7 +42,7 @@ export function PictureCard() {
     },
     onSuccess: (a) => {
       landed(a)
-      toast.success("Picture saved")
+      toast.success("Saved")
     },
     onError: (err) => apiErrorToast(err, "Couldn't save the picture."),
   })

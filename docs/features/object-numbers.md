@@ -37,10 +37,11 @@ Cables also gained a free-form **`label`** field. A cable now
 renders by preference as its **label**, else **#`numid`**, else its UUID - so a
 cable never shows up as a bare UUID in a picker or a connection list.
 
-## The "Human-readable IDs" toggle
+## Showing the numbers {#the-human-readable-ids-toggle}
 
-**Settings → General → Human-readable IDs** controls whether the UI surfaces
-`numid` (the **Number** columns and fields). It's **on** by default.
+**Settings → General → Object numbers** says whether the UI shows `numid` (the
+**Number** columns and fields). It's **on** by default, for all tenants; a
+tenant can have [its own setting](catalogs-and-settings.md#levels).
 
 !!! note "The toggle is display-only"
     Numbering always happens per-tenant in the background regardless of the

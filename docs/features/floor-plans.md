@@ -4610,11 +4610,9 @@ fetches the device's ports when the popover opens - which is why it is **off by
 default**: the standard popover answers entirely from data the plan has already
 loaded.
 
-The card is scoped. **Deployment default** is the list every tenant starts
-from; **This tenant** carries its own once you switch the card off inheriting,
-seeded from what it was inheriting so you edit the current look rather than a
-blank slate. Per-tile-type lists are supported too - pick a tile type or device
-role on the left and **Override**; a type **without** its own list inherits the
+The list is for [all tenants, or a tenant's own](catalogs-and-settings.md#levels),
+which starts as a copy of the common one. Tile types can have lists too: pick a
+tile type or device role on the left and **Choose own fields**; a type **without** its own list inherits the
 global one, so the two can't drift apart as you change the default.
 
 ## Roadmap

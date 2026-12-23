@@ -197,10 +197,10 @@ def me_json(request):
         capacity_thresholds,
         effective_separation,
         effective_sharing,
-        effective_ui,
+        human_ids_enabled,
         one_timezone,
     )
-    from core.models import DeploymentSettings, TenantSettings
+    from core.models import DeploymentSettings, Tenant, TenantSettings
     from .avatars import avatar_for
     from .people_pages import opens_pages
     from .permissions import can_manage_deployment
@@ -226,7 +226,6 @@ def me_json(request):
 
     ds = DeploymentSettings.load()
     sharing = effective_sharing(tenant)
-    ui = effective_ui(tenant)
     delegation_on = sharing.allow_site_editor_delegation
     # The sites this user may WRITE in: None = all (admins, unscoped editors),
     # a set = site-scoped local IT. Computed once - the delegation flags and
@@ -252,6 +251,9 @@ def me_json(request):
         "permissions": permissions,
         "can_manage_users": can_manage_users,
         "can_manage_deployment": can_manage_deployment(user),
+        # With one tenant there is nothing to tell apart: settings leave out
+        # whom they are for. Said to nobody else.
+        **({"one_tenant": Tenant.objects.count() < 2} if can_manage_users else {}),
         "can_grant_superuser": can_grant_superuser(user),
         # Where the password lives; only "local" may change it here (#492).
         "password_source": password_source(user),
@@ -269,7 +271,7 @@ def me_json(request):
         # Custom login-page logo; null = the bundled Danbyte logo.
         "login_logo_url": ds.login_logo.url if ds.login_logo else None,
         # Whether the SPA should surface per-tenant human-readable numbers (numid).
-        "human_ids_enabled": ui.human_ids_enabled,
+        "human_ids_enabled": human_ids_enabled(tenant),
         # Faceplates light up ports that are only marked connected.
         "faceplate_mark_connected_lit": ds.faceplate_mark_connected_lit,
         # Rendered faceplates print the interface prefix before each port group.

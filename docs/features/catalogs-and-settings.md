@@ -127,18 +127,32 @@ local to a site. See [Prefixes → Prefix roles](prefix-crud.md#prefix-roles).
 ## Finding a setting
 
 **Settings** in the user menu opens the first page you may use: **General** for
-an install administrator, **Tenant policy** for a tenant administrator,
-**Email** for the local IT of a site. Everybody else has only
+an administrator, **Email** for the local IT of a site. Everybody else has only
 [**Preferences**](#display-preferences).
 
 The pages are grouped by what a setting is *about*, not by which administrator
-owns it. A page with settings at more than one level, like Email or Directory,
-carries a **Deployment / This tenant / This site** switch. Where a level has a
-value of its own, the cards say so on both sides:
+owns it.
 
-- a card for the whole deployment names the tenants that do not follow it:
-  *Danbyte Demo has its own*. Changing it there does nothing for them;
-- a tenant's card with its own value still shows the deployment's.
+### Levels: whom a setting is for {#levels}
+
+The right of every card says whom it is for: **All tenants**, the name of the
+tenant, or a site. Where you may change more than one of them it is a choice, and
+the card opens on the one that counts in this tenant.
+
+| Level | What it says |
+|---|---|
+| All tenants | The default. A line names the tenants that do not follow it: *Danbyte Demo has its own settings.* Changing it does nothing for them. |
+| A tenant, a site | **Own settings**. Off, the card shows the settings that count, and nothing can be changed. On, they start as a copy of those, and from then on they are the tenant's or the site's. |
+
+To go back to the default, turn **Own settings** off and save.
+
+**An installation with one tenant** shows no level: a card sets the value for all
+tenants, and that tenant follows it. So does a second tenant when you add one.
+Only where the tenant already has its own settings do both levels show, as there
+are two values then.
+
+A save sends only what you changed, so a change somebody else made to another
+field of the card in the meantime stays.
 
 ### Search {#search}
 
@@ -152,9 +166,9 @@ fields and webhooks are found too, though they are in the main menu.
 The [global search](search-and-macs.md) reaches the same list, so you can type
 "session timeout" from anywhere without opening Settings first.
 
-Links go to a card by its name: `/settings/email#mail-server`. Where the page has
-levels, `?scope=deployment`, `tenant` or `site` picks one. Without it, the page
-opens at the level the card is at.
+Links go to a card by its name: `/settings/email#mail-server`. The card opens on
+the level that counts; `?scope=deployment`, `tenant` or `site` asks for another.
+A card that got another name or page is still found at its old address.
 
 Every page and card is declared once in
 `frontend/src/lib/settings-catalog.json` - JSON because two languages read
@@ -219,9 +233,8 @@ These are saved to your own profile, so they follow you and don't affect other
 users. Each acts as a personal override on top of the tenant default.
 
 Date format and clock default to **Auto (tenant default)**: they
-follow the *Date & time* card under **Settings → Tenant policy**, which in
-turn inherits the deployment default (**Settings → General →
-Date & time**) until a tenant admin overrides it. Pick an explicit value to
+follow the *Date & time* card under **Settings → General**, for the tenant or
+for [all tenants](#levels). Pick an explicit value to
 override just for yourself; set it back to Auto to inherit again. Date pickers
 across the app display dates in whatever format resolves for you (the value
 stored is always ISO).
@@ -235,8 +248,7 @@ Everybody sees times where they are. A person's time zone is, in this order:
    everybody;
 3. the install's or tenant's.
 
-**Display time zone** on the *Date & time* card (install: **Settings →
-General**; tenant: **Settings → Tenant policy**) is **Each
+**Display time zone** on the *Date & time* card (**Settings → General**) is **Each
 person's own** or **One zone for everybody**. The zone beside it is what
 everybody gets, or, with each person's own, what is used where no one person
 reads: scheduled reports, digests and mails to a channel.

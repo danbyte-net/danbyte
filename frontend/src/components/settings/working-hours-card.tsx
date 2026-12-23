@@ -54,7 +54,7 @@ export function WorkingHoursCard() {
   return (
     <SettingsCard
       title="Working hours"
-      description="Shown on your page, and on the contact linked to you."
+      description="Shown on your user page and your contact."
       onSave={() => save.mutate(form)}
       dirty={
         JSON.stringify(form.hours) !== JSON.stringify(data.hours) ||

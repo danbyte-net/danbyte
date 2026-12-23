@@ -63,11 +63,8 @@ export interface SettingsPage {
   description: string
   to: string
   group: SettingsGroupKey
-  /** Every scope this page can edit. Visibility is "you hold at least one". */
+  /** The levels its cards have, together: who holds one sees the page. */
   scopes: SettingsScope[]
-  /** The scope the page opens on - the one you most likely came for, which
-   * is not always the widest one you can manage. */
-  defaultScope?: SettingsScope
   /** Extra words search should match, beyond label and description. */
   keywords: string[]
   icon: LucideIcon
@@ -92,8 +89,8 @@ export interface SettingsCardEntry {
   page: string
   /** The tab it is under, on a page that has tabs. */
   tab?: string
-  /** The levels it can be set at, where that is not all of its page's. */
-  scopes?: SettingsScope[]
+  /** The levels it can be set at, widest first. */
+  scopes: SettingsScope[]
   /** Only a superuser may change it. */
   who?: "superuser"
   /** Words people use for it that are not on the card. */
@@ -102,6 +99,8 @@ export interface SettingsCardEntry {
   fields?: string[]
   /** A page of its own behind the settings page. */
   to?: string
+  /** Addresses it had, which still lead to it. */
+  was?: string[]
 }
 
 /** What people look for in Settings and is in the menu instead. */
@@ -178,30 +177,13 @@ export function groupedPages(pages: SettingsPage[]) {
   })).filter((g) => g.pages.length > 0)
 }
 
-/**
- * Which scope a page should open on, given the scopes this person holds.
- *
- * Its declared `defaultScope` when they hold it - Monitoring opens on the
- * tenant settings people actually adjust, not on the two deployment
- * schedules - otherwise the first scope they do hold, in catalog order.
- */
-export function openingScope<T extends SettingsScope>(
-  key: string,
-  allowed: readonly T[]
-): T | undefined {
-  const wanted = SETTINGS_PAGES.find((p) => p.key === key)?.defaultScope
-  const preferred = allowed.find((s) => s === wanted)
-  return preferred ?? allowed[0]
-}
-
 /** Where *Settings* goes: the general page of the widest level held. A site's
  * own IT lands on Email, the one page a site has; everybody else on their
  * preferences. */
 export function settingsDoor(held: HeldScopes): SettingsPage {
-  const key = held.deployment
-    ? "branding"
-    : held.tenant
-      ? "tenant-policy"
+  const key =
+    held.deployment || held.tenant
+      ? "branding"
       : held.site
         ? "email"
         : "preferences"
@@ -216,7 +198,7 @@ export function pageOf(card: SettingsCardEntry): SettingsPage | undefined {
 /** The levels a card is shown at to somebody who holds these. */
 function levelsOf(card: SettingsCardEntry, held: HeldScopes): SettingsScope[] {
   if (card.who === "superuser" && !held.superuser) return []
-  return (card.scopes ?? pageOf(card)?.scopes ?? []).filter((s) => held[s])
+  return card.scopes.filter((s) => held[s])
 }
 
 export interface SettingsTarget {
@@ -225,60 +207,41 @@ export interface SettingsTarget {
   search?: { scope: SettingsScope }
 }
 
-/** A link to a card: its page, its anchor, and the level it is at on a page
- * that has them as tabs (the pages with a `defaultScope`). */
-function targetOf(
+const targetOf = (
   card: SettingsCardEntry,
   page: SettingsPage,
-  levels: readonly SettingsScope[]
-): SettingsTarget {
-  if (card.to) return { to: card.to }
-  const level = levels.find((s) => s === page.defaultScope) ?? levels[0]
-  return {
-    to: page.to,
-    hash: cardAnchor(card.label),
-    ...(page.defaultScope ? { search: { scope: level } } : {}),
-  }
-}
+  level?: SettingsScope
+): SettingsTarget =>
+  card.to
+    ? { to: card.to }
+    : {
+        to: page.to,
+        hash: cardAnchor(card.label),
+        ...(level ? { search: { scope: level } } : {}),
+      }
 
 /**
  * The link to a card, by its key: `<Link {...toSetting("branding.eol")}>`.
  * By the key and not by its address, so a card that moves takes every link
- * along. `level` where the card has more than one.
+ * along. A card opens on the level that counts; `level` asks for another.
  */
 export function toSetting(key: string, level?: SettingsScope): SettingsTarget {
   const card = SETTINGS_CARDS.find((c) => c.key === key)
   const page = card && pageOf(card)
   if (!card || !page) throw new Error(`No setting ${key}`)
-  return targetOf(card, page, level ? [level] : (card.scopes ?? page.scopes))
+  return targetOf(card, page, level)
 }
 
-/** The card an address names, and the level it has to be opened at when that
- * is not the one the page opens on. */
-export function cardAt(
+/** Where the card is that an address of before led to. */
+export function movedTo(
   pathname: string,
-  hash: string,
-  held: HeldScopes
-): { card: SettingsCardEntry; level?: SettingsScope } | undefined {
-  const page = SETTINGS_PAGES.find((p) => p.to === pathname)
-  const card =
-    page &&
-    SETTINGS_CARDS.find(
-      (c) => c.page === page.key && !c.to && cardAnchor(c.label) === hash
-    )
-  if (!card) return undefined
-  const opens = openingScope(
-    page.key,
-    page.scopes.filter((s) => held[s])
+  hash: string
+): SettingsTarget | undefined {
+  const card = SETTINGS_CARDS.find((c) =>
+    c.was?.includes(`${pathname}#${hash}`)
   )
-  const levels = levelsOf(card, held)
-  return {
-    card,
-    level:
-      page.defaultScope && levels.length && opens && !levels.includes(opens)
-        ? levels[0]
-        : undefined,
-  }
+  const page = card && pageOf(card)
+  return page && targetOf(card, page)
 }
 
 /* ── search ──────────────────────────────────────────────────────────────
@@ -397,7 +360,7 @@ export function searchSettings(
           label: card.label,
           description: card.description,
           where: page.label,
-          target: targetOf(card, page, levels),
+          target: targetOf(card, page),
         },
       })
   }

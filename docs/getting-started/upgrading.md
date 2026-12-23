@@ -112,7 +112,9 @@ current `/opt` layout.
       any that failed, is also mailed to the digest recipients and listed
       on the Jobs page as the *upgrade* task.
     - Turn on **automatic updates** on the same page to track new releases
-      hands-off. The timer picks the newest release (finals only on the
+      hands-off, at the days and times you set. Days and times are in UTC, a
+      time needs both a start and an end, and without any an update starts as
+      soon as a release is out. The timer picks the newest release (finals only on the
       *Stable* channel; pre-releases too on *Any*). A failure **before any
       service stopped** (a download, a full disk, a busy lock) is tried again
       after 1, 4 and 12 hours; a release that was **rolled back** is not
@@ -621,8 +623,8 @@ zone of their own computer, or the one they picked under **Preferences**.
 - **None was saved**: people see their own from now on. Reports, digests and
   mails to a channel stay in UTC.
 
-Check it under **Settings → General → Date & time**, and per tenant
-under **Settings → Tenant policy**. **Display time zone** is **Each person's
+Check it under **Settings → General → Date & time**, for all tenants and for
+a tenant with its own settings. **Display time zone** is **Each person's
 own** or **One zone for everybody**. See
 [Whose time zone](../features/catalogs-and-settings.md#time-zones).
 

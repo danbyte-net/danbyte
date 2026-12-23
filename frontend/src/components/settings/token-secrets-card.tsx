@@ -14,7 +14,7 @@ export function TokenSecretsCard() {
   if (!data) return null
   return (
     <SettingsCard
-      title="API tokens and secrets"
+      title="API tokens and saved passwords"
       onSave={() =>
         save.mutate({
           key: "token_secrets",
@@ -26,10 +26,10 @@ export function TokenSecretsCard() {
       saveLabel="Save"
     >
       <FormCheckbox
-        label="A token can be allowed to read stored secrets"
+        label="API tokens can read saved passwords and keys"
         checked={on}
         onChange={setOn}
-        hint="For push tools. Only somebody who may reveal secrets can allow it, per token. Off: no token reads one."
+        hint="Only for tokens where a user turned it on. The user must be allowed to see the passwords. Off: no token can."
       />
     </SettingsCard>
   )

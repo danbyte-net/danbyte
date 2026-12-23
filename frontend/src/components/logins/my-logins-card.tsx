@@ -46,7 +46,7 @@ export function MyLoginsCard() {
       api<void>(`${MY_LOGINS_URL}${l.id}/`, { method: "DELETE" }),
     onSuccess: (_r, l) => {
       refreshLogins(qc)
-      toast.success(`Removed ${l.name}`)
+      toast.success(`${l.name} deleted`)
       setRemoving(null)
     },
     onError: (err) => apiErrorToast(err),
@@ -70,7 +70,7 @@ export function MyLoginsCard() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span>
-                    <Badge variant="warning">Can't be used</Badge>
+                    <Badge variant="warning">Locked</Badge>
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>{l.problem}</TooltipContent>
@@ -122,7 +122,7 @@ export function MyLoginsCard() {
           }
           onEdit={() => setOpen(l)}
           onDelete={() => setRemoving(l)}
-          deleteLabel="Remove"
+          deleteLabel="Delete"
         />
       ),
     },
@@ -132,7 +132,7 @@ export function MyLoginsCard() {
   return (
     <SettingsCard
       title="My logins"
-      description={`For the SSH terminal in ${me.active_tenant?.name ?? "this tenant"}. Only you can use them.`}
+      description={`Your logins for the SSH terminal in ${me.active_tenant?.name ?? "this tenant"}. Nobody else can use them.`}
       layout="plain"
       footer={
         may ? (
@@ -141,7 +141,7 @@ export function MyLoginsCard() {
           </Button>
         ) : d.mode === "off" ? (
           <span className="text-xs text-muted-foreground">
-            Personal logins are switched off here.
+            An administrator turned off personal logins.
           </span>
         ) : (
           <KeptBy label={false} />
@@ -167,9 +167,10 @@ export function MyLoginsCard() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its password or key is deleted. A terminal opened with it closes.
+              The password or key is deleted. Terminals opened with it are
+              closed.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -184,7 +185,7 @@ export function MyLoginsCard() {
                 if (removing) remove.mutate(removing)
               }}
             >
-              {remove.isPending ? "Removing…" : "Remove"}
+              {remove.isPending ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
