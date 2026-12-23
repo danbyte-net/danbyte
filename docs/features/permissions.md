@@ -609,7 +609,9 @@ one to their own.
 - An account that requires two-factor but has no second factor yet is asked to
   set up an authenticator app right after entering its password, and is not
   signed in until that is done.
-- Removing an authenticator asks for the account's password or a current code.
+- Adding, replacing or removing an authenticator asks you to
+  [prove it's you](../access/prove-its-you.md), except where the sign-in itself
+  requires setting one up.
   While two-factor is required, the only remaining second factor can't be
   removed: add an email address first, or have an administrator clear it with
   `danbyte-admin users clear-mfa`.

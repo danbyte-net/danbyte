@@ -263,16 +263,25 @@ A machine that isn't what it says it is could collect the password sent to it.
 Danbyte looks at the [SSH host key](../monitoring/ssh-host-keys.md) first, and
 sends nothing until that is settled:
 
-| Login | The key is accepted | Nobody accepted a key | Another key than the accepted one |
+| Login | The key is accepted for this address and port | Nobody accepted a key here | Another key than the accepted one |
 |---|---|---|---|
 | On the machine, or shared | Connects | Somebody who may change SSH host keys can accept it on the spot, for everybody. Others are refused, and told who can | Refused |
 | Your own | Asks you once | Asks you once | Refused |
 | Typed | Connects | Asks you once | Refused |
 
+**A key is accepted for an address and a port**, not for the machine whatever
+becomes of it. Give the machine another address, or its login another port, and
+the key has to be accepted there again.
+
 The question shows the address, the key type and the fingerprint. Your answer is
 yours alone and holds for that login, that address and that key: when the
-machine's address or key is another one, you are asked again. So nobody who may
-edit the machine decides where your password goes.
+machine's address or key is another one, you are asked again, for a typed login
+too. So nobody who may edit the machine decides where your password goes.
+
+Saying yes with a kept login, your own or one for everybody, asks you to
+[prove it's you](../access/prove-its-you.md) and then connects. So does using a
+login of your own, about [once in twelve hours](personal-logins.md#rules-for-the-install).
+If you have nothing to prove it with, type the login instead.
 
 A refused machine that really was reinstalled gets its new key accepted on its
 **Certificates** tab, where the key it showed is listed as observed.
@@ -280,7 +289,8 @@ A refused machine that really was reinstalled gets its new key accepted on its
 !!! warning "Upgrading to 0.22"
     Until 0.21 a key that was only *observed* was good enough, and anybody who
     could connect could accept a new one. A stored login now needs an
-    **accepted** key. Accept the keys you know in one go from
+    **accepted** key. Keys accepted before are kept for the address each machine
+    has at the moment of the upgrade. Accept the keys you know in one go from
     [Discovery](discovery-credentials.md#reviewing-host-keys), or on each
     machine's **Certificates** tab.
 
@@ -288,12 +298,16 @@ Sessions run from the Danbyte server. The terminal is not relayed through an
 [Outpost](../monitoring/outposts.md), for devices or VMs, so the server needs
 SSH reach to the host.
 
+A host that floods its session, asks for one thing after another, or stops
+taking what is sent to it, ends its own session only. Compression is off.
+
 The WebSocket is `/ws/ssh/<device id>/` for a device and
 `/ws/ssh/vm/<vm id>/` for a VM, with `login=` one of `personal:<id>`,
 `device:<id>`, `shared:<id>` or `typed`, and `accept=` the fingerprint you
 agreed to. `GET /api/monitoring/terminal-logins/?device=<id>` (or
 `virtual_machine=`) lists the logins you may use there, without secrets, for a
-signed-in browser only.
+signed-in browser only. User names are left out for who may not view that kind of
+login.
 `/ws/ssh/resume/` picks a session up again. Sessions live in the memory of the
 `daphne` process, so run one of it, as the standard install does.
 

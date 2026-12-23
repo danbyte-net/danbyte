@@ -14,8 +14,19 @@ It is asked for every stored secret:
   profile, the key of an FHRP group, a routing keychain and an RPKI cache,
 - the private key kept with a certificate request.
 
-And for turning a credential Danbyte keeps into an external one, which removes
-the kept secret.
+And for what sends a kept secret somewhere new:
+
+- agreeing to a machine, or accepting its
+  [SSH host key](../monitoring/ssh-host-keys.md#accepted-for-an-address),
+- moving a credential to another machine, kind or port, changing which machines a
+  shared one covers, and **Set login**. Not when you type its secret again,
+- **Run now** with **Accept new host keys**,
+- turning a credential Danbyte keeps into an external one.
+
+And for adding, replacing or removing your authenticator, and about once in
+twelve hours for using a [login of your own](../features/personal-logins.md).
+
+After proving it, what you were doing goes on by itself.
 
 ## How
 
@@ -30,8 +41,9 @@ browser, and not after signing out. Using it does not make it last longer.
 
 Wrong passwords and codes count as failed sign-ins, with the same limits.
 
-An authenticator you add while signed in proves nothing until you have signed in
-with it. Until then your password is asked.
+Your authenticator is asked in a session that signed in with it, or in which you
+added it. Lost it? An administrator clears it with
+`danbyte-admin users clear-mfa <name>`.
 
 Every time a secret is shown, the change log records who saw which one.
 
@@ -45,9 +57,14 @@ token can be **allowed to read stored secrets**: a switch on the token under
   it's you. Switching it off asks nothing.
 - It counts only for a token that writes live. A read-only or propose-only
   token, or a script's own, never reads one.
-- It reads what you may reveal: device and shared credentials, and pre-shared
-  keys, PPKs and keychains. Never a personal login or a certificate request's
-  private key.
+- It reads what you may reveal: device and shared credentials, pre-shared
+  keys, PPKs and keychains, and the private key of a certificate request you may
+  change. Never a personal login.
+- Without the switch a token can't have a kept secret **sent** either: it can't
+  upload, accept or delete an SSH host key, start a run that accepts new ones,
+  move a credential without its secret, or widen what a shared one covers. It can
+  still change a machine's address. That makes the accepted key count no longer,
+  so nothing is sent there until a person accepts it.
 - Each read is in the change log, with the token's name.
 - **Settings → Security → API tokens and secrets** forbids it for the whole
   install.
@@ -75,11 +92,17 @@ now, as the same person. The provider has to say when somebody signed in:
 - **SAML**: `AuthnInstant`, which every provider sends. It has to honour
   `ForceAuthn`.
 
-If the provider doesn't say, nothing is shown, and the window says why.
+If the provider doesn't say, nothing is shown, and Danbyte says what is missing
+and that an administrator has to add it. In the terminal you can type a login
+instead.
+
+The answer counts only in the browser window's own browser and session: the
+one that asked for it.
 
 ## API
 
 `GET /api/auth/prove/` answers `method` (`password`, `totp`, `sso` or empty),
-`provider` and `seconds_left`. `POST` it a `password` or a `code`. Only a browser
+`provider`, `seconds_left` and `said`, why the last sign-in at the provider
+confirmed nothing. `POST` it a `password` or a `code`. Only a browser
 session can call it. An endpoint that needs the proof answers `403` with the
 code `proof_required`.

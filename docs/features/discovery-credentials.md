@@ -123,8 +123,11 @@ A host that is not who it claims to be could collect the credential sent to
 it. So Danbyte logs in over SSH only to a host whose SSH host key a person
 **accepted**: uploaded by hand, or observed and then accepted, in the
 [SSH host-key inventory](../monitoring/ssh-host-keys.md). The key is checked
-during the SSH handshake, before any credential is sent. A credential on
-another port than 22 is pinned the same way.
+during the SSH handshake, before any credential is sent.
+
+It counts [for the address and port it was accepted for](../monitoring/ssh-host-keys.md#accepted-for-an-address).
+A host that has another address since is *Host key not accepted*, and its result
+says so and names who can accept it.
 
 Keys reach the inventory as *observed*, never accepted, from:
 
@@ -150,6 +153,10 @@ that match and press **Accept N keys**. The next run reads those hosts.
 - A key that differs from an accepted key of the same type on its host is
   marked **Differs from accepted key** and cannot be accepted from this list.
   Check the host, then accept it on the host's own **SSH host keys** panel.
+- A key accepted for another address is marked **Accepted for** that address.
+  Accept it only when you know the host moved.
+- Accepting asks you to [prove it's you](../access/prove-its-you.md) when an SSH
+  login is kept; an API token has to be allowed to read stored secrets.
 - One accept takes at most 500 keys.
 
 ### Accept new host keys on first use
@@ -168,8 +175,10 @@ later logins to the same host in the run are pinned to it too.
 
 The rules:
 
-- A host that has an accepted key and presents a different one is refused,
-  ticked or not; nothing is overwritten.
+- A host that has an accepted key and presents a different one, or that has
+  another address since, is refused, ticked or not; nothing is overwritten.
+- It asks you to prove it's you; an API token has to be allowed to read stored
+  secrets.
 - It needs *change* on SSH host keys as well as *scan*, checked when you
   press **Run now** and again when the run starts. Hosts outside your site
   scope for SSH host keys stay *Host key not accepted*.

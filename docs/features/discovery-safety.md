@@ -259,6 +259,7 @@ Discovery profiles are the RBAC type **Discovery profiles** (slug
 | Create, change, delete a profile | *add* / *change* / *delete* on Discovery profiles, and *view* on every scope member ([who may name what](#who-may-name-what)) |
 | Copy a monitoring policy's scope | *add* or *change* on Discovery profiles, and *view* on the policy |
 | Pin a shared credential | *view* on that shared credential |
+| Record an authorisation, or start a schedule (**Enabled**, **Every**) | **scan** on the profile as well: a schedule runs without anybody's rights |
 | **Run now**, package inventory | **scan** on the profile and *view* on device credentials |
 | **Run now**, service scan | **scan** on the profile |
 | **Run now** with **Accept new host keys** | also *change* on SSH host keys |
