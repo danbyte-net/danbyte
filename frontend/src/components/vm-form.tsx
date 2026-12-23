@@ -7,7 +7,10 @@ import { useMe } from "@/lib/use-me"
 import { quickAddScope, localConflict, scopedOptions } from "@/lib/locality"
 import { toast } from "sonner"
 
+import { invalidateAddressHost } from "@/components/discovery/add-host"
 import {
+  api,
+  type AddressHostStart,
   type DeviceRoleOption,
   type PlatformOption,
   type PrtgSync,
@@ -77,9 +80,12 @@ export interface VmFormProps {
   vm?: VirtualMachine
   onSaved: (saved: VirtualMachine) => void
   onCancel: () => void
+  /** Create only: the address the VM is for. Saving gives it the address,
+   * with the services on it. */
+  address?: AddressHostStart
 }
 
-export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
+export function VmForm({ vm, onSaved, onCancel, address }: VmFormProps) {
   const isEdit = !!vm
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
@@ -93,7 +99,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
     vm ? { kind: "vm", id: vm.id } : null
   )
 
-  const [name, setName] = useState(vm?.name ?? "")
+  const [name, setName] = useState(vm?.name ?? address?.name ?? "")
   const [clusterId, setClusterId] = useState<string | null>(
     vm?.cluster.id ?? null
   )
@@ -101,14 +107,16 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
   const [deviceId, setDeviceId] = useState<string | null>(
     vm?.device?.id ?? null
   )
-  const [siteId, setSiteId] = useState<string | null>(vm?.site?.id ?? null)
+  const [siteId, setSiteId] = useState<string | null>(
+    vm?.site?.id ?? address?.site_id ?? null
+  )
   const { siteSeparation, editableSites } = useMe()
   const [roleId, setRoleId] = useState<string | null>(vm?.role?.id ?? null)
   const [platformId, setPlatformId] = useState<string | null>(
     vm?.platform?.id ?? null
   )
   const [primaryIpId, setPrimaryIpId] = useState<string | null>(
-    vm?.primary_ip?.id ?? null
+    vm?.primary_ip?.id ?? address?.id ?? null
   )
   const [statusId, setStatusId] = useState<string | null>(
     vm?.status?.id ?? null
@@ -274,13 +282,18 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
         // Only while PRTG is on: the field is not shown otherwise.
         ...(prtgOn ? { prtg_sync: prtgSync, prtg_host: prtgHost.trim() } : {}),
       }
-      const saved = await saveObject<VirtualMachine>({
-        objectType: "api.virtualmachine",
-        endpoint: "/api/virtual-machines/",
-        id: isEdit ? vm!.id : undefined,
-        base: vm,
-        payload,
-      })
+      const saved = address
+        ? await api<VirtualMachine>(
+            `/api/discovery/addresses/${address.id}/virtual-machine/`,
+            { method: "POST", body: JSON.stringify(payload) }
+          )
+        : await saveObject<VirtualMachine>({
+            objectType: "api.virtualmachine",
+            endpoint: "/api/virtual-machines/",
+            id: isEdit ? vm!.id : undefined,
+            base: vm,
+            payload,
+          })
       await scanExempt.commit()
       // Application groups (#436): written once the VM saved.
       await groupsDraft.commit({ kind: "vm", id: saved.id })
@@ -291,6 +304,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
       qc.invalidateQueries({ queryKey: ["virtual-machines"] })
       qc.invalidateQueries({ queryKey: ["virtual-machines-picker"] })
       qc.invalidateQueries({ queryKey: ["virtual-machine", saved.id] })
+      if (address) invalidateAddressHost(qc)
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       if (showPrtgSaveToast(saved.prtg_plan))
         qc.invalidateQueries({ queryKey: ["prtg-plan"] })
@@ -701,6 +715,11 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
       />
 
       <FormFooter
+        writes={
+          address
+            ? "POST /api/discovery/addresses/{}/virtual-machine/"
+            : undefined
+        }
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={isEdit ? "Save changes" : "Create virtual machine"}

@@ -35,6 +35,7 @@ from django.db.models import Q
 from django.utils.text import slugify
 
 from . import known_software, os_platform
+from .findings import Already, Refused
 
 KINDS = ("platform", "application", "link")
 MAX_HOSTS = 5000
@@ -242,10 +243,6 @@ def build(request, tenant, hosts_q: Q, *, include_ignored=False) -> list[dict]:
 # ─── accepting ───────────────────────────────────────────────────────────────
 
 
-class Refused(Exception):
-    pass
-
-
 def _may_create_catalog(user, tenant, slug) -> bool:
     from auth_api import rbac
 
@@ -285,7 +282,7 @@ def accept_platform(request, tenant, row, host) -> dict:
     user = request.user
     slug = "device" if row["host"]["kind"] == "device" else "virtualmachine"
     if not user.is_superuser and not rbac.can_act_on(user, tenant, slug, "change", host):
-        raise Refused(f"{slug}.change required for this host.")
+        raise Refused(f"You need permission to change {host.name}.")
     proposal = row["proposal"]
     platform = None
     if proposal["platform"]:
@@ -298,10 +295,9 @@ def accept_platform(request, tenant, row, host) -> dict:
     created = False
     if platform is None:
         if not _may_create_catalog(user, tenant, "platform"):
-            raise Refused("platform.add required to create a platform.")
+            raise Refused(f"You need permission to add the platform {proposal['platform_name']}.")
         platform = Platform(tenant=tenant, name=proposal["platform_name"][:128],
-                            slug=_unique_slug(Platform, tenant, proposal["platform_name"]),
-                            description="Created from a package inventory.")
+                            slug=_unique_slug(Platform, tenant, proposal["platform_name"]))
         platform.save()
         created = True
     eol = proposal.get("eol")
@@ -314,9 +310,11 @@ def accept_platform(request, tenant, row, host) -> dict:
                 created or user.is_superuser
                 or rbac.can_act_on(user, tenant, "platform", "change", platform)):
             mapped = _map_platform(platform, tenant, eol["product"], eol["cycle"]) is not None
+    was = {"platform": str(host.platform_id) if host.platform_id else None, "created": created}
     host.platform = platform
     host.save()
-    out = {"kind": "platform", "id": str(platform.pk), "name": platform.name}
+    out = {"kind": "platform", "id": str(platform.pk), "name": platform.name,
+           "made": [platform], "was": was}
     if created:
         out["created_platform"] = True
     if mapped:
@@ -331,7 +329,7 @@ def accept_application(request, tenant, row) -> dict:
     user = request.user
     p = row["proposal"]
     if not _may_create_catalog(user, tenant, "application"):
-        raise Refused("application.add required to add an application.")
+        raise Refused("You need permission to add applications at every site.")
     k = known_software.BY_KEY[p["software"]]
     existing = Application.objects.filter(tenant=tenant).filter(
         Q(name__iexact=k.name) | Q(slug=slugify(k.name))).first()
@@ -344,10 +342,9 @@ def accept_application(request, tenant, row) -> dict:
     app = Application(tenant=tenant, name=k.name, slug=_unique_slug(Application, tenant, k.name),
                       package_names=list(k.packages),
                       eol_source=os_platform.EOL_SOURCE if eol_product else "",
-                      eol_product=eol_product,
-                      description="Found by a package inventory.")
+                      eol_product=eol_product)
     app.save()
-    return {"kind": "application", "id": str(app.pk), "name": app.name}
+    return {"kind": "application", "id": str(app.pk), "name": app.name, "made": [app]}
 
 
 def accept_link(request, tenant, row) -> dict:
@@ -361,9 +358,9 @@ def accept_link(request, tenant, row) -> dict:
         raise Refused("Not found.")
     if not user.is_superuser and not rbac.can_act_on(user, tenant, "application", "change",
                                                      app):
-        raise Refused("application.change required.")
+        raise Refused(f"You need permission to change {app.name}.")
     if app.package_names:
-        raise Refused("It names packages already.")
+        raise Already(f"{app.name} has package names already.")
     app.package_names = list(row["proposal"]["package_names"])
     app.save()
-    return {"kind": "link", "id": str(app.pk), "name": app.name}
+    return {"kind": "link", "id": str(app.pk), "name": app.name, "made": [app]}

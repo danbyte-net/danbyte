@@ -164,12 +164,13 @@ def add_device(request, row: NetworkNeighbor, tenant) -> dict:
     return data
 
 
-def _create(request, payload) -> tuple:
-    """Through the device endpoint itself, so every rule of a normal create
-    holds: the fields one may write, components from the type, site scope."""
+def _create(request, payload, viewset=None, slug="device") -> tuple:
+    """Through the device's (or VM's) endpoint itself, so every rule of a normal
+    create holds: the fields one may write, components from the type, site
+    scope."""
     from api.viewsets import DeviceViewSet
 
-    view = DeviceViewSet()
+    view = (viewset or DeviceViewSet)()
     view.request, view.format_kwarg, view.args, view.kwargs = request, None, (), {}
     view.action = "create"
     view.check_permissions(request)
@@ -177,8 +178,9 @@ def _create(request, payload) -> tuple:
     serializer.is_valid(raise_exception=True)
     view.perform_create(serializer)
     device = serializer.instance
-    if not rbac.can_act_on(request.user, serializer.instance.tenant, "device", "add", device):
-        raise PermissionDenied("The device would be outside your permission scope.")
+    if not rbac.can_act_on(request.user, serializer.instance.tenant, slug, "add", device):
+        raise PermissionDenied(
+            f"The {'device' if slug == 'device' else 'VM'} would be outside your permission scope.")
     return device, dict(serializer.data)
 
 
@@ -187,8 +189,10 @@ def _need(user, tenant, slug, action, obj, message):
         raise PermissionDenied(message)
 
 
-def _give_address(user, tenant, device, address: str) -> None:
-    held = row_in_vrf(tenant, address)
+def _give_address(user, tenant, device, address: str, held=None) -> None:
+    """``device``: a device or VM. ``held``: the row of ``address`` when known."""
+    field = "assigned_device" if isinstance(device, Device) else "assigned_vm"
+    held = held or row_in_vrf(tenant, address)
     if held is None:
         prefix = containing_prefix(tenant, address)
         if prefix is None:
@@ -197,13 +201,13 @@ def _give_address(user, tenant, device, address: str) -> None:
         if not rbac.has_action(user, tenant, "ipaddress", "add"):
             raise PermissionDenied("You may not add IP addresses. Leave the address blank.")
         held = IPAddress.objects.create(
-            tenant=tenant, ip_address=address, prefix=prefix, assigned_device=device)
+            tenant=tenant, ip_address=address, prefix=prefix, **{field: device})
         action = "add"
     else:
         if held.assigned_device_id or held.assigned_vm_id or held.assigned_interface_id:
             raise ValidationError({"address": f"{address} belongs to another object."})
         _need(user, tenant, "ipaddress", "change", held, "You may not change that address.")
-        held.assigned_device = device
+        setattr(held, field, device)
         held.save()
         action = "change"
     _need(user, tenant, "ipaddress", action, held,

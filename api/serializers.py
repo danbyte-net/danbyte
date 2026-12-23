@@ -2293,7 +2293,7 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
     # address only - it reads 0 on a list.
     list_columns_exclude = (
         "is_primary_for_device", "is_primary_for_vm", "is_secondary_for_device",
-        "is_oob_for_device", "certificate_count",
+        "is_oob_for_device", "certificate_count", "service_count",
     )
     status = StatusMiniSerializer(read_only=True)
     role = IPRoleMiniSerializer(read_only=True)
@@ -2393,6 +2393,14 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
         return CertificateAssignment.objects.filter(
             object_type="api.ipaddress", object_id=str(obj.id)
         ).count()
+
+    #: For the Services tab; 0 on a list, like the certificates.
+    service_count = serializers.SerializerMethodField()
+
+    def get_service_count(self, obj) -> int:
+        if not isinstance(self.instance, IPAddress):
+            return 0
+        return obj.services.count()
 
     # Write-side ids - same pattern as PrefixSerializer.
     status_id = TenantScopedPrimaryKeyRelatedField(
@@ -2638,7 +2646,7 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
             "is_secondary_for_device",
             "is_oob_for_device",
             "scope",
-            "certificate_count",
+            "certificate_count", "service_count",
             "description", "reservation_note",
             "custom_fields",
             "tags", "tag_ids",
@@ -9835,6 +9843,12 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
             self._states = service_states(rows)
         return self._states.get(obj.id)
 
+    # What answers on it, for a caller who may see installed software.
+    software = serializers.SerializerMethodField()
+    # Where it came from and when a scan last saw its port (discovery.seen):
+    # ``source`` (manual, discovery), ``last_seen``, ``closed``.
+    seen = serializers.SerializerMethodField()
+
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_device(self, obj):
         d = obj.device
@@ -9850,6 +9864,33 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
         ip = obj.ip_address
         return {"id": str(ip.id), "ip_address": ip.ip_address} if ip else None
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_software(self, obj):
+        request = self.context.get("request")
+        if request is None:
+            return []
+        if "_sees_software" not in self.context:
+            from auth_api import rbac
+
+            self.context["_sees_software"] = request.user.is_superuser or rbac.has_action(
+                request.user, obj.tenant, "installedsoftware", "view")
+        if not self.context["_sees_software"]:
+            return []
+        return [{"id": str(i.pk), "name": i.application.name, "version": i.version}
+                for i in obj.installed_software.all()]
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_seen(self, obj):
+        # One read for the page, on its first row.
+        known = self.context.setdefault("_service_seen", {})
+        if obj.pk not in known:
+            from discovery.seen import of_services
+
+            page = self.parent.instance if self.parent is not None else None
+            page = page if isinstance(page, list) and obj in page else [obj]
+            known.update(of_services(obj.tenant, page))
+        return known[obj.pk]
+
     def get_check_count(self, obj) -> int:
         # Prefetched in ServiceViewSet.get_queryset - len() avoids a per-row query.
         return len(obj.check_assignments.all())
@@ -9860,7 +9901,7 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
                   "protocol_ports",
                   "device", "device_id", "virtual_machine", "virtual_machine_id",
                   "ip_address", "ip_address_id", "monitored", "check_count",
-                  "check_state", "description",
+                  "check_state", "software", "seen", "description",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "check_count", "created_at", "updated_at"]
 

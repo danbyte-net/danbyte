@@ -49,6 +49,7 @@ export const SOURCE_LABELS: Record<ObservedService["source"], string> = {
 export const FINDING_KIND_LABELS: Record<FindingKind, string> = {
   service: "Add service",
   software: "Add software",
+  join: "Link to service",
   cpe: "Map to CPE",
   platform: "Set platform",
   application: "Add application",
@@ -61,6 +62,13 @@ const INVENTORY_KINDS = new Set<FindingKind>([
   "application",
   "link",
 ])
+
+const HOST_KIND_LABELS = {
+  device: "Device",
+  virtual_machine: "VM",
+  ip_address: "Address without device or VM",
+  several: "Several hosts",
+}
 
 function labelOf<T extends string>(labels: Record<T, string>, v: string) {
   return Object.hasOwn(labels, v) ? labels[v as T] : v
@@ -95,6 +103,9 @@ function Host({
     )
   return dash
 }
+
+/** Why software has no service: a scan sees it on several. */
+export const severalPorts = (n: number) => `On ${n} ports: choose the service`
 
 const confidenceFacet = <T extends { confidence: ServiceConfidence }>() => ({
   kind: "enum" as const,
@@ -265,6 +276,8 @@ function proposalText(f: DiscoveryFinding): string {
       .join(" ")
   if (f.kind === "application" || f.kind === "link")
     return p.application?.name ?? p.application_name ?? ""
+  if (f.kind === "join")
+    return `${[p.application?.name, p.version].filter(Boolean).join(" ")} to ${p.name}`
   if (f.kind === "software")
     return [p.application?.name ?? p.application_name, p.version]
       .filter(Boolean)
@@ -305,11 +318,30 @@ function inventoryNote(f: DiscoveryFinding): string {
   return ""
 }
 
+/** What to know before accepting. */
+function findingNote(f: DiscoveryFinding): string {
+  if (f.kind === "software" && (f.proposal.on_ports ?? 0) > 1)
+    return severalPorts(f.proposal.on_ports ?? 0)
+  if (f.logins?.length) {
+    const names = f.logins.filter(Boolean)
+    return names.length
+      ? `Danbyte will then sign in to this host with ${names.join(", ")}`
+      : "A shared login will then be used for this host"
+  }
+  return ""
+}
+
 /** The review queue, read left to right: where, which port, what is
  * proposed, how sure, from what, the evidence (the elastic column), when.
  * Actions stay pinned at the right edge. */
 export function buildFindingColumns(
-  opts: { actions?: (f: DiscoveryFinding) => React.ReactNode } = {}
+  opts: {
+    actions?: (f: DiscoveryFinding) => React.ReactNode
+    /** Why a finding was not accepted, by its id. */
+    reasons?: ReadonlyMap<string, string>
+    /** Drop columns: a host's own page leaves `host` out. */
+    omit?: string[]
+  } = {}
 ): ColumnDef<DiscoveryFinding, unknown>[] {
   const cols: ColumnDef<DiscoveryFinding, unknown>[] = [
     selectionColumn<DiscoveryFinding>(),
@@ -322,7 +354,15 @@ export function buildFindingColumns(
         const first = f.evidence.at(0)
         return (
           <span className="flex max-w-[8rem] flex-col text-xs leading-tight whitespace-nowrap">
-            {f.host ? (
+            {f.host?.kind === "ip_address" ? (
+              <Link
+                to="/ips/$id"
+                params={{ id: f.host.id }}
+                className="link font-mono"
+              >
+                {f.host.name}
+              </Link>
+            ) : f.host ? (
               <TruncatedText title={f.host.name}>
                 <Host
                   device={f.host.kind === "device" ? f.host : null}
@@ -337,15 +377,28 @@ export function buildFindingColumns(
             ) : f.evidence.length > 1 ? (
               <span className="num">{f.evidence.length} hosts</span>
             ) : null}
-            {first && (f.host || f.evidence.length === 1) && (
-              <span className="font-mono text-muted-foreground">
-                {first.address}
-              </span>
+            {f.host?.kind === "ip_address" ? (
+              <span className="text-muted-foreground">No device or VM</span>
+            ) : (
+              first &&
+              (f.host || f.evidence.length === 1) && (
+                <span className="font-mono text-muted-foreground">
+                  {first.address}
+                </span>
+              )
             )}
           </span>
         )
       },
-      meta: { label: "Host" },
+      meta: {
+        label: "Host",
+        facet: {
+          kind: "enum",
+          label: "Found on",
+          get: (f: DiscoveryFinding) => f.host?.kind ?? "several",
+          formatValue: (v) => ({ label: labelOf(HOST_KIND_LABELS, v) }),
+        },
+      },
     },
     {
       id: "port",
@@ -397,6 +450,16 @@ export function buildFindingColumns(
               </TruncatedText>
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
+            {findingNote(f) && (
+              <span className="text-warning text-xs whitespace-normal">
+                {findingNote(f)}
+              </span>
+            )}
+            {opts.reasons?.has(f.id) && (
+              <span className="text-xs whitespace-normal text-destructive">
+                {opts.reasons.get(f.id)}
+              </span>
+            )}
           </span>
         )
       },
@@ -539,5 +602,5 @@ export function buildFindingColumns(
       meta: { label: "Actions" },
     })
   }
-  return cols
+  return cols.filter((c) => !opts.omit?.includes(c.id ?? ""))
 }

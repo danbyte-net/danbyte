@@ -168,6 +168,8 @@ describe("inventory findings", () => {
     },
     confidence: "high",
     ignored: false,
+    can_accept: true,
+    place: "software",
     evidence: [],
   }
   const app: DiscoveryFinding = {
@@ -193,6 +195,8 @@ describe("inventory findings", () => {
     ],
     confidence: "high",
     ignored: false,
+    can_accept: true,
+    place: "software",
     evidence: [],
   }
 

@@ -9,6 +9,14 @@ import { toast } from "sonner"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { useObjectReportItem } from "@/components/object-report"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { AddHostButtons } from "@/components/discovery/add-host"
+import {
+  FindingsNotice,
+  HostFindings,
+  useHostFindings,
+} from "@/components/discovery/host-findings"
+import { useDiscoveryStatus } from "@/components/discovery/status"
+import { ServicesPane } from "@/components/services-pane"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
 import { ViolationBadge } from "@/components/compliance/violation-badge"
@@ -85,6 +93,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
     | "monitoring"
     | "sensors"
     | "certificates"
+    | "services"
     | "flows"
     | "documents"
     | "journal"
@@ -96,6 +105,8 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
   const sensorCount = prtgSensors.data?.length ?? 0
   // The sensor whose panel is open on the Sensors tab; a pinned tile on the
   // Overview opens it there.
+  const discovery = useDiscoveryStatus()
+  const found = useHostFindings({ kind: "ip_address", id: ip.id })
   const [sensor, setSensor] = useState<string | null>(null)
   const qc = useQueryClient()
   const { canDo, humanIds } = useMe()
@@ -480,6 +491,9 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
             <Play className="h-3.5 w-3.5" />
             {checkNow.isPending ? "Checking…" : "Check now"}
           </Button>
+          {discovery.data?.active && !ip.assigned_device && !ip.assigned_vm && (
+            <AddHostButtons ipId={ip.id} />
+          )}
           <Button variant="outline" size="sm" onClick={copyIp}>
             <Copy className="h-3.5 w-3.5" /> Copy IP
           </Button>
@@ -551,6 +565,16 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           label: "Certificates",
           count: ip.certificate_count,
         },
+        ...(canDo("service", "view") || found.rows.length > 0
+          ? [
+              {
+                value: "services",
+                label: "Services",
+                count: ip.service_count || undefined,
+                found: found.rows.length,
+              },
+            ]
+          : []),
         ...(canDo("applicationflow", "view")
           ? [{ value: "flows", label: "Flows" }]
           : []),
@@ -562,6 +586,9 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
+        <div className="mb-6 empty:hidden">
+          <FindingsNotice host={{ kind: "ip_address", id: ip.id }} />
+        </div>
         <div className="mb-6">
           <IpMonitoringSummary
             ipId={ip.id}
@@ -649,6 +676,22 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           {!ip.assigned_device && !ip.assigned_vm && (
             <SSHHostKeysPanel deviceId={ip.id} hostField="ip_address" />
           )}
+        </div>
+      </DetailTab>
+
+      <DetailTab value="services">
+        <div className="space-y-6">
+          {canDo("service", "view") && (
+            <ServicesPane
+              parent={{
+                kind: "ip",
+                id: ip.id,
+                device: ip.assigned_device?.id,
+                vm: ip.assigned_vm?.id,
+              }}
+            />
+          )}
+          <HostFindings findings={found.rows} />
         </div>
       </DetailTab>
 

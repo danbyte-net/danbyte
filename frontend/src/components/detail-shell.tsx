@@ -74,6 +74,8 @@ export interface DetailTabItem {
   value: string
   label: React.ReactNode
   count?: number
+  /** What a scan found here and nobody accepted yet: "2 · 5 found". */
+  found?: number
   /** A small mark after the label (a drift dot). */
   marker?: ReactNode
   /** The group whose menu holds this tab (#586), for a page with more tabs

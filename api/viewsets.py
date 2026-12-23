@@ -9780,14 +9780,16 @@ class ServiceViewSet(TenantScopedViewSet):
     def get_queryset(self):
         qs = (
             super().get_queryset()
-            .select_related("device__primary_ip", "virtual_machine__primary_ip", "ip_address")
-            .prefetch_related(TAGS, "check_assignments")
+            .select_related("tenant", "device__primary_ip", "virtual_machine__primary_ip",
+                            "ip_address")
+            .prefetch_related(TAGS, "check_assignments", "installed_software__application")
         )
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:
                 qs = qs.filter(name__icontains=s) | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
-            for key, field in (("device", "device_id"), ("vm", "virtual_machine_id")):
+            for key, field in (("device", "device_id"), ("vm", "virtual_machine_id"),
+                               ("ip_address", "ip_address_id")):
                 v = self.request.query_params.get(key)
                 if v:
                     qs = qs.filter(**{field: v})

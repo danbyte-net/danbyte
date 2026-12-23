@@ -552,6 +552,7 @@ class ObservedService(models.Model):
 FINDING_KINDS = [
     ("service", "Add service"),
     ("software", "Add installed software"),
+    ("join", "Link software to its service"),
     ("cpe", "Map product to CPE"),
 ]
 
@@ -649,3 +650,44 @@ class InventoryFindingDecision(models.Model):
             models.UniqueConstraint(fields=["tenant", "key"],
                                     name="uniq_disc_inventory_decision"),
         ]
+
+
+class AcceptedFinding(models.Model):
+    """A finding that was accepted: what it made, so that it can be taken back.
+    Queue state, not change-logged; the objects it made are."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    #: The finding's id (``service:<observation>``, ``application:nginx`` …).
+    finding = models.CharField(max_length=200)
+    kind = models.CharField(max_length=12,
+                            choices=[*FINDING_KINDS, *INVENTORY_FINDING_KINDS])
+    title = models.CharField(max_length=255, blank=True, default="", db_default="")
+    confidence = models.CharField(max_length=8, choices=CONFIDENCES, blank=True, default="",
+                                  db_default="")
+    device = models.ForeignKey("api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.SET_NULL,
+                                        null=True, blank=True, related_name="+")
+    #: For a service on an address without a device or VM.
+    ip_address = models.ForeignKey("api.IPAddress", on_delete=models.SET_NULL, null=True,
+                                   blank=True, related_name="+")
+    #: ``[{type, id, name, at}]`` in the order they were made; ``at`` is their
+    #: ``updated_at`` then, which tells whether someone changed them since.
+    made = models.JSONField(default=list, blank=True, db_default=[])
+    #: What a changed field held before (a host's platform).
+    was = models.JSONField(default=dict, blank=True, db_default={})
+    accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="+")
+    accepted_by_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+    accepted_at = models.DateTimeField()
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+
+    class Meta:
+        ordering = ["-accepted_at"]
+        indexes = [models.Index(fields=["tenant", "-accepted_at"], name="disc_accepted_when"),
+                   models.Index(fields=["tenant", "finding"], name="disc_accepted_finding")]
+
+    def __str__(self) -> str:
+        return self.title or self.finding

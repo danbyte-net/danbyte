@@ -208,24 +208,75 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
 
 | Proposal | When | **Accept** creates | Needs |
 |---|---|---|---|
-| **Add service** | the address's device or VM has no service on that port, and the scan recognised the service or the product | a service on the host, on that address and port | *add* on services, on that host |
+| **Add service** | nothing records a service on that port, and the scan recognised the service or the product | a service on the device or VM, on that address and port; on the address alone when it has [no device or VM](#an-address-without-a-device-or-vm) | *add* on services, on that host or address |
 | **Add software** | a fingerprint named a product and the host has no install of an application of that name | an [installed software](applications.md) row, source *Discovery*, at the banner's version - and the application when the tenant has none of that name | *add* on installed software; *add* on applications, not limited to sites, for a new one |
-| **Map to CPE** | vulnerability data is on, the product has a CPE guess, and the tenant's application of that name has no product mapping and no CPE or package URL template | a [product mapping](vulnerabilities.md#map-your-products), through the vulnerability data's own bulk create | *change* on the application |
+| **Link to service** | the host has that software and a service on that port, and the software names no service | the link between the two | *change* on installed software |
+| **Map to CPE** | vulnerability data is on, the product has a CPE guess, and the tenant's application of that name has no product mapping and no CPE or package URL template | a [product mapping](vulnerabilities.md#map-your-products) | *change* on the application |
 
 - Everything accepted is an ordinary object, in the change log as you.
   Permissions are checked on what is created, site scope included; a row you
   may not create is refused with the reason and nothing of it stays.
 - An existing install is never changed: a banner's version never overwrites
   one someone recorded or a package inventory keeps.
-- Tick several rows of the same proposal and press **Accept N · kind** to
-  accept them together.
+- Select rows of any kind and press **Accept 12**. They are taken in the order
+  they need each other: an application before the software that is installed, a
+  service before the software that answers on it. What can't be accepted stays
+  selected, with the reason on its row. More than 200 go to a background run.
+- **Undo** in the message after an accept removes what it made. Something a user
+  changed since, or that is used elsewhere by now, stays.
+- Software and service of the same port are linked when either is accepted, also
+  when the other was there before. The *Service* column of the software then shows
+  `ssh tcp/22`, and the service shows the software with its version. Only when it
+  is clear: the product answers on one port of the host, and there is one service
+  on that port and one install of the application. A link that is there is never
+  changed. Software read by a package inventory has no port of its own; it is
+  linked when a service scan sees the same product on a port.
+- Software that answers on several ports, such as nginx on 80 and 443, is not
+  linked by itself. Its *Service* column says *On 2 ports: choose the service*.
+- Services and software show their **Source** and when they were **Last seen**.
+  When a later scan finds the port closed, the service stays and shows *Not seen
+  since* with the date. Danbyte never removes it.
 - **Ignore** hides a finding until the observation changes (its service
   name, product, version or CPE); **Show ignored** lists them again, and
-  **Show** on a row brings it back. Ignoring needs what accepting needs.
-- An open port on an address with no device or VM, or a port nothing
-  recognised, proposes nothing; it shows under **Open ports** only.
+  **Show again** on a row brings it back. Ignoring needs what accepting needs.
+- A port nothing recognised proposes nothing; it shows under **Open ports** only.
 
 *Nothing to review* means there is no open proposal you may see.
+
+### On the page of the device or VM
+
+What was found on a device or VM also waits on its own page, for users who may
+accept it:
+
+- the **Services** and **Software** tabs count it beside what is recorded:
+  `2 · 5 found`
+- under the list, **Found, not accepted yet** has the findings, each with
+  **Accept** and **Ignore**, and **Accept all** and **Ignore all**
+- the **Overview** has one line, *5 findings to review*, that leads there
+
+Users who may not accept a finding see none of this.
+
+### An address without a device or VM
+
+The findings list says how many ports were found on addresses that no device or VM
+has. *Found on* in the filters shows them alone. Their services can be accepted on
+the address itself; software needs a device or VM. The page of the address has a
+**Services** tab with both.
+
+**Add as device** and **Add as VM**, on the page of the address and on the finding,
+open the form with what is known: the name from DNS or a certificate, and the site
+of the address or its prefix. The new device or VM gets the address as its primary
+address.
+
+When the address gets a device or VM, there or in any other way, the services on it
+move along. The change log says *Moved along with 192.0.2.10*. A scan never creates
+a device or VM.
+
+### A platform that brings a login
+
+A platform can decide which [shared login](device-access.md) a host gets. When
+accepting **Set platform** makes a shared login cover the host, the row names that
+login before you accept.
 
 ## The nmap engine
 

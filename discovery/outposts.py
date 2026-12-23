@@ -378,7 +378,7 @@ def finish_if_done(run_id) -> bool:
     """Close a run on Outposts once none of its items is open. Returns
     whether it closed."""
     from .models import OUTPOST_STATUSES, DiscoveryWorkItem, InventoryHostResult, InventoryRun
-    from .runner import DELIBERATE, run_outcome
+    from .runner import DELIBERATE, after_run, run_outcome
 
     with transaction.atomic():
         run = InventoryRun.objects.select_for_update().filter(pk=run_id,
@@ -397,6 +397,7 @@ def finish_if_done(run_id) -> bool:
             status = "ok"
         InventoryRun.objects.filter(pk=run.pk).update(status=status,
                                                       finished_at=timezone.now())
+    after_run(run_id)
     return True
 
 
