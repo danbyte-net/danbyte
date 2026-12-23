@@ -50,6 +50,8 @@ class _Mixin:
 
 
 class DeviceCredentialCrudTests(_Mixin, APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="One", slug="one")

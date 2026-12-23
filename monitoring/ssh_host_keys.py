@@ -31,13 +31,9 @@ class HostKeyUploadError(ValueError):
 
 
 def _host_kwargs(host) -> dict:
-    """``{"device": host}`` or ``{"virtual_machine": host}`` - a host key
-    belongs to a device or (#451) a VM."""
-    from api.models import VirtualMachine
-
-    if isinstance(host, VirtualMachine):
-        return {"virtual_machine": host}
-    return {"device": host}
+    """``{"device": host}``, ``{"virtual_machine": host}`` or ``{"ip_address":
+    host}`` - a host key belongs to one of the three."""
+    return host_key_trust.host_filter(host)
 
 
 def _evaluate(row) -> None:
@@ -148,13 +144,19 @@ def record_ssh_results(results) -> int:
         if not hk or result.target_ip_id is None:
             continue
         try:
-            device = getattr(result.target_ip, "assigned_device", None)
-            if device is None:
-                continue  # a host key belongs to a device; loose IPs are skipped
-            row = record_host_key(result.tenant, device, hk)
+            ip = result.target_ip
+            host = getattr(ip, "assigned_device", None) or getattr(ip, "assigned_vm", None)
+            if host is None:
+                # A lone address keeps one only for a check that signs in to it.
+                if not (result.template and host_key_trust.signs_in(
+                        result.template.secret_params)):
+                    continue
+                host = ip
+            row = record_host_key(result.tenant, host, hk)
             if row is not None:
                 touched += 1
-                seen[(result.tenant_id, device.id, row.key_type)] = result.target_ip_id
+                if row.device_id:  # drift is measured for devices
+                    seen[(result.tenant_id, row.device_id, row.key_type)] = result.target_ip_id
         except Exception:  # noqa: BLE001 - inventory must not break monitoring
             log.exception("ssh host-key reconcile failed for result %s", result.pk)
     for (tenant_id, device_id, key_type), target_ip_id in seen.items():

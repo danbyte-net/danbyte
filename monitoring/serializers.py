@@ -323,7 +323,7 @@ class SSHHostKeySerializer(serializers.ModelSerializer):
         model = SSHHostKey
         fields = [
             "id", "device", "device_name", "virtual_machine",
-            "virtual_machine_name", "key_type", "public_key",
+            "virtual_machine_name", "ip_address", "key_type", "public_key",
             "fingerprint_sha256", "comment", "bits", "origin", "observed",
             "uploaded", "accepted_here", "accepted_for", "first_seen", "last_seen",
             "created_at", "updated_at", "public_key_line",
@@ -331,7 +331,8 @@ class SSHHostKeySerializer(serializers.ModelSerializer):
         # Every fact is derived from the pasted key or the collector; the client
         # only supplies device (or virtual_machine) + public_key_line.
         read_only_fields = [
-            "id", "device", "virtual_machine", "key_type", "public_key", "fingerprint_sha256",
+            "id", "device", "virtual_machine", "ip_address", "key_type", "public_key",
+            "fingerprint_sha256",
             "comment", "bits", "origin", "observed", "uploaded", "first_seen",
             "last_seen", "created_at", "updated_at",
         ]

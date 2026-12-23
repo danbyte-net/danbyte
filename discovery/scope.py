@@ -213,6 +213,7 @@ def _known_hosts(address: str, keys) -> bytes | None:
     return known_hosts_lines(address, keys)
 
 
+OUTSIDE = "No login for this host: the profile's own doesn't cover it."
 #: On a host's result; who can accept it is added for whoever reads it.
 MOVED = "The SSH host key was accepted for another address or port"
 
@@ -256,7 +257,8 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
     dev_ids = [h.pk for k, h in hosts if k == "device"]
     vm_ids = [h.pk for k, h in hosts if k == "virtual_machine"]
     resolver = CredentialResolver(tenant, kinds=kinds, user=user,
-                                  pinned=profile.shared_credential)
+                                  pinned=profile.shared_credential,
+                                  pinned_anywhere=profile.login_beyond_scope)
     resolver.load_hosts(hosts[:MAX_HOSTS])
     # Accepted keys count at the address and port they were accepted for.
     keys = accepted_at(tenant, dev_ids, vm_ids)
@@ -314,7 +316,8 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
         t.extra["server_name"] = (getattr(ip, "dns_name", "") or "").strip()
         if not logins:
             t.skip, t.message = "no_credential", NO_USER_NAME if nameless else \
-                "No login for this host on a transport that is on."
+                (OUTSIDE if profile.shared_credential_id and not profile.login_beyond_scope
+                 else "No login for this host on a transport that is on.")
             t.extra["skipped"] = skipped
             continue
         accepted = [(key.key_type, key.public_key, port)

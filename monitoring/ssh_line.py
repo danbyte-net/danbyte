@@ -8,12 +8,14 @@ again and again. :class:`Line` stands between the socket and asyncssh and keeps
 one host to its share:
 
 * **time**: at most :data:`SHARE` of the loop's time over a while, whatever it
-  sends. More than that waits on the wire, where TCP makes the host wait. So it
+  sends, and :data:`ALONE` while no other session has anything to read. More than that waits on the wire, where TCP makes the host wait. So it
   covers what isn't listed here;
 * **what it makes us write**: with :data:`MAX_UNSENT` bytes of answers unread,
   nothing more is read from it until it has taken them, and when it doesn't for
   :data:`UNSENT_SECONDS`, that is the end of it;
-* **new keys, channels and questions to sign in**: a few are normal, many end it;
+* **new keys**: as many as fit in its time. A careful host asks for them after
+  every megabyte, so their number says nothing;
+* **channels and questions to sign in**: a few are normal, many end it;
 * **what it may leave unfinished**: a packet has a largest size.
 
 Compression is switched off where the connection is made (``terminal_login``):
@@ -28,13 +30,20 @@ import asyncio
 import contextlib
 import logging
 import time
+import weakref
 from collections import deque
 
 log = logging.getLogger(__name__)
 
 #: Of the loop's time, for one connection, and how much may be used at a stretch.
 SHARE = 0.2
+ALONE = 0.8
+#: Seconds after its last data that a session still counts as wanting the loop.
+WANTS = 1.0
 STRETCH = 0.05
+#: What making new keys takes at most, here (measured: 2 to 20 ms). It happens
+#: outside the reading that is timed.
+KEYS_COST = 0.02
 #: Fed to asyncssh at once, so one read is never a long stop.
 SLICE = 16 * 1024
 MAX_UNSENT = 128 * 1024
@@ -42,16 +51,19 @@ UNSENT_SECONDS = 20
 #: One packet at most, with room for the next header (asyncssh takes 256 KB).
 MAX_UNFINISHED = 512 * 1024
 
-#: How often within a minute, by message number (RFC 4250): new keys, a channel
-#: of its own (a client is sent none), questions while signing in.
+#: How often within a minute, by message number (RFC 4250): a channel of its own
+#: (a client is sent none), questions while signing in.
 KEXINIT, CHANNEL_OPEN, INFO_REQUEST, BANNER = 20, 90, 60, 53
-PER_MINUTE = {KEXINIT: 10, CHANNEL_OPEN: 20, INFO_REQUEST: 10, BANNER: 20}
+PER_MINUTE = {CHANNEL_OPEN: 20, INFO_REQUEST: 10, BANNER: 20}
 
 TOO_MUCH = "The host asked for more than one connection may use."
 DEAF = "The host stopped taking what was sent to it."
 
 
 class Line:
+    #: All of this process.
+    open: weakref.WeakSet = weakref.WeakSet()
+
     def __init__(self, conn):
         self.conn = conn
         self.wire = conn._transport
@@ -76,6 +88,15 @@ class Line:
         conn.pause_writing = self._unread
         conn.resume_writing = self._taken
         self.wire.set_write_buffer_limits(high=MAX_UNSENT)
+        self._wanted = 0.0
+        Line.open.add(self)
+
+    @property
+    def share(self) -> float:
+        """Of the loop's time, now: together never more than :data:`ALONE`."""
+        since = time.monotonic() - WANTS
+        others = sum(1 for x in Line.open if x is not self and not x.why and x._wanted > since)
+        return min(SHARE, ALONE / (others + 1)) if others else ALONE
 
     # ── reading ─────────────────────────────────────────────────────────────
 
@@ -95,6 +116,7 @@ class Line:
     def _received(self, data: bytes, datatype=None) -> None:
         if self.why or not data:
             return
+        self._wanted = time.monotonic()
         view = memoryview(data)
         self._held.extend(bytes(view[i:i + SLICE]) for i in range(0, len(view), SLICE))
         self._work()
@@ -114,8 +136,8 @@ class Line:
     def _work(self) -> None:
         if self._turn is not None or not self._held or self.why or not self._ready():
             return
-        began = time.monotonic()
-        self._debt = max(0.0, self._debt - (began - self._at) * SHARE)
+        began, share = time.monotonic(), self.share
+        self._debt = max(0.0, self._debt - (began - self._at) * share)
         self._at = began
         self._feed(self._held.popleft())
         self._debt += time.monotonic() - began
@@ -124,14 +146,16 @@ class Line:
             return
         if self._held:
             self.stop("held")
-            self._next(self._debt / SHARE if self._debt > STRETCH else 0)
+            self._next(self._debt / share if self._debt > STRETCH else 0)
         elif self._debt > STRETCH:
             self.stop("held")
-            self.loop.call_later(self._debt / SHARE, self.go, "held")
+            self.loop.call_later(self._debt / share, self.go, "held")
         else:
             self.go("held")
 
     def _packet(self, pkttype, *args, **kwargs):
+        if pkttype == KEXINIT:
+            self._debt += KEYS_COST
         seen = self._counts.get(pkttype)
         if seen is not None:
             now = time.monotonic()

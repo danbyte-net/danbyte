@@ -6,6 +6,7 @@ its own so that what it costs is measured on our side only. No Django.
 from __future__ import annotations
 
 import asyncio
+import socket
 import sys
 
 import asyncssh
@@ -92,6 +93,8 @@ async def main():
         Server, "127.0.0.1", 0, server_host_keys=[asyncssh.generate_private_key("ssh-ed25519")],
         process_factory=shell, line_editor=False,
         compression_algs=["zlib@openssh.com", "none"] if HOW == "bomb" else None, **kex)
+    # Small, so what isn't read piles up at the other side soon.
+    server.sockets[0].setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
     print(server.sockets[0].getsockname()[1], flush=True)
     await asyncio.sleep(3600)
 

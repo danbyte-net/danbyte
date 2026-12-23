@@ -188,6 +188,9 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
     shared_credential = models.ForeignKey(
         "monitoring.SharedCredential", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+")
+    #: Whether that credential also goes to hosts outside its own scope: only
+    #: when whoever chose it, or the hosts, could have widened that scope.
+    login_beyond_scope = models.BooleanField(default=False, db_default=False, editable=False)
     #: ``inventory`` (packages) or ``service_scan`` (TCP ports). Fixed once
     #: created.
     kind = models.CharField(max_length=16, choices=PROFILE_KINDS, default="inventory",

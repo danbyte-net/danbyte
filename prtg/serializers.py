@@ -100,7 +100,7 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
             "group_layout", "layout_regions", "layout_locations", "layout_root_id",
             "layout_root_path",
             "last_plan_at", "last_plan_summary",
-            "seed_device_objid", "send_credentials", "send_tags", "tag_site_role",
+            "seed_device_objid", "send_credentials", "logins_held", "send_tags", "tag_site_role",
             "auto_apply_registration",
             "prune_devices", "delete_default_remove",
             "write_mode", "write_detail", "write_checked_at",

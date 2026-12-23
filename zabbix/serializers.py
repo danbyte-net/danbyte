@@ -217,7 +217,7 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
             "severity_map", "provision_mode", "provision_scope",
             "prune_hosts", "prune_after_days",
             "auto_sync", "sync_interval_minutes", "last_sync_at",
-            "last_sync_summary", "send_snmp_credentials",
+            "last_sync_summary", "send_snmp_credentials", "logins_held",
             "sync_maintenance", "last_maintenance_sync_at", "server_timezone",
             "write_acknowledgements",
             "adopt_hosts", "adopt_site", "adopt_role", "adopt_device_type",

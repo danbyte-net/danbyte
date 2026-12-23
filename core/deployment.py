@@ -486,6 +486,14 @@ def deployment_settings(request):
         ser = DeploymentSettingsSerializer(
             obj, data=request.data, partial=True, context=ctx)
         ser.is_valid(raise_exception=True)
+        # Another store gets every login that is kept from now on.
+        if obj.secrets_provider and any(
+                f in ser.validated_data and ser.validated_data[f] != getattr(obj, f)
+                for f in ("secrets_provider", "vault_addr", "vault_mount", "vault_verify_tls",
+                          "azure_vault_url", "azure_authority")):
+            from .secret_routes import decides
+
+            decides(request)
         ser.save()
         # A changed idle timeout must take effect promptly, not after the cache
         # TTL - drop the cached value so the next request re-reads it.

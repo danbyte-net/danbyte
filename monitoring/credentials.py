@@ -85,7 +85,7 @@ class CredentialResolver:
     person may view are used - ``devicecredential`` and
     ``sharedcredential`` view, row scope included."""
 
-    def __init__(self, tenant, *, kinds, user=None, pinned=None):
+    def __init__(self, tenant, *, kinds, user=None, pinned=None, pinned_anywhere=True):
         from auth_api import rbac
 
         from .models import SharedCredential
@@ -120,6 +120,8 @@ class CredentialResolver:
                 and pinned.kind in self.kinds:
             visible = [s.row for s in self._sets if s.row.pk == pinned.pk]
             self.pinned = visible[0] if visible else (pinned if self.user is None else None)
+        #: Also for hosts outside the pinned one's own scope.
+        self.pinned_anywhere = pinned_anywhere
         self._own: dict = {}
 
     # ── host credentials ────────────────────────────────────────────────────
@@ -192,7 +194,8 @@ class CredentialResolver:
             if k in own:
                 out.append(Login(own[k], "host"))
         seen = set()
-        if self.pinned is not None:
+        if self.pinned is not None and (self.pinned_anywhere or any(
+                s.row.pk == self.pinned.pk and self.matches(s, kind, host) for s in self._sets)):
             out.append(Login(self.pinned, f"shared: {self.pinned.name}"))
             seen.add(self.pinned.pk)
         rank = {k: i for i, k in enumerate(self.kinds)}

@@ -71,6 +71,7 @@ class SharedInRunTests(Base):
             tenant=self.tenant, name="pinned", kind="ssh_password", username="pin",
             secret_managed=False, secret_path="ext/p")
         self.p.shared_credential = pinned
+        self.p.login_beyond_scope = True
         self.p.save()
         run, fake = self.go({"10.0.0.1": result, "10.0.0.2": result})
         self.assertEqual(InventoryHostResult.objects.get(run=run, device=self.a)

@@ -3273,13 +3273,18 @@ class SSHHostKey(TimestampedModel):
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="ssh_host_keys"
     )
-    #: The host presenting it: a device, or (#451) a VM. Exactly one.
+    #: The host presenting it: a device, a VM (#451) or a lone address. Exactly one.
     device = models.ForeignKey(
         "api.Device", on_delete=models.CASCADE, related_name="ssh_host_keys",
         null=True, blank=True,
     )
     virtual_machine = models.ForeignKey(
         "api.VirtualMachine", on_delete=models.CASCADE, related_name="ssh_host_keys",
+        null=True, blank=True,
+    )
+    #: Or an address that belongs to neither, for the SSH checks on it.
+    ip_address = models.ForeignKey(
+        "api.IPAddress", on_delete=models.CASCADE, related_name="ssh_host_keys",
         null=True, blank=True,
     )
     key_type = models.CharField(
@@ -3320,10 +3325,19 @@ class SSHHostKey(TimestampedModel):
                 condition=models.Q(virtual_machine__isnull=False),
                 name="uniq_ssh_host_key_vm_fp",
             ),
+            models.UniqueConstraint(
+                fields=["tenant", "ip_address", "fingerprint_sha256"],
+                condition=models.Q(ip_address__isnull=False),
+                name="uniq_ssh_host_key_ip_fp",
+            ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(device__isnull=False, virtual_machine__isnull=True)
-                    | models.Q(device__isnull=True, virtual_machine__isnull=False)
+                    models.Q(device__isnull=False, virtual_machine__isnull=True,
+                             ip_address__isnull=True)
+                    | models.Q(device__isnull=True, virtual_machine__isnull=False,
+                               ip_address__isnull=True)
+                    | models.Q(device__isnull=True, virtual_machine__isnull=True,
+                               ip_address__isnull=False)
                 ),
                 name="ssh_host_key_one_host",
             ),
@@ -3336,6 +3350,11 @@ class SSHHostKey(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.key_type} {self.fingerprint_sha256}"
+
+    @property
+    def host(self):
+        """The device, virtual machine or address it belongs to."""
+        return self.device or self.virtual_machine or self.ip_address
 
     @property
     def origin(self) -> str:
