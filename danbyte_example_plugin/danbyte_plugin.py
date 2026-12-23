@@ -62,8 +62,8 @@ register_nav_item(
         icon="box",
         section="Plugins",
         object_type="widget",  # RBAC-gated in the sidebar, like core nav
-        # bottom=True would give it its own row at the bottom of the menu, for
-        # a page that is set up once and seldom opened.
+        # bottom=True would give it its own row at the bottom of the side
+        # panel menu, for a page that is set up once and seldom opened.
     )
 )
 

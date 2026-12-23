@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { TABLES, type TableMeta } from "@/lib/tables"
 import { api, type ColumnPrefSummary } from "@/lib/api"
 import { setFilterPanel } from "@/lib/filter-panel"
-import { previewMenuSpacing, toSpacing } from "@/lib/menu-spacing"
+import { previewMenuLook, toSpacing, toStyle } from "@/lib/menu-look"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { useTheme } from "@/components/theme-provider"
 import { useLinkPrefs } from "@/components/link-prefs-provider"
@@ -264,14 +264,17 @@ function DatesCard() {
 
 function NavigationCard() {
   const d = usePrefDraft()
-  const picked = d.get("menu_spacing")
-  const spacing = toSpacing(picked)
+  const style = d.get("menu_style")
+  const spacing = d.get("menu_spacing")
   // The menu is beside the setting: it follows the pick, and goes back when
   // the page is left without saving.
   useEffect(() => {
-    previewMenuSpacing(picked === undefined ? null : toSpacing(picked))
-    return () => previewMenuSpacing(null)
-  }, [picked])
+    previewMenuLook({
+      ...(style === undefined ? {} : { style: toStyle(style) }),
+      ...(spacing === undefined ? {} : { spacing: toSpacing(spacing) }),
+    })
+    return () => previewMenuLook(null)
+  }, [style, spacing])
   return (
     <SettingsCard
       title="Navigation"
@@ -295,8 +298,17 @@ function NavigationCard() {
         ]}
       />
       <FormSelect
+        label="Menu style"
+        value={toStyle(style)}
+        onChange={(v) => v && d.set("menu_style", v)}
+        options={[
+          { value: "standard", label: "Standard" },
+          { value: "side", label: "Side panel" },
+        ]}
+      />
+      <FormSelect
         label="Menu spacing"
-        value={spacing}
+        value={toSpacing(spacing)}
         onChange={(v) => v && d.set("menu_spacing", v)}
         options={[
           { value: "comfortable", label: "Comfortable" },

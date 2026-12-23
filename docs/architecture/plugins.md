@@ -219,8 +219,9 @@ can't view the target, exactly like core nav.
 #### Where a menu entry sits
 
 Nav items are grouped by their `section`. The standard menu is one list and shows
-them in order. For a menu style with a bottom, what is set up once and rarely
-opened can ask to start there, with Governance and Admin:
+them in order. The [side panel menu](../features/catalogs-and-settings.md#side-panel)
+has a bottom part, and what is set up once and rarely opened can ask to start
+there, with Governance and Admin:
 
 ```python
 from plugins.ui_registry import (

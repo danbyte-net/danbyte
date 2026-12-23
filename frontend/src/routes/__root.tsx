@@ -18,6 +18,9 @@ import {
 import { ThemeProvider } from "@/components/theme-provider"
 import { LinkPrefsProvider } from "@/components/link-prefs-provider"
 import { AppSidebar } from "@/components/app-sidebar"
+import { SidePanelMenu } from "@/components/side-panel-menu"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { useMenuLook } from "@/lib/menu-look"
 import { useFirstPaintPrefs } from "@/lib/first-paint-prefs"
 import { ChatDock } from "@/components/chat/chat-dock-panel"
 import { ChatDockProvider } from "@/components/chat/chat-dock"
@@ -170,6 +173,9 @@ function AppLayout() {
   const drawable = useFirstPaintPrefs(
     me.is_authenticated ? (me.id ?? null) : null
   )
+  // The sheet of a narrow window has room for one column.
+  const isMobile = useIsMobile()
+  const side = useMenuLook().style === "side" && !isMobile
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   // Routes reachable without a session - rendered bare, no sidebar, and the
@@ -257,12 +263,17 @@ function AppLayout() {
       className="h-svh md:bg-sidebar"
       style={
         {
-          "--sidebar-width": "calc(var(--spacing) * 72)",
+          // The side panel's first column; its second has its own.
+          "--sidebar-width": `calc(var(--spacing) * ${side ? 48 : 72})`,
           "--header-height": "calc(var(--spacing) * 12)",
         } as React.CSSProperties
       }
     >
-      <AppSidebar variant="inset" />
+      {side ? (
+        <SidePanelMenu variant="inset" />
+      ) : (
+        <AppSidebar variant="inset" />
+      )}
       <PresenceProvider>
         <ChatDockProvider>
           {/* overflow-clip, not -hidden: a hidden box is still a scroll

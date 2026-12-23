@@ -165,6 +165,20 @@ class SidebarPrefEndpointTests(APITestCase):
         r = self.client.put("/api/me/prefs/", {"menu_spacing": "comfortable"}, format="json")
         self.assertEqual(spacing(r), "comfortable")
 
+    def test_menu_style_and_floating_filters(self):
+        self._login(self._member("m"))
+        values = self.client.get("/api/me/prefs/").json()["values"]
+        self.assertEqual((values["menu_style"], values["float_filters"]), ("standard", False))
+        for bad in ({"menu_style": "dock"}, {"menu_style": True}, {"float_filters": "yes"},
+                    {"float_filters": 1}):
+            with self.subTest(value=bad):
+                r = self.client.put("/api/me/prefs/", bad, format="json")
+                self.assertEqual(r.status_code, 400)
+        r = self.client.put("/api/me/prefs/", {"menu_style": "side", "float_filters": True},
+                            format="json")
+        values = r.json()["values"]
+        self.assertEqual((values["menu_style"], values["float_filters"]), ("side", True))
+
     def test_show_filters_is_on_or_off(self):
         user = self._member("m")
         self._login(user)

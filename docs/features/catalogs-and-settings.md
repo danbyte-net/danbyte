@@ -185,11 +185,12 @@ tenant default.
 | **Clock** | 24-hour (`14:30`) or 12-hour (`2:30 PM`). Chart axes, time pickers and service hours follow it too, whatever the browser's language. |
 | **Time zone** | Left alone, times are shown in the zone of your own computer, also when you travel. Pick a zone (e.g. `Europe/Copenhagen`) to see them in that one instead. The list comes from the server's own time zone database; renamed zones (`Europe/Kiev` → `Europe/Kyiv`) are converted on save. |
 | **Landing page** | Where Danbyte opens right after you log in. |
+| **Menu style** | *Standard*, one scrolling list, or [*Side panel*](#side-panel): the sections in one column and the pages of one section in a second. The menu follows the pick at once; **Save** keeps it. |
 | **Menu spacing** | *Comfortable*, or *Compact* to bring the entries of the menu closer together, so more of a long section fits. The menu follows the pick at once; **Save** keeps it. The text stays the same size, and the menu folded to icons is the same in both. |
 | **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
-| **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
 | **Floating filters** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
+| **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
 | **Confirm before deleting** | Whether delete actions ask for confirmation. |
 
 *Guides* has **Run setup again** and **Show getting started**: the
@@ -242,9 +243,16 @@ to switch single pages off. Drag sections by their grip to reorder them, and
 pages within their group. The preview beside the list shows the menu as it
 will read. **Save** keeps it; **Reset to default** drops your layout.
 
+With the *Side panel* style the card has a second list, **Bottom**: what stays
+at the foot of the first column. Drag a section or a single page there, and
+back. A page moved there gets a row of its own and leaves its section; dropped
+anywhere in the upper list, it returns to it. **Governance**, **Customize**,
+**Integrations** and **Admin** start there. The standard menu has no bottom and
+shows everything in its usual place.
+
 For a quick tidy, right-click a section header in the sidebar (or use the
-**⋯** that appears on hover) and pick **Hide section**; the toast offers
-**Undo**. **Customize sidebar** in the same menu opens this card.
+**⋯** that appears on hover) and pick **Hide section**, or in the side panel menu **Keep at the bottom** and **Move
+up**; the toast offers **Undo**. **Customize sidebar** in the same menu opens this card.
 
 - Hiding only tidies the menu. Every page still opens by link, search and
   bookmark, and what you may see or change is unchanged.
@@ -268,6 +276,29 @@ leave both out for the bottom as shipped. The standard menu is one list and
 ignores them. An id can be in one of them only.
 Administrators
 manage the tenant default at `GET/PUT/DELETE /api/prefs/sidebar/default/`.
+
+### Side panel menu {#side-panel}
+
+**Menu style: Side panel** splits the menu in two columns: the sections, and
+the pages of the one you pick under their headings.
+
+- Clicking a section shows its pages and leaves the page you are on. Going to a
+  page of another section, by a link or the search, shows that section.
+- The « at the top of the pages folds them away and gives the room to the page.
+  Danbyte keeps it as you left it in this browser. Folded, a click on a section
+  opens its pages over the content until you pick one, press ++escape++ or click
+  elsewhere; the » there keeps them open again. Nothing opens or closes because
+  the mouse moved.
+- The pin beside a section's name keeps its pages there when you pick another
+  section, for work in several at once. Not with *One menu category open at a
+  time*.
+- The sidebar button, or ++ctrl+b++, shrinks the first column to icons, with
+  the pages beside it or folded.
+- ++arrow-up++ / ++arrow-down++ move in a column, ++arrow-right++ goes into the
+  pages, ++arrow-left++ back to the section.
+
+Favorites is a section of its own there. In a window under 768 pixels wide you
+get the standard menu.
 
 ## See also
 

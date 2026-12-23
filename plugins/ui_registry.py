@@ -39,8 +39,8 @@ class NavItemSpec:
     section: str = "Plugins"
     object_type: str | None = None  # RBAC gate slug (frontend itemVisible)
     perm: str | None = None
-    # Its own row at the bottom of the menu, outside its section. Where it
-    # starts out: a person's own menu layout wins.
+    # Its own row at the bottom of the side panel menu, outside its section.
+    # Where it starts out: a person's own menu layout wins.
     bottom: bool = False
 
     def __post_init__(self):
@@ -54,7 +54,8 @@ class NavSectionSpec:
 
     plugin: str            # owning plugin slug (for enable filtering)
     title: str             # the section's name, as the items give it
-    # The whole section at the bottom of the menu, with Governance and Admin.
+    # The whole section at the bottom of the side panel menu, with Governance
+    # and Admin.
     bottom: bool = False
 
     def __post_init__(self):

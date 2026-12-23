@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 import { useFirstPaintPrefs } from "./first-paint-prefs"
-import { previewMenuSpacing, useMenuSpacing } from "./menu-spacing"
+import { previewMenuLook, useMenuLook } from "./menu-look"
 
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api", () => ({ api }))
@@ -12,7 +12,7 @@ vi.mock("@/lib/api", () => ({ api }))
 /** The app's gate, and the menu behind it. Every spacing drawn is noted. */
 let drawn: string[] = []
 function Menu() {
-  const spacing = useMenuSpacing()
+  const { spacing } = useMenuLook()
   drawn.push(spacing)
   return <nav data-menu-spacing={spacing}>menu</nav>
 }
@@ -38,7 +38,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
-  act(() => previewMenuSpacing(null))
+  act(() => previewMenuLook(null))
 })
 
 describe("menu spacing (#589)", () => {
@@ -81,9 +81,9 @@ describe("menu spacing (#589)", () => {
   it("follows the pick in Preferences until it is saved or left", async () => {
     open()
     await waitFor(() => expect(spacing()).toBe("compact"))
-    act(() => previewMenuSpacing("comfortable"))
+    act(() => previewMenuLook({ spacing: "comfortable" }))
     expect(spacing()).toBe("comfortable")
-    act(() => previewMenuSpacing(null))
+    act(() => previewMenuLook(null))
     expect(spacing()).toBe("compact")
   })
 })

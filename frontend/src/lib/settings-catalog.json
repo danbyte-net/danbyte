@@ -843,13 +843,15 @@
     {
       "key": "prefs.navigation",
       "label": "Navigation",
-      "description": "Landing page, the menu's spacing and folding, and delete confirmations",
+      "description": "Landing page, the menu's style, spacing and folding, and delete confirmations",
       "page": "preferences",
       "keywords": [
         "landing page",
         "sidebar",
         "menu",
         "one open",
+        "menu style",
+        "side panel",
         "menu spacing",
         "compact menu",
         "confirm",

@@ -29,6 +29,7 @@ import {
 import { SettingsCard } from "@/components/settings/settings-card"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
+import { useMenuLook } from "@/lib/menu-look"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import {
   listSidebar,
@@ -127,10 +128,10 @@ const collide: CollisionDetection = (args) => {
  * your own order, with the result previewed beside the list. Saved to your
  * account, so it follows you to every browser. Hiding only tidies the menu -
  * every page still opens by URL, search and links, and access is unchanged.
- * `bottom` adds the part that stays at the bottom, for a menu that has one
- * (#589).
+ * The side panel menu has a second part, which stays at the bottom (#589).
  */
-export function SidebarCard({ bottom = false }: { bottom?: boolean }) {
+export function SidebarCard() {
+  const bottom = useMenuLook().style === "side"
   const model = useSidebarModel()
   const { values, userSet, setPrefs, saving } = useUserPrefs()
   const saved = parseLayout(values.sidebar)

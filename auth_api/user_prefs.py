@@ -72,6 +72,8 @@ DEFAULTS: dict[str, Any] = {
     "nav_one_open":   False,       # Sidebar: opening a category closes the
                                    # others (the menu's original behaviour,
                                    # #166); off = groups stay as you left them.
+    "menu_style":     "standard",  # standard | side - one list, or the sections
+                                   # and the pages of one side by side.
     "menu_spacing":   "comfortable",  # comfortable | compact - the sidebar's rows.
     "sidebar":        None,        # Personal menu layout (#285): hidden ids,
                                    # section/entry order and the bottom, validated by

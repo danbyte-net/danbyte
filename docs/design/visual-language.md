@@ -520,12 +520,22 @@ any change anywhere.
 
 ## The menu
 
-The sidebar is one scrolling list; nothing in it is pinned (#589). It starts from
-`useSidebarModel()`, where rights, integrations and plugins are settled, with
-the user's own layout on top (`listSidebar`, `lib/sidebar-layout.ts`) - never
-from `sections`.
+Two styles (#589), picked in Preferences. Both start from `useSidebarModel()`,
+where rights, integrations and plugins are settled, with the user's own layout
+on top (`lib/sidebar-layout.ts`) - never from `sections` - and both draw a
+section's pages with `SectionPages`.
 
-*Menu spacing: Compact* (`lib/menu-spacing.ts`) changes heights and gaps only,
+- **Standard** (`AppSidebar`): one scrolling list, `listSidebar`. Nothing in it
+  is pinned.
+- **Side panel** (`SidePanelMenu`): the sections and the pages of one, two flush
+  columns with a hairline between, `placeSidebar`. `bottom: true` on a section
+  is where the bottom part starts from. Nothing opens or closes on hover; what
+  is folded or kept open is written by a click only (`lib/side-panel.ts`).
+
+A section of six pages or more has headings over groups of two or more. A
+section has a short name; its `id` is what layouts store and never changes.
+
+*Menu spacing: Compact* (`lib/menu-look.ts`) changes heights and gaps only,
 through the `menu-compact:` variant beside the class it replaces: section rows
 26 px, page rows 24 px, no gap between pages. Type size, icons and indents stay,
 and no row goes under 24 px. A new row in the sidebar gets its `menu-compact:`

@@ -2,6 +2,8 @@ import * as React from "react"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   AppWindow,
   ArrowDownUp,
   BellRing,
@@ -174,7 +176,7 @@ import { useMe } from "@/lib/use-me"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
 import { usePluginUi } from "@/lib/plugins"
-import { useMenuSpacing } from "@/lib/menu-spacing"
+import { useMenuLook } from "@/lib/menu-look"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { LazyDynamicIcon } from "@/components/dynamic-icon-lazy"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -1695,14 +1697,14 @@ export const sections: NavSection[] = [
   },
 ]
 
-const DASHBOARD: SidebarEntry = {
+export const DASHBOARD: SidebarEntry = {
   id: "/",
   title: "Dashboard",
   url: "/",
   icon: LayoutDashboard,
 }
 
-const sectionUrls = (section: SidebarSection) =>
+export const sectionUrls = (section: SidebarSection) =>
   section.clusters.flatMap((c) => c.items).map((i) => i.url)
 
 /** A single page among the category headers (Dashboard): their height and weight, without a chevron, since there is nothing
@@ -1743,6 +1745,133 @@ function PageRow({ entry, active }: { entry: SidebarEntry; active: boolean }) {
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
+  )
+}
+
+/** A section's ⋯, also on a right click: hide it, or move it to the bottom and
+ * back where the menu has one. */
+export function SectionMenu({
+  label,
+  open,
+  onOpenChange,
+  onHide,
+  atBottom = false,
+  onMove,
+  className,
+}: {
+  label: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onHide: () => void
+  atBottom?: boolean
+  onMove?: () => void
+  /** What brings it into view: the hover of the row it is on. */
+  className?: string
+}) {
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`${label} menu`}
+          className={cn(
+            "ml-1 shrink-0 rounded-sm opacity-0 hover:opacity-100 focus-visible:opacity-100",
+            className,
+            open && "opacity-100"
+          )}
+        >
+          <MoreHorizontal className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-44">
+        <DropdownMenuItem onClick={onHide}>
+          <EyeOff className="size-4" />
+          Hide section
+        </DropdownMenuItem>
+        {onMove && (
+          <DropdownMenuItem onClick={onMove}>
+            {atBottom ? (
+              <ArrowUp className="size-4" />
+            ) : (
+              <ArrowDown className="size-4" />
+            )}
+            {atBottom ? "Move up" : "Keep at the bottom"}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem asChild>
+          <Link to="/settings/preferences" hash="sidebar">
+            <SlidersHorizontal className="size-4" />
+            Customize sidebar
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** A section's pages under their headings, in either menu. */
+export function SectionPages({
+  section,
+  isPage,
+  onPick,
+  markClassName,
+}: {
+  section: SidebarSection
+  isPage: (url: string) => boolean
+  onPick?: () => void
+  /** Where the current page's mark goes: on the line at the pages' left. */
+  markClassName: string
+}) {
+  return (
+    <>
+      {section.clusters.map((cluster, i) => (
+        <div key={cluster.label ?? i}>
+          {/* Cluster sub-heading. Hidden in the icon-rail (where
+                    there's no room for text) and omitted for unlabelled
+                    clusters so short sections stay flat. */}
+          {cluster.label && (
+            <div
+              className={cn(
+                "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden menu-compact:pb-0.5",
+                i === 0 ? "pt-1 menu-compact:pt-0" : "pt-3 menu-compact:pt-1.5"
+              )}
+            >
+              {cluster.label}
+            </div>
+          )}
+          <SidebarMenu className="gap-0.5 menu-compact:gap-0">
+            {cluster.items.map((item) => (
+              <SidebarMenuItem
+                key={item.id}
+                className={cn(
+                  isPage(item.url) && markClassName,
+                  isPage(item.url) &&
+                    "before:absolute before:inset-y-1 before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
+                )}
+              >
+                <SidebarMenuButton
+                  asChild
+                  size="sm"
+                  className="h-6.5 text-[13px] menu-compact:h-6"
+                  tooltip={item.title}
+                  isActive={isPage(item.url)}
+                >
+                  <Link to={item.url as never} onClick={onPick}>
+                    {/* Icon only in the collapsed icon-rail; the expanded
+                              list is plain text (category labels carry the icons). */}
+                    <EntryIcon
+                      entry={item}
+                      className="hidden group-data-[collapsible=icon]:block"
+                    />
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </div>
+      ))}
+    </>
   )
 }
 
@@ -1814,32 +1943,13 @@ function NavGroup({
             <span className="truncate">{label}</span>
           </button>
           {onHide && (
-            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`${label} menu`}
-                  className={cn(
-                    "ml-1 shrink-0 rounded-sm opacity-0 group-hover/band:opacity-60 hover:opacity-100 focus-visible:opacity-100",
-                    menuOpen && "opacity-100"
-                  )}
-                >
-                  <MoreHorizontal className="size-3.5" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-44">
-                <DropdownMenuItem onClick={onHide}>
-                  <EyeOff className="size-4" />
-                  Hide section
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/settings/preferences" hash="sidebar">
-                    <SlidersHorizontal className="size-4" />
-                    Customize sidebar
-                  </Link>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <SectionMenu
+              label={label}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              onHide={onHide}
+              className="group-hover/band:opacity-60"
+            />
           )}
           <button
             type="button"
@@ -1905,7 +2015,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // one of its pages - closes every other group.
   const { values: prefs } = useUserPrefs()
   const oneOpen = prefs.nav_one_open === true
-  const spacing = useMenuSpacing()
+  const { spacing } = useMenuLook()
   const pathname = navPath(
     useRouterState({ select: (s) => s.location.pathname })
   )
@@ -1955,52 +2065,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       onOpenChange={(o) => openGroup(section.label, o)}
       onHide={() => hideSection(section)}
     >
-      {section.clusters.map((cluster, i) => (
-        <div key={cluster.label ?? i}>
-          {/* Cluster sub-heading. Hidden in the icon-rail (where
-                    there's no room for text) and omitted for unlabelled
-                    clusters so short sections stay flat. */}
-          {cluster.label && (
-            <div
-              className={cn(
-                "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden menu-compact:pb-0.5",
-                i === 0 ? "pt-1 menu-compact:pt-0" : "pt-3 menu-compact:pt-1.5"
-              )}
-            >
-              {cluster.label}
-            </div>
-          )}
-          <SidebarMenu className="gap-0.5 menu-compact:gap-0">
-            {cluster.items.map((item) => (
-              <SidebarMenuItem
-                key={item.id}
-                className={cn(
-                  isPage(item.url) &&
-                    "before:absolute before:inset-y-1 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
-                )}
-              >
-                <SidebarMenuButton
-                  asChild
-                  size="sm"
-                  className="h-6.5 text-[13px] menu-compact:h-6"
-                  tooltip={item.title}
-                  isActive={isPage(item.url)}
-                >
-                  <Link to={item.url as never}>
-                    {/* Icon only in the collapsed icon-rail; the expanded
-                              list is plain text (category labels carry the icons). */}
-                    <EntryIcon
-                      entry={item}
-                      className="hidden group-data-[collapsible=icon]:block"
-                    />
-                    <span>{item.title}</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
-          </SidebarMenu>
-        </div>
-      ))}
+      <SectionPages
+        section={section}
+        isPage={isPage}
+        markClassName="before:-left-[10px]"
+      />
     </NavGroup>
   )
   return (
@@ -2084,7 +2153,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 // SelectItem value, so it maps back to null on change.
 const ROOT = "__root__"
 
-function FavoritesSection() {
+export function FavoritesSection({
+  labelClassName,
+}: {
+  labelClassName?: string
+}) {
   const {
     bookmarks,
     folders,
@@ -2142,7 +2215,12 @@ function FavoritesSection() {
   const hasFavorites = rootFolders.length > 0 || rootBookmarks.length > 0
   return (
     <SidebarGroup className="py-0">
-      <SidebarGroupLabel className="flex items-center gap-2 menu-compact:h-6">
+      <SidebarGroupLabel
+        className={cn(
+          "flex items-center gap-2 menu-compact:h-6",
+          labelClassName
+        )}
+      >
         <Bookmark className="size-4 shrink-0 opacity-60" />
         <span>Favorites</span>
         <button
@@ -2435,7 +2513,7 @@ function FavoriteFolder({
 
 // ─── Tenant switcher ──────────────────────────────────────────────────────
 
-function TenantSwitcher() {
+export function TenantSwitcher() {
   const qc = useQueryClient()
   const list = useQuery({
     queryKey: ["tenants-picker"],
@@ -2559,7 +2637,7 @@ function TenantSwitcher() {
 
 // ─── Signed-in user (bottom) ─────────────────────────────────────────────
 
-function UserMenu() {
+export function UserMenu() {
   const { me, canManage, canManageDeployment } = useMe()
   const qc = useQueryClient()
   const navigate = useNavigate()

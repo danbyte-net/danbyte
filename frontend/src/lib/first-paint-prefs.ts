@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import type { UserPrefsResponse } from "@/lib/use-user-prefs"
 
-// The few preferences that shape the first thing drawn - the menu's spacing,
-// whether lists show their filters - as this browser last saw them, so a page
+// The few preferences that shape the first thing drawn - the menu's style and
+// spacing, how lists show their filters - as this browser last saw them, so a page
 // never opens one way and turns into the other when the preferences arrive.
 
 const KEY = "danbyte-first-paint"

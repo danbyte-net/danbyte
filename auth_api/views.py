@@ -383,7 +383,7 @@ def me_prefs(request):
                 )
         if body.get("menu_style") not in (None, "standard", "side"):
             return JsonResponse(
-                {"error": "show_filters must be true or false."}, status=400
+                {"error": "menu_style must be standard or side."}, status=400
             )
         if body.get("menu_spacing") not in (None, "comfortable", "compact"):
             return JsonResponse(
