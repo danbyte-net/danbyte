@@ -305,7 +305,9 @@ describe("HostTerminalDialog on a VM", () => {
         await screen.findByText("AD admin was never used on web1 before.")
       ).toBeTruthy()
       expect(screen.getByText("SHA256:a+b/c")).toBeTruthy()
-      fireEvent.click(screen.getByRole("button", { name: "Trust and connect" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Accept and connect" })
+      )
       await waitFor(() => expect(sockets).toHaveLength(2))
       expect(sockets[1].url).toContain("accept=SHA256%3Aa%2Bb%2Fc")
 

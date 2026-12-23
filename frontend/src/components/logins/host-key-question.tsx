@@ -68,11 +68,7 @@ export function HostKeyQuestion({
           Back
         </Button>
         <Button onClick={onAgree} disabled={busy}>
-          {busy
-            ? "Connecting…"
-            : q.whole
-              ? "Accept and connect"
-              : "Accept and connect"}
+          {busy ? "Connecting…" : "Accept and connect"}
         </Button>
       </div>
     </div>
