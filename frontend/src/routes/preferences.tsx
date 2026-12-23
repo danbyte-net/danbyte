@@ -87,8 +87,8 @@ function PreferencesPage() {
             {
               value: "menu",
               label: "Menu",
-              // Both over the full width: the editor and its preview sit
-              // side by side.
+              // One under the other: the editor and its preview sit side
+              // by side.
               cards: (
                 <>
                   <NavigationCard />
@@ -315,6 +315,7 @@ function NavigationCard() {
   return (
     <SettingsCard
       title="Navigation"
+      className="max-w-5xl"
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}

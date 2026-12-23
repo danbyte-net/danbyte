@@ -65,7 +65,11 @@ export function useMe() {
     me,
     isLoading: q.isLoading,
     /** Legacy convenience: does the user hold a flat permission slug? */
-    can: (perm: string) => me.perms.includes(perm),
+    /** `users.manage` also comes from a permission on users (as `canManage`),
+     * which is no slug: the menu asks it here. */
+    can: (perm: string) =>
+      me.perms.includes(perm) ||
+      (perm === "users.manage" && !!me.can_manage_users),
     /** Fine-grained: may the user perform `action` on `objectType`?
      * Superusers and the new RBAC map both resolve here. */
     canDo,

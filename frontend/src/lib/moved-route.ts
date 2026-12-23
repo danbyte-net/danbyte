@@ -10,6 +10,9 @@ interface Arrival {
  * The `beforeLoad` of an address that moved: a card it names goes to where
  * the card is now, anything else to `to`. A level asked for (`?scope=`) and
  * the other parameters go along.
+ *
+ * Its route has `ssr: false`: a server is not told the `#card` of an address,
+ * and would send it to the page's first card.
  */
 export function forward(from: string, to: string, tab?: string) {
   return ({ location }: Arrival) => {
