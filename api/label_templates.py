@@ -381,6 +381,17 @@ def render_label_text(template, obj, *, base_url: str = "", tenant=None, user=No
     return "\n".join(ln for ln in lines if ln)
 
 
+def label_env(tenant=None, user=None, *, html: bool = True):
+    """The sandbox a label is checked and rendered in: the export templates'
+    own, with their limits. ``html``: the body, whose values are escaped; else
+    the QR text."""
+    from .export_templates import _template_environment_class
+
+    blocks = {"trim_blocks": True, "lstrip_blocks": True} if html else {}
+    return _register_filters(_template_environment_class()(
+        **blocks, autoescape=html, tenant=tenant, user=user))
+
+
 def render_label(template, obj, *, base_url: str = "", tenant=None, user=None) -> dict:
     """Render ``template`` against ``obj``. Returns ``{"html", "qr"}``.
 
@@ -407,12 +418,7 @@ def render_label(template, obj, *, base_url: str = "", tenant=None, user=None) -
     # a field the API hides from ``user`` (core.hidden_fields).
     from jinja2.sandbox import SecurityError
 
-    from .export_templates import _template_environment_class
-
-    html_env = _register_filters(_template_environment_class()(
-        trim_blocks=True, lstrip_blocks=True, autoescape=True,
-        tenant=tenant, user=user,
-    ))
+    html_env = label_env(tenant, user)
     if html_env._gate is not None and html_env._gate.hides_row(obj):
         raise SecurityError("This object names a record you cannot view.")
     ctx = _context(obj, url, html_env)
@@ -433,10 +439,7 @@ def render_label(template, obj, *, base_url: str = "", tenant=None, user=None) -
         # The QR payload is a scannable string, NOT HTML - render it with
         # autoescape OFF so e.g. a name with `<`/`&` encodes verbatim in the QR
         # instead of as `&lt;`/`&amp;`.
-        qr_env = _register_filters(_template_environment_class()(
-            autoescape=False, tenant=tenant, user=user,
-        ))
-        qr = qr_env.from_string(template.qr_content).render(**ctx)
+        qr = label_env(tenant, user, html=False).from_string(template.qr_content).render(**ctx)
     else:
         # Default QR: the compact short link when the object has a numid (smaller
         # QR), else fall back to the full URL.

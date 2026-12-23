@@ -467,6 +467,9 @@ gunicorn timeout or grow it by gigabytes.
 | `DANBYTE_TEMPLATE_RENDER_MAX_CHARS` | `33554432` (32 MiB) | Characters one render may write, and the longest string any one step may build (`*`, `+`, `~`, `%`, padding, `join`, `replace`). |
 | `DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS` | `10000000` | Loop steps one render may run, all loops together. |
 
+A template text may be one million characters long and have 10,000 placeholders
+and tags. It is checked under the same limits when it is saved, labels included.
+
 Lists built in one step are capped at one million items. The limits are
 checked from the sandbox's own hooks (lookups, calls, operators, filters,
 loop steps, output joins); no thread or signal is used.

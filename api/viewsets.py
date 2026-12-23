@@ -12753,9 +12753,9 @@ class LabelTemplateViewSet(
 
     def check_environment(self):
         # The environment LabelTemplateSerializer checks a body with.
-        from jinja2.sandbox import SandboxedEnvironment
+        from .label_templates import label_env
 
-        return SandboxedEnvironment(autoescape=True)
+        return label_env()
 
     def get_queryset(self):
         qs = super().get_queryset()

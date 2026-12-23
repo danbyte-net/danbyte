@@ -181,6 +181,11 @@ MAX_INT_BITS = 100_000
 LOOP_FILTER = "_render_budget"
 
 
+#: The longest template text, and the most placeholders and tags in one.
+MAX_SOURCE = 1_000_000
+MAX_TAGS = 10_000
+
+
 def render_limits() -> tuple[float, int, int]:
     """``(seconds, characters, loop iterations)`` one render may take."""
     from django.conf import settings
@@ -383,7 +388,7 @@ def _guard_filter(env, fn, pre):
 
 def _template_environment_class():
     from django.db.models import Manager, Q, QuerySet
-    from jinja2 import Template, pass_environment
+    from jinja2 import Template, TemplateSyntaxError, pass_environment
     from jinja2.sandbox import SandboxedEnvironment, SecurityError
 
     class _Counted(Template):
@@ -412,6 +417,24 @@ def _template_environment_class():
         and, with a ``user``, to the rows that user may view. A lookup or an
         ordering names one field of the row, never a path through a
         relation, so a filter cannot test a row the fence hides."""
+
+        def from_string(self, source, *args, **kwargs):
+            """Compiled, or a syntax error for one that would take Python
+            itself too far: a body of a few megabytes compiles into gigabytes,
+            and what nests by the hundred runs out of stack. On save, in the
+            editor's check and before a render alike."""
+            if isinstance(source, str) and (
+                    len(source) > MAX_SOURCE
+                    or source.count("{{") + source.count("{%") > MAX_TAGS):
+                raise TemplateSyntaxError(
+                    f"A template may be {MAX_SOURCE:,} characters long and have "
+                    f"{MAX_TAGS:,} placeholders and tags.", 1)
+            try:
+                return super().from_string(source, *args, **kwargs)
+            except RecursionError:
+                raise TemplateSyntaxError("The template is nested too deep.", 1) from None
+            except ValueError as exc:  # a number with thousands of digits
+                raise TemplateSyntaxError(str(exc), 1) from None
 
         def __init__(self, *args, tenant=None, user=None, **kwargs):
             super().__init__(*args, **kwargs)
