@@ -53,11 +53,15 @@ User = get_user_model()
 # its tags and device profiles, then the coverage warning days and the
 # end-of-life settings; plus whether vulnerability data is on (the row's
 # vulnerability_summary rides on the row itself, #451).
-DEVICE_DETAIL_QUERIES = 8
+# And two for whether site separation is on (#610): the tenant's settings, the
+# installation's.
+DEVICE_DETAIL_QUERIES = 10
 # The VM's: the user, the tenant, the VM row with its tab counts, then its
 # tags, disks and device profiles, the end-of-life settings, and whether
 # vulnerability data is on.
-VM_DETAIL_QUERIES = 8
+# And two for whether site separation is on (#610): the tenant's settings, the
+# installation's.
+VM_DETAIL_QUERIES = 10
 
 DEVICE_COUNTS = (
     "interface_count", "ip_count", "hardware_count", "console_count", "power_count",
