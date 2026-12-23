@@ -78,7 +78,12 @@ MAX_HOTFIXES = 2_000
 MAX_FEATURES = 1_000
 MAX_TEXT = 200
 
-_VER = re.compile(r"Microsoft Windows \[Version (\d{1,3})\.(\d{1,3})\.(\d{1,6})(?:\.(\d{1,7}))?\]")
+#: The word before the number is in the language of the host ("Version",
+#: "version", "Versión", or bytes that are not UTF-8).
+_VER = re.compile(
+    r"Microsoft Windows \[[^\[\]\d\n]{1,40}?(\d{1,3})\.(\d{1,3})\.(\d{1,6})(?:\.(\d{1,7}))?\]")
+#: What Microsoft's own SSH server says of itself before the login.
+_SSH_BANNER = re.compile(r"^SSH-2\.0-OpenSSH_for_Windows(?:_|$)")
 _KB = re.compile(r"^KB\d{4,8}$", re.IGNORECASE)
 _BUILD = re.compile(r"^\d{1,6}$")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
@@ -153,6 +158,13 @@ def parse_ver(text: str) -> str | None:
     if not m:
         return None
     return ".".join(g for g in m.groups() if g is not None)
+
+
+def is_windows_ssh(banner) -> bool:
+    """Whether the SSH server's version line is that of OpenSSH for Windows."""
+    if isinstance(banner, bytes):
+        banner = banner.decode("ascii", errors="replace")
+    return isinstance(banner, str) and bool(_SSH_BANNER.match(banner))
 
 
 def _text(value, cap: int = MAX_TEXT) -> str:
