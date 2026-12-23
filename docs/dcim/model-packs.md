@@ -590,7 +590,11 @@ alone is taken.
 
 **Reference modules.** `modules` maps each bay to the part number of the
 module the renders show. The import looks for the tenant's module type with
-that part number, preferring the chassis' manufacturer, and sets the type's
+that part number, or else with that name from the chassis' manufacturer, for
+a type that has no part number. When several have the part number, the global
+ones come before a site's, then the chassis' manufacturer's; if that still
+leaves more than one, or only another manufacturer has the name, the bay
+stays empty with a note. The check looks the same way. The import sets the type's
 **Modules** (`model_reference`) to match. That way a later browser render
 and the LEDs show the same parts. A part number with no module type with a
 model, such as a module the pack doesn't ship yet, is noted and its bay left
@@ -1057,7 +1061,7 @@ render's module part number may then be a module type the tenant has.
 | Port sizes | | Ports without `danbyte_w` / `danbyte_h`; an interface whose opening is clearly another connector's: an RJ45 (`*base-t`) type on an SFP-sized opening, an SFP type on a QSFP- or RJ45-sized one, a QSFP type on an SFP-sized one, and so on. |
 | Suggested modules | A `module-bays` entry's `modules` that isn't a list of part numbers. | A part number in neither the pack nor the tenant. |
 | DIN rail, aux ports | `din_profiles` not a list or naming an unknown profile; a DIN-rail type without `width_mm` or `height_mm`; `din_rail_mm` not a length of 0-5000 mm or below the body; `aux-ports` not a list, an entry without a name, a name twice, or a type that is no aux port type. | `din_rail_mm` without `din_profiles`; `aux-ports` or DIN keys on a module type. |
-| Renders | A file missing, not a WebP or PNG, or without a transparent background; a front or rear not exactly the type's face frame at 2,000 px across; `model_sha256` missing or not the `.glb`'s; `modules` naming a bay the YAML or the model lacks, or a part number in neither the pack nor the tenant. | No front or rear render; renders on a module type. |
+| Renders | A file missing, not a WebP or PNG, or without a transparent background; a front or rear not exactly the type's face frame at 2,000 px across; `model_sha256` missing or not the `.glb`'s; `modules` naming a bay the YAML or the model lacks, or a part number or name in neither the pack nor the tenant. | No front or rear render; `modules` naming a part several makers' module types in the tenant have, none of them the chassis' maker, or a name only another maker has; renders on a module type. |
 
 The in-app check runs the same checker, with the tenant.
 
