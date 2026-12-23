@@ -25,6 +25,8 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_DEPTH = 50
 #: Values, lists and mappings in one document.
 MAX_VALUES = 500_000
+#: Characters of a number or a date.
+MAX_NUMBER = 100
 
 _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _NOT_TEXT = yaml.reader.Reader.NON_PRINTABLE
@@ -160,7 +162,10 @@ def _values(loader, root) -> None:
             stack += reversed(node.value)
             continue
         problem = unusable(node.value)
-        if not problem and node.tag in _READ:
+        if not problem and node.tag in _READ and len(node.value) > MAX_NUMBER:
+            # Reading ``1:59:59:…`` takes time with the square of its length.
+            problem = f"a number or date may be {MAX_NUMBER} characters long."
+        elif not problem and node.tag in _READ:
             try:
                 problem = unusable(loader.yaml_constructors[node.tag](loader, node))
             except (ValueError, KeyError, AttributeError, OverflowError):

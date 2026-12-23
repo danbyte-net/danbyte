@@ -5,7 +5,9 @@ from __future__ import annotations
 import resource
 import time
 
+import yaml
 from django.contrib.auth.models import User
+from django.test import SimpleTestCase
 from rest_framework.test import APITestCase
 
 from api.label_templates import label_env
@@ -15,6 +17,8 @@ from core.models import (
     Organization,
     Tenant,
 )
+
+from . import expressions, safe_yaml
 
 #: Constant sums that would take minutes, or gigabytes, to work out.
 SUMS = ("{{ 'a' * 300000000 }}", "{{ (9 ** (9 ** 9)) % 7 }}", "{{ '%0300000000d' % 1 }}",
@@ -79,3 +83,40 @@ class SavingATemplateTests(_Signed):
             label_env().from_string(text)
         r = next(self.asks("{{ x|nothing }}"))
         self.assertIn("nothing", str(r.json()["template_html"]))
+
+
+class ReadingTests(SimpleTestCase):
+    def test_a_number_that_takes_long_to_read(self):
+        """24."""
+        for text in ("- 1" + ":59" * 600_000, "- 0x" + "f" * 1_900_000,
+                     "- " + "1" * 1_900_000 + ".0", "- !!int 1" + ":59" * 600_000,
+                     "- !!timestamp 2001-12-14 21:59:43." + "1" * 500_000,
+                     "- 1e+" + "9" * 500_000, "- !!float 1" + ":59" * 600_000):
+            with self.subTest(text[:20]):
+                started = time.monotonic()
+                try:
+                    self.assertIsInstance(safe_yaml.load(text), list)  # text, not a number
+                except yaml.YAMLError as exc:
+                    self.assertIn("Line 1:", str(exc))
+                self.assertLess(time.monotonic() - started, 2)
+
+    def test_what_is_only_long(self):
+        for text in ("? " + "k" * 1_900_000 + "\n: 1", "a: !!binary " + "QUFB" * 400_000,
+                     "a: " + "x" * 1_900_000):
+            started = time.monotonic()
+            self.assertTrue(safe_yaml.load(text))
+            self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(safe_yaml.load("[1:30, 0x10, 1.5e+3, 2001-12-14 21:59:43.10 -5]")[:3],
+                         [90, 16, 1500.0])
+
+    def test_a_number_in_a_condition(self):
+        """``1e9999999`` in a compliance rule or a filter, written out."""
+        for v in ("1e9999999", "-1e9999999", "1e-9999999"):
+            self.assertEqual(expressions._typed("number", v), (None, "Must be a number."))
+            started = time.monotonic()
+            expressions._number(v)
+            self.assertLess(time.monotonic() - started, 0.5)
+        self.assertGreater(expressions._number("1e9999999"), 10 ** 39)
+        self.assertLess(expressions._number("-1e9999999"), -(10 ** 39))
+        for v, want in (("1.50", 1.5), ("12", 12), ("0e99999999", 0), ("1e12", 10 ** 12)):
+            self.assertEqual(expressions._number(expressions._typed("number", v)[0]), want)
