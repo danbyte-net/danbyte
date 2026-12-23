@@ -1,10 +1,16 @@
+import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import type { Paginated, SlaAgreement, SlaTemplate } from "@/lib/api"
+import type {
+  Paginated,
+  SlaAgreement,
+  SlaTemplate,
+  SlaTemplateChange,
+} from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { EmptyState } from "@/components/empty-state"
@@ -24,6 +30,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { SimpleTable } from "@/components/ui/simple-table"
 import { PERIOD_LABEL, fmtSla } from "./sla-figure"
 
 export const TEMPLATES_URL = "/api/monitoring/sla-templates/"
@@ -60,20 +67,112 @@ export function useSlaTemplates(enabled = true) {
   })
 }
 
-/** "Differs" with the fields on hover, or "In sync". */
-export function TemplateSyncBadge({ differs }: { differs: string[] }) {
-  if (!differs.length) return <Badge variant="success">In sync</Badge>
+const fieldLabel = (c: SlaTemplateChange) =>
+  TEMPLATE_FIELD_LABEL[c.field] ?? c.field
+
+/** "Differs" with both values of each field on hover, or "In sync". */
+export function TemplateSyncBadge({
+  changes,
+  template,
+}: {
+  changes: SlaTemplateChange[]
+  /** The template's name. */
+  template: string
+}) {
+  if (!changes.length) return <Badge variant="success">In sync</Badge>
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Badge variant="warning">Differs · {differs.length}</Badge>
+        <Badge variant="warning">Differs · {changes.length}</Badge>
       </TooltipTrigger>
-      <TooltipContent variant="default">
-        {differs.map((f) => TEMPLATE_FIELD_LABEL[f] ?? f).join(", ")}
+      <TooltipContent variant="panel" className="block max-w-sm">
+        <ul className="space-y-0.5">
+          {changes.map((c) => (
+            <li key={c.field}>
+              {fieldLabel(c)}: {c.here} here, {c.template} in {template}
+            </li>
+          ))}
+        </ul>
       </TooltipContent>
     </Tooltip>
   )
 }
+
+/** What a sync will change, before it does. One agreement or several. */
+export function SyncDialog({
+  template,
+  agreements,
+  pending,
+  onConfirm,
+  onClose,
+}: {
+  template: string
+  agreements: { id: string; name: string; changes: SlaTemplateChange[] }[]
+  pending: boolean
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  const one = agreements.length === 1
+  const rows = agreements.flatMap((a) =>
+    a.changes.map((c) => ({ ...c, key: `${a.id}-${c.field}`, name: a.name }))
+  )
+  return (
+    <Dialog open onOpenChange={(o) => !o && !pending && onClose()}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>
+            Sync {one ? agreements[0].name : `${agreements.length} agreements`}{" "}
+            with {template}
+          </DialogTitle>
+          <DialogDescription>
+            The running period follows the new rules at once. Closed periods
+            keep theirs.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="max-h-80 overflow-y-auto">
+          <SimpleTable
+            columns={[
+              ...(one
+                ? []
+                : [
+                    {
+                      id: "agreement",
+                      header: "Agreement",
+                      cell: (r: Row) => r.name,
+                    },
+                  ]),
+              { id: "rule", header: "Rule", cell: (r: Row) => fieldLabel(r) },
+              {
+                id: "now",
+                header: "Now",
+                cell: (r: Row) => (
+                  <span className="text-muted-foreground">{r.here}</span>
+                ),
+              },
+              { id: "after", header: "After", cell: (r: Row) => r.template },
+            ]}
+            data={rows}
+            getRowKey={(r) => r.key}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button size="sm" disabled={pending} onClick={onConfirm}>
+            {pending ? "Syncing…" : "Sync"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+type Row = SlaTemplateChange & { key: string; name: string }
 
 /** The agreement's template on its page, with Sync while it differs. */
 export function SlaTemplateLine({
@@ -85,6 +184,7 @@ export function SlaTemplateLine({
 }) {
   const { canDo } = useMe()
   const t = a.template_detail
+  const [asking, setAsking] = useState(false)
   const sync = useMutation({
     mutationFn: () =>
       api(`/api/monitoring/sla-agreements/${a.id}/sync-template/`, {
@@ -92,6 +192,7 @@ export function SlaTemplateLine({
       }),
     onSuccess: () => {
       toast.success(`Synced with ${t?.name}`)
+      setAsking(false)
       onSynced()
     },
     onError: (e) => apiErrorToast(e),
@@ -111,7 +212,7 @@ export function SlaTemplateLine({
       ) : (
         t.name
       )}
-      <TemplateSyncBadge differs={t.differs} />
+      <TemplateSyncBadge changes={t.changes} template={t.name} />
       {t.differs.length > 0 &&
         canDo("slaagreement", "change") &&
         canDo("slatemplate", "view") && (
@@ -120,12 +221,20 @@ export function SlaTemplateLine({
             size="sm"
             variant="link"
             className="h-auto p-0"
-            disabled={sync.isPending}
-            onClick={() => sync.mutate()}
+            onClick={() => setAsking(true)}
           >
-            {sync.isPending ? "Syncing…" : "Sync"}
+            Sync…
           </Button>
         )}
+      {asking && (
+        <SyncDialog
+          template={t.name}
+          agreements={[{ id: a.id, name: a.name, changes: t.changes }]}
+          pending={sync.isPending}
+          onConfirm={() => sync.mutate()}
+          onClose={() => setAsking(false)}
+        />
+      )}
     </span>
   )
 }

@@ -23,6 +23,7 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { PERIOD_LABEL, fmtSla } from "@/components/monitoring/sla-figure"
 import {
   TEMPLATES_URL,
+  SyncDialog,
   TemplateSyncBadge,
 } from "@/components/monitoring/sla-templates"
 
@@ -77,13 +78,16 @@ function Body({ t }: { t: SlaTemplate }) {
     queryKey: ["sla-template-agreements", t.id],
     queryFn: () => api<SlaTemplateAgreement[]>(`${base}/agreements/`),
   })
+  // The agreements a sync was asked for; it shows what changes first.
+  const [syncing, setSyncing] = useState<SlaTemplateAgreement[] | null>(null)
   const sync = useMutation({
-    mutationFn: (ids?: string[]) =>
+    mutationFn: (ids: string[]) =>
       api<{ synced: number; unchanged: number }>(`${base}/sync/`, {
         method: "POST",
-        body: JSON.stringify(ids ? { agreements: ids } : {}),
+        body: JSON.stringify({ agreements: ids }),
       }),
     onSuccess: (r) => {
+      setSyncing(null)
       toast.success(
         r.synced
           ? `Synced ${r.synced} agreement${r.synced === 1 ? "" : "s"}`
@@ -145,7 +149,9 @@ function Body({ t }: { t: SlaTemplate }) {
         id: "sync",
         accessorFn: (r) => r.differs.length,
         header: "Template",
-        cell: ({ row }) => <TemplateSyncBadge differs={row.original.differs} />,
+        cell: ({ row }) => (
+          <TemplateSyncBadge changes={row.original.changes} template={t.name} />
+        ),
       },
       ...(canSync
         ? [
@@ -159,8 +165,7 @@ function Body({ t }: { t: SlaTemplate }) {
                     size="icon-sm"
                     variant="ghost"
                     aria-label={`Sync ${row.original.name}`}
-                    disabled={sync.isPending}
-                    onClick={() => sync.mutate([row.original.id])}
+                    onClick={() => setSyncing([row.original])}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                   </Button>
@@ -169,7 +174,7 @@ function Body({ t }: { t: SlaTemplate }) {
           ]
         : []),
     ],
-    [canSync, sync]
+    [canSync, t.name]
   )
 
   return (
@@ -311,15 +316,20 @@ function Body({ t }: { t: SlaTemplate }) {
         <div className="space-y-4">
           {canSync && outOfSync.length > 0 && (
             <div className="flex justify-end">
-              <Button
-                size="sm"
-                disabled={sync.isPending}
-                onClick={() => sync.mutate(undefined)}
-              >
+              <Button size="sm" onClick={() => setSyncing(outOfSync)}>
                 <RefreshCw className="h-3.5 w-3.5" />
-                {sync.isPending ? "Syncing…" : `Sync ${outOfSync.length}`}
+                {`Sync ${outOfSync.length}…`}
               </Button>
             </div>
+          )}
+          {syncing && (
+            <SyncDialog
+              template={t.name}
+              agreements={syncing}
+              pending={sync.isPending}
+              onConfirm={() => sync.mutate(syncing.map((a) => a.id))}
+              onClose={() => setSyncing(null)}
+            />
           )}
           {linked.isError && <QueryError error={linked.error} />}
           <DataTable

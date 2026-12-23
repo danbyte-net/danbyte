@@ -662,8 +662,9 @@ before creating stays yours. The agreement remembers its template.
 
 When a template changes, its agreements are not changed with it. The
 template's **Agreements** tab, and the agreement's page, say **Differs**
-with the fields that no longer match. **Sync** copies the template's rules
-into the agreement. That is a rule change like an edit: it makes a new
+with how many rules no longer match; hover it for both values of each
+("Target: 99.20% here, 99.50% in Bronze"). **Sync** lists what it will
+change, then copies the template's rules into the agreement. That is a rule change like an edit: it makes a new
 [revision](#counting-rules), the running period follows it at once, and
 closed and frozen periods keep the revision they ran under. Syncing an
 agreement that matches changes nothing.
@@ -764,5 +765,5 @@ contract.
 | `/api/monitoring/sla-incident-causes/` | The cause catalog |
 | `/api/monitoring/sla-incident-follow-ups/` | Follow-up: `{agreement, unit, started_at, cause, ticket_url, note, disputed}`; `unit` and `started_at` are the incident's. The figures and analysis carry it on each incident as `follow_up`, and `by_cause` |
 | `/api/monitoring/sla-report-schedules/` | Schedules: `{agreement (null for the overview), frequency: weekly\|monthly, weekday, day_of_month, hour, period: current\|previous, recipients, report_format, enabled}`; `report_sent_at`, `last_error` and `failures` are read-only. `POST …/<id>/send-now/` |
-| `/api/monitoring/sla-templates/` | Templates; `GET …/<id>/agreements/` lists its agreements with `differs`, `POST …/<id>/sync/` syncs `{agreements?}`. An agreement takes `template`; on create, fields left out come from it |
+| `/api/monitoring/sla-templates/` | Templates; `GET …/<id>/agreements/` lists its agreements with `differs` (field names) and `changes` (`{field, here, template}`, as text; an agreement's `template_detail` has both too), `POST …/<id>/sync/` syncs `{agreements?}`. An agreement takes `template`; on create, fields left out come from it |
 | `POST /api/monitoring/sla-status/` | `{kind: device\|vm\|ip\|prefix\|circuit\|site\|cluster\|vc, ids, frame?}` → each object's agreements, strictest figure, and availability over the frame. `vc` also returns `measured`: the member and address that stand for the stack. A stack member's device lists the stack's figure with `via_stack` |

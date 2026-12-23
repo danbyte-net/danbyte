@@ -248,15 +248,16 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
 
     def get_template_detail(self, obj):
         from .sla_template import CREDIT_FIELDS as MONEY
-        from .sla_template import differs
+        from .sla_template import changes
 
         t = obj.template
         if t is None:
             return None
-        diff = differs(obj, t)
+        diff = changes(obj, t)
         if not _may_see_credits(self.context.get("request"), obj):
-            diff = [f for f in diff if f not in MONEY]
-        return {"id": str(t.id), "name": t.name, "differs": diff}
+            diff = [c for c in diff if c["field"] not in MONEY]
+        return {"id": str(t.id), "name": t.name,
+                "differs": [c["field"] for c in diff], "changes": diff}
 
     def get_current(self, obj):
         res = getattr(obj, "_current", None)

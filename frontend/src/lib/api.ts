@@ -18940,6 +18940,13 @@ export interface SlaBurnState {
   at: string
 }
 
+export interface SlaTemplateChange {
+  field: string
+  /** The agreement's value, and the template's. */
+  here: string
+  template: string
+}
+
 export interface SlaAgreement {
   id: string
   name: string
@@ -18988,7 +18995,13 @@ export interface SlaAgreement {
   report_format: "pdf" | "csv" | "both"
   /** The template it was made from. */
   template: string | null
-  template_detail: { id: string; name: string; differs: string[] } | null
+  template_detail: {
+    id: string
+    name: string
+    differs: string[]
+    /** Both values of each field that differs, as they read. */
+    changes: SlaTemplateChange[]
+  } | null
   status: "draft" | "active" | "archived"
   effective_from: string | null
   revision: number
@@ -19235,6 +19248,7 @@ export interface SlaTemplateAgreement {
   revision: number
   /** Fields where the agreement no longer matches the template. */
   differs: string[]
+  changes: SlaTemplateChange[]
 }
 
 export interface SlaFiguresResponse {
