@@ -147,7 +147,7 @@ def _not_this_prefix(prefix, conf, remote) -> dict | None:
     smallest = conf.discovery_min_prefix_length
     if net.prefixlen < smallest or (net.version == 6 and not is_enumerable(net)):
         return {"code": "too_large", "length": net.prefixlen,
-                "limit": smallest if net.version == 4 else 116}
+                "limit": smallest if net.version == 4 else 116, "limit_is_set": net.version == 4}
     denies = [d for d in discovery._deny_networks(prefix.tenant, prefix.vrf_id)
               if d.version == net.version]
     # An Outpost leaves out the whole prefix, the server only the addresses.
@@ -179,6 +179,25 @@ def _scheduler_down(now) -> dict | None:
     if mine is not None and mine.status == ScheduledRun.FAILED:
         return {"code": "failing", "at": mine.started_at}
     return None
+
+
+def for_reader(why: dict | None, user) -> dict | None:
+    """The reason as this reader gets it: what is mended on the server comes
+    with the command, but only to an administrator of the installation."""
+    if why is None or why["code"] not in ("job_off", "scheduler_down") or not user.is_superuser:
+        return why
+    import sys
+
+    from core.version import deployment_method
+
+    if deployment_method() == "docker":
+        # Also takes a changed .env.
+        return why | {"services": False, "restart": (
+            "docker compose -f docker-compose.prod.yml --env-file .env up -d")}
+    # The web service reads .env too: until it restarts it says the job is off.
+    web = "danbyte-backend" if "runserver" in sys.argv else "danbyte-web"
+    units = f"danbyte-scheduler {web}" if why["code"] == "job_off" else "danbyte-scheduler"
+    return why | {"services": True, "restart": f"systemctl --user restart {units}"}
 
 
 # ── when ─────────────────────────────────────────────────────────────────────

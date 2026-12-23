@@ -53,7 +53,7 @@ export function whyShort({ code }: Why): string {
   }
 }
 
-/** The same in a sentence or two, with what to do about it. */
+/** The same in a sentence. What to do about it: `wayOut`. */
 export function whyLong(
   why: Why,
   engine: string | undefined,
@@ -62,27 +62,27 @@ export function whyLong(
   const last = why.at ? ` It was last seen on ${time(why.at)}.` : ""
   switch (why.code) {
     case "off":
-      return "Address discovery is off for this tenant. An administrator can switch it on in Monitoring → Settings."
+      return "Address discovery is off for this tenant."
     case "no_addresses":
       return "This prefix has no addresses to scan."
     case "too_large":
       return `A /${why.length} is too large to scan. The largest allowed is a /${why.limit}.`
     case "denied":
-      return "A deny subnet in Monitoring → Settings covers this prefix."
+      return "A deny subnet covers this prefix."
     case "outpost_down":
       return `The Outpost ${engine ?? ""} scans this prefix and is not connected.${last}`
     case "outpost_ssh":
       return `The Outpost ${engine ?? ""} is reached over SSH. Such an Outpost runs checks but can't discover addresses.`
     case "outpost_old":
-      return `The Outpost ${engine ?? ""} runs release ${why.release}, which can't discover addresses. Update it.`
+      return `The Outpost ${engine ?? ""} runs release ${why.release}, which can't discover addresses.`
     case "scheduler_down":
       return `The scheduler on the Danbyte server is not running.${
         why.at ? ` Its last job started on ${time(why.at)}.` : ""
       }`
     case "job_off":
-      return "The discovery job is switched off on the Danbyte server."
+      return "The discovery job is off on the Danbyte server."
     default:
-      return "The last discovery run failed. Its message is on the Jobs page. It tries again every 5 minutes."
+      return "The last discovery run failed. It tries again every 5 minutes."
   }
 }
 

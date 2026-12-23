@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { ScanSearch, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 
@@ -13,7 +12,6 @@ import {
   nextChange,
   tookText,
   untilText,
-  whyLong,
   whyShort,
   widestUntil,
 } from "@/lib/next-discovery"
@@ -26,6 +24,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { DiscoveryWayOut } from "./discovery-way-out"
 
 /** While it runs or waits for its turn. Else the time is counted down here. */
 const LOOK_MS = 5_000
@@ -139,7 +138,11 @@ export function AutoDiscoverButton({
         side="bottom"
         className="block max-w-sm space-y-2"
       >
-        {data ? <Details said={data} left={left} /> : "Loading…"}
+        {data ? (
+          <Details said={data} left={left} prefixId={prefixId} />
+        ) : (
+          "Loading…"
+        )}
       </TooltipContent>
     </Tooltip>
   )
@@ -184,7 +187,11 @@ export function contactText(
 }
 
 /** What there is to say about it: the tooltip's rows, and the tab's. */
-function useDiscoveryRows(said: PrefixDiscovery, left: number | null) {
+function useDiscoveryRows(
+  said: PrefixDiscovery,
+  left: number | null,
+  prefixId: string
+) {
   const { formatDateTime, formatTime } = useDateFormat()
   const { last, through } = said
   const rows: { label: string; value: string }[] = []
@@ -225,29 +232,37 @@ function useDiscoveryRows(said: PrefixDiscovery, left: number | null) {
     )
   if (said.engine) rows.push({ label: "Scanned by", value: said.engine })
   const text =
-    said.state === "blocked" && said.why
-      ? whyLong(said.why, said.engine, formatDateTime)
-      : !through
-        ? "Off. When on, Danbyte pings the prefix regularly and adds the addresses that answer."
-        : through.by === "prefix"
-          ? "Danbyte pings the prefix regularly and adds the addresses that answer."
-          : through.by === "all"
-            ? "Off for this prefix, but on for all prefixes in Monitoring → Settings."
-            : `Off for this prefix, but on for ${through.cidr ?? "a prefix"} around it.`
+    said.state === "blocked" && said.why ? (
+      <DiscoveryWayOut
+        why={said.why}
+        engine={said.engine}
+        prefixId={prefixId}
+      />
+    ) : !through ? (
+      "Off. When on, Danbyte pings the prefix regularly and adds the addresses that answer."
+    ) : through.by === "prefix" ? (
+      "Danbyte pings the prefix regularly and adds the addresses that answer."
+    ) : through.by === "all" ? (
+      "Off for this prefix, but on for all prefixes in Monitoring → Settings."
+    ) : (
+      `Off for this prefix, but on for ${through.cidr ?? "a prefix"} around it.`
+    )
   return { rows, text }
 }
 
 function Details({
   said,
   left,
+  prefixId,
 }: {
   said: PrefixDiscovery
   left: number | null
+  prefixId: string
 }) {
-  const { rows, text } = useDiscoveryRows(said, left)
+  const { rows, text } = useDiscoveryRows(said, left, prefixId)
   return (
     <>
-      <p>{text}</p>
+      <div>{text}</div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         {rows.map((r) => (
           <div key={r.label} className="contents">
@@ -260,31 +275,11 @@ function Details({
   )
 }
 
-const FIX: Partial<
-  Record<
-    NonNullable<PrefixDiscovery["why"]>["code"],
-    {
-      to: "/monitoring/settings" | "/monitoring-engines" | "/jobs"
-      text: string
-    }
-  >
-> = {
-  off: { to: "/monitoring/settings", text: "Monitoring settings" },
-  too_large: { to: "/monitoring/settings", text: "Monitoring settings" },
-  denied: { to: "/monitoring/settings", text: "Monitoring settings" },
-  outpost_down: { to: "/monitoring-engines", text: "Monitoring engines" },
-  outpost_ssh: { to: "/monitoring-engines", text: "Monitoring engines" },
-  outpost_old: { to: "/monitoring-engines", text: "Monitoring engines" },
-  scheduler_down: { to: "/jobs", text: "Jobs" },
-  failing: { to: "/jobs", text: "Jobs" },
-}
-
-/** The same on the Monitoring tab, or why it can't run and where to mend
- * that. The buttons are in the page's bar. */
+/** The same on the Monitoring tab. The buttons are in the page's bar. */
 export function DiscoverySection({ prefixId }: { prefixId: string }) {
   const { data, left } = useDiscovery(prefixId)
   return data ? (
-    <Facts said={data} left={left} />
+    <Facts said={data} left={left} prefixId={prefixId} />
   ) : (
     <Section title="Discovery">
       <Loading />
@@ -292,33 +287,35 @@ export function DiscoverySection({ prefixId }: { prefixId: string }) {
   )
 }
 
-function Facts({ said, left }: { said: Said; left: number | null }) {
-  const { rows, text } = useDiscoveryRows(said, left)
-  const fix = said.state === "blocked" && said.why ? FIX[said.why.code] : null
+function Facts({
+  said,
+  left,
+  prefixId,
+}: {
+  said: Said
+  left: number | null
+  prefixId: string
+}) {
+  const { rows, text } = useDiscoveryRows(said, left, prefixId)
+  const blocked = said.state === "blocked"
   const planned = rows.some((r) => r.label === "Next run")
   return (
     <Section title="Discovery">
       <div className="overflow-hidden rounded-lg border border-border bg-card">
+        {blocked && (
+          <div className="flex gap-2 border-b border-border p-2 text-[13px]">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            {text}
+          </div>
+        )}
         <KvTable
           rows={[
-            ...(planned
+            ...(planned || blocked
               ? []
               : [
                   {
                     label: "Next run",
-                    value: (
-                      <span className="whitespace-normal">
-                        {said.state === "blocked" && (
-                          <TriangleAlert className="mr-1.5 inline h-3.5 w-3.5 align-text-top text-amber-600 dark:text-amber-400" />
-                        )}
-                        {text}{" "}
-                        {fix && (
-                          <Link to={fix.to} className="link font-medium">
-                            Open {fix.text}
-                          </Link>
-                        )}
-                      </span>
-                    ),
+                    value: <span className="whitespace-normal">{text}</span>,
                   },
                 ]),
             // A long one takes a second line.

@@ -222,6 +222,7 @@ def me_json(request):
 
     # Sharing & delegation / UI policy - per-tenant override or deployment
     # default (core.effective_settings). deployment_name stays global.
+    from monitoring.models import CheckState
     from monitoring.secret_store import where_kept
 
     ds = DeploymentSettings.load()
@@ -284,6 +285,8 @@ def me_json(request):
         # only offers the terminal when this is on; the WS consumer re-checks it
         # (and the connect verb) server-side regardless.
         "ssh_terminal_enabled": ds.ssh_terminal_enabled,
+        # Whether anything is monitored here: without it no page asks.
+        "monitoring_used": CheckState.objects.filter(tenant=tenant).exists(),
         # Where a password typed into a form is kept (components/kept-by.tsx).
         "secret_store": where_kept(),
         # First-run wizard: dismissed once per tenant (read-only here, no row

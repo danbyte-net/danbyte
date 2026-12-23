@@ -1575,6 +1575,15 @@ access to the site. SVG logos are skipped - mail clients do not draw them;
 upload a PNG. Everything is table-based inline-styled HTML with a plain-text
 alternative, the only markup every mail client agrees on.
 
+## Monitoring on a prefix's Overview {#prefix-overview}
+
+A prefix with at least one monitored address has a **Monitoring** section on its
+**Overview**, under the details: how many addresses have each status, up to three
+problems, and the squares of the Monitoring tab. The numbers are those of the tab,
+child prefixes included, and each opens the tab with that filter. When auto-discovery
+is on and can't run, it says why and what to do. Who hides the squares on the tab
+doesn't see them here either.
+
 ## The Monitoring tab of a prefix {#prefix-tab}
 
 From top to bottom:
@@ -1648,19 +1657,21 @@ The Danbyte server looks for due prefixes every five minutes, on the clock. An
 Outpost asks for its prefixes every ten minutes. So a prefix with an interval of 30
 minutes is scanned in the first round after those 30 minutes.
 
-When it is on but can't run, the button says why instead of a time, and the
-**Discovery** section of the Monitoring tab links to where it is fixed:
+When it is on but can't run, the button says why instead of a time. Its tooltip and
+the **Discovery** section of the Monitoring tab say what to do and link to the place.
+Without the right to change it, they say what to ask your administrator for:
 
 | The button says | What to do |
 |---|---|
-| off in settings | Switch on address discovery in **Monitoring → Settings** |
+| off in settings | Turn on **Find new addresses** under **Address discovery** |
+| no addresses | Turn auto-discover off for the prefix |
 | prefix too large | Raise the largest prefix allowed there, or discover its child prefixes |
-| not allowed | A deny subnet covers the prefix |
+| not allowed | Change the deny subnet that covers it, under **Monitoring → Policies → Prefix deny** |
 | Outpost not connected | Look at the Outpost under **Monitoring engines** |
 | not on this Outpost | An Outpost reached over SSH runs checks but can't discover |
 | Outpost too old | Outposts discover since release 0.3. Update it |
-| scheduler not running | Start the scheduler on the Danbyte server |
-| job is off | The discovery job is switched off on the Danbyte server |
+| scheduler not running | [Start it](../getting-started/installation.md#scheduler-not-running) on the Danbyte server |
+| job is off | [Turn the job on](../reference/settings.md#periodic-jobs) on the Danbyte server |
 | last run failed | Its message is on the **Jobs** page |
 
 `GET /api/monitoring/prefixes/<id>/discovery/` returns the same.

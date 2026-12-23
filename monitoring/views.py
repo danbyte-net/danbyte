@@ -959,6 +959,7 @@ def prefix_discovery_view(request, prefix_id):
             Prefix.objects.filter(pk=around["id"]), request.user, tenant, "prefix",
             "view").exists():
         said["through"] = {"by": "parent"}
+    said["why"] = next_discovery.for_reader(said["why"], request.user)
     return Response(said)
 
 

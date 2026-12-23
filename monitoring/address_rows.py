@@ -208,10 +208,16 @@ BOARD_BLOCKS = 256
 @extend_schema(
     summary="A square per address of a prefix, or per block of a larger one",
     tags=["monitoring"], request=None,
-    parameters=[OpenApiParameter("prefix", OpenApiTypes.UUID, required=True)],
+    parameters=[
+        OpenApiParameter("prefix", OpenApiTypes.UUID, required=True),
+        OpenApiParameter("glance", OpenApiTypes.BOOL, description=(
+            "For the Overview: nothing when no address is monitored, and in ``discovery`` "
+            "why auto-discovery can't run, if it can't.")),
+    ],
     responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
         "``kind``: addresses (known ones as offset, id, status, name, since, everything it has), "
-        "blocks (each /24, or each child prefix, with the worst state in it) or none.")),
+        "blocks (each /24, or each child prefix, with the worst state in it) or none. "
+        "``counts`` per state are those of the table.")),
 )
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
@@ -227,18 +233,35 @@ def board_view(request):
     net = prefix.network
     if net is None:
         return Response({"kind": "none", **_problems([])})
+    extra = {}
+    if request.query_params.get("glance"):
+        ips, _tenant = _scope(request)
+        if not CheckState.objects.filter(target_ip__in=ips.order_by().values("pk")).exists():
+            return Response({"kind": "none", **_problems([])})
+        extra = {"discovery": _discovery_stopped(request, prefix)}
     if net.num_addresses <= BOARD_ADDRESSES:
         ips, _tenant = _scope(request)
         rows = _rows(ips).values()
         return Response({"kind": "addresses", "network": str(net), "size": net.num_addresses,
-                         **_problems(rows), "cells": _address_cells(net, rows)})
+                         **_problems(rows), "cells": _address_cells(net, rows), **extra})
     blocks = _blocks(request, tenant, prefix, net)
     ips, _tenant = _scope(request)
     rows = _rows(ips).values()
     if not blocks:
-        return Response({"kind": "none", **_problems(rows)})
+        return Response({"kind": "none", **_problems(rows), **extra})
     return Response({"kind": "blocks", **_problems(rows),
-                     "cells": _block_cells(blocks, rows)})
+                     "cells": _block_cells(blocks, rows), **extra})
+
+
+def _discovery_stopped(request, prefix) -> dict | None:
+    """Why auto-discovery is on for this prefix and can't run."""
+    from . import next_discovery
+
+    said = next_discovery.describe(prefix)
+    if said["state"] != "blocked":
+        return None
+    return {"why": next_discovery.for_reader(said["why"], request.user),
+            "engine": said.get("engine")}
 
 
 def _problems(rows) -> dict:
@@ -256,7 +279,7 @@ def _problems(rows) -> dict:
             "status": r.status, "since": worst["since"]} for r, worst in bad[:PROBLEMS]],
         "problem_count": len(bad), "checked": len(checked),
         "up": sum(r.status == "up" for r, _w in checked), "total": len(rows),
-        "fine_since": since,
+        "fine_since": since, "counts": status_counts(s for r in rows for s in r.has),
     }
 
 

@@ -236,6 +236,37 @@ class BoardTests(_Base):
         self.assertEqual(cells[0]["id"], str(one.pk))
 
 
+class GlanceTests(_Base):
+    """The board as the prefix's Overview asks for it."""
+
+    def glance(self):
+        return self.ask(f"{ROWS}board/", prefix=self.prefix.pk, glance=1)
+
+    def test_nothing_when_no_address_is_monitored(self):
+        self.ip(1)
+        self.assertEqual((self.glance()["checked"], self.glance()["kind"]), (0, "none"))
+        self.assertFalse(self.client.get("/api/me/").json()["monitoring_used"])
+
+    def test_the_same_counts_as_the_table_child_prefixes_included(self):
+        inside = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.128/25")
+        self.ip(1, "up", "down")
+        self.ip(2)
+        self.ip(130, "degraded", prefix=inside)
+        got = self.glance()
+        self.assertEqual(got["counts"], self.ask()["counts"])
+        self.assertEqual((got["checked"], got["problem_count"]), (2, 2))
+        self.assertIsNone(got["discovery"])
+        self.assertTrue(self.client.get("/api/me/").json()["monitoring_used"])
+
+    def test_why_discovery_cannot_run(self):
+        self.ip(1, "up")
+        Prefix.objects.filter(pk=self.prefix.pk).update(auto_discover=True)
+        settings = MonitoringSettings.for_tenant(self.tenant)
+        settings.discovery_enabled = False
+        settings.save()
+        self.assertEqual(self.glance()["discovery"]["why"]["code"], "off")
+
+
 class InheritedTests(_Base):
     def checks(self):
         r = self.client.get(f"/api/monitoring/prefixes/{self.prefix.pk}/checks/")

@@ -25,6 +25,7 @@ const none = {
   up: 2,
   total: 2,
   fine_since: null,
+  counts: {},
 }
 const small: DrawnBoard = {
   ...none,

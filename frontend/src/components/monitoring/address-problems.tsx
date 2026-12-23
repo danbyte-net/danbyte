@@ -39,7 +39,7 @@ export function ProblemSection({
       {!board ? (
         <Loading />
       ) : board.problems.length ? (
-        <List problems={board.problems} />
+        <ProblemList problems={board.problems} />
       ) : (
         <div className="space-y-3">
           <p className="text-sm">{fineText(board)}</p>
@@ -56,7 +56,7 @@ export function fineText({
   up,
   total,
   fine_since,
-}: Omit<AddressProblems, "problems" | "problem_count">): string {
+}: Pick<AddressProblems, "checked" | "up" | "total" | "fine_since">): string {
   if (checked === 0) return "No address is monitored."
   const since = fine_since ? `, for ${lasted(fine_since)}` : ""
   const some = checked < total
@@ -72,7 +72,11 @@ export function fineText({
     : `All ${total.toLocaleString()} addresses are up${since}.`
 }
 
-function List({ problems }: { problems: AddressProblems["problems"] }) {
+export function ProblemList({
+  problems,
+}: {
+  problems: AddressProblems["problems"]
+}) {
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <ul className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] divide-y divide-border">

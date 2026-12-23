@@ -656,6 +656,8 @@ export interface Me {
   /** Text colour of those labels (#rrggbb). */
   faceplate_port_label_color?: string
   /** Whether the in-browser SSH terminal is enabled deployment-wide. */
+  /** Whether anything is monitored in the active tenant. */
+  monitoring_used?: boolean
   ssh_terminal_enabled?: boolean
   /** Where typed secrets are kept: the store in use ("" when none is set up)
    * and every store's name by kind. */
@@ -10146,6 +10148,10 @@ export interface AddressProblems {
   total: number
   /** With no problem: when the last change was. */
   fine_since: string | null
+  /** Per state, as over the table. */
+  counts: Partial<Record<AddressState, number>>
+  /** Asked for at a glance: why auto-discovery is on and can't run. */
+  discovery?: { why: DiscoveryWhy; engine: string | null } | null
 }
 
 /** The squares over the table: each address of a small prefix, each /24 or
@@ -10212,8 +10218,14 @@ export interface DiscoveryWhy {
   at?: string | null
   length?: number
   limit?: number
+  /** Whether the limit is a setting. IPv6 has a fixed one. */
+  limit_is_set?: boolean
   /** Of the Outpost that is too old. */
   release?: string
+  /** For what is mended on the server, and only to its administrators: the
+   * command, and whether Settings can restart the services too. */
+  restart?: string
+  services?: boolean
 }
 
 /** When discovery sweeps a prefix next, or why it doesn't. */

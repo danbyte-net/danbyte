@@ -298,10 +298,35 @@ class ApiTests(_Base):
         self.assertEqual((r.status_code, r.json()["through"]), (200, {"by": "parent"}))
         self.assertEqual(self.ask(user, around).status_code, 404)
 
+    def test_only_who_runs_the_server_gets_the_command(self):
+        user = User.objects.create_user("ann", password="x")
+        UserProfile.objects.create(user=user, role="admin").tenants.add(self.tenant)
+        root = User.objects.create_superuser("chief", password="x")
+        for off, code, units in (
+                ({"discover"}, "job_off", "danbyte-scheduler danbyte-web"),
+                (set(), "scheduler_down", "danbyte-scheduler")):
+            ScheduledRun.objects.all().delete()
+            with override_settings(SCHEDULER_OFF=frozenset(off)):
+                perm = ObjectPermission.objects.create(
+                    name=code, object_types=["prefix"], actions=["view"])
+                perm.users.add(user)
+                perm.tenants.add(self.tenant)
+                why = self.ask(user).json()["why"]
+                self.assertEqual(why["code"], code)
+                self.assertNotIn("restart", why)
+                for method, services, command in (
+                        ("systemd", True, f"systemctl --user restart {units}"),
+                        ("docker", False, "docker compose -f docker-compose.prod.yml "
+                                          "--env-file .env up -d")):
+                    with mock.patch("core.version.deployment_method", return_value=method):
+                        why = self.ask(root).json()["why"]
+                    self.assertEqual((why["code"], why["services"], why["restart"]),
+                                     (code, services, command))
+
     def test_another_tenants_prefix(self):
         other = Tenant.objects.create(org=self.tenant.org, name="B", slug="b")
         theirs = Prefix.objects.create(tenant=other, cidr="10.0.0.0/24")
-        boss = User.objects.create_superuser("root", "r@a.c", "x")
+        boss = User.objects.create_superuser("chief", "r@a.c", "x")
         self.assertEqual(self.ask(boss).status_code, 200)
         self.assertEqual(self.ask(boss, theirs).status_code, 404)
 
@@ -315,7 +340,7 @@ class OutpostByHandTests(_Base):
         self.now = timezone.now()
         self.engine = self.outpost(
             token={"secret": "tok"}, agent_version="0.10.1", last_seen_at=self.now)
-        self.boss = User.objects.create_superuser("root", "r@a.c", "x")
+        self.boss = User.objects.create_superuser("chief", "r@a.c", "x")
 
     def press(self, user=None, prefix=None):
         self.client.force_login(user or self.boss)
