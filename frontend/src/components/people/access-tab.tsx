@@ -166,7 +166,12 @@ const TOKENS: SimpleColumn<PersonAccess["tokens"][number]>[] = [
   {
     id: "mode",
     header: "Access",
-    cell: (t) => <WriteModeBadge mode={t.mode} />,
+    cell: (t) => (
+      <span className="inline-flex gap-1.5">
+        <WriteModeBadge mode={t.mode} />
+        {t.secrets_now && <Badge variant="warning">Reads secrets</Badge>}
+      </span>
+    ),
   },
   {
     id: "used",

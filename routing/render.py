@@ -1,7 +1,7 @@
 """The ``routing`` block a device's config template and Ansible hostvars
 see - plain dicts, sorted by name so a rendered config diffs the same way
 twice, every row carrying its ``id``, and never a secret (a keychain says
-``key_set``; the key stays in the secret store).
+``key_set``; the key comes from the store through ``reveal-psk``).
 
 Each protocol adds its slice here as it lands; a template written against
 an earlier slice keeps working because keys are only ever added.
@@ -236,8 +236,8 @@ def bfd_profile_dict(p: BFDProfile) -> dict:
 
 
 #: What a rendered config carries where a key belongs. A push tool replaces
-#: every match with the key from the secret store (``routing-keychains/<id>``)
-#: or its own. The shape is a contract: it does not change between
+#: every match with the key from ``POST /api/routing/keychains/<id>/reveal-psk/``
+#: (or its own store). The shape is a contract: it does not change between
 #: releases, and nothing else in a render looks like it.
 KEYCHAIN_PLACEHOLDER = "<keychain:{name}>"
 KEYCHAIN_PLACEHOLDER_RE = re.compile(r"<keychain:([^<>\s]+)>")
@@ -248,7 +248,7 @@ def keychain_placeholder(name: str) -> str:
 
 
 #: The same contract for an FHRP group's authentication key (#383), by group
-#: id: ``fhrp-groups/<id>`` in the secret store.
+#: id: ``POST /api/fhrp-groups/<id>/reveal-psk/`` returns the key.
 FHRP_KEY_PLACEHOLDER = "<fhrp-key:{id}>"
 FHRP_KEY_PLACEHOLDER_RE = re.compile(r"<fhrp-key:([0-9a-f-]{36})>")
 

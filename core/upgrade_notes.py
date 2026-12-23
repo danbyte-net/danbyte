@@ -657,6 +657,49 @@ def _no_secret_orphans() -> bool:
     )
 
 
+def _reading_tokens():
+    from auth_api.models import ApiToken
+
+    return ApiToken.objects.filter(reads_secrets=True, kind="user").select_related(
+        "user", "tenant").order_by("tenant__name", "user__username", "name")
+
+
+def _no_token_reads() -> bool:
+    return not _reading_tokens().exists()
+
+
+def _tokens_that_read() -> str:
+    rows = list(_reading_tokens()[:21])
+    said = [f"{t.name} ({t.user.get_username()}, {t.tenant.name})" for t in rows[:20]]
+    return "Allowed now: " + ", ".join(said) + (" and more." if len(rows) > 20 else ".")
+
+
+def _without_key():
+    """Devices and virtual machines with an SSH login of their own and no
+    accepted host key."""
+    from monitoring.models import DeviceCredential, SSHHostKey
+
+    kept = DeviceCredential.objects.filter(kind__in=("ssh_password", "ssh_key"))
+    known = SSHHostKey.objects.filter(uploaded=True)
+    return [
+        kept.filter(**{f"{field}__isnull": False}).exclude(
+            **{f"{field}__in": known.filter(**{f"{field}__isnull": False}).values(field)}
+        ).order_by().values(field).distinct()
+        for field in ("device", "virtual_machine")]
+
+
+def _no_machine_without_key() -> bool:
+    from core.models import DeploymentSettings
+
+    return not DeploymentSettings.load().ssh_terminal_enabled or not any(
+        rows.exists() for rows in _without_key())
+
+
+def _machines_without_key() -> str:
+    n = sum(rows.count() for rows in _without_key())
+    return f"{n} machine{' has' if n == 1 else 's have'} an SSH login and no accepted key."
+
+
 def _no_plan_secrets_cleaned() -> bool:
     """Done when the upgrade took no key out of a planned change (planning
     0016 marks the ones it did)."""
@@ -710,6 +753,35 @@ NOTES: tuple[UpgradeNote, ...] = (
         ),
         docs="getting-started/upgrading/#keys-in-planned-changes-022",
         check=_no_plan_secrets_cleaned,
+    ),
+    UpgradeNote(
+        id="0.22.0-tokens-and-secrets",
+        version="0.22.0",
+        title="Check which API tokens read stored secrets",
+        body=(
+            "An API token now reads a stored password or key only when it was allowed to. "
+            "Tokens that may have read one in the last 90 days, by the change log, were "
+            "allowed, so push tools keep working. Each person changes their own under "
+            "Preferences → API tokens. To forbid it for the whole install: Settings → "
+            "Security → API tokens and secrets."
+        ),
+        says=_tokens_that_read,
+        docs="access/prove-its-you/#api-tokens",
+        check=_no_token_reads,
+    ),
+    UpgradeNote(
+        id="0.22.0-accepted-host-keys",
+        version="0.22.0",
+        title="Accept the SSH host keys of your machines",
+        body=(
+            "The browser terminal now sends a stored login only to a machine whose SSH "
+            "host key somebody accepted. A key that was only observed is no longer "
+            "enough. Whoever may change SSH host keys can accept it while connecting; "
+            "others are refused until then."
+        ),
+        says=_machines_without_key,
+        docs="features/device-access/#which-machine-a-login-goes-to",
+        check=_no_machine_without_key,
     ),
     UpgradeNote(
         id="0.22.0-changelog-detail",

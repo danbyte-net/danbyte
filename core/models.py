@@ -740,6 +740,13 @@ class DeploymentSettings(TimestampedModel):
         default=2, db_default=2, validators=[MaxValueValidator(10)],
         help_text="Keep a session this many minutes for its page to come back. 0 = end it.")
 
+    # ─── API tokens and stored secrets (auth_api.prove) ────────────────────
+    tokens_may_read_secrets = models.BooleanField(
+        default=True, db_default=True,
+        help_text="An API token may be allowed to read stored secrets, by somebody who "
+        "may reveal them. Off: none can, whatever it is set to.",
+    )
+
     # ─── personal logins (monitoring.personal_logins) ─────────────────────
     PERSONAL_LOGIN_CHOICES = [
         ("on", "Passwords and SSH keys"),

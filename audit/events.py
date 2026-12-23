@@ -22,6 +22,7 @@ LABELS = {
     "event": "Event",
     "lasted": "Lasted",
     "ended": "Ended",
+    "token": "API token",
     "personal_login": "Personal login",
     "personal_logins_locked": "Personal logins locked",
     "picked_up_again": "Picked up again",

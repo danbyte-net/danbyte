@@ -704,6 +704,10 @@ class ApiToken(TimestampedModel):
     )
     # The script run a ``run`` token was made for.
     run_id = models.UUIDField(null=True, blank=True)
+    #: May answer ``reveal`` and its like (auth_api.prove): set by somebody who
+    #: may reveal, after proving it's them. Counts only while it writes live and
+    #: the install allows it.
+    reads_secrets = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-created_at"]

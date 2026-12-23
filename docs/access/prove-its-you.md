@@ -35,21 +35,34 @@ with it. Until then your password is asked.
 
 Every time a secret is shown, the change log records who saw which one.
 
-## Tokens, scripts and the assistant
+## API tokens
 
-They can't prove it, whoever they act for, so they get no stored secret: the
-request is refused with `403` and the code `browser_only`. A script reads the
-secret store itself, with a login of its own there.
+A token can't prove it. A push tool that has to place a key still needs one, so a
+token can be **allowed to read stored secrets**: a switch on the token under
+**Preferences → API tokens**, off when it is made.
+
+- You can switch it on where you may *reveal* secrets yourself, after proving
+  it's you. Switching it off asks nothing.
+- It counts only for a token that writes live. A read-only or propose-only
+  token, or a script's own, never reads one.
+- It reads what you may reveal: device and shared credentials, and pre-shared
+  keys, PPKs and keychains. Never a personal login or a certificate request's
+  private key.
+- Each read is in the change log, with the token's name.
+- **Settings → Security → API tokens and secrets** forbids it for the whole
+  install.
+
+An administrator sees on a person's **Access** tab which of their tokens can.
+The assistant, agents and scripts can't read a stored secret in any way.
 
 !!! warning "Upgrading to 0.22"
-    An API token could call `reveal`, `reveal-psk`, `reveal-ppk` and
-    `private-key` until 0.21. A push tool that fills in `<keychain:NAME>` that
-    way has to get the key from the secret store instead.
+    Until 0.21 every token could read what its person may reveal. The upgrade
+    allows the tokens that may have done so in the last 90 days: the change log
+    names the person and not the token, so with several in use, all of theirs in
+    that tenant. The **After an upgrade** card names them. Switch off what
+    doesn't need it.
 
-    With **Vault** or **Azure Key Vault**, give the tool its own read access to
-    the tenant's folder. The refs are `routing-keychains/<id>` and
-    `fhrp-groups/<id>`. The **local** store has no access from outside: keep
-    those keys in the tool, or move Danbyte to an external store.
+    A token refused for this gets `403` with the code `token_no_secrets`.
 
 ## Identity providers
 

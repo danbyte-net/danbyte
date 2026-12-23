@@ -25,6 +25,7 @@ from auth_api.models import (
     SsoGroupMapping,
     UserProfile,
 )
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant, TenantSettings
 
 from . import access, upgrades
@@ -78,7 +79,7 @@ class Base(APITestCase):
         return p
 
     def as_(self, user, tenant=None):
-        self.client = APIClient()
+        self.client = ProvedClient()
         self.client.force_login(user)
         s = self.client.session
         s["current_tenant_id"] = str((tenant or self.a).pk)
@@ -557,6 +558,8 @@ class EveryWriteTests(Base):
                 "name": "New", "tenant_id": a}),
             ("ApiTokenViewSet", "destroy"): (
                 "delete", f"/api/api-tokens/{self.token.pk}/", {}),
+            ("ApiTokenViewSet", "stored_secrets"): (
+                "post", f"/api/api-tokens/{self.token.pk}/stored-secrets/", {"allow": True}),
             ("IdentityProviderViewSet", "create"): ("post", "/api/identity-providers/", {
                 "name": "Okta", "slug": "okta", "protocol": "oidc",
                 "oidc_issuer": "https://okta.example.com", "client_secret": SECRET}),

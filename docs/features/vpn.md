@@ -260,7 +260,8 @@ own key (`wg genkey`), the push tool writes the public key back
 (`PATCH /api/tunnel-terminations/<id>/` with `public_key`), and the far ends
 re-render. A value pasted into **Private key reference** that decodes as a
 32-byte key is refused. A deployment that wants Danbyte to hold the key puts
-it in a routing keychain (the secret store) and references it as `<keychain:NAME>`; the push tool replaces
+it in a routing keychain (the secret store, read through the audited
+`reveal-psk`) and references it as `<keychain:NAME>`; the push tool replaces
 the placeholder as it does for BGP passwords. See
 [Secrets in a render](export-templates.md#secrets-in-a-render).
 

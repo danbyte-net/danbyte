@@ -159,6 +159,7 @@ def person_access(request, who: str):
     from .api import access_summary
     from .models import ApiToken
     from .permissions import can_manage_admin
+    from .prove import token_reads_secrets
 
     tenant, person = person_or_404(request, who)
     if not can_manage_admin(request.user, tenant):
@@ -173,7 +174,8 @@ def person_access(request, who: str):
         "grants": _grants(person, tenant) if rbac.has_action(
             request.user, tenant, "objectpermission", "view") else None,
         "tokens": [{
-            "id": str(t.pk), "name": t.name, "mode": t.mode, "last_used_at": t.last_used_at,
+            "id": str(t.pk), "name": t.name, "mode": t.mode,
+            "secrets_now": token_reads_secrets(t), "last_used_at": t.last_used_at,
             "expires_at": t.expires_at, "is_expired": t.is_expired,
         } for t in tokens.order_by("name")],
         "last_login": person.last_login,

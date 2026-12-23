@@ -805,6 +805,7 @@ export interface PersonAccess {
     id: string
     name: string
     mode: WriteMode
+    secrets_now: boolean
     last_used_at: string | null
     expires_at: string | null
     is_expired: boolean
@@ -12581,6 +12582,7 @@ export interface DeploymentSettings {
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
   ssh_terminal_enabled: boolean
+  tokens_may_read_secrets: boolean
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null
   personal_login_show_own: boolean
@@ -15122,6 +15124,10 @@ export interface ApiToken {
   mode: WriteMode
   /** `run` tokens are platform-minted and never listed here. */
   kind: "user" | "run"
+  /** Allowed to read stored secrets, and whether it can now: the token's mode,
+   * the tenant or the install may say otherwise. */
+  reads_secrets: boolean
+  secrets_now: boolean
   last_used_at: string | null
   expires_at: string | null
   is_expired: boolean

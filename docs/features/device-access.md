@@ -265,7 +265,7 @@ sends nothing until that is settled:
 
 | Login | The key is accepted | Nobody accepted a key | Another key than the accepted one |
 |---|---|---|---|
-| On the machine, or shared | Connects | Somebody who may change SSH host keys can accept it on the spot, for everybody. Others are refused | Refused |
+| On the machine, or shared | Connects | Somebody who may change SSH host keys can accept it on the spot, for everybody. Others are refused, and told who can | Refused |
 | Your own | Asks you once | Asks you once | Refused |
 | Typed | Connects | Asks you once | Refused |
 

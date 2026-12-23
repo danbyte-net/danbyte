@@ -50,7 +50,7 @@ SSH_KINDS = ("ssh_key", "ssh_password")
 
 PICK_ONE = "Pick a login for this {noun}."
 NO_KEY = ("Nobody has accepted this {noun}'s SSH host key yet, so a stored login isn't sent to it. "
-          "Ask somebody who may change SSH host keys to accept it, or type your own login.")
+          "{who} can accept it. You can use a login of your own.")
 CHANGED = ("This {noun} showed another SSH host key than the one that was accepted. It may have been "
            "reinstalled, or something else is answering at its address. Nothing was sent to it.")
 REFUSED = "The {noun} refused this login."
@@ -313,7 +313,7 @@ def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_typ
     if accepted:
         return None, ""
     if not keys.may_accept:
-        return Refused(NO_KEY.format(noun=noun), "hostkey_nobody", **shown), ""
+        return Refused(NO_KEY, "hostkey_nobody", **shown), ""
     if agreed:
         return None, "machine"
     return Refused(
@@ -345,6 +345,35 @@ def _note_key(pick: Pick, line: str):
         **_host_filter(pick.host_kind, pick.host_id)).first()
 
 
+def _who_accepts(pick: Pick, row) -> str:
+    """Up to three people who may accept this key, among those the person may
+    know by name; a superuser when nobody was given the right."""
+    from django.contrib.auth import get_user_model
+
+    from auth_api import rbac
+    from auth_api.people_api import member_q
+    from auth_api.people_scope import for_viewer, full_name
+    from core.models import Tenant
+    from planning.approval import holders
+
+    if row is None:
+        return ""
+    users = get_user_model().objects
+    tenant = Tenant.objects.get(pk=pick.tenant_id)
+    seen = for_viewer(users.get(pk=pick.user_id), tenant)
+    names = []
+    for people in (holders(tenant, "sshhostkey", "change"),
+                   users.filter(member_q(tenant), is_active=True, is_superuser=True)):
+        for user in sorted(people, key=lambda u: full_name(u).lower()):
+            if len(names) < 3 and seen.sees(user.pk) and rbac.can_act_on(
+                    user, tenant, "sshhostkey", "change", row):
+                names.append(full_name(user))
+        if names:
+            break
+    return names[0] if len(names) == 1 else (
+        f"{', '.join(names[:-1])} or {names[-1]}" if names else "")
+
+
 def _host(pick: Pick):
     from .ssh_terminal_consumer import _HOSTS
 
@@ -365,7 +394,7 @@ def _accept_for_machine(pick: Pick, line: str) -> None:
         user = get_user_model().objects.get(pk=pick.user_id)
         tenant = Tenant.objects.get(pk=pick.tenant_id)
         if row is None or not rbac.can_act_on(user, tenant, "sshhostkey", "change", row):
-            raise Refused(NO_KEY.format(noun=pick.noun), "hostkey_nobody")
+            raise Refused(NO_KEY, "hostkey_nobody")
         accept_observed(row)
 
 
@@ -522,7 +551,11 @@ async def open_ssh(pick: Pick, address: str, *, accept: str = "", typed: str | N
     finally:
         client._typed = None
         if client.line:
-            await _quietly(_note_key, pick, client.line)
+            row = await _quietly(_note_key, pick, client.line)
+            if client.refusal is not None and client.refusal.code == "hostkey_nobody":
+                who = await _quietly(_who_accepts, pick, row)
+                client.refusal.message = NO_KEY.format(
+                    noun=pick.noun, who=who or "Somebody who may change SSH host keys")
     await _quietly(_opened, pick, address, client)
     return conn
 
@@ -544,10 +577,10 @@ def _why(exc, client: _Client, keys: HostKeys) -> Refused:
     return Refused(f"The {noun} ended the connection before anybody signed in.", "unreachable")
 
 
-async def _quietly(fn, *args) -> None:
+async def _quietly(fn, *args):
     """Bookkeeping never costs somebody their session."""
     try:
-        await database_sync_to_async(fn)(*args)
+        return await database_sync_to_async(fn)(*args)
     except Exception:  # noqa: BLE001
         log.exception("ssh terminal: %s failed", fn.__name__)
 

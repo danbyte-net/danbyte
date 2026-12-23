@@ -191,6 +191,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "ssh_terminal_idle_minutes",
             "ssh_terminal_max_minutes",
             "ssh_terminal_keep_minutes",
+            "tokens_may_read_secrets",
             "personal_logins",
             "personal_login_max_age_days",
             "personal_login_show_own",

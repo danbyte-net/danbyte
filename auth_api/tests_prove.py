@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 import pyotp
+from django.apps import apps
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
 from api.models import Device
-from core.models import DeploymentSettings, Organization, Tenant
+from audit.models import ChangeLogEntry
+from core.models import DeploymentSettings, Organization, Tenant, TenantSettings
 from monitoring.models import DeviceCredential
 
 from . import prove, sso
@@ -151,19 +155,19 @@ class PasswordProofTests(_Base):
 class NoBrowserTests(_Base):
     """A token, the assistant and a script act for a person, but are not one."""
 
-    def _token(self):
+    def _token(self, **over):
         key = generate_api_key()
-        ApiToken.objects.create(user=self.user, tenant=self.tenant, name="ci",
-                                key_hash=hash_api_key(key), prefix=key[:11])
+        self.row = ApiToken.objects.create(**{
+            "user": self.user, "tenant": self.tenant, "name": "ci",
+            "key_hash": hash_api_key(key), "prefix": key[:11], **over})
         return key
 
-    def test_a_token_is_told_where_to_look_instead(self):
+    def test_a_token_reads_none_and_proves_nothing(self):
         key = self._token()
         client = APIClient()
         auth = {"HTTP_AUTHORIZATION": f"Token {key}"}
         r = self.reveal(client, **auth)
-        self.assertEqual((r.status_code, r.json()["code"]), (403, "browser_only"))
-        self.assertIn("secret store", r.json()["detail"])
+        self.assertEqual((r.status_code, r.json()["code"]), (403, "token_no_secrets"))
         self.assertIn(client.post(URL, {"password": PASSWORD}, format="json", **auth).status_code,
                       (401, 403))
 
@@ -172,6 +176,91 @@ class NoBrowserTests(_Base):
         self.sign_in()
         proved(self.client)
         self.assertEqual(self.reveal(HTTP_AUTHORIZATION=f"Token {key}").status_code, 403)
+
+    def test_one_that_was_allowed_reads_and_is_named(self):
+        key = self._token(reads_secrets=True)
+        r = self.reveal(APIClient(), HTTP_AUTHORIZATION=f"Token {key}")
+        self.assertEqual(r.json()["secret"], {"password": "marked-secret"})
+        for label in ("monitoring.devicecredential", "api.device"):
+            entry = ChangeLogEntry.objects.get(action="reveal", object_type=label)
+            self.assertEqual(entry.changes["token"], f"ci ({key[:11]}…)")
+            self.assertEqual(entry.user, self.user)
+
+    def test_what_takes_it_away_from_one_that_was_allowed(self):
+        key = self._token(reads_secrets=True)
+
+        def got():
+            return self.reveal(APIClient(), HTTP_AUTHORIZATION=f"Token {key}").status_code
+
+        self.assertEqual(got(), 200)
+        for change in ({"scope": "read"}, {"scope": "propose"}, {"kind": "run"},
+                       {"reads_secrets": False}):
+            with self.subTest(change):
+                ApiToken.objects.update(**change)
+                # 409: what a propose-only token sends never gets this far.
+                self.assertIn(got(), (403, 409))
+                ApiToken.objects.update(scope="full", kind="user", reads_secrets=True)
+        TenantSettings.objects.update_or_create(
+            tenant=self.tenant, defaults={"max_token_mode": "propose"})
+        self.assertIn(got(), (403, 409))
+        TenantSettings.objects.update(max_token_mode="full")
+        DeploymentSettings.objects.update(tokens_may_read_secrets=False)
+        self.assertEqual(got(), 403)
+        DeploymentSettings.objects.update(tokens_may_read_secrets=True)
+        self.assertEqual(got(), 200)
+        User.objects.filter(pk=self.user.pk).update(is_superuser=False)
+        self.assertIn(got(), (403, 404))  # its user may no longer reveal
+
+    def test_even_an_allowed_one_reads_no_personal_login_and_no_certificate_key(self):
+        from monitoring.models import CertificateRequest
+
+        auth = {"HTTP_AUTHORIZATION": f"Token {self._token(reads_secrets=True)}"}
+        req = CertificateRequest.objects.create(tenant=self.tenant, common_name="x")
+        client = APIClient()
+        for r in (client.get("/api/me/logins/", **auth),
+                  client.get(f"/api/monitoring/certificate-requests/{req.pk}/private-key/",
+                             **auth)):
+            self.assertIn(r.status_code, (401, 403))
+
+    def test_nor_does_an_in_process_call_that_carries_one(self):
+        self._token(reads_secrets=True)
+        client = APIClient()
+        client.force_authenticate(self.user, self.row)
+        self.assertEqual(self.reveal(client).status_code, 403)
+
+    def test_who_may_allow_it(self):
+        self._token()
+        url = f"/api/api-tokens/{self.row.pk}/stored-secrets/"
+        self.sign_in()
+        ask = lambda allow=True: self.client.post(url, {"allow": allow}, format="json")  # noqa: E731
+        self.assertEqual(ask().json()["code"], "proof_required")
+        proved(self.client)
+        self.assertEqual(ask("yes").status_code, 400)
+        r = ask()
+        self.assertEqual((r.status_code, r.json()["secrets_now"]), (200, True))
+        entry = ChangeLogEntry.objects.filter(object_type="auth_api.apitoken").first()
+        self.assertEqual(entry.changes["may_read_stored_secrets"], {"old": False, "new": True})
+        # Taking it back needs no proof.
+        proved(self.client, ago=1000)
+        self.assertEqual(ask(False).json()["reads_secrets"], False)
+        proved(self.client)
+        ApiToken.objects.update(scope="propose")
+        self.assertEqual(ask().status_code, 400)
+        ApiToken.objects.update(scope="full")
+        DeploymentSettings.objects.update(tokens_may_read_secrets=False)
+        self.assertEqual(ask().status_code, 403)
+        DeploymentSettings.objects.update(tokens_may_read_secrets=True)
+        User.objects.filter(pk=self.user.pk).update(is_superuser=False)
+        self.assertEqual(ask().status_code, 403)
+        self.assertFalse(ApiToken.objects.get().reads_secrets)
+        # Nor when it is made, nor with a token.
+        body = {"name": "n", "tenant_id": str(self.tenant.pk), "reads_secrets": True}
+        self.assertEqual(self.client.post("/api/api-tokens/", body, format="json").status_code,
+                         403)
+        key = self._token(name="other")
+        r = APIClient().post(url, {"allow": True}, format="json",
+                             HTTP_AUTHORIZATION=f"Token {key}")
+        self.assertEqual(r.status_code, 403)
 
     def test_an_in_process_call_gets_nothing(self):
         client = APIClient()
@@ -240,6 +329,75 @@ class AuthenticatorProofTests(_Base):
         code = pyotp.TOTP(secret).at(time.time() + 30)
         self.client.post("/api/auth/mfa/totp/confirm/", {"code": code}, format="json")
         self.assertEqual(self.client.get(URL).json()["method"], "password")
+
+
+class UpgradeTests(_Base):
+    """auth_api 0080: who read a secret with a token lately keeps it."""
+
+    def _token(self, name, **over):
+        key = generate_api_key()
+        row = ApiToken.objects.create(**{
+            "user": self.user, "tenant": self.tenant, "name": name,
+            "key_hash": hash_api_key(key), "prefix": key[:11],
+            "last_used_at": timezone.now(), **over})
+        ApiToken.objects.filter(pk=row.pk).update(
+            created_at=timezone.now() - timedelta(days=200))
+        return row
+
+    def _read(self, days, **over):
+        row = ChangeLogEntry.objects.create(**{
+            "tenant": self.tenant, "user": self.user, "action": "reveal", "via": "api",
+            "object_type": "routing.routingkeychain", "object_label": "K", "object_id": "1",
+            "object_repr": "k", **over})
+        ChangeLogEntry.objects.filter(pk=row.pk).update(
+            timestamp=timezone.now() - timedelta(days=days))
+
+    def _kept(self):
+        ApiToken.objects.update(reads_secrets=False)
+        import_module("auth_api.migrations.0080_token_reads_secrets").keep_who_read(apps, None)
+        return set(ApiToken.objects.filter(reads_secrets=True).values_list("name", flat=True))
+
+    def test_who_keeps_it(self):
+        other = User.objects.create_user("other")
+        self._token("pushes")
+        self._token("reads only", scope="read")
+        self._token("expired", expires_at=timezone.now() - timedelta(days=1))
+        self._token("script", kind="run")
+        self._token("asleep", last_used_at=timezone.now() - timedelta(days=60))
+        self._token("somebody else's", user=other)
+        self.assertEqual(self._kept(), set())
+        self._read(days=120)
+        self._read(days=5, via="ui")
+        self._read(days=5, object_type="monitoring.certificaterequest")
+        self.assertEqual(self._kept(), set())
+        self._read(days=5)
+        self.assertEqual(self._kept(), {"pushes"})
+        self._read(days=80)
+        self.assertEqual(self._kept(), {"pushes", "asleep"})
+
+        from core.upgrade_notes import NOTES
+
+        note = next(n for n in NOTES if n.id == "0.22.0-tokens-and-secrets")
+        self.assertFalse(note.check())
+        self.assertIn("pushes (root, T)", note.says())
+        ApiToken.objects.update(reads_secrets=False)
+        self.assertTrue(note.check())
+
+    def test_the_host_key_note_counts_machines(self):
+        from core.upgrade_notes import NOTES
+        from monitoring.models import SSHHostKey
+
+        note = next(n for n in NOTES if n.id == "0.22.0-accepted-host-keys")
+        self.assertTrue(note.check())  # the terminal is off
+        DeploymentSettings.objects.update(ssh_terminal_enabled=True)
+        self.assertFalse(note.check())
+        self.assertIn("1 machine has", note.says())
+        key = SSHHostKey.objects.create(
+            tenant=self.tenant, device=self.cred.device, key_type="ssh-ed25519", public_key="x",
+            fingerprint_sha256="SHA256:x", observed=True)
+        self.assertFalse(note.check())
+        SSHHostKey.objects.filter(pk=key.pk).update(uploaded=True)
+        self.assertTrue(note.check())
 
 
 ISSUER = "https://idp.example"

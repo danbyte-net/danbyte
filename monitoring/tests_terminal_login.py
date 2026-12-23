@@ -9,6 +9,7 @@ from unittest import mock
 from urllib.parse import quote
 
 import asyncssh
+from django.contrib.auth.models import User
 from rest_framework.test import APIClient
 
 from api.models import Device, DeviceRole, IPAddress, Site
@@ -207,6 +208,10 @@ class HostKeyTests(_Logins):
         connection.close()
 
     def test_a_kept_login_goes_nowhere_nobody_vouched_for(self):
+        kim, away = self.person("kim"), Site.objects.create(tenant=self.tenant, name="Away")
+        User.objects.filter(pk=kim.pk).update(first_name="Kim", last_name="Key")
+        self.grant(kim, ["sshhostkey"], ["change"])
+        self.grant(self.person("elsewhere"), ["sshhostkey"], ["change"], sites=[away])
         async def scene(m):
             choice = f"device:{self.cred.pk}"
             return (await self.answer(choice), await self.answer(choice, accept=m.fingerprint),
@@ -214,6 +219,7 @@ class HostKeyTests(_Logins):
 
         first, insists, secrets = self.run_(scene, accept=False)
         self.assertEqual((first["code"], insists["code"]), ("hostkey_nobody",) * 2)
+        self.assertIn("Kim Key can accept it.", first["m"])
         self.assertEqual(secrets, [])
         # What it showed is on the list for whoever may accept it.
         row = SSHHostKey.objects.get()

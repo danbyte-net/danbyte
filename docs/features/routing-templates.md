@@ -294,8 +294,10 @@ puts a secret in a rendered config. The placeholder is a **contract**:
 `<keychain:NAME>`, exactly that shape, with `NAME` the keychain's name
 (`routing.keychain_by_name[NAME].placeholder` carries it ready-made). A
 tool that pushes the config replaces every match of `<keychain:([^<>\s]+)>`
-with the key - from the secret store, or from its own. `reveal-psk` answers
-[a person in a browser](../access/prove-its-you.md) only, not a token.
+with the key - from `POST /api/routing/keychains/<id>/reveal-psk/`, an
+audited read that needs the `reveal` permission and a token that
+[may read stored secrets](../access/prove-its-you.md#api-tokens), or from its own
+store.
 Nothing else in a render looks like it, and the shape does not change
 between releases.
 

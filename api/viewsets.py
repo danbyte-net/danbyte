@@ -10121,10 +10121,10 @@ class SecretPSKViewSetMixin:
         return self._reveal_key("psk", self.psk_field)
 
     def _reveal_key(self, name, field):
-        from auth_api.prove import require_proof
+        from auth_api.prove import require_reader
         from monitoring.secret_store import SecretStoreDisabled, SecretStoreError
 
-        require_proof(self.request)
+        require_reader(self.request)
         obj = self.get_object()
         try:
             value = getattr(obj, f"resolve_{name}")()
@@ -10138,8 +10138,10 @@ class SecretPSKViewSetMixin:
         same trail the device-credential reveal leaves."""
         from audit import events
         from audit.models import ChangeAction
+        from auth_api.prove import reader
 
-        events.record(obj, ChangeAction.REVEAL, {"revealed": field or self.psk_field},
+        events.record(obj, ChangeAction.REVEAL,
+                      {"revealed": field or self.psk_field, **reader(self.request)},
                       user=self.request.user, label=self.psk_object_label)
 
 

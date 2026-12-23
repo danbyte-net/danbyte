@@ -707,13 +707,15 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         nothing else logs it."""
         from audit import events
         from audit.models import ChangeAction
+        from auth_api.prove import reader
 
         from . import login_log
 
-        events.record(cred, ChangeAction.REVEAL, {"revealed": "secret"}, user=self.request.user,
-                      label=str(cred._meta.verbose_name).capitalize())
+        by = reader(self.request)
+        events.record(cred, ChangeAction.REVEAL, {"revealed": "secret", **by},
+                      user=self.request.user, label=str(cred._meta.verbose_name).capitalize())
         if isinstance(cred, DeviceCredential):
-            login_log.shown(cred, self.request.user)
+            login_log.shown(cred, self.request.user, by)
 
     @action(detail=True, methods=["post"], url_path="reveal")
     def reveal(self, request, pk=None):
@@ -721,11 +723,11 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         (enforced by ``rbac_action_map`` at both the type and row gates) plus
         view access to the credential's device; audited; fail-closed when no
         secret store is enabled."""
-        from auth_api.prove import require_proof
+        from auth_api.prove import require_reader
 
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
-        require_proof(request)
+        require_reader(request)
         cred = self.get_object()  # tenant- + reveal-row-scoped already
         tenant = self._tenant_or_403()
         if cred.virtual_machine_id:
@@ -943,11 +945,11 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
     def reveal(self, request, pk=None):
         """As a device credential's, without the host check: a shared
         credential has no host. Needs ``reveal`` on it; audited."""
-        from auth_api.prove import require_proof
+        from auth_api.prove import require_reader
 
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
-        require_proof(request)
+        require_reader(request)
         cred = self.get_object()
         try:
             secret = cred.resolve_secret()

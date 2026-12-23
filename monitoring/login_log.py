@@ -40,10 +40,12 @@ def _write(cred, action, changes) -> None:
         events.record(host, action, changes)
 
 
-def shown(cred, user=None) -> None:
+def shown(cred, user=None, by: dict | None = None) -> None:
+    """``by`` names the API token that read it, when one did."""
     host = _host(cred)
     if host is not None:
-        events.record(host, ChangeAction.REVEAL, {"revealed": "secret", "login": cred.name},
+        events.record(host, ChangeAction.REVEAL, {
+            "revealed": "secret", "login": cred.name, **(by or {})},
                       user=user)
 
 

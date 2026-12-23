@@ -16,7 +16,9 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { SimpleTable } from "@/components/ui/simple-table"
 import type { SimpleColumn } from "@/components/ui/simple-table"
-import { Field, FormCombobox } from "@/components/forms"
+import { Field, FormCheckbox, FormCombobox } from "@/components/forms"
+import { Switch } from "@/components/ui/switch"
+import { proven } from "@/lib/prove"
 import {
   Tooltip,
   TooltipContent,
@@ -58,19 +60,34 @@ export function ApiTokensSection() {
   const most = (tenantId && modes.data?.[tenantId]) || "full"
   const mode = lowestMode(picked, most)
 
+  // Where the person may let a token read stored secrets.
+  const secretTenants = useQuery({
+    queryKey: ["api-tokens", "secret-tenants"],
+    queryFn: () =>
+      api<{ tenants: string[] }>("/api/api-tokens/secret-tenants/"),
+  })
+  const maySecrets = (id: string | null) =>
+    !!id && !!secretTenants.data?.tenants.includes(id)
+  const [secrets, setSecrets] = useState(false)
+  const withSecrets = secrets && mode === "full" && maySecrets(tenantId)
+
   const create = useMutation({
     mutationFn: () =>
-      api<ApiTokenCreated>("/api/api-tokens/", {
-        method: "POST",
-        body: JSON.stringify({
-          name: name.trim(),
-          tenant_id: tenantId,
-          scope: mode,
-        }),
-      }),
+      proven(() =>
+        api<ApiTokenCreated>("/api/api-tokens/", {
+          method: "POST",
+          body: JSON.stringify({
+            name: name.trim(),
+            tenant_id: tenantId,
+            scope: mode,
+            reads_secrets: withSecrets,
+          }),
+        })
+      ),
     onSuccess: (t) => {
       setCreated(t)
       setName("")
+      setSecrets(false)
       setCopied(false)
       qc.invalidateQueries({ queryKey: ["api-tokens"] })
     },
@@ -83,6 +100,25 @@ export function ApiTokensSection() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["api-tokens"] })
       toast.success("Token revoked")
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+
+  const allow = useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) =>
+      proven(() =>
+        api<ApiToken>(`/api/api-tokens/${id}/stored-secrets/`, {
+          method: "POST",
+          body: JSON.stringify({ allow: on }),
+        })
+      ),
+    onSuccess: (t) => {
+      void qc.invalidateQueries({ queryKey: ["api-tokens"] })
+      toast.success(
+        t.reads_secrets
+          ? `${t.name} may read stored secrets`
+          : `${t.name} can't read stored secrets any more`
+      )
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -132,6 +168,35 @@ export function ApiTokensSection() {
             <TooltipContent>This tenant allows no more</TooltipContent>
           </Tooltip>
         ),
+    },
+    {
+      id: "secrets",
+      header: "Reads secrets",
+      cell: (t) => {
+        const box = (
+          <Switch
+            writes="POST /api/api-tokens/{}/stored-secrets/"
+            checked={t.reads_secrets}
+            disabled={
+              allow.isPending ||
+              (!t.reads_secrets &&
+                (t.scope !== "full" || !maySecrets(t.tenant.id)))
+            }
+            aria-label={`${t.name} may read stored secrets`}
+            onCheckedChange={(on) => allow.mutate({ id: t.id, on })}
+          />
+        )
+        return t.reads_secrets && !t.secrets_now ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>{box}</span>
+            </TooltipTrigger>
+            <TooltipContent>Not allowed here at the moment</TooltipContent>
+          </Tooltip>
+        ) : (
+          box
+        )
+      },
     },
     {
       id: "last_used",
@@ -240,6 +305,14 @@ export function ApiTokensSection() {
           onChange={setPicked}
           most={most}
         />
+        {mode === "full" && maySecrets(tenantId) && (
+          <FormCheckbox
+            label="May read stored secrets"
+            checked={secrets}
+            onChange={setSecrets}
+            hint="The passwords and keys you may reveal, for a push tool. Never your own logins. Each read is recorded with the token's name."
+          />
+        )}
       </div>
     </SettingsCard>
   )

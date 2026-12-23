@@ -12,7 +12,8 @@ minutes after the person proved it in this same browser session:
 
 Wrong tries feed the sign-in's own counters. A proof belongs to a session of
 the browser: an API token, the assistant, a script and a scheduled job have
-none and can get none, whoever they act for.
+none and can get none, whoever they act for. One way is left open for push
+tools, and has to be opened per token: :func:`require_reader`.
 
 The authenticator counts only when this session signed in with it. Enrolling
 one takes no more than the session itself, so a stranger at the keyboard could
@@ -35,6 +36,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .token_auth import ApiTokenAuthentication
+
 SECONDS = 300
 #: The proof in the session: ``{"user", "at"}``.
 KEY = "proved"
@@ -45,9 +48,10 @@ SSO_KEY = "prove_sso"
 #: Clock difference allowed between here and the identity provider.
 SKEW = 60
 
-BROWSER_ONLY = (
-    "Secrets are shown only in the browser, to a person who just proved who they are. "
-    "A script, a token or the assistant reads the secret store itself."
+BROWSER_ONLY = "This is only for a person in the browser, who just proved who they are."
+TOKEN_MAY_NOT = (
+    "This API token may not read stored secrets. Somebody who may reveal them can allow it "
+    "under Preferences, API tokens."
 )
 
 
@@ -86,6 +90,37 @@ def require_proof(request) -> None:
     if not seconds_left(request):
         raise PermissionDenied({
             "detail": "Prove it's you to see this.", "code": "proof_required"})
+
+
+def require_reader(request) -> None:
+    """:func:`require_proof`, or an API token that was allowed to read stored
+    secrets. For the secrets a push tool has to place - a login, a pre-shared
+    key, a keychain - and never for a personal login. The endpoint still asks
+    whether the token's user may reveal this one."""
+    if isinstance(getattr(request, "successful_authenticator", None), ApiTokenAuthentication):
+        if not token_reads_secrets(request.auth):
+            raise PermissionDenied({"detail": TOKEN_MAY_NOT, "code": "token_no_secrets"})
+        return
+    require_proof(request)
+
+
+def token_reads_secrets(token) -> bool:
+    """Whether this token reads stored secrets now: allowed to, made by a
+    person for a tool (not for a script run), writing live, on an install that
+    lets tokens."""
+    from core.models import DeploymentSettings
+
+    from . import write_modes
+
+    return bool(token.reads_secrets and token.kind == "user" and token.mode == write_modes.FULL
+                and DeploymentSettings.load().tokens_may_read_secrets)
+
+
+def reader(request) -> dict:
+    """For the change log: which token read it, or nothing for a person."""
+    if isinstance(getattr(request, "successful_authenticator", None), ApiTokenAuthentication):
+        return {"token": f"{request.auth.name} ({request.auth.prefix}…)"}
+    return {}
 
 
 def mark(session, user) -> None:
