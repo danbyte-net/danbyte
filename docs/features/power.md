@@ -9,7 +9,7 @@ Power is where you record how electricity reaches your racks - the
 individual racks.
 
 You build it in two layers: **power panels** (the distribution boards) and the
-**power feeds** that draw from them. Both live under **Power & cooling** in
+**power feeds** that draw from them. Both live under **Facilities** in
 the sidebar, next to the [cooling plant](cooling.md#cooling-sources-and-feeds),
 which is modelled the same way.
 
@@ -17,7 +17,7 @@ which is modelled the same way.
 
 A power panel is a distribution board within a site.
 
-1. Open **Power & cooling → Power panels** in the sidebar and click **Add power panel**.
+1. Open **Facilities → Power panels** in the sidebar and click **Add power panel**.
 2. Pick the **site** the panel lives in.
 3. Optionally pick a **location** in that site - the building, floor or room
    the panel is in. Only the site's locations are offered; changing the site
@@ -35,7 +35,7 @@ the API a panel carries `location` (id and name) and takes `location_id`;
 A power feed is a circuit running from a panel, optionally delivered to a
 specific rack.
 
-1. Open **Power & cooling → Power feeds** and click **Add power feed**.
+1. Open **Facilities → Power feeds** and click **Add power feed**.
 2. Choose the **panel** it comes from, and give the feed a **name** (unique
    within that panel).
 3. Optionally point it at a **rack** - the rack this feed powers.
@@ -57,7 +57,7 @@ specific rack.
 
 ### Open a feed or a panel
 
-Clicking a name in **Power & cooling → Power feeds** or **Power panels** opens
+Clicking a name in **Facilities → Power feeds** or **Power panels** opens
 that object's detail page, the same way every other object in Danbyte works.
 
 A **power panel** page has:

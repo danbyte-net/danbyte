@@ -145,11 +145,11 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.CircuitType", "Circuit types", "Circuits"),
     ("api.Circuit", "Circuits", "Circuits"),
     ("api.CircuitTermination", "Circuit terminations", "Circuits"),
-    # ─── Power & cooling ────────────────────────────────────────────
-    ("api.PowerPanel", "Power panels", "Power & cooling"),
-    ("api.PowerFeed", "Power feeds", "Power & cooling"),
-    ("api.CoolingSource", "Cooling sources", "Power & cooling"),
-    ("api.CoolingFeed", "Cooling feeds", "Power & cooling"),
+    # ─── Facilities ────────────────────────────────────────────
+    ("api.PowerPanel", "Power panels", "Facilities"),
+    ("api.PowerFeed", "Power feeds", "Facilities"),
+    ("api.CoolingSource", "Cooling sources", "Facilities"),
+    ("api.CoolingFeed", "Cooling feeds", "Facilities"),
     # ─── Wireless ───────────────────────────────────────────────────
     ("api.WirelessLANGroup", "Wireless LAN groups", "Wireless"),
     ("api.WirelessLAN", "Wireless LANs", "Wireless"),

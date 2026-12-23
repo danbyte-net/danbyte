@@ -189,7 +189,7 @@ rows*.
    Permissions; with it ticked, those three are offered on their own, and
    ticking them makes the grant an administrator grant.
    Types are grouped by area - power panels and feeds and cooling sources
-   and feeds, for one, under **Power & cooling**; cooling intakes and
+   and feeds, for one, under **Facilities**; cooling intakes and
    outflows and their templates sit with the other device components under
    **DCIM**.
 4. Tick the **actions** you're granting: view, add, change, delete.

@@ -17,6 +17,29 @@ describe("navPath", () => {
 })
 
 describe("app sidebar sections", () => {
+  it("puts power and cooling under Facilities, with the id layouts store", () => {
+    const f = sections.find((s) => s.id === "power")!
+    expect(f.label).toBe("Facilities")
+    expect(f.clusters.map((c) => [c.label, c.items.map((i) => i.url)])).toEqual(
+      [
+        ["Power", ["/power-feeds", "/power-panels"]],
+        ["Cooling", ["/cooling-sources", "/cooling-feeds"]],
+      ]
+    )
+  })
+
+  it("heads the pages of every long section", () => {
+    for (const s of sections) {
+      const pages = s.clusters.flatMap((c) => c.items)
+      if (pages.length < 6) continue
+      expect([s.id, s.clusters.slice(1).every((c) => c.label)]).toEqual([
+        s.id,
+        true,
+      ])
+      expect(s.clusters.length).toBeGreaterThan(1)
+    }
+  })
+
   it("marks the set-up sections for a menu with a bottom", () => {
     expect(sections.filter((s) => s.bottom).map((s) => s.id)).toEqual([
       "governance",
@@ -251,7 +274,7 @@ describe("sidebar active entry (#418)", () => {
       monitoring.clusters.map((c) => [c.label, c.items.map((i) => i.url)])
     ).toEqual([
       [
-        undefined,
+        "Operations",
         [
           "/monitoring",
           "/monitoring/checks",

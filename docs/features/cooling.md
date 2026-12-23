@@ -204,12 +204,12 @@ Watts are whole numbers. `GET /api/dcim/choices/` serves the two lists as
 
 The cooling plant mirrors [power](power.md): **cooling sources** are the units
 in a site - chillers, CRAHs, in-row units - and **cooling feeds** the loops
-that run from them to racks. Find both under **Power & cooling** in the
+that run from them to racks. Find both under **Facilities** in the
 sidebar.
 
 ### Cooling sources
 
-1. Open **Power & cooling → Cooling sources** and click **Add cooling source**.
+1. Open **Facilities → Cooling sources** and click **Add cooling source**.
 2. Pick the **site**, and optionally a **location** in it - only the site's
    locations are offered.
 3. Give it a **name**, unique within the site.
@@ -232,7 +232,7 @@ source that still has feeds cannot be deleted - remove or move them first.
 
 A feed is one loop - its supply and its return - from a source to a rack.
 
-1. Open **Power & cooling → Cooling feeds** and click **Add cooling feed**.
+1. Open **Facilities → Cooling feeds** and click **Add cooling feed**.
 2. Choose the **source** and give the feed a **name**, unique within the source.
 3. Optionally pick the **rack** it cools - only racks in the source's site.
 4. Set the loop:
@@ -351,7 +351,7 @@ of `{object_type, object_id, level}`.
 
 `GET /api/dcim/choices/` serves `cooling_source_types`, `cooling_fluids` and
 `cooling_feed_types`. The RBAC types are `coolingsource` and `coolingfeed`
-(**Power & cooling** in the permission editor); a site-limited grant reaches
+(**Facilities** in the permission editor); a site-limited grant reaches
 a source by its site and a feed by its source's site. Both are audited and
 searchable.
 

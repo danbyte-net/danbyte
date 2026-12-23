@@ -435,7 +435,6 @@ export const sections: NavSection[] = [
     icon: Users,
     clusters: [
       {
-        label: "Tenancy",
         items: [
           {
             title: "Tenants",
@@ -669,7 +668,7 @@ export const sections: NavSection[] = [
         ],
       },
       {
-        label: "VRFs",
+        label: "VRFs & zones",
         items: [
           { title: "VRFs", url: "/vrfs", icon: GitBranch, objectType: "vrf" },
           {
@@ -678,27 +677,11 @@ export const sections: NavSection[] = [
             icon: GitPullRequestArrow,
             objectType: "routetarget",
           },
-        ],
-      },
-      {
-        label: "Zones",
-        items: [
           {
             title: "Zones",
             url: "/zones",
             icon: ShieldCheck,
             objectType: "zone",
-          },
-        ],
-      },
-      {
-        label: "FHRP",
-        items: [
-          {
-            title: "FHRP groups",
-            url: "/fhrp-groups",
-            icon: Shield,
-            objectType: "fhrpgroup",
           },
         ],
       },
@@ -722,6 +705,12 @@ export const sections: NavSection[] = [
             url: "/nat-rules",
             icon: ArrowLeftRight,
             objectType: "natrule",
+          },
+          {
+            title: "FHRP groups",
+            url: "/fhrp-groups",
+            icon: Shield,
+            objectType: "fhrpgroup",
           },
         ],
       },
@@ -912,6 +901,7 @@ export const sections: NavSection[] = [
     icon: Package,
     clusters: [
       {
+        label: "Applications",
         items: [
           {
             title: "Applications",
@@ -925,6 +915,11 @@ export const sections: NavSection[] = [
             icon: LayoutGrid,
             objectType: "applicationgroup",
           },
+        ],
+      },
+      {
+        label: "Lifecycle",
+        items: [
           {
             title: "Lifecycle",
             url: "/lifecycle",
@@ -1032,10 +1027,11 @@ export const sections: NavSection[] = [
   },
   {
     id: "power",
-    label: "Power & cooling",
+    label: "Facilities",
     icon: Zap,
     clusters: [
       {
+        label: "Power",
         items: [
           {
             title: "Power feeds",
@@ -1049,6 +1045,11 @@ export const sections: NavSection[] = [
             icon: SquareStack,
             objectType: "powerpanel",
           },
+        ],
+      },
+      {
+        label: "Cooling",
+        items: [
           {
             title: "Cooling sources",
             url: "/cooling-sources",
@@ -1301,6 +1302,7 @@ export const sections: NavSection[] = [
     icon: Boxes,
     clusters: [
       {
+        label: "VMs & switches",
         items: [
           {
             title: "Virtual machines",
@@ -1309,22 +1311,27 @@ export const sections: NavSection[] = [
             objectType: "virtualmachine",
           },
           {
+            title: "VM groups",
+            url: "/vm-groups",
+            icon: Group,
+            objectType: "virtualmachinegroup",
+          },
+          {
             title: "Virtual switches",
             url: "/virtual-switches",
             icon: Network,
             objectType: "virtualswitch",
           },
+        ],
+      },
+      {
+        label: "Clusters",
+        items: [
           {
             title: "Clusters",
             url: "/clusters",
             icon: Boxes,
             objectType: "cluster",
-          },
-          {
-            title: "VM groups",
-            url: "/vm-groups",
-            icon: Group,
-            objectType: "virtualmachinegroup",
           },
           {
             title: "Cluster types",
@@ -1352,6 +1359,7 @@ export const sections: NavSection[] = [
     icon: Activity,
     clusters: [
       {
+        label: "Operations",
         items: [
           {
             title: "Status",
@@ -1430,6 +1438,7 @@ export const sections: NavSection[] = [
     bottom: true,
     clusters: [
       {
+        label: "Certificates",
         items: [
           {
             title: "Certificates",
@@ -1455,6 +1464,11 @@ export const sections: NavSection[] = [
             icon: Globe,
             objectType: "watchedendpoint",
           },
+        ],
+      },
+      {
+        label: "Audit",
+        items: [
           {
             title: "Compliance",
             url: "/compliance",
@@ -1486,9 +1500,9 @@ export const sections: NavSection[] = [
     bottom: true,
     clusters: [
       {
+        label: "Labels & filters",
         items: [
           { title: "Tags", url: "/tags", icon: TagsIcon, objectType: "tag" },
-          { title: "Saved filters", url: "/saved-filters", icon: ListFilter },
           {
             title: "Statuses",
             url: "/statuses",
@@ -1501,6 +1515,12 @@ export const sections: NavSection[] = [
             icon: Shield,
             objectType: "sensitivitylabel",
           },
+          { title: "Saved filters", url: "/saved-filters", icon: ListFilter },
+        ],
+      },
+      {
+        label: "Fields",
+        items: [
           {
             title: "Custom fields",
             url: "/custom-fields",
@@ -1513,6 +1533,11 @@ export const sections: NavSection[] = [
             icon: Layers,
             objectType: "customfieldgroup",
           },
+        ],
+      },
+      {
+        label: "Plans & fibre",
+        items: [
           {
             title: "Floor tiles",
             url: "/floor-tile-types",
@@ -1520,6 +1545,11 @@ export const sections: NavSection[] = [
             objectType: "floortiletype",
           },
           { title: "Fibre colours", url: "/fiber", icon: CableIcon },
+        ],
+      },
+      {
+        label: "Templates & config",
+        items: [
           {
             title: "Config contexts",
             url: "/config-contexts",
@@ -1527,16 +1557,16 @@ export const sections: NavSection[] = [
             objectType: "configcontext",
           },
           {
-            title: "Export templates",
-            url: "/export-templates",
-            icon: GitPullRequestArrow,
-            objectType: "exporttemplate",
-          },
-          {
             title: "Config bundles",
             url: "/config-bundles",
             icon: FolderArchive,
             objectType: "configbundle",
+          },
+          {
+            title: "Export templates",
+            url: "/export-templates",
+            icon: GitPullRequestArrow,
+            objectType: "exporttemplate",
           },
           {
             title: "Label templates",
@@ -1555,24 +1585,13 @@ export const sections: NavSection[] = [
     bottom: true,
     clusters: [
       {
+        label: "Automation",
         items: [
           {
             title: "Scripts",
             url: "/scripts",
             icon: FileCode,
             objectType: "script",
-          },
-          {
-            title: "Agent access",
-            url: "/agent-access",
-            icon: Bot,
-            integration: ["ai"],
-          },
-          {
-            title: "Webhooks",
-            url: "/webhooks",
-            icon: Webhook,
-            objectType: "webhook",
           },
           {
             title: "Automation targets",
@@ -1598,11 +1617,28 @@ export const sections: NavSection[] = [
             icon: GitCompareArrows,
             objectType: "device",
           },
+        ],
+      },
+      {
+        label: "Connections",
+        items: [
           {
             title: "Import",
             url: "/import",
             icon: Upload,
             perm: "import.run",
+          },
+          {
+            title: "Webhooks",
+            url: "/webhooks",
+            icon: Webhook,
+            objectType: "webhook",
+          },
+          {
+            title: "Agent access",
+            url: "/agent-access",
+            icon: Bot,
+            integration: ["ai"],
           },
           {
             title: "Windows servers",
