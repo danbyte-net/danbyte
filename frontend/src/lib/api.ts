@@ -22720,10 +22720,19 @@ export interface SharedCredential {
     sites: { id: string; name: string }[]
     tags: { id: string; name: string; color: string }[]
   }
-  /** Machines given this login one by one, besides the scope. */
+  /** Hosts it was set on by hand, besides the scope. */
   named_hosts: number
+  /** Asked for one host: what brings it there. */
+  why: SharedLoginReason[] | null
   created_at: string
   updated_at: string
+}
+
+export interface SharedLoginReason {
+  /** "host": set on it by hand. */
+  by: "host" | "all" | "role" | "device_type" | "platform" | "site" | "tag"
+  name: string
+  color: string
 }
 
 export interface SharedCredentialMatches {

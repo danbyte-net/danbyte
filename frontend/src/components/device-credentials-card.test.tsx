@@ -113,6 +113,7 @@ beforeEach(() => {
     why: "",
     own: true,
     may_connect: true,
+    may_give: true,
     may_save: true,
     keys_only: false,
   }
@@ -229,5 +230,62 @@ describe("The Logins tab", () => {
     fireEvent.click(yours.getByRole("button", { name: "Add login" }))
     const dialog = within(await screen.findByRole("dialog"))
     expect(dialog.getByRole("button", { name: "Remove sw1" })).toBeTruthy()
+  })
+
+  it("sets a shared login on this host, says why each is here, and stops", async () => {
+    grants.sharedcredential = ["view", "change"]
+    grants.device = ["change"]
+    const shared = (over: object) => ({
+      id: "s1",
+      name: "ops key",
+      kind: "ssh_key",
+      username: "ops",
+      port: null,
+      why: [{ by: "host", name: "", color: "" }],
+      ...over,
+    })
+    lists.shared = [
+      shared({}),
+      shared({
+        id: "s2",
+        name: "backup",
+        why: [
+          { by: "role", name: "Core", color: "" },
+          { by: "site", name: "HQ", color: "" },
+        ],
+      }),
+    ]
+    show()
+    const part2 = within(await part("Shared"))
+    expect(part2.getByText("Set on this device")).toBeTruthy()
+    expect(part2.getByText("By role Core, site HQ")).toBeTruthy()
+    expect(
+      part2.getAllByRole("button", { name: "Stop using here" })
+    ).toHaveLength(1)
+    fireEvent.click(part2.getByRole("button", { name: "Stop using here" }))
+    await waitFor(() => {
+      const [url, init] = apiMock.mock.calls.find(
+        (c) => (c[1] as RequestInit | undefined)?.method === "POST"
+      ) as [string, RequestInit]
+      expect([url, init.body]).toEqual([
+        "/api/monitoring/shared-credentials/s1/hosts/",
+        '{"device_ids":["d1"],"remove":true}',
+      ])
+    })
+    fireEvent.click(part2.getByRole("button", { name: "Use a shared login" }))
+    fireEvent.click(await screen.findByRole("combobox"))
+    // The one that is only here by its rule can still be set by hand.
+    expect(await screen.findByRole("option", { name: /backup/ })).toBeTruthy()
+    expect(screen.queryByRole("option", { name: /ops key/ })).toBeNull()
+  })
+
+  it("offers no shared login to who may not change the host", async () => {
+    grants.sharedcredential = ["view", "change"]
+    grants.device = ["change"]
+    here.may_give = false
+    show()
+    const shared = within(await part("Shared"))
+    expect(shared.getByText(/None is used here yet/)).toBeTruthy()
+    expect(shared.queryByRole("button")).toBeNull()
   })
 })

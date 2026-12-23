@@ -178,6 +178,41 @@ class CredentialResolver:
                 return False
         return True
 
+    def why(self, s: _Set, kind: str, host, tag_ids=None) -> list[dict]:
+        """What brings a login that :meth:`matches` to this host: ``by`` is
+        ``host`` (set on it by hand), ``all``, or what of the host its scope
+        names, with that object's name."""
+        out = [{"by": "host", "name": "", "color": ""}] if (kind, host.pk) in s.named else []
+        if (kind == "device" and not s.row.applies_to_devices) or (
+                kind == "virtual_machine" and not s.row.applies_to_vms):
+            return out
+        if not s.specificity:
+            return out + ([{"by": "all", "name": "", "color": ""}] if s.row.all_hosts else [])
+        tags = self._tag_ids(host) if tag_ids is None and s.ids["tags"] else tag_ids or set()
+        found = []
+        for dim, attr, on_vm in DIMENSIONS:
+            if s.ids[dim]:
+                value = getattr(host, attr, None) if on_vm or kind == "device" else None
+                if value not in s.ids[dim]:
+                    return out
+                found.append((dim, value))
+        if s.ids["tags"]:
+            shared = tags & s.ids["tags"]
+            if not shared:
+                return out
+            found += [("tags", pk) for pk in shared]
+        named = {(dim, o.pk): o for dim in s.ids for o in getattr(s.row, dim).all()}
+        return out + [{"by": dim[:-1], "name": named[dim, pk].name,
+                       "color": getattr(named[dim, pk], "color", "") or ""}
+                      for dim, pk in sorted(found, key=lambda f: (f[0], named[f].name))]
+
+    def shared_with_why(self, host) -> list[tuple]:
+        """:meth:`shared_for`, each with :meth:`why`."""
+        kind = _host_kind(host)
+        tags = self._tag_ids(host) if any(s.ids["tags"] for s in self._sets) else set()
+        return [(s.row, self.why(s, kind, host, tags)) for s in self._sets
+                if self.matches(s, kind, host, tags)]
+
     def shared_for(self, host) -> list:
         kind = _host_kind(host)
         tags = self._tag_ids(host) if any(s.ids["tags"] for s in self._sets) else set()

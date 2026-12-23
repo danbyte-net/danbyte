@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 
 import type { SharedCredential, SharedCredentialKind } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
 import { SortHeader } from "@/components/data-table"
@@ -25,7 +26,10 @@ export const SHARED_CREDENTIAL_KINDS: {
 export const kindLabel = (k: string) =>
   SHARED_CREDENTIAL_KINDS.find((x) => x.value === k)?.label ?? k
 
-export function scopeSummary(c: SharedCredential): React.ReactNode {
+export function scopeSummary(
+  c: SharedCredential,
+  onAdd?: () => void
+): React.ReactNode {
   if (c.all_hosts) return <span className="text-sm">All hosts</span>
   const parts: React.ReactNode[] = [
     ...c.scope.roles.map((r) => (
@@ -45,11 +49,26 @@ export function scopeSummary(c: SharedCredential): React.ReactNode {
   if (c.named_hosts)
     parts.push(
       <Badge key="named" variant="outline">
-        {c.named_hosts} host{c.named_hosts === 1 ? "" : "s"}
+        {c.named_hosts} set by hand
       </Badge>
     )
   if (!parts.length)
-    return <span className="text-sm text-muted-foreground">No hosts</span>
+    return (
+      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+        No hosts
+        {onAdd && (
+          <Button
+            writes="PATCH /api/monitoring/shared-credentials/{}/"
+            size="sm"
+            variant="outline"
+            className="h-7"
+            onClick={onAdd}
+          >
+            Add hosts
+          </Button>
+        )}
+      </span>
+    )
   return <span className="flex flex-wrap gap-1">{parts}</span>
 }
 
@@ -103,7 +122,11 @@ export function buildSharedCredentialColumns({
       accessorFn: (c) => (c.all_hosts ? "all" : ""),
       header: "Hosts",
       enableSorting: false,
-      cell: ({ row }) => scopeSummary(row.original),
+      cell: ({ row }) =>
+        scopeSummary(
+          row.original,
+          onEdit ? () => onEdit(row.original) : undefined
+        ),
       meta: { label: "Scope" },
     },
     {
