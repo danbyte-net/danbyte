@@ -894,6 +894,7 @@ class ModelIOHandler:
             payload[sname] = ser.fields[sname].to_representation(value)
         for name, objs in (lists or {}).items():
             payload[self._list_source(ser, name)] = [str(o.pk) for o in objs]
+        self._check_local_fields(obj, instance, request)
         ser.initial_data = payload
         if existing is None:
             _share_lookups(ser, payload)
@@ -904,6 +905,20 @@ class ModelIOHandler:
             if field is not None and key != "custom_fields" and not field.many_to_many:
                 setattr(obj, key, value)
         obj._io_write = (ser, view)
+
+    def _check_local_fields(self, obj, instance, request) -> None:
+        """Custom fields local to another site; the serializer checks the
+        rest, but is not given these."""
+        from . import local_use
+        from .views import _get_active_tenant
+
+        if not _has_custom_fields(self.model):
+            return
+        attrs = {f.name: getattr(obj, f.name, None) for f in obj._meta.concrete_fields}
+        errors = local_use.check_row(
+            self.model, attrs, instance, request.user, _get_active_tenant(request))
+        if "custom_fields" in errors:
+            raise ValidationError({"custom_fields": [errors["custom_fields"]]})
 
     def _save_through_api(self, obj, ser, view):
         """Save as the API saves: the viewset's ``perform_create`` or

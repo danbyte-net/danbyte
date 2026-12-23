@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   defaultScope,
+  localConflict,
   quickAddScope,
   scopedOptions,
   usableAt,
@@ -39,6 +40,29 @@ describe("locality", () => {
     expect(scopedOptions(rows, "x", true)).toEqual([
       { value: "g", label: "Core", group: undefined },
     ])
+  })
+
+  it("keeps another site's entry listed while it is the value", () => {
+    const opts = scopedOptions(rows, "a", true, undefined, "lb")
+    expect(opts.at(-1)).toEqual({
+      value: "lb",
+      label: "Core (Berlin)",
+      group: undefined,
+      note: "Local to Berlin",
+    })
+    expect(scopedOptions(rows, "a", true, undefined, "la")).toHaveLength(2)
+  })
+
+  it("asks for another entry once the site is changed", () => {
+    const at = (id: string, was = "b") => ({ id, name: "Aarhus", was })
+    expect(localConflict(rows, "lb", at("a"), true, "lb")).toBe(
+      "Core (Berlin) is local to Berlin. Pick another for Aarhus."
+    )
+    expect(localConflict(rows, "g", at("a"), true, "lb")).toBeUndefined()
+    expect(localConflict(rows, "lb", at("b"), true, "lb")).toBeUndefined()
+    expect(localConflict(rows, "lb", at("a"), false, "lb")).toBeUndefined()
+    // A value the object already had there may stay.
+    expect(localConflict(rows, "lb", at("a", "a"), true, "lb")).toBeUndefined()
   })
 
   it("lands a site editor's quick-add at the object's site", () => {

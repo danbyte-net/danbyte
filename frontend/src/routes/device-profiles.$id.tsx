@@ -128,6 +128,7 @@ function Body({ profile: p }: { profile: DeviceProfile }) {
               slug="deviceprofile"
               promoteUrl={`${PROFILES_ENDPOINT}${p.id}/promote/`}
               invalidate={[["device-profiles"], ["device-profile", p.id]]}
+              copy={{ detailTo: "/device-profiles/$id" }}
             />
           }
           subtitle={<span className="font-mono">{p.slug}</span>}

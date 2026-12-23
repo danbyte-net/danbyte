@@ -534,12 +534,43 @@ def _render_image(files, path, face, expect, notes, fits=None):
     return data, fmt.lower()
 
 
+def modules_named(tenant_id, named: str, *, maker_id=None, maker: str = "") -> list:
+    """The tenant's module types a pack means by ``named``: a part number, or
+    the name of one of the chassis' own maker, as makers reuse each other's
+    names. Several of one part number: the global ones come first, then the
+    chassis' maker's; more than one left is for the caller to call ambiguous."""
+    from django.db.models import Q
+
+    from .models import ModuleType
+
+    # A site's local copy follows its origin: never the one picked.
+    mts = ModuleType.objects.filter(
+        tenant_id=tenant_id, copied_from__isnull=True).select_related("manufacturer")
+    own = Q(manufacturer_id=maker_id) if maker_id else Q(manufacturer__name__iexact=maker)
+    hits = list(mts.filter(part_number=named)[:20])
+    if not hits:
+        return list(mts.filter(own, name=named)) if maker_id or maker else []
+    if len(hits) > 1:
+        hits = [m for m in hits if m.owning_site_id is None] or hits
+    if len(hits) > 1:
+        ids = set(mts.filter(own, pk__in=[m.pk for m in hits]).values_list("pk", flat=True))
+        hits = [m for m in hits if m.pk in ids] or hits
+    return hits
+
+
+def other_makers_name(tenant_id, named: str) -> str:
+    """Who makes the tenant's module type of this name, when
+    :func:`modules_named` found none of the chassis' maker."""
+    from .models import ModuleType
+
+    return ModuleType.objects.filter(tenant_id=tenant_id, name=named).values_list(
+        "manufacturer__name", flat=True).first() or ""
+
+
 def _map_modules(dt, modules, notes) -> tuple[dict, dict]:
     """``renders.modules`` (bay → part number) as ``({bay: module type},
     {bay: part number})``: the tenant's module types with a 3D model, the
     chassis' manufacturer first when a part number is shared."""
-    from .models import ModuleType
-
     if modules in (None, "", {}):
         return {}, {}
     if not isinstance(modules, dict):
@@ -559,19 +590,11 @@ def _map_modules(dt, modules, notes) -> tuple[dict, dict]:
         if anchored and bay not in anchored:
             notes.append(f"renders.modules.{bay}: the model has no bay:{bay}.")
             continue
-        # A site's local copy follows its origin: never the one picked.
-        mts = ModuleType.objects.filter(tenant_id=dt.tenant_id, copied_from__isnull=True)
-        hits = list(mts.filter(part_number=pn)[:20])
+        hits = modules_named(dt.tenant_id, pn, maker_id=dt.manufacturer_id)
         if not hits:
-            # A module type without a part number is named by its model.
-            hits = list(mts.filter(name=pn)[:20])
-        if len(hits) > 1:
-            hits = [m for m in hits if m.owning_site_id is None] or hits
-        if len(hits) > 1:
-            own = [m for m in hits if m.manufacturer_id == dt.manufacturer_id]
-            hits = own or hits
-        if not hits:
-            notes.append(f"renders.modules.{bay}: no module type {pn}.")
+            other = other_makers_name(dt.tenant_id, pn)
+            notes.append(f"renders.modules.{bay}: no module type {pn}."
+                         + (f" The one of that name is by {other}." if other else ""))
         elif len(hits) > 1:
             notes.append(f"renders.modules.{bay}: more than one module type {pn} - ignored.")
         elif not hits[0].model_3d:

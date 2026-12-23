@@ -12,7 +12,7 @@ import {
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Combobox } from "@/components/ui/combobox"
+import { Combobox, valueNote } from "@/components/ui/combobox"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
 import {
   Dialog,
@@ -321,7 +321,7 @@ export function ObjectPicker<
     <Field
       label={label}
       labelHidden={labelHidden}
-      hint={hint}
+      hint={valueNote(mergedOptions, value) ?? hint}
       info={info}
       error={error}
       required={required}

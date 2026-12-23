@@ -45,24 +45,59 @@ export function scopeGroups<T extends Scoped>(
         : "Global"
 }
 
+/** What to say at a picker whose value the object's site may not use: after the
+ * site was changed, or picked last. Nothing for a value the object already had
+ * at the same site: that one may stay. */
+export function localConflict<T extends Scoped & { id: string; name: string }>(
+  rows: readonly T[],
+  value: string | null,
+  site: { id: string | null; name?: string; was?: string | null },
+  separation: boolean,
+  held?: string | null
+): string | undefined {
+  if (!separation || !value || !site.id) return undefined
+  if (value === held && site.id === site.was) return undefined
+  const row = rows.find((r) => r.id === value)
+  if (!row?.owning_site || row.owning_site.id === site.id) return undefined
+  return `${row.name} is local to ${row.owning_site.name}. Pick another${
+    site.name ? ` for ${site.name}` : ""
+  }.`
+}
+
 /** Picker options for a scoped catalog: usable at `siteId`, local ones
- * grouped apart from the global ones, the site's own first. */
+ * grouped apart from the global ones, the site's own first. `value` stays
+ * listed when the site may not use it, so the field never reads as empty. */
 export function scopedOptions<T extends Scoped & { id: string; name: string }>(
   rows: readonly T[],
   siteId: string | null | undefined,
   separation: boolean,
-  extra: (row: T) => Record<string, unknown> = () => ({})
+  extra: (row: T) => Record<string, unknown> = () => ({}),
+  value?: string | null
 ) {
   const usable = usableAt(rows, siteId, separation)
   const group = scopeGroups(usable)
   const local = usable.filter((r) => r.owning_site)
   const global = usable.filter((r) => !r.owning_site)
-  return [...local, ...global].map((r) => ({
+  const options = [...local, ...global].map((r) => ({
     value: r.id,
     label: r.name,
     group: group(r),
     ...extra(r),
   }))
+  const other = value
+    ? rows.find((r) => r.id === value && !usable.includes(r))
+    : undefined
+  return other?.owning_site
+    ? [
+        ...options,
+        {
+          value: other.id,
+          label: other.name,
+          group: undefined,
+          note: `Local to ${other.owning_site.name}`,
+        },
+      ]
+    : options
 }
 
 /** `owning_site_id` for an entry created from a form at `siteId`: a

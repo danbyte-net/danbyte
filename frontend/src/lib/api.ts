@@ -4,6 +4,7 @@
 
 // The two runtime imports, themselves without imports; the rest are types,
 // erased at compile time.
+import { noteHeldEntries } from "@/lib/held-entries"
 import { ACTIVE_HEADER, isActive } from "./activity"
 import {
   CHANGE_SET_HEADER,
@@ -187,6 +188,7 @@ export async function apiStatus<T>(
   if (res.status === 204) return { data: undefined as T, status: res.status }
   const data = (await res.json()) as T
   keepVersion(res, data, !!isMutation)
+  noteHeldEntries(data)
   noteAnswer(res.status, data)
   const said = isMutation ? (data as Record<string, unknown> | null) : null
   if (typeof said?.notice === "string" && said.notice)
@@ -18942,6 +18944,13 @@ export interface SlaBurnState {
   at: string
 }
 
+export interface SlaTemplateChange {
+  field: string
+  /** The agreement's value, and the template's. */
+  here: string
+  template: string
+}
+
 export interface SlaAgreement {
   id: string
   name: string
@@ -18990,7 +18999,13 @@ export interface SlaAgreement {
   report_format: "pdf" | "csv" | "both"
   /** The template it was made from. */
   template: string | null
-  template_detail: { id: string; name: string; differs: string[] } | null
+  template_detail: {
+    id: string
+    name: string
+    differs: string[]
+    /** Both values of each field that differs, as they read. */
+    changes: SlaTemplateChange[]
+  } | null
   status: "draft" | "active" | "archived"
   effective_from: string | null
   revision: number
@@ -19237,6 +19252,7 @@ export interface SlaTemplateAgreement {
   revision: number
   /** Fields where the agreement no longer matches the template. */
   differs: string[]
+  changes: SlaTemplateChange[]
 }
 
 export interface SlaFiguresResponse {

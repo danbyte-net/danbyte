@@ -1,3 +1,4 @@
+import { AssignToSiteButton, useCatalogScope } from "@/components/local-catalog"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { rackMountSummary } from "@/lib/rack-mount"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -117,6 +118,7 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
   )
   const { canDo, editableSites } = useMe()
   const nav = useNavigate()
+  const { canAssign } = useCatalogScope(d, "devicetype")
   const canPromote =
     !!d.owning_site && editableSites === "all" && canDo("devicetype", "change")
   const canAddDevice = canDo("device", "add")
@@ -184,6 +186,14 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
                   url={`/api/device-types/${d.id}/promote/`}
                   name={d.name}
                   invalidate={[["device-types"], ["device-type", d.id]]}
+                />
+              )}
+              {canAssign && (
+                <AssignToSiteButton
+                  endpoint="/api/device-types/"
+                  entry={d}
+                  invalidate={[["device-types"], ["device-type", d.id]]}
+                  copy={{ detailTo: "/device-types/$id" }}
                 />
               )}
             </>

@@ -20,6 +20,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 
 import {
+  type DeviceType,
   type DevicePortLabels,
   api,
   type Cabinet,
@@ -119,7 +120,7 @@ import {
 } from "@/components/topology/diagram/card-lines-dialog"
 import { inheritedCardLines } from "@/components/topology/diagram/card-lines"
 import { useMe } from "@/lib/use-me"
-import { quickAddScope, scopedOptions } from "@/lib/locality"
+import { quickAddScope, localConflict, scopedOptions } from "@/lib/locality"
 import {
   ScanExemptField,
   useScanExemptDraft,
@@ -607,6 +608,40 @@ export function DeviceForm({
     queryFn: () => apiAll<PlatformOption>("/api/platforms/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // A site's own entries stay at that site: say so where another is needed.
+  const atSite = {
+    id: siteId,
+    name: sites.options.find((s) => s.id === siteId)?.name,
+    was: device?.site?.id ?? null,
+  }
+  const roleConflict = localConflict(
+    roles.data?.results ?? [],
+    roleId,
+    atSite,
+    siteSeparation,
+    device?.role?.id
+  )
+  // The type picker searches on the server: ask for the one picked.
+  const typePicked = useQuery({
+    queryKey: ["device-type", deviceTypeId ?? ""],
+    queryFn: () => api<DeviceType>(`/api/device-types/${deviceTypeId}/`),
+    enabled: siteSeparation && !!deviceTypeId && siteId !== atSite.was,
+    staleTime: 5 * 60_000,
+  })
+  const typeConflict = localConflict(
+    typePicked.data ? [typePicked.data] : [],
+    deviceTypeId,
+    atSite,
+    siteSeparation,
+    device?.device_type?.id
+  )
+  const platformConflict = localConflict(
+    platforms.data?.results ?? [],
+    platformId,
+    atSite,
+    siteSeparation,
+    device?.platform?.id
+  )
   const templates = useQuery({
     queryKey: ["export-templates", "device"],
     queryFn: () =>
@@ -986,7 +1021,8 @@ export function DeviceForm({
                 required
                 value={deviceTypeId}
                 onChange={setDeviceTypeId}
-                error={fieldErrors.device_type_id}
+                siteId={siteSeparation ? siteId : undefined}
+                error={typeConflict ?? fieldErrors.device_type_id}
               />
               <FormStatusSelect
                 value={statusId}
@@ -1021,13 +1057,14 @@ export function DeviceForm({
                   roles.data?.results ?? [],
                   siteId,
                   siteSeparation,
-                  (r) => ({ color: r.color })
+                  (r) => ({ color: r.color }),
+                  roleId
                 )}
                 noneLabel="No role"
                 placeholder="Select a role…"
                 searchPlaceholder="Search roles…"
                 emptyText="No device roles."
-                error={fieldErrors.role_id}
+                error={roleConflict ?? fieldErrors.role_id}
                 quickAdd={
                   <QuickAddDialog
                     title="New device role"
@@ -1058,13 +1095,15 @@ export function DeviceForm({
                 options={scopedOptions(
                   platforms.data?.results ?? [],
                   siteId,
-                  siteSeparation
+                  siteSeparation,
+                  undefined,
+                  platformId
                 )}
                 noneLabel="No platform"
                 placeholder="Select a platform…"
                 searchPlaceholder="Search platforms…"
                 emptyText="No platforms."
-                error={fieldErrors.platform_id}
+                error={platformConflict ?? fieldErrors.platform_id}
                 quickAdd={
                   <QuickAddDialog
                     title="New platform"

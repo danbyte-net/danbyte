@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { LinkProps } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
-import { CopyPlus } from "lucide-react"
+import { CopyPlus, MapPin } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -78,6 +78,13 @@ export function useCatalogScope(row: ScopedRow | null, slug: string) {
     /** Head office makes a local entry global. */
     canPromote:
       !!row?.owning_site && editableSites === "all" && canDo(slug, "change"),
+    /** Head office makes a global entry local to one site. */
+    canAssign:
+      !!row &&
+      !row.owning_site &&
+      siteSeparation &&
+      editableSites === "all" &&
+      canDo(slug, "change"),
     /** A global entry the user can't change but may copy to their site. */
     canCopy: copyable(row, canChange, siteSeparation && canDo(slug, "add")),
   }
@@ -157,12 +164,15 @@ export function ScopeBadges({
   slug,
   promoteUrl,
   invalidate,
+  copy,
 }: {
-  row: ScopedRow & { name: string }
+  row: ScopedRow & { id: string; name: string }
   slug: string
   /** POST endpoint, e.g. `/api/device-roles/<id>/promote/`. */
   promoteUrl: string
   invalidate: readonly (readonly unknown[])[]
+  /** Set where the entry can be copied to a site. */
+  copy?: { detailTo?: LinkProps["to"] }
 }) {
   const { siteSeparation } = useMe()
   const scope = useCatalogScope(row, slug)
@@ -185,7 +195,219 @@ export function ScopeBadges({
           invalidate={invalidate}
         />
       )}
+      {scope.canAssign && (
+        <AssignToSiteButton
+          endpoint={promoteUrl.replace(/[^/]+\/promote\/$/, "")}
+          entry={row}
+          invalidate={invalidate}
+          copy={copy}
+        />
+      )}
     </>
+  )
+}
+
+interface UsedElsewhere {
+  total: number
+  /** There is more the reader may not view. */
+  hidden: boolean
+  sites: {
+    id: string | null
+    name: string
+    uses: { type: string; count: number }[]
+  }[]
+}
+
+/** Makes a global entry local to one site, for head office. It says first who
+ * uses it elsewhere: those would lose it, so then it stays global, and a local
+ * copy is what gives the site an entry of its own. */
+export function AssignToSiteButton({
+  endpoint,
+  entry,
+  invalidate,
+  copy,
+}: {
+  /** List endpoint, e.g. `/api/device-roles/`. */
+  endpoint: string
+  entry: { id: string | number; name: string }
+  invalidate: readonly (readonly unknown[])[]
+  /** Set where the entry can be copied to a site. */
+  copy?: { detailTo?: LinkProps["to"] }
+}) {
+  const [open, setOpen] = useState(false)
+  const [copyTo, setCopyTo] = useState<string | null>(null)
+  return (
+    <>
+      <Button
+        writes="POST /api/{}/{}/assign-site/"
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
+        <MapPin className="h-3.5 w-3.5" />
+        Make local
+      </Button>
+      {open && (
+        <AssignToSiteDialog
+          endpoint={endpoint}
+          entry={entry}
+          invalidate={invalidate}
+          onCopy={
+            copy
+              ? (site) => {
+                  setOpen(false)
+                  setCopyTo(site)
+                }
+              : undefined
+          }
+          onClose={() => setOpen(false)}
+        />
+      )}
+      {copy && copyTo && (
+        <LocalCopyDialog
+          endpoint={endpoint}
+          entry={{ id: String(entry.id), name: entry.name }}
+          detailTo={copy.detailTo}
+          invalidate={invalidate}
+          siteId={copyTo}
+          onClose={() => setCopyTo(null)}
+        />
+      )}
+    </>
+  )
+}
+
+function AssignToSiteDialog({
+  endpoint,
+  entry,
+  invalidate,
+  onCopy,
+  onClose,
+}: {
+  endpoint: string
+  entry: { id: string | number; name: string }
+  invalidate: readonly (readonly unknown[])[]
+  onCopy?: (siteId: string) => void
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const sites = useSiteOptions()
+  const [siteId, setSiteId] = useState<string | null>(null)
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  const used = useQuery({
+    queryKey: ["used-elsewhere", endpoint, entry.id, siteId],
+    queryFn: () =>
+      api<UsedElsewhere>(
+        `${endpoint}${entry.id}/used-elsewhere/?site=${siteId}`
+      ),
+    enabled: !!siteId,
+    staleTime: 0,
+  })
+  const blocked =
+    !!used.data && (used.data.sites.length > 0 || used.data.hidden)
+  const siteName = sites.options.find((s) => s.id === siteId)?.name
+  const assign = useMutation({
+    mutationFn: () =>
+      api(`${endpoint}${entry.id}/assign-site/`, {
+        method: "POST",
+        body: JSON.stringify({ site_id: siteId }),
+      }),
+    onSuccess: () => {
+      for (const key of invalidate)
+        qc.invalidateQueries({ queryKey: key as unknown[] })
+      toast.success(`${entry.name} is now local to ${siteName}`)
+      onClose()
+    },
+    onError: (e) => {
+      // Used since it was looked up: show by whom.
+      void used.refetch()
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
+  })
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent size="sm">
+        <DialogHeader>
+          <DialogTitle>Make {entry.name} local</DialogTitle>
+          <DialogDescription>
+            Only that site sees and uses it from then on.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            reset()
+            assign.mutate()
+          }}
+        >
+          <FormCombobox
+            label="Site"
+            value={siteId}
+            onChange={(v) => {
+              reset()
+              setSiteId(v)
+            }}
+            options={sites.options.map((s) => ({ value: s.id, label: s.name }))}
+            placeholder="Pick a site"
+            error={blocked ? undefined : fieldErrors.site_id}
+          />
+          {used.isError && <QueryError error={used.error} />}
+          {blocked && (
+            <div className="grid gap-1.5" role="status">
+              <p className="text-[13px]">
+                Used elsewhere, so it stays global
+                {onCopy ? `. ${siteName} can have a copy of its own.` : "."}
+              </p>
+              <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border text-[13px]">
+                {used.data.sites.map((s) => (
+                  <li
+                    key={s.id ?? "none"}
+                    className="flex justify-between gap-3 px-3 py-1.5"
+                  >
+                    <span className="truncate">{s.name}</span>
+                    <span className="num shrink-0 text-muted-foreground">
+                      {s.uses.map((u) => `${u.count} ${u.type}`).join(", ")}
+                    </span>
+                  </li>
+                ))}
+                {used.data.hidden && (
+                  <li className="px-3 py-1.5 text-muted-foreground">
+                    Objects you can&apos;t view
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+          {blocked ? (
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onClose}
+              >
+                Keep global
+              </Button>
+              {onCopy && (
+                <Button type="button" size="sm" onClick={() => onCopy(siteId!)}>
+                  Make a local copy
+                </Button>
+              )}
+            </div>
+          ) : (
+            <FormFooter
+              onCancel={onClose}
+              submitting={assign.isPending}
+              submitLabel="Make local"
+              submittingLabel="Saving…"
+              disabled={!siteId || !used.data || used.isFetching}
+            />
+          )}
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -250,8 +472,13 @@ export function LocalCopyDialog({
   entry,
   detailTo,
   invalidate,
+  siteId: startAt = null,
   onClose,
-}: LocalCopyProps & { onClose: () => void }) {
+}: LocalCopyProps & {
+  /** The site it opens on. */
+  siteId?: string | null
+  onClose: () => void
+}) {
   const nav = useNavigate()
   const qc = useQueryClient()
   const sites = useQuery({
@@ -260,7 +487,7 @@ export function LocalCopyDialog({
       api<{ results: CopySite[] }>(`${endpoint}${entry.id}/copy-sites/`),
   })
   const list = sites.data?.results ?? []
-  const [picked, setPicked] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(startAt)
   const [name, setName] = useState<string | null>(null)
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   // The first site the user may add at is preselected.

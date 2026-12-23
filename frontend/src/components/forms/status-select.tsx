@@ -1,4 +1,4 @@
-import { Combobox } from "@/components/ui/combobox"
+import { Combobox, valueNote } from "@/components/ui/combobox"
 
 import { Field } from "./field"
 
@@ -30,7 +30,16 @@ export function FormStatusSelect({
   error?: string
 }) {
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field
+      label={label}
+      hint={
+        valueNote(
+          options.map((s) => ({ value: s.id })),
+          value
+        ) ?? hint
+      }
+      error={error}
+    >
       <Combobox
         value={value}
         onChange={onChange}

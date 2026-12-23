@@ -100,6 +100,7 @@ function Body({ role: r }: { role: DeviceRole }) {
                 slug="devicerole"
                 promoteUrl={`/api/device-roles/${r.id}/promote/`}
                 invalidate={invalidate}
+                copy={{ detailTo: "/device-roles/$id" }}
               />
             }
             description={r.description}

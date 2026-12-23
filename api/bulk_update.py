@@ -18,6 +18,7 @@ from audit.bulk import apply_and_log_bulk_tags, log_bulk_update
 from .bulk_delete import MAX_IDS, bulk_ids
 from .bulk_validation import clean_bulk_updates
 from .edit_version import versioned_bulk
+from .local_use import check_bulk
 from .models import Status
 from .views import _get_active_tenant
 
@@ -219,6 +220,7 @@ class BulkUpdateMixin(FieldWriteAllowList):
             updates = self.normalize_bulk_updates(updates)
             checked.check_rows(_rows, updates)
             self.check_bulk_rows(_rows, updates)
+            check_bulk(_rows, updates, request, add_tag_ids=fields.get("add_tag_ids"))
             updated = qs.update(**updates) if updates else qs.count()
             per_row = self.bulk_row_updates(_rows, updates)
             if cf_sets or cf_clears:

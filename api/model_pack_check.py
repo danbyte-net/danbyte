@@ -371,6 +371,8 @@ class _Checker:
         self.files = files
         self.tenant = tenant
         self.known_parts = set(known_parts)
+        #: The pack's module types named by their model → their makers.
+        self.module_names: dict[str, set[str]] = {}
         self.report = CheckReport()
         self.names = files.names()
         self.sizes = files.sizes()
@@ -886,7 +888,28 @@ class _Checker:
             elif bay not in bays:
                 self.add("error", path, f"renders.modules.{bay}: the model has no bay:{bay}.",
                          row)
-            if pn and pn not in module_parts and not self._in_tenant(pn):
+            if not pn:
+                continue
+            maker = str(data.get("manufacturer") or "").strip()
+            if pn in module_parts:
+                by = self.module_names.get(pn)
+                if by and maker.casefold() not in by:
+                    self.add("warning", path, f"renders.modules.{bay}: {pn} is not by {maker}: "
+                                              "name it by a part number, or the bay is left "
+                                              "empty.", row)
+                continue
+            hits = self._in_tenant(pn, maker)
+            if hits > 1:
+                # The import leaves such a bay empty with a note.
+                self.add("warning", path, f"renders.modules.{bay}: the tenant has {hits} module "
+                                          f"types {pn}, none by {maker or 'this maker'}: the bay "
+                                          "is left empty.", row)
+            elif not hits and (other := self._other_maker(pn)):
+                # Names are unique in a tenant, so it can't be added either.
+                self.add("warning", path, f"renders.modules.{bay}: the tenant's {pn} is by "
+                                          f"{other}, not {maker or 'this maker'}: the bay is "
+                                          "left empty.", row)
+            elif not hits:
                 where = "the pack or the tenant" if self.tenant is not None else "the pack"
                 self.add("error", path, f"renders.modules.{bay}: module type {pn} is not in "
                                         f"{where}.", row)
@@ -914,14 +937,24 @@ class _Checker:
                                           f"{', …' if len(missing) > 3 else ''} not in {where}.",
                          row)
 
-    def _in_tenant(self, pn: str) -> bool:
-        if pn in self.known_parts:
-            return True
+    def _in_tenant(self, named: str, maker: str = "") -> int:
+        """How many of the tenant's module types ``named`` can mean (a part
+        number, or the name of one by ``maker``), as the import looks them
+        up."""
+        if named in self.known_parts:
+            return 1
         if self.tenant is None:
-            return False
-        from .models import ModuleType
+            return 0
+        from .model_pack import modules_named
 
-        return ModuleType.objects.filter(tenant=self.tenant, part_number=pn).exists()
+        return len(modules_named(self.tenant.pk, named, maker=maker))
+
+    def _other_maker(self, named: str) -> str:
+        if self.tenant is None:
+            return ""
+        from .model_pack import other_makers_name
+
+        return other_makers_name(self.tenant.pk, named)
 
     # run --------------------------------------------------------------
 
@@ -978,6 +1011,13 @@ class _Checker:
         # (or a pack names it so): both are what the import looks it up by.
         module_parts = {str(v) for p, d in yamls.items() if p.startswith("module-types/")
                         for v in (d.get("part_number"), d.get("model")) if v}
+        numbers = {str(d["part_number"]) for p, d in yamls.items()
+                   if p.startswith("module-types/") and d.get("part_number")}
+        for p, d in yamls.items():
+            name = str(d.get("model") or "")
+            if p.startswith("module-types/") and name and name not in numbers:
+                self.module_names.setdefault(name, set()).add(
+                    str(d.get("manufacturer") or "").strip().casefold())
         for p in sorted(yamls, key=lambda n: (not n.startswith("module-types/"), n)):
             kind = "module-type" if p.startswith("module-types/") else "device-type"
             self.part(kind, p, yamls[p], module_parts)

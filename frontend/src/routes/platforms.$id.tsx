@@ -151,6 +151,7 @@ function Body({ platform: p }: { platform: Platform }) {
                 slug="platform"
                 promoteUrl={`/api/platforms/${p.id}/promote/`}
                 invalidate={[["platforms"], ["platform", p.id]]}
+                copy={{ detailTo: "/platforms/$id" }}
               />
             </>
           }

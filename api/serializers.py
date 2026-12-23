@@ -267,7 +267,48 @@ def _ip_norm(value):
         return value
 
 
-class NumIdModelSerializer(serializers.ModelSerializer):
+class LocalEntriesMixin:
+    """Keeps a row to the catalog entries its site may use (api.local_use),
+    for every serializer that writes one. In ``run_validation``, as many
+    serializers override ``validate`` without calling super."""
+
+    def run_validation(self, data=empty):
+        attrs = super().run_validation(data)
+        if isinstance(attrs, dict):
+            self._check_local_entries(attrs)
+        return attrs
+
+    def _check_local_entries(self, attrs) -> None:
+        from api import local_use
+        from api.views import _get_active_tenant
+
+        model = getattr(getattr(self, "Meta", None), "model", None)
+        request = self.context.get("request")
+        top = self.parent is None or isinstance(self.parent, serializers.ListSerializer)
+        if model is None or request is None or not top or local_use.uses_of(model) is None:
+            return
+        instance = self.instance if isinstance(self.instance, model) else None
+        tenant = _get_active_tenant(request)
+        user = getattr(request, "user", None)
+        only = getattr(request, "_rbac_editable_sites", None)
+        errors = local_use.check_row(
+            model, attrs, instance, user, tenant,
+            editable=next(iter(only)) if isinstance(only, set) and len(only) == 1 else None)
+        site = attrs.get("owning_site")
+        if (not errors and site is not None and instance is not None
+                and model in local_use.catalogs() and site.pk != instance.owning_site_id
+                and local_use.applies(tenant)):
+            said = local_use.elsewhere_message(
+                instance, local_use.used_elsewhere(instance, site, user, tenant))
+            if said:
+                errors = {"owning_site": said}
+        if errors:
+            names = {f.source: name for name, f in self.fields.items() if not f.read_only}
+            raise serializers.ValidationError(
+                {names.get(k, k): [v] for k, v in errors.items()})
+
+
+class NumIdModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     """``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
     that carries it (``NumIdMixin``), so every object surfaces its per-tenant
     human-readable number without each serializer re-listing the field (#82).
@@ -499,8 +540,37 @@ class TenantScopedPrimaryKeyRelatedField(serializers.PrimaryKeyRelatedField):
             scoped = qs.filter(**{path: tenant})
         return _site_fence(scoped, request, tenant)
 
+    def to_internal_value(self, data):
+        """The row's own value may always be sent back unchanged, also one
+        its reader could not pick: a form sends every field, and a device
+        with another site's local role was not to be saved at all (#610)."""
+        try:
+            return super().to_internal_value(data)
+        except serializers.ValidationError:
+            kept = self._value_kept(data)
+            if kept is None:
+                raise
+            return kept
 
-class TenantScopedModelSerializer(serializers.ModelSerializer):
+    def _value_kept(self, data):
+        from django.db.models import Model
+
+        many = isinstance(self.parent, serializers.ManyRelatedField)
+        field = self.parent if many else self
+        instance = getattr(field.parent, "instance", None)
+        attrs = getattr(field, "source_attrs", None) or []
+        if not isinstance(instance, Model) or len(attrs) != 1 or not data:
+            return None
+        current = getattr(instance, attrs[0], None)
+        if many:
+            current = next((o for o in current.all() if str(o.pk) == str(data)), None) if (
+                hasattr(current, "all")) else None
+        elif not isinstance(current, Model) or str(current.pk) != str(data):
+            return None
+        return current
+
+
+class TenantScopedModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     """A ``ModelSerializer`` whose generated relation fields are
     :class:`TenantScopedPrimaryKeyRelatedField`, so every FK/M2M taken from
     ``Meta.fields`` resolves only inside the active tenant (and, under site
