@@ -37,7 +37,7 @@ you choose them. Browsers show a warning until users trust it.
 
 **Renew self-signed automatically** is on from the start. It makes a new one when fewer than 30 days are left.
 
-## When it isn't installed {#the-sites-own-certificate}
+## If it isn't installed {#the-sites-own-certificate}
 
 A small service on the server, `danbyte-tls.path`, installs the certificate in nginx. The card shows how it went.
 

@@ -124,7 +124,7 @@ Who did it and why is shown on the tab, and is in the change log and the journal
 
 - [Mail server and address of Danbyte](email.md)
 - [Summary email](email.md#email-digest)
-- [MAC addresses learned by switches](snmp-discovery.md#mac-tables)
+- [MAC addresses learned by switches](snmp-discovery/macs.md)
 - [Names from reverse DNS](../monitoring/checks.md#reverse-dns)
 
 How it works inside: [Monitoring: how it works](../architecture/monitoring.md).

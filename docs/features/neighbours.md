@@ -50,7 +50,7 @@ says *A device you can't view* and keeps back its name, address and port.
 **State** narrows the list: *Unknown* (the default), *Documented*, *Ignored*,
 *Gone* or *All*. A neighbour is gone once a complete read of the switch no
 longer lists it, and it is deleted after the
-[MAC retention](snmp-discovery.md#mac-tables) time. If it comes back before
+[MAC retention](snmp-discovery/macs.md) time. If it comes back before
 that, the row continues with its first-seen time. An older Outpost does not
 say whether its read was complete, so there a neighbour has to be missing for
 a day.

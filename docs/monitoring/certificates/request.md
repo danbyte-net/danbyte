@@ -81,7 +81,7 @@ are refused.
 
 A CA on an internal address needs no entry in *Allowed internal addresses*.
 
-## When it fails {#when-the-ca-cannot-be-reached-or-trusted}
+## If it doesn't work {#when-the-ca-cannot-be-reached-or-trusted}
 
 The reason is on the order, one line for each name.
 
@@ -95,7 +95,7 @@ The reason is on the order, one line for each name.
 | `unauthorized … 404` | The CA didn't find your file. Check HTTP-01 on port 80 |
 | `dns - no valid A records` | The name has no address in DNS |
 
-## Who may do what
+## Permissions
 
 The permissions are **Certificate requests** and **Certificate issuers**. Whoever may add or change issuers decides
 which CA Danbyte contacts. Passwords and keys of an issuer are stored and never shown again.

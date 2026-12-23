@@ -199,7 +199,7 @@ counts as gone after a day without it.
 
 ## MAC tables from an Outpost {#mac-tables}
 
-An SNMP result may carry the [MAC table](../features/snmp-discovery.md#mac-tables)
+An SNMP result may carry the [MAC table](../features/snmp-discovery/macs.md)
 with its VLANs and an `fdb_meta` object saying how the read went, an
 `arp_meta` object saying whether the ARP read finished, ARP rows with their
 `type`, and LLDP neighbours with a `local_if_index` and the neighbour's

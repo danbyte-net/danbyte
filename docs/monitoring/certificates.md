@@ -94,7 +94,8 @@ For a list by email, turn on **Send a separate email about certificates** in the
 
 Danbyte can warn you when a server uses another certificate than the one you planned.
 
-1. Open a device or VM and go to **Certificates**. On an IP address it is on the **Monitoring** tab.
+1. Open a device and go to **Certificates & keys**, or a VM and go to **Certificates**. On an IP address it is on the
+    **Monitoring** tab.
 2. Choose one that is in the list, or press **Upload**.
 3. For an upload, paste the certificate as PEM or choose the file. Don't include the private key.
 
@@ -108,7 +109,7 @@ Good to know:
 
 **Import bundle** on the list adds several certificates at once, such as a chain with its CAs.
 
-## Who may do what {#permissions}
+## Permissions {#permissions}
 
 The permissions are **Certificates**, **Certificate bindings** and **Certificate assignments**, in the group
 *Monitoring*. You can only change a certificate's name and notes. If you delete one that is in use, the next reading

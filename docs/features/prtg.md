@@ -90,7 +90,7 @@ To hear of a change within seconds, let PRTG [send a notification](prtg/alerts.m
 | **Policies**, **Profiles** | Say [what PRTG should have](prtg/register.md) |
 | **Adoption** | Say where [new devices from PRTG](prtg/matching.md#adopting-prtg-devices) are placed |
 
-## Who may do what
+## Permissions
 
 These permissions are in the group *Monitoring*. A user sees sensors only for devices and VMs they may view.
 

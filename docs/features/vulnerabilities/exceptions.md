@@ -34,7 +34,7 @@ An exception counts through its last day. The next day:
 Move the date to make it count again. Expired exceptions stay in the list **Exceptions** on the Vulnerabilities page,
 with the change log on their own page.
 
-## Who may do what {#who-may-do-what}
+## Permissions {#who-may-do-what}
 
 You need *add*, *change* or *delete* on **Vulnerability exceptions**, and *view* on the device, platform or application.
 

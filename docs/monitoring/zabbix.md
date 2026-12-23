@@ -539,7 +539,7 @@ Zabbix templates fill a host's **inventory** automatically - serial, model,
 vendor, OS - and a Danbyte device record with a blank serial is the norm. With
 **Read host inventory** on, what Zabbix's inventory says about a linked device
 is recorded and any disagreement appears in that device's
-[drift inbox](../features/snmp-discovery.md#drift-and-reconciliation), beside
+[drift inbox](../features/snmp-discovery/drift.md#drift-and-reconciliation), beside
 anything Danbyte's own poll found, labelled *Zabbix* so you know which
 observation it is.
 
