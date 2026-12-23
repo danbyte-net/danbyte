@@ -3,7 +3,8 @@
 A signed-in browser is not enough to read a password: somebody may have sat
 down at it, or hold a copy of its cookie. So every endpoint that shows a
 stored secret calls :func:`require_proof`, which passes only in the five
-minutes after the person proved it in this same browser session:
+minutes (or what the install says) after the person proved it in this same
+browser session:
 
 * with a code, when this session signed in with an authenticator;
 * else with the password, checked wherever the account's password lives (here
@@ -18,6 +19,10 @@ tools, and has to be opened per token: :func:`require_reader`.
 The authenticator counts only when this session signed in with it. Enrolling
 one takes no more than the session itself, so a stranger at the keyboard could
 otherwise enrol their own and prove it's them.
+
+An install can ask less often, or not at all (:func:`needed`). That changes what a
+person is asked and nothing else: rights, a token's switch, accepted host keys, whose
+a login is and the change log are looked at in other places and stay.
 """
 from __future__ import annotations
 
@@ -43,6 +48,9 @@ from .token_auth import ApiTokenAuthentication
 
 log = logging.getLogger(__name__)
 
+#: How long a sign-in started at the identity provider may take, and the longest
+#: a proof counts for one's own account and for this setting itself. Elsewhere it
+#: is what the install says (:func:`lasts`).
 SECONDS = 300
 #: How long the same proof lets somebody use a login of their own.
 LATELY = 12 * 3600
@@ -50,7 +58,6 @@ LATELY = 12 * 3600
 #: one: adding machines is work for a morning, not for five minutes.
 KEYS_SECONDS = 30 * 60
 KEYS_KEY = "proved_for_keys"
-KEYS_COUNT = "It counts for five minutes, and for 30 for more host keys, in this browser only."
 #: The proof in the session: ``{"user", "at"}``.
 KEY = "proved"
 #: Which authenticator this session signed in with (a fingerprint).
@@ -70,6 +77,52 @@ TOKEN_MAY_NOT = (
     "This API token may not read stored secrets. Somebody who may reveal them can allow it "
     "under Preferences, API tokens."
 )
+
+
+# ─── when it asks ────────────────────────────────────────────────────────────
+# The one place that decides (Settings → Security → Prove it's you). What asks says
+# what for; nothing else reads the setting (monitoring.tests_prove_choices).
+
+#: A stored secret is shown, or sent somewhere new.
+SECRET = "secret"
+#: Somebody uses a login of their own at a machine they agreed to before.
+LOGIN = "login"
+#: The person's own authenticator, and this setting. Asks whatever is chosen.
+ACCOUNT = "account"
+
+_ASKS = {"always": {SECRET, LOGIN, ACCOUNT}, "secrets": {SECRET, ACCOUNT}, "off": {ACCOUNT}}
+
+
+def _rules():
+    from core.models import DeploymentSettings
+
+    return DeploymentSettings.load()
+
+
+def needed(what: str = SECRET) -> bool:
+    return what in _ASKS.get(_rules().prove_ask, _ASKS["always"])
+
+
+def lasts(what: str = SECRET) -> int:
+    """Seconds one proof counts for ``what``."""
+    if what == LOGIN:
+        return LATELY
+    seconds = 60 * min(max(_rules().prove_minutes, 1), 60)
+    return min(seconds, SECONDS) if what == ACCOUNT else seconds
+
+
+def passes(session, user_id, what: str = SECRET) -> bool:
+    """Whether ``user_id`` may go on with ``what`` in this browser session."""
+    return not needed(what) or bool(proved_within(session, user_id, lasts(what)))
+
+
+def counts(what: str = SECRET, keys: bool = False) -> str:
+    """How long the next proof counts, for the question."""
+    n = lasts(what) // 60
+    said = "five minutes" if n == 5 else "a minute" if n == 1 else f"{n} minutes"
+    more = f", and for {KEYS_SECONDS // 60} for more host keys," \
+        if keys and lasts(what) < KEYS_SECONDS else ","
+    return f"It counts for {said}{more} in this browser only."
 
 
 # ─── the check ───────────────────────────────────────────────────────────────
@@ -123,29 +176,30 @@ def proved_within(session, user_id, seconds: int) -> int:
 
 
 def seconds_left(request) -> int:
-    return proved_within(request.session, request.user.pk, SECONDS)
+    return proved_within(request.session, request.user.pk, lasts())
 
 
-def asks(to: str = "", counts: str = "") -> PermissionDenied:
+def asks(to: str = "", what: str = SECRET, keys: bool = False) -> PermissionDenied:
     """The refusal the browser answers with its dialog. ``to`` ends the line
-    that says what it is for ("To …"); ``counts`` how long, where that isn't the
-    usual five minutes."""
+    that says what it is for ("To …")."""
     return PermissionDenied({
-        "detail": "Prove it's you first.", "code": "proof_required", "to": to, "counts": counts})
+        "detail": "Prove it's you first.", "code": "proof_required", "to": to,
+        "counts": counts(what, keys)})
 
 
-def require_proof(request, to: str = "") -> None:
-    """Pass, or refuse with a code the browser answers with its dialog."""
+def require_proof(request, to: str = "", what: str = SECRET) -> None:
+    """Pass, or refuse with a code the browser answers with its dialog. It takes
+    a person in the browser also where nothing is asked."""
     require_browser(request)
-    if not seconds_left(request):
-        raise asks(to)
+    if not passes(request.session, request.user.pk, what):
+        raise asks(to, what)
 
 
 def proved_for_keys(session, user_id) -> bool:
     """Whether the next host key may be accepted without another question: the
     proof is fresh, or one that already served to accept a key is under half an
     hour old. For nothing else (:data:`KEYS_SECONDS`)."""
-    if proved_within(session, user_id, SECONDS):
+    if passes(session, user_id):
         return True
     kept = session.get(KEYS_KEY) if session is not None else None
     return isinstance(kept, dict) and kept.get("user") == user_id \
@@ -155,7 +209,7 @@ def proved_for_keys(session, user_id) -> bool:
 def used_for_keys(session, user_id) -> None:
     """A key was accepted on the strength of a fresh proof: that one lasts
     longer for the next keys, counted from when it was given."""
-    if proved_within(session, user_id, SECONDS):
+    if proved_within(session, user_id, lasts()):
         session[KEYS_KEY] = dict(session[KEY])
 
 
@@ -200,10 +254,11 @@ def mark(session, user, at: float | None = None) -> None:
 def refusal(request, user):
     """For the plain Django views about one's own account: ``None`` when
     ``user`` proved it in this session, else the answer the browser asks at."""
-    if proved_within(request.session, user.pk, SECONDS):
+    if passes(request.session, user.pk, ACCOUNT):
         return None
     return JsonResponse({"detail": "Prove it's you to change this.", "code": "proof_required",
-                         "to": "change your authenticator", "counts": ""}, status=403)
+                         "to": "change your authenticator", "counts": counts(ACCOUNT)},
+                        status=403)
 
 
 # ─── how ─────────────────────────────────────────────────────────────────────

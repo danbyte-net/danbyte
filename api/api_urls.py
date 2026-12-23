@@ -55,7 +55,7 @@ from auth_api.password_api import (
     password_reset_confirm_api,
     password_reset_request_api,
 )
-from auth_api import prove
+from auth_api import prove, prove_setting
 from auth_api.people_pages import person_access, person_page
 from auth_api.working_hours import my_working_hours
 from auth_api.people_api import (
@@ -1050,6 +1050,7 @@ urlpatterns = [
     path("system/upgrade/cancel/", upgrade.system_upgrade_cancel,
          name="system-upgrade-cancel"),
     # LDAP / Active Directory (admin, users.manage).
+    path("deployment/prove/", prove_setting.ProveSetting.as_view(), name="deployment-prove"),
     path("deployment/ldap/", ldap_settings, name="deployment-ldap"),
     path("deployment/ldap/test/", ldap_test, name="deployment-ldap-test"),
     path("deployment/ldap/test-login/", ldap_test_login, name="deployment-ldap-test-login"),

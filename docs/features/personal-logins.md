@@ -89,8 +89,10 @@ terminal closes. When it is deleted, they are deleted too.
 |---|---|
 | **People may keep** | Passwords and SSH keys, SSH keys only, or off |
 | **Longest age in days** | An older one has to be typed again before it is used |
-| **Ask who it is before one is used** | On by default: using one asks its owner to [prove it's them](../access/prove-its-you.md), once every 12 hours in a browser session. Agreeing to a new machine always asks |
 | **People may show their own** | Off by default: a saved password can only be replaced. On: its owner can read it after proving it's them |
+
+Whether using one asks its owner to prove it's them, once every 12 hours, is set for
+the install under [Prove it's you](../access/prove-its-you.md#how-often).
 
 People can keep logins once a
 [secret store](../monitoring/certificates.md#the-secret-store-for-issuance-keys)

@@ -768,10 +768,23 @@ class DeploymentSettings(TimestampedModel):
         "it's them. Off: it can only be replaced.",
     )
 
-    personal_login_ask = models.BooleanField(
-        default=True, db_default=True,
-        help_text="Using a personal login asks a person to prove it's them, once every "
-        "12 hours in a browser session.",
+    # ─── Prove it's you (auth_api.prove) ──────────────────────────────────
+    # Changed by a superuser in the browser only (auth_api.prove_setting) or on
+    # the server; deliberately in no general settings form.
+    PROVE_ASK_CHOICES = [
+        ("always", "Always"),
+        ("secrets", "Only for secrets"),
+        ("off", "Off"),
+    ]
+    prove_ask = models.CharField(
+        max_length=8, choices=PROVE_ASK_CHOICES, default="always", db_default="always",
+        help_text="When a signed-in person has to prove it's them before a stored secret "
+        "is shown, sent somewhere new, or used.",
+    )
+    prove_minutes = models.PositiveSmallIntegerField(
+        default=5, db_default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(60)],
+        help_text="How long one proof counts, in minutes.",
     )
 
     # ─── built-in discovery (#451) ─────────────────────────────────────────

@@ -17,7 +17,6 @@ export function PersonalLoginsRules() {
   const [mode, setMode] = useState<DeploymentSettings["personal_logins"]>("on")
   const [days, setDays] = useState("")
   const [show, setShow] = useState(false)
-  const [ask, setAsk] = useState(true)
   useEffect(() => {
     if (!data) return
     setMode(data.personal_logins)
@@ -27,7 +26,6 @@ export function PersonalLoginsRules() {
         : ""
     )
     setShow(data.personal_login_show_own)
-    setAsk(data.personal_login_ask)
   }, [data])
   if (!data) return null
   const max = days.trim() === "" ? null : Number(days)
@@ -42,15 +40,13 @@ export function PersonalLoginsRules() {
             personal_logins: mode,
             personal_login_max_age_days: max,
             personal_login_show_own: show,
-            personal_login_ask: ask,
           },
         })
       }
       dirty={
         mode !== data.personal_logins ||
         max !== data.personal_login_max_age_days ||
-        show !== data.personal_login_show_own ||
-        ask !== data.personal_login_ask
+        show !== data.personal_login_show_own
       }
       saving={savingKey === "personal_logins"}
     >
@@ -68,12 +64,6 @@ export function PersonalLoginsRules() {
         onChange={setDays}
         placeholder="No limit"
         info="An older one has to be typed again before it can be used."
-      />
-      <FormCheckbox
-        label="Ask who it is before one is used"
-        checked={ask}
-        onChange={setAsk}
-        hint="Once every 12 hours in a browser."
       />
       <FormCheckbox
         label="People may show their own"

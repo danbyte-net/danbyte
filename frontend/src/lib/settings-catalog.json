@@ -52,7 +52,7 @@
       "to": "/settings/security",
       "group": "access",
       "scopes": ["deployment"],
-      "keywords": ["session", "vault", "ssrf", "proxy", "ssh", "secret store"]
+      "keywords": ["session", "vault", "ssrf", "proxy", "ssh", "secret store", "prove", "proof"]
     },
     {
       "key": "separation",

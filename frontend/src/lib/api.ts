@@ -44,7 +44,7 @@ function getCsrf(): string {
 export interface ProofReason {
   /** What it is for: "accept the host key of sw-core-1". */
   to?: string
-  /** How long it counts, where that isn't the usual five minutes. */
+  /** How long it counts, in words (Settings → Security). */
   counts?: string
 }
 let onProof: ((why: ProofReason) => Promise<void>) | null = null
@@ -10475,6 +10475,9 @@ export interface UpgradeNote {
   docs: string
   page?: string
   page_label?: string
+  /** Pages to go through one by one, and how many more there are. */
+  links?: { page: string; label: string }[]
+  more?: number
   platforms: string[]
   /** The combined root-steps card: the steps its one command covers, each
    * with its by-hand snippet. */
@@ -12663,7 +12666,6 @@ export interface DeploymentSettings {
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null
   personal_login_show_own: boolean
-  personal_login_ask: boolean
   ssh_terminal_per_person: number
   ssh_terminal_total: number
   ssh_terminal_idle_minutes: number
