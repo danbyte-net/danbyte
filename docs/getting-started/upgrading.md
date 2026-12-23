@@ -623,8 +623,8 @@ zone of their own computer, or the one they picked under **Preferences**.
 - **None was saved**: people see their own from now on. Reports, digests and
   mails to a channel stay in UTC.
 
-Check it under **Settings → General → Date & time**, and per tenant
-under **Settings → Tenant policy**. **Display time zone** is **Each person's
+Check it under **Settings → General → Date & time**, for all tenants and for
+a tenant with its own settings. **Display time zone** is **Each person's
 own** or **One zone for everybody**. See
 [Whose time zone](../features/catalogs-and-settings.md#time-zones).
 

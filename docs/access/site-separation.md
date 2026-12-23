@@ -6,9 +6,8 @@ separation makes each site behave like a **mini-tenant** for site-scoped
 users, while HQ (admins and users with cross-site grants) keeps full
 visibility and control.
 
-It's **off by default**. Turn it on under **Settings → Separation → Site separation**: the page
-opens on the install-wide default, and its **This tenant** scope carries the
-override.
+It's **off by default**. Turn it on under **Settings → Separation → Site separation**, for all
+tenants or [for one](../features/catalogs-and-settings.md#levels).
 
 It is not needed for local IT that edits only its own site: the permissions
 [Local IT per site](local-it.md) makes do that with this mode off.
@@ -390,7 +389,7 @@ Not covered, because Danbyte cannot know who is meant or who reads it:
 ## Rollout notes
 
 - The tenant override is its own group - overriding separation does **not**
-  detach the tenant from deployment defaults for sharing or UI policy.
+  detach the tenant from the defaults of anything else.
 - Flipping the switch off restores the default behaviour exactly; nothing is
   migrated either way.
 - The companion switch **"Let site admins manage their site's settings"**

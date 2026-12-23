@@ -43,11 +43,13 @@ export const SettingsPageContext = createContext<string | null>(null)
 export const LevelContext = createContext<LevelChoiceProps | null>(null)
 
 /** How a level is called. A tenant and a site go by their names. */
-export function useLevelNames(): (level: Level) => string {
+function useLevelNames(levels: readonly Level[] = []): (l: Level) => string {
   const { me } = useMe()
+  // One tenant without settings of its own: only its sites can differ.
+  const sites = me.one_tenant && !levels.includes("tenant")
   return (level) =>
     level === "deployment"
-      ? me.one_tenant
+      ? sites
         ? "All sites"
         : "All tenants"
       : level === "tenant"
@@ -73,12 +75,12 @@ export function LevelChoice({
   site,
   unsaved = [],
 }: LevelChoiceProps) {
-  const name = useLevelNames()
+  const name = useLevelNames(levels)
   return (
     <div
       role="radiogroup"
       aria-label="Settings for"
-      className="flex max-w-full min-w-0 items-center gap-0.5 rounded-md bg-muted p-0.5"
+      className="flex max-w-full shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5"
     >
       {levels.map((level) => (
         <button
@@ -88,7 +90,7 @@ export function LevelChoice({
           aria-checked={level === value}
           onClick={() => onChange(level)}
           className={cn(
-            "min-w-0 truncate rounded px-2 py-0.5 text-xs whitespace-nowrap",
+            "max-w-40 truncate rounded px-2 py-0.5 text-xs whitespace-nowrap",
             level === value
               ? "bg-background font-medium text-foreground"
               : "text-muted-foreground hover:text-foreground"

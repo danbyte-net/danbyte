@@ -95,49 +95,52 @@ export function SettingsGrid({
     // One grid of 1 px rows: every card stays where it is in the document and
     // only its cell changes, so nothing in it is lost when the columns do.
     //
-    // The last row's gap stays inside the grid; `-mb-4` takes it out again.
-    <div
-      ref={root}
-      data-settings-grid
-      onPointerDownCapture={settle}
-      onKeyDownCapture={settle}
-      className={cn(
-        "-mb-4 grid gap-x-4",
-        // Forms on their own do not run across a wide screen.
-        layout?.count === 1 && "max-w-[62.5rem]",
-        className
-      )}
-      style={
-        layout
-          ? {
-              gridTemplateColumns: `repeat(${layout.count}, minmax(0, 1fr))`,
-              gridAutoRows: "1px",
-            }
-          : undefined
-      }
-    >
-      {cards.map((card, i) => {
-        let cell: React.CSSProperties | undefined
-        const h = layout?.heights.at(i)
-        if (layout && h !== undefined) {
-          const c = layout.columns[i]
-          const rows = h > 0 ? h + CARD_GAP : 0
-          cell = {
-            gridColumn: c + 1,
-            gridRow: `${next[c]} / span ${rows || 1}`,
-          }
-          next[c] += rows
+    // The last row's gap stays inside the grid; `-mb-4` takes it out again, in
+    // a box of its own so that no margin of the page meets it.
+    <div className="flow-root">
+      <div
+        ref={root}
+        data-settings-grid
+        onPointerDownCapture={settle}
+        onKeyDownCapture={settle}
+        className={cn(
+          "-mb-4 grid gap-x-4",
+          // Forms on their own do not run across a wide screen.
+          layout?.count === 1 && "max-w-[62.5rem]",
+          className
+        )}
+        style={
+          layout
+            ? {
+                gridTemplateColumns: `repeat(${layout.count}, minmax(0, 1fr))`,
+                gridAutoRows: "1px",
+              }
+            : undefined
         }
-        return (
-          <div
-            key={isValidElement(card) ? card.key : i}
-            className={cn("min-w-0", !layout && "pb-4")}
-            style={cell}
-          >
-            <div className="grid grid-cols-1 gap-4">{card}</div>
-          </div>
-        )
-      })}
+      >
+        {cards.map((card, i) => {
+          let cell: React.CSSProperties | undefined
+          const h = layout?.heights.at(i)
+          if (layout && h !== undefined) {
+            const c = layout.columns[i]
+            const rows = h > 0 ? h + CARD_GAP : 0
+            cell = {
+              gridColumn: c + 1,
+              gridRow: `${next[c]} / span ${rows || 1}`,
+            }
+            next[c] += rows
+          }
+          return (
+            <div
+              key={isValidElement(card) ? card.key : i}
+              className={cn("min-w-0", !layout && "pb-4")}
+              style={cell}
+            >
+              <div className="grid grid-cols-1 gap-4">{card}</div>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

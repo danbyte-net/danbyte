@@ -547,9 +547,13 @@ in `lib/first-paint-prefs.ts`, so no page opens one way and turns into the other
 Each card needs an entry in `lib/settings-catalog.json`: its name, its fields,
 the words people use for it, and `scopes` where it is not at all levels of its
 page. Link to a card with `toSetting("email.server")`, never by its address, so
-the link follows the card when it moves. A card that a tenant can override
-passes `own="<group>"` to `SettingsCard` on the deployment's side, which names
-the tenants that do not follow it.
+the link follows the card when it moves.
+
+A card with levels is a `LevelCard` with the store of each
+(`components/settings/levels.tsx`): it shows the level, opens on the one that
+counts, names the tenants with their own settings, and has the switch back to the
+default. Any other card gets its level from its `scopes`. Never build a second
+way to show or choose a level. A card saves only what was changed.
 
 Cards go in `SettingsGrid`, which measures them and fills one to three columns
 that end at about the same height (`lib/card-columns.ts`): never a hole beside a
