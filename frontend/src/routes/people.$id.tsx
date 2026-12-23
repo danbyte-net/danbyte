@@ -37,7 +37,11 @@ function PersonRoute() {
   if (q.isLoading) return <Loading />
   // Somebody who left, or whose name this reader doesn't see.
   if (q.error instanceof ApiError && q.error.status === 404)
-    return <EmptyState title="There is no such person here." />
+    return (
+      <div className="p-6">
+        <EmptyState title="There is no such person here." />
+      </div>
+    )
   if (q.isError)
     return (
       <div className="p-6">
