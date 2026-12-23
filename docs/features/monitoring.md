@@ -1661,9 +1661,11 @@ Configure it under **Settings → Monitoring → Email digest**
 weekday), and set the **recipients** (comma/newline-separated). The subject says
 what is wrong first: *3 down, 5 alerts: monitoring digest for Acme*. Times are in
 the tenant's timezone. A tenant can
-override the whole group (schedule + recipients) via its own settings, so an MSP
-sends each customer their own digest. Use **Send test digest** to email one
-immediately for the active tenant.
+have its own schedule and recipients (`override_digest` in
+`/api/tenant-settings/`), so an MSP sends each customer their own digest. The
+API is the only way to set this today. **Send test digest** sends the digest of
+the active tenant to your own email address, or to the recipients when your
+account has no address.
 
 Delivery uses the same effective SMTP cascade as every other email
 (tenant/site override → deployment relay), and the message is sent as a branded

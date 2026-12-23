@@ -103,10 +103,7 @@ export function SmtpFields({
         </Field>
       </div>
 
-      <Field
-        label="From address"
-        hint="Shown as the sender of every alert email."
-      >
+      <Field label="From address" hint="Used for all emails.">
         <Input
           value={value.email_from}
           onChange={(e) => onChange("email_from", e.target.value)}

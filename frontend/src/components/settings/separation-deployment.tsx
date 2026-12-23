@@ -74,7 +74,7 @@ function SeparationCard() {
         label="Let site admins manage their site's settings"
         checked={siteSettings}
         onChange={setSiteSettings}
-        hint="Site editors (and holders of a sitesettings grant) get a Settings → This site section - e.g. their own email delivery."
+        hint="Site administrators are users who can edit the site or have the site settings permission. They can set the mail server of the site."
       />
       <PeopleVisibilityField value={names} onChange={setNames} />
       <PeoplePagesField value={pages} onChange={setPages} />

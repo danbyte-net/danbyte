@@ -29,6 +29,7 @@ import {
   PastHighlightsCard,
   WhatsNewDeploymentCard,
 } from "@/components/settings/whats-new-cards"
+import { WindowInUtc } from "@/components/settings/window-in-utc"
 import { SyncEntries } from "@/components/settings/sync-entries"
 import {
   SettingsCard,
@@ -108,9 +109,14 @@ function UpdatesSettingsPage() {
           // never disagree.
           auto_update_enabled: airgapped ? false : auto,
           update_channel: channel,
-          update_window_days: winDays.trim(),
-          update_window_start: winStart.trim(),
-          update_window_end: winEnd.trim(),
+          // Hidden while automatic updates are off, so left as they are.
+          ...(auto && !airgapped
+            ? {
+                update_window_days: winDays.trim(),
+                update_window_start: winStart.trim(),
+                update_window_end: winEnd.trim(),
+              }
+            : {}),
         }),
       }),
     onSuccess: () => {
@@ -211,6 +217,7 @@ function UpdatesSettingsPage() {
     onError: (e: unknown) => apiErrorToast(e, "Couldn’t clear the upgrade"),
   })
   const st = status.data
+  const halfWindow = auto && !airgapped && !!winStart.trim() !== !!winEnd.trim()
 
   if (isLoading) return null
   if (!canManage)
@@ -411,7 +418,7 @@ docker compose -f docker-compose.prod.yml up -d`}
                 writes="PUT /api/deployment/email/"
                 size="sm"
                 variant="outline"
-                disabled={save.isPending}
+                disabled={save.isPending || halfWindow}
                 onClick={() => save.mutate()}
               >
                 {save.isPending ? "Saving…" : "Save release source"}
@@ -505,18 +512,23 @@ docker compose -f docker-compose.prod.yml up -d`}
                     <FormFromTo
                       kind="time"
                       overnight
+                      fromLabel="From (UTC)"
+                      toLabel="To (UTC)"
                       from={winStart}
                       to={winEnd}
+                      fromError={
+                        winEnd && !winStart ? "Fill in a start too." : undefined
+                      }
+                      toError={
+                        winStart && !winEnd ? "Fill in an end too." : undefined
+                      }
                       onChange={(from, to) => {
                         setWinStart(from)
                         setWinEnd(to)
                       }}
                     />
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Window is your server’s local time. Blank days/times =
-                    anytime.
-                  </p>
+                  <WindowInUtc from={winStart} to={winEnd} />
                 </div>
               )}
             </div>
@@ -627,9 +639,8 @@ docker compose -f docker-compose.prod.yml up -d`}
               ))
             )}
             <p className="text-[11px] text-muted-foreground">
-              Upgrading takes a DB backup, applies the release, and restarts
-              Danbyte. Post-migration rollback isn’t automatic - the backup is
-              the net.
+              Danbyte makes a backup, installs the release and restarts. If a
+              step fails, the old version and its database are put back.
             </p>
             <div className="flex items-center gap-3 border-t border-border pt-3">
               <Button
@@ -712,11 +723,13 @@ docker compose -f docker-compose.prod.yml up -d`}
               and restarts (brief downtime).
             </p>
             <p className="text-muted-foreground">
-              Post-migration rollback isn’t automatic - the backup is the net.
+              If a step fails, the old version and its database are put back.
+              After a successful upgrade you can only go back by restoring the
+              backup.
             </p>
             <FormCheckbox
               className="rounded-md border border-border bg-muted/20 p-2.5 text-[13px]"
-              label="I understand Danbyte will restart and this can’t be auto-undone."
+              label="I understand that Danbyte restarts."
               checked={confirmChecked}
               onChange={setConfirmChecked}
             />

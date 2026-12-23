@@ -261,11 +261,11 @@ function VulnerabilitySyncPage() {
       <div className="max-w-3xl space-y-3">
         <SettingsHeader title="Browser sync" />
         <p className="text-sm text-muted-foreground">
-          Turn vulnerability data on and set the update source to Browser in{" "}
-          <Link to="/settings/admin" className="link">
-            Settings · Admin
+          Turn on{" "}
+          <Link to="/settings/admin" hash="vulnerability-data" className="link">
+            Vulnerability data
           </Link>{" "}
-          first.
+          and set its source to Browser first.
         </p>
       </div>
     )
@@ -407,10 +407,10 @@ function VulnerabilitySyncPage() {
         />
       )}
       <p className="text-xs text-muted-foreground">
-        KEV dates come inside the NVD records. The KEV ransomware flag and notes
-        need the catalog file, imported in{" "}
-        <Link to="/settings/admin" className="link">
-          Settings · Admin
+        The ransomware mark and the notes of CISA KEV are not in this data.
+        Import the KEV file under{" "}
+        <Link to="/settings/admin" hash="vulnerability-data" className="link">
+          Vulnerability data
         </Link>
         .
       </p>

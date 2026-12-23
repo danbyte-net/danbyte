@@ -511,7 +511,7 @@ function ProviderDialog({
                 hint={
                   isEdit && provider.client_secret_set
                     ? "Leave blank to keep the current secret"
-                    : "Stored encrypted; shown only once"
+                    : "You can't see it again after saving."
                 }
                 error={fieldErrors.client_secret}
               >

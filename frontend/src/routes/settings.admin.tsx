@@ -70,7 +70,7 @@ function AdminPage() {
   }
   return (
     <div className="space-y-6">
-      <SettingsHeader title="General">
+      <SettingsHeader title="Branding & identity">
         Core identity, formats, and IDs for this whole install. Each card saves
         on its own - the button only writes the fields above it.
       </SettingsHeader>
@@ -154,7 +154,7 @@ function DateTimeCard() {
   return (
     <SettingsCard
       title="Date & time"
-      description="Default date format and clock for the whole install, and whose time zone people see. Tenants can override under Settings → This tenant; users under Preferences."
+      description="How dates and times are shown. Tenants and users can choose their own."
       onSave={() =>
         save.mutate({
           key: "datetime",

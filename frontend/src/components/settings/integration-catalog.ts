@@ -113,7 +113,7 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     names: ["windows"],
     info: "Talks to the DhcpServer PowerShell module over WinRM - no agent on the server. The connecting account should be in the DHCP Administrators group, not a domain admin.",
     description:
-      "Sync scopes, exclusion ranges and reservations into IPAM - and push reservations you create here back out.",
+      "Read scopes, exclusions, leases and reservations from Windows DHCP. Reservations you add in Danbyte are saved on the server.",
     configure: { to: "/windows-servers", label: "Servers" },
   },
   {
@@ -131,7 +131,7 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     label: "Zabbix monitoring",
     vendor: "zabbix",
     names: ["zabbix"],
-    info: "Reads over the Zabbix JSON-RPC API with a named API token. Danbyte does not run the checks - it reads what Zabbix already knows.",
+    info: "Uses the Zabbix API with a token. Danbyte only reads, unless you turn on provisioning on the Zabbix page.",
     description:
       "Let an existing Zabbix answer for a site's monitoring status, alongside or instead of Danbyte's own engine.",
     configure: { to: "/zabbix", label: "Connection" },
@@ -141,9 +141,8 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     label: "PRTG monitoring",
     vendor: "prtg",
     names: ["prtg"],
-    info: "Reads over the PRTG classic HTTP API with an API key. Danbyte does not run the sensors - it reads what PRTG already knows.",
-    description:
-      "Connect an existing PRTG core server and test what Danbyte can read from it.",
+    info: "Uses the PRTG API with a key. Danbyte only reads, unless you turn on writing on the PRTG page.",
+    description: "Show the status and sensors from PRTG on devices and VMs.",
     configure: { to: "/prtg", label: "Connection" },
   },
   {

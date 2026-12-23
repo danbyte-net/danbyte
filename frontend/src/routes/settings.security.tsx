@@ -348,7 +348,7 @@ function DeliveryCard() {
   return (
     <SettingsCard
       title="Outbound delivery"
-      description="How notifications leave the server, whatever the transport."
+      description="For Slack, Teams, Discord, PagerDuty and webhooks. Email does not use these settings."
       layout="rows"
       onSave={() =>
         save.mutate({
@@ -381,7 +381,7 @@ function DeliveryCard() {
       </SettingsRow>
       <SettingsRow
         label="Outbound proxy"
-        hint="Optional. Used for every outbound notification."
+        hint="Empty connects directly."
         htmlFor="delivery-proxy"
       >
         <Input

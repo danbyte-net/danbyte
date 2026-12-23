@@ -52,7 +52,16 @@
       "to": "/settings/security",
       "group": "access",
       "scopes": ["deployment"],
-      "keywords": ["session", "vault", "ssrf", "proxy", "ssh", "secret store", "prove", "proof"]
+      "keywords": [
+        "session",
+        "vault",
+        "ssrf",
+        "proxy",
+        "ssh",
+        "secret store",
+        "prove",
+        "proof"
+      ]
     },
     {
       "key": "separation",
@@ -379,7 +388,7 @@
     {
       "key": "security.model",
       "label": "Assistant model",
-      "description": "Which model the in-app chat and MCP server talk to",
+      "description": "The model for the chat in the top bar",
       "page": "security",
       "keywords": ["ai", "llm", "anthropic", "openai", "ollama", "local model"]
     },
@@ -952,7 +961,7 @@
     {
       "key": "prefs.two-factor",
       "label": "Two-factor authentication",
-      "description": "Your authenticator app and recovery codes",
+      "description": "Your authenticator app",
       "page": "preferences",
       "tab": "sign-in",
       "keywords": ["2fa", "totp", "authenticator", "recovery"]

@@ -738,8 +738,8 @@ export function MonitoringSettingsForm() {
                   onChange={(v) => set("discovery_interval_minutes", v)}
                 />
                 <NumberField
-                  label="Smallest prefix length"
-                  hint="Largest subnet to sweep (e.g. 22 = /22)"
+                  label="Largest prefix"
+                  hint="A prefix larger than this is not pinged. 22 means /22."
                   value={draft.discovery_min_prefix_length}
                   onChange={(v) => set("discovery_min_prefix_length", v)}
                 />
@@ -1056,9 +1056,9 @@ function HoldModeSelect({
           Hold when
         </Label>
         <InfoTip>
-          Smart holds only while an upstream is failing or has not been
-          confirmed up within the hold, and asks for that upstream to be checked
-          again. Always holds every alert of a device with upstreams.
+          Unconfirmed upstream: only if an upstream device fails or was not
+          confirmed as up. Danbyte then checks it again. Always: every alert of
+          a device with an upstream device.
         </InfoTip>
       </span>
       <Select
@@ -1075,7 +1075,7 @@ function HoldModeSelect({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="smart">Upstream unconfirmed</SelectItem>
+          <SelectItem value="smart">Unconfirmed upstream</SelectItem>
           <SelectItem value="always">Always</SelectItem>
         </SelectContent>
       </Select>

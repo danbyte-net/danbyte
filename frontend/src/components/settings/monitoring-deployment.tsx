@@ -11,6 +11,7 @@ import { Field, FormCheckbox, FormSelect } from "@/components/forms"
 import { SettingsCard, SettingsGrid } from "@/components/settings/settings-card"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 import { useDateFormat } from "@/lib/datetime"
+import { useMe } from "@/lib/use-me"
 
 /** The deployment half of monitoring: the schedules that are set once for
  * the whole install. Rendered by the Monitoring settings page under its
@@ -107,6 +108,7 @@ function ConfigDriftCard() {
 
 function EmailDigestCard() {
   const { data, save, savingKey } = useDeploymentSettings()
+  const { me } = useMe()
   const [enabled, setEnabled] = useState(false)
   const [frequency, setFrequency] = useState("weekly")
   const [weekday, setWeekday] = useState("0")
@@ -128,7 +130,7 @@ function EmailDigestCard() {
   const testDigest = useMutation({
     mutationFn: () =>
       api("/api/tenant-settings/digest/test/", { method: "POST", body: "{}" }),
-    onSuccess: () => toast.success("Test digest sent for the active tenant."),
+    onSuccess: () => toast.success("Test sent"),
     onError: (e) => apiErrorToast(e),
   })
 
@@ -136,7 +138,7 @@ function EmailDigestCard() {
   return (
     <SettingsCard
       title="Email digest"
-      description="Email a periodic monitoring/status summary (up/down, alerts, recent changes) to a recipient list. Deployment-wide default; a tenant can override it."
+      description="An email with status, alerts and recent changes, for every tenant."
       onSave={() =>
         save.mutate({
           key: "digest",
@@ -216,7 +218,7 @@ function EmailDigestCard() {
               {testDigest.isPending ? "Sending…" : "Send test digest"}
             </Button>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Sends the active tenant's digest now to the recipients above.
+              {`Sends the summary of ${me.active_tenant?.name ?? "this tenant"} to ${me.email || "the recipients above"}.`}
             </p>
           </div>
         </>
