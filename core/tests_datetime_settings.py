@@ -376,7 +376,7 @@ class OwnTimezoneTests(APITestCase):
         ts = TenantSettings.objects.create(tenant=self.t, override_datetime=True)
         keep(apps, None)
         self.assertFalse(DeploymentSettings.load().one_timezone)
-        self.assertIn("nobody had saved a zone", note.as_dict()["body"])
+        self.assertIn("No time zone was set before", note.as_dict()["body"])
         self.install(display_timezone="Europe/Kyiv")
         TenantSettings.objects.filter(pk=ts.pk).update(display_timezone="Asia/Tokyo")
         keep(apps, None)
