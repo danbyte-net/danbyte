@@ -493,7 +493,7 @@ def deployment_settings(request):
                           "azure_vault_url", "azure_authority")):
             from .secret_routes import decides
 
-            decides(request)
+            decides(request, "keep secrets in another store")
         ser.save()
         # A changed idle timeout must take effect promptly, not after the cache
         # TTL - drop the cached value so the next request re-reads it.

@@ -31,7 +31,12 @@ from api.viewsets import TenantScopedReadViewSet, TenantScopedViewSet
 from auth_api import rbac
 from auth_api.permissions import can_manage_admin
 from auth_api.prove import reader, require_reader
-from core.secret_routes import decides, decides_outpost
+from core.secret_routes import (
+    decides,
+    decides_outpost,
+    outposts_get_any,
+    outposts_that_get_it,
+)
 
 from . import host_key_trust, policy_scopes
 from .models import (
@@ -127,7 +132,8 @@ class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
         # already checked it against the registry. `local` is the built-in
         # singleton and is never created through the API.
         if self._leads_elsewhere(MonitoringEngine(), serializer.validated_data):
-            decides_outpost(self.request, _get_active_tenant(self.request))
+            decides_outpost(self.request, _get_active_tenant(self.request),
+                            "add an Outpost")
         serializer.save(
             tenant=_get_active_tenant(self.request),
             kind=serializer.validated_data.get("kind") or MonitoringEngine.REMOTE,
@@ -142,7 +148,8 @@ class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         if self._leads_elsewhere(serializer.instance, serializer.validated_data):
-            decides_outpost(self.request, serializer.instance.tenant)
+            decides_outpost(self.request, serializer.instance.tenant,
+                            f"move the Outpost {serializer.instance.name}")
         super().perform_update(serializer)
 
     def perform_destroy(self, instance):
@@ -158,7 +165,7 @@ class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
         if engine.is_local:
             raise ValidationError("The local engine has no token.")
         # Whoever holds the token is handed the logins of what it checks.
-        decides_outpost(request, engine.tenant)
+        decides_outpost(request, engine.tenant, f"enrol the Outpost {engine.name}")
         token = token_urlsafe(32)
         engine.token = {"secret": token}
         engine.save(update_fields=["token", "updated_at"])
@@ -238,7 +245,27 @@ class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
         })
 
 
-class SnmpProfileViewSet(TenantScopedViewSet):
+class _TellsOfOutposts:
+    """The first secret an Outpost would be handed says so, once: ``notice`` in
+    the answer (``core.secret_routes``)."""
+
+    def create(self, request, *args, **kwargs):
+        return self._told(super().create, request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        return self._told(super().update, request, *args, **kwargs)
+
+    def _told(self, save, request, *args, **kwargs):
+        tenant = _get_active_tenant(request)
+        had = tenant is None or outposts_get_any(tenant)
+        response = save(request, *args, **kwargs)
+        if not had and response.status_code < 300 and outposts_get_any(tenant) and (
+                said := outposts_that_get_it(tenant)):
+            response.data = {**response.data, "notice": said}
+        return response
+
+
+class SnmpProfileViewSet(_TellsOfOutposts, TenantScopedViewSet):
     queryset = SnmpProfile.objects.all().order_by("name")
     serializer_class = SnmpProfileSerializer
 
@@ -538,7 +565,7 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
     def create(self, request, *args, **kwargs):
         from api.models import Device, IPAddress, VirtualMachine
 
-        from .ssh_host_keys import HostKeyUploadError, upload_host_key
+        from .ssh_host_keys import HostKeyUploadError, known_host_key, upload_host_key
 
         tenant = self._tenant_or_403()
         line = request.data.get("public_key_line")
@@ -560,6 +587,11 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
             raise ValidationError({field: "Not found in this tenant."})
         if field == "ip_address" and (device.assigned_device_id or device.assigned_vm_id):
             raise ValidationError({field: "This address belongs to a machine. Add the key there."})
+        if (row := known_host_key(tenant, device, line)) and host_key_trust.accepted_already(row):
+            response = Response(self.get_serializer(row).data)
+            with transaction.atomic():
+                self._assert_write_in_site_scope(response, "add")
+            return response
         host_key_trust.guard(request, [device])
         verb = "change" if host_key_trust.needs_change(tenant, device) else "add"
         # This create skips the base create(), so it runs the same post-save
@@ -581,7 +613,7 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
 
         # Without the accepted key another one would be the first again.
         if not in_browser(self.request):
-            require_reader(self.request)
+            require_reader(self.request, "remove a host key")
         super().perform_destroy(instance)
 
     @action(detail=True, methods=["post"], url_path="accept-observed")
@@ -591,13 +623,14 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
         from .ssh_host_keys import accept_observed
 
         key = self.get_object()
-        host_key_trust.guard(request, [key.host])
-        accept_observed(key, by=request.user)
-        key = self.get_object()
+        if not host_key_trust.accepted_already(key):
+            host_key_trust.guard(request, [key.host])
+            accept_observed(key, by=request.user)
+            key = self.get_object()
         return Response(self.get_serializer(key).data)
 
 
-class DeviceCredentialViewSet(TenantScopedViewSet):
+class DeviceCredentialViewSet(_TellsOfOutposts, TenantScopedViewSet):
     """A device's login credentials - each references an externally-stored secret.
 
     Standard tenant-scoped CRUD (the secret value is never serialised, only its
@@ -665,7 +698,7 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
                 "external secret path."
             )
         # From here on what the store has at that path is sent for this login.
-        decides(self.request)
+        decides(self.request, "point this login at an external path")
 
     def _pop_secret(self, serializer):
         """Pull the write-only secret material out of validated_data (it is not
@@ -739,7 +772,7 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         if any(field in serializer.validated_data
                and new(field, serializer.validated_data[field]) != now(field)
                for field in self._where):
-            decides(self.request)
+            decides(self.request, f"have {inst.name} sent somewhere else")
 
     def perform_update(self, serializer):
         from django.db import transaction
@@ -988,7 +1021,7 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         if not any(rows for _rel, rows in chosen):
             raise ValidationError({"detail": "Pick a machine first."})
         if not remove:
-            decides(request)
+            decides(request, f"give {cred.name} to more machines")
         text = f"{describe(cred)}, shared"
         changed = 0
         with transaction.atomic():
@@ -1782,7 +1815,7 @@ class SnmpSensorViewSet(TenantScopedViewSet):
         })
 
 
-class CheckTemplateViewSet(TenantScopedViewSet):
+class CheckTemplateViewSet(_TellsOfOutposts, TenantScopedViewSet):
     queryset = CheckTemplate.objects.all().order_by("name")
     serializer_class = CheckTemplateSerializer
 
@@ -2710,11 +2743,11 @@ class OutpostReleaseViewSet(viewsets.ModelViewSet):
 
     # What an Outpost runs, and so who sees the logins it is handed.
     def perform_create(self, serializer):
-        decides(self.request)
+        decides(self.request, "change what Outposts run")
         self._stamp_size(serializer.save())
 
     def perform_update(self, serializer):
-        decides(self.request)
+        decides(self.request, "change what Outposts run")
         self._stamp_size(serializer.save())
 
     def _stamp_size(self, obj):
@@ -2755,7 +2788,7 @@ class OutpostReleaseViewSet(viewsets.ModelViewSet):
 
         from .models import MonitoringSettings
 
-        decides(request)
+        decides(request, "change what Outposts run")
         git_url = (request.data.get("git_url") or "").strip()
         ref = (request.data.get("ref") or "").strip()
         token = (request.data.get("token") or "").strip()

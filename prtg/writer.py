@@ -560,7 +560,17 @@ def credentials_hash(sections: dict) -> str:
     return hmac.new(settings.SECRET_KEY.encode(), data, hashlib.sha256).hexdigest()
 
 
-def send_credentials(w: Writer, objid: str, link) -> list[str]:
+def held(conn) -> bool:
+    """Whether ``conn`` sends no logins now. Asked again of the database: a run
+    of the queue goes on for a while with the connection it started with."""
+    return PrtgConnection.objects.filter(pk=conn.pk, logins_held=False).first() is None
+
+
+def send_credentials(w: Writer, objid: str, link) -> list[str] | None:
+    """The names of what was set; None when nothing may be sent."""
+    if held(w.conn):
+        w.step(HELD)
+        return None
     sections, names = credential_sections(w.obj, w.conn.tenant)
     if not sections:
         return []
@@ -665,14 +675,14 @@ def apply_create_device(w: Writer) -> str:
         link.sent_tags = extra
         link.host_source = str(d.get("host_source") or "")[:16]
     link.save(update_fields=["created_here", "tagged", "sent_tags", "host_source"])
-    if w.conn.logins_held and (w.conn.send_credentials or d.get("placement")):
-        w.step(HELD)
-    elif w.conn.send_credentials and not w.result.get("credentials"):
+    if w.conn.send_credentials and not w.result.get("credentials"):
         names = send_credentials(w, objid, link)
-        w.keep(credentials=names or ["none"])
-    if d.get("placement") and not w.conn.logins_held and not w.result.get("placed"):
+        if names is not None:
+            w.keep(credentials=names or ["none"])
+    if d.get("placement") and not w.result.get("placed"):
         names = place_on_device(w, objid, d)
-        w.keep(placed=names or ["none"])
+        if names is not None:
+            w.keep(placed=names or ["none"])
     failures = []
     for inst in d.get("sensors") or []:
         try:
@@ -702,7 +712,8 @@ def apply_add_sensor(w: Writer) -> str:
         inst["key"] = w.change.key
     if w.detail.get("device_credentials") and not w.result.get("placed"):
         names = place_on_device(w, link.objid, w.detail)
-        w.keep(placed=names or ["none"])
+        if names is not None:
+            w.keep(placed=names or ["none"])
     objid = w.create_sensor(link.objid, inst, link)
     w.refresh(link)
     return f"Added {inst.get('name') or sk.label(inst.get('kind', ''))} ({objid}) in PRTG."
@@ -930,7 +941,7 @@ def apply_group_credentials(w: Writer) -> str:
     from .credentials import values_for
     from .models import PrtgGroupLink
 
-    if w.conn.logins_held:
+    if held(w.conn):
         raise Refused(HELD)
     _need_groups(w)
     d = w.detail
@@ -960,9 +971,16 @@ def apply_group_credentials(w: Writer) -> str:
     return f"Set {', '.join(names)} on {group.get('path') or group['objid']} in PRTG."
 
 
-def place_on_device(w: Writer, objid: str, d: dict) -> list[str]:
-    """The sections a profile sets on the device itself, inheritance off."""
+def place_on_device(w: Writer, objid: str, d: dict) -> list[str] | None:
+    """The sections a profile sets on the device itself, inheritance off. The
+    names of what was set; None when nothing may be sent."""
     from .credentials import DEVICE, values_for
+
+    if not any(row.get("mode") == DEVICE for row in d.get("placement") or []):
+        return []
+    if held(w.conn):
+        w.step(HELD)
+        return None
 
     sections, names = {}, []
     for row in d.get("placement") or []:

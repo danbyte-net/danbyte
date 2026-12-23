@@ -44,6 +44,14 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
         write_only=True, required=False, allow_blank=True, trim_whitespace=True
     )
     api_key_set = serializers.BooleanField(read_only=True)
+    logins_to = serializers.SerializerMethodField()
+
+    def get_logins_to(self, obj) -> str:
+        """What is said back to let a held connection send again."""
+        from core.secret_routes import destination
+
+        return destination(obj)
+
     supported = serializers.BooleanField(read_only=True)
     v2_base = serializers.CharField(read_only=True)
     #: Whether a push token exists. The token itself is shown once, by
@@ -100,7 +108,7 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
             "group_layout", "layout_regions", "layout_locations", "layout_root_id",
             "layout_root_path",
             "last_plan_at", "last_plan_summary",
-            "seed_device_objid", "send_credentials", "logins_held", "send_tags", "tag_site_role",
+            "seed_device_objid", "send_credentials", "logins_held", "logins_to", "send_tags", "tag_site_role",
             "auto_apply_registration",
             "prune_devices", "delete_default_remove",
             "write_mode", "write_detail", "write_checked_at",

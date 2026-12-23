@@ -46,6 +46,11 @@ log = logging.getLogger(__name__)
 SECONDS = 300
 #: How long the same proof lets somebody use a login of their own.
 LATELY = 12 * 3600
+#: And how long one lets somebody accept further host keys, once it was used for
+#: one: adding machines is work for a morning, not for five minutes.
+KEYS_SECONDS = 30 * 60
+KEYS_KEY = "proved_for_keys"
+KEYS_COUNT = "It counts for five minutes, and for 30 for more host keys, in this browser only."
 #: The proof in the session: ``{"user", "at"}``.
 KEY = "proved"
 #: Which authenticator this session signed in with (a fingerprint).
@@ -102,15 +107,40 @@ def seconds_left(request) -> int:
     return proved_within(request.session, request.user.pk, SECONDS)
 
 
-def require_proof(request) -> None:
+def asks(to: str = "", counts: str = "") -> PermissionDenied:
+    """The refusal the browser answers with its dialog. ``to`` ends the line
+    that says what it is for ("To …"); ``counts`` how long, where that isn't the
+    usual five minutes."""
+    return PermissionDenied({
+        "detail": "Prove it's you first.", "code": "proof_required", "to": to, "counts": counts})
+
+
+def require_proof(request, to: str = "") -> None:
     """Pass, or refuse with a code the browser answers with its dialog."""
     require_browser(request)
     if not seconds_left(request):
-        raise PermissionDenied({
-            "detail": "Prove it's you first.", "code": "proof_required"})
+        raise asks(to)
 
 
-def require_reader(request) -> None:
+def proved_for_keys(session, user_id) -> bool:
+    """Whether the next host key may be accepted without another question: the
+    proof is fresh, or one that already served to accept a key is under half an
+    hour old. For nothing else (:data:`KEYS_SECONDS`)."""
+    if proved_within(session, user_id, SECONDS):
+        return True
+    kept = session.get(KEYS_KEY) if session is not None else None
+    return isinstance(kept, dict) and kept.get("user") == user_id \
+        and 0 <= time.time() - float(kept.get("at") or 0) < KEYS_SECONDS
+
+
+def used_for_keys(session, user_id) -> None:
+    """A key was accepted on the strength of a fresh proof: that one lasts
+    longer for the next keys, counted from when it was given."""
+    if proved_within(session, user_id, SECONDS):
+        session[KEYS_KEY] = dict(session[KEY])
+
+
+def require_reader(request, to: str = "see a stored secret") -> None:
     """:func:`require_proof`, or an API token that was allowed to read stored
     secrets. For the secrets a push tool has to place - a login, a pre-shared
     key, a keychain - and never for a personal login. The endpoint still asks
@@ -119,7 +149,7 @@ def require_reader(request) -> None:
         if not token_reads_secrets(request.auth):
             raise PermissionDenied({"detail": TOKEN_MAY_NOT, "code": "token_no_secrets"})
         return
-    require_proof(request)
+    require_proof(request, to)
 
 
 def token_reads_secrets(token) -> bool:
@@ -151,8 +181,8 @@ def refusal(request, user):
     ``user`` proved it in this session, else the answer the browser asks at."""
     if proved_within(request.session, user.pk, SECONDS):
         return None
-    return JsonResponse({"detail": "Prove it's you to change this.",
-                         "code": "proof_required"}, status=403)
+    return JsonResponse({"detail": "Prove it's you to change this.", "code": "proof_required",
+                         "to": "change your authenticator", "counts": ""}, status=403)
 
 
 # ─── how ─────────────────────────────────────────────────────────────────────

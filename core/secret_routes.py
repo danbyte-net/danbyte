@@ -108,7 +108,9 @@ SENDERS: dict[str, str] = {
     "core.site_tls:on_issued": "kept",
     "monitoring.acme_engine:_client": "kept",
     "monitoring.csr:get_private_key": "kept",
+    "monitoring.mac_tables:_scrub": "kept",
     "monitoring.host_key_trust:for_check": "kept",
+    "monitoring.host_key_trust:logins_could_go": "kept",
     "monitoring.host_key_trust:signing_checks": "kept",
     "monitoring.models:DeviceCredential.resolve_secret": "kept",
     "monitoring.personal_logins:read": "kept",
@@ -180,15 +182,15 @@ def may_reveal_all(user, tenant, models) -> bool:
 NO_REVEAL = "This sends stored logins to another server, so it needs reveal on them."
 
 
-def decides(request, *, tenant=None, reveals=()) -> None:
+def decides(request, to: str, *, tenant=None, reveals=()) -> None:
     """Ask before ``request`` says where kept secrets go. ``reveals``: the models
     whose secrets could reach a server of anybody's; the caller needs *reveal*
-    on them. Raises, with the code the browser answers by asking who is there."""
+    on them. ``to``: what it is for, as the question ends ("To …"). Raises, with the code the browser answers by asking who is there."""
     from auth_api.prove import require_reader
 
     if reveals and not may_reveal_all(request.user, tenant, reveals):
         raise PermissionDenied({"detail": NO_REVEAL, "code": "reveal_required"})
-    require_reader(request)
+    require_reader(request, to)
 
 
 def goes_elsewhere(conn, new: dict, *, urls=(), secret: str) -> bool:
@@ -202,7 +204,7 @@ def goes_elsewhere(conn, new: dict, *, urls=(), secret: str) -> bool:
         or bool(conn.verify_tls and new.get("verify_tls") is False)
 
 
-def may_send_on(request, tenant, reveals) -> bool:
+def may_send_on(request, tenant, reveals, to: str) -> bool:
     """Whether what ``request`` does to a connection may leave it sending logins:
     asks a person who could to prove it's them, and answers False for who can't,
     so the change is saved and the sending waits."""
@@ -212,13 +214,37 @@ def may_send_on(request, tenant, reveals) -> bool:
     if not may_reveal_all(request.user, tenant, reveals):
         return False
     if in_browser(request):
-        require_proof(request)
+        require_proof(request, to)
         return True
     if isinstance(getattr(request, "successful_authenticator", None), ApiTokenAuthentication):
         from auth_api.prove import token_reads_secrets
 
         return token_reads_secrets(request.auth)
     return False
+
+
+def destination(conn) -> str:
+    """Where ``conn`` sends to, in words: what somebody sees who lets it send
+    again, and says back."""
+    where = list(dict.fromkeys(filter(None, (
+        conn.url, getattr(conn, "v2_base", "") or getattr(conn, "api_url", "")))))
+    return ", ".join(where) + ("" if conn.verify_tls else ", certificate not checked")
+
+
+def release(request, conn, reveals) -> None:
+    """Let a held connection send again: for the server the person saw, which
+    they say back (``logins_to``). Somebody may have changed it since."""
+    from rest_framework.exceptions import APIException
+
+    decides(request, f"send stored logins to {destination(conn)}",
+            tenant=conn.tenant, reveals=reveals)
+    now = type(conn)._default_manager.select_for_update().get(pk=conn.pk)
+    if not request.data.get("logins_to") == destination(now) == destination(conn):
+        moved = APIException({
+            "detail": f"It goes to {destination(now)} now. Check that, then send again.",
+            "code": "moved", "logins_to": destination(now)})
+        moved.status_code = 409
+        raise moved
 
 
 def outposts_get_any(tenant) -> bool:
@@ -232,7 +258,20 @@ def outposts_get_any(tenant) -> bool:
                for row in model.objects.filter(tenant=tenant).only("pk", "secret_params"))
 
 
-def decides_outpost(request, tenant) -> None:
+def outposts_that_get_it(tenant) -> str:
+    """Said once, with the first secret an Outpost would be handed: enrolling
+    it asked nothing, as there was none."""
+    from monitoring.models import MonitoringEngine
+
+    names = [e.name for e in MonitoringEngine.objects.filter(
+        tenant=tenant, kind=MonitoringEngine.REMOTE).order_by("name") if e.token_set]
+    if not names:
+        return ""
+    said = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return f"Stored logins also go to your Outposts, for what they check: {said}."
+
+
+def decides_outpost(request, tenant, to: str) -> None:
     """:func:`decides` for what names or changes an Outpost."""
     if outposts_get_any(tenant):
-        decides(request)
+        decides(request, to)

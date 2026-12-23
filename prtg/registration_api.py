@@ -41,7 +41,7 @@ class _AsksBeforePlacing:
         placed = serializer.validated_data.get("credential_placement")
         if placed and placed != was and any(
                 (e or {}).get("mode", INHERIT) != INHERIT for e in placed.values()):
-            decides(self.request, tenant=self._tenant_or_403(), reveals=held_logins())
+            decides(self.request, "have PRTG given a stored login", tenant=self._tenant_or_403(), reveals=held_logins())
 
     def perform_create(self, serializer):
         self._ask({}, serializer)
