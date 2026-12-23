@@ -19,6 +19,7 @@ from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 from core.expressions import ExpressionError, leaves, regex_error
 from core.expressions import validate as validate_expression
+from danbyte_checks import patterns
 
 from .connections import sentences
 from .engine import (
@@ -348,14 +349,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
                 )
             # Reject an uncompilable pattern at save time rather than silently
             # failing (returning "no violation") for every object at eval time.
-            import re as _re
-
-            try:
-                _re.compile(pat)
-            except _re.error as exc:
-                raise serializers.ValidationError(
-                    {"pattern": f"Invalid regular expression: {exc}"}
-                ) from None
+            if problem := patterns.check(pat):
+                raise serializers.ValidationError({"pattern": problem})
         if ct == "required_tag" and not get("tag"):
             raise serializers.ValidationError({"tag": "A tag slug is required."})
         if ct == "required_cf" and not get("cf_key"):

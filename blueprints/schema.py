@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from danbyte_checks import patterns
+
 #: The longest body accepted, in characters.
 MAX_BODY = 64 * 1024
 #: The most objects one deployment makes.
@@ -328,8 +330,8 @@ def normalise_parameters(raw: dict) -> tuple[list[dict], list[dict]]:
                     bad = True
                 else:
                     try:
-                        re.compile(pattern)
-                    except re.error as exc:
+                        patterns.compile(pattern)
+                    except patterns.PatternError as exc:
                         err(f"pattern is not a valid regular expression: {exc}.")
                         bad = True
             p["pattern"] = pattern
@@ -392,8 +394,13 @@ def coerce_value(p: dict, raw):
             return None, f"At most {p['max_length']} characters."
         if len(v) > 255:
             return None, "At most 255 characters."
-        if p.get("pattern") and not re.fullmatch(p["pattern"], v):
-            return None, f"Doesn't match {p['pattern']}."
+        if p.get("pattern"):
+            try:
+                fits = patterns.compile(p["pattern"]).fullmatch(v)
+            except patterns.PatternError as exc:
+                return None, str(exc)
+            if not fits:
+                return None, f"Doesn't match {p['pattern']}."
         return v, None
     if t == "integer":
         if isinstance(raw, bool):

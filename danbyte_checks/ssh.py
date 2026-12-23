@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 import time
 
 import base64
 
 import asyncssh
 
+from . import patterns
 from .base import CheckConfigError, CheckOutcome, register, require_port
 
 
@@ -84,10 +84,8 @@ class SshChecker:
             require_port(params)
         out_re = params.get("expected_output_regex")
         if out_re:
-            try:
-                re.compile(out_re)
-            except re.error as e:
-                raise CheckConfigError(f"'expected_output_regex' invalid: {e}") from None
+            if problem := patterns.check(out_re):
+                raise CheckConfigError(f"'expected_output_regex': {problem}")
 
     async def run(
         self, target: str, params: dict, secret_params: dict, timeout_ms: int
@@ -151,7 +149,8 @@ class SshChecker:
                         ok = False
                     out_re = params.get("expected_output_regex")
                     if ok and out_re:
-                        ok = re.search(out_re, result.stdout or "") is not None
+                        ok = patterns.compile(out_re).search(
+                            result.stdout or "") is not None
                         if not ok:
                             detail["output_mismatch"] = out_re
                     return CheckOutcome("up" if ok else "degraded", latency, detail)

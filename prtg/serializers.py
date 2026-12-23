@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ipaddress
-import re
 from urllib.parse import urlparse
 
 from rest_framework import serializers
@@ -11,6 +10,7 @@ from api.models import DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from auth_api.people_scope import MachineData
 from core.stored_secret import MOVED, moved, origin, require_again
+from danbyte_checks import patterns
 
 from . import status as st
 from .models import (
@@ -555,12 +555,8 @@ class PrtgAdoptionRuleSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("A pattern is needed.")
         if value.startswith("regex:"):
-            try:
-                re.compile(value[6:])
-            except re.error as exc:
-                raise serializers.ValidationError(
-                    f"Not a valid regular expression: {exc}"
-                ) from exc
+            if problem := patterns.check(value[6:], patterns.IGNORECASE):
+                raise serializers.ValidationError(problem)
         return value
 
     def validate(self, attrs):

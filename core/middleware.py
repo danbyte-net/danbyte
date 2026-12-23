@@ -44,6 +44,21 @@ def clear_idle_timeout_cache() -> None:
 IDLE_REFRESH_SLACK = 60
 
 
+class PatternBudgetMiddleware:
+    """One sum of seconds for every pattern somebody typed that a request
+    matches (:mod:`danbyte_checks.patterns`, #606): fifty slow ones hold a
+    worker no longer than a few do."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from danbyte_checks import patterns
+
+        with patterns.budget():
+            return self.get_response(request)
+
+
 class SessionIdleTimeoutMiddleware:
     """Rolling idle timeout for browser sessions. When an admin has configured a
     timeout, an authenticated request moves that session's expiry to "now +
