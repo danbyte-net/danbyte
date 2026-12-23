@@ -6,9 +6,10 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
-import type { ChangeAction, ChangeLogEntry } from "@/lib/api"
+import type { ChangeLogEntry } from "@/lib/api"
 import { VIA_LABEL } from "@/lib/audit-source"
 import { objectDetailRoute, objectListRoute } from "@/lib/object-routes"
+import { ACTION_VARIANT, diffEntries } from "@/components/audit/entry-changes"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { KvCard, mono, dash } from "@/components/kv-card"
@@ -24,11 +25,6 @@ export const Route = createFileRoute("/audit-log_/$id")({
     typeof s.from === "string" ? { from: s.from } : {},
   component: ChangeLogDetail,
 })
-
-const ACTION_VARIANT: Record<
-  ChangeAction,
-  "success" | "warning" | "destructive"
-> = { create: "success", update: "warning", delete: "destructive" }
 
 /**
  * One change-log entry in full: the change's metadata, a
@@ -77,7 +73,9 @@ function ChangeLogDetail() {
   const alive = e.action !== "delete" && e.object_exists
   const route = alive ? objectDetailRoute(e.object_type) : undefined
   const listRoute = alive && !route ? objectListRoute(e.object_type) : undefined
-  const changedFields = Object.keys(e.changes)
+  const changedFields = diffEntries(e).map(([f]) => f)
+  // An event (a secret shown, a terminal opened) changed no field.
+  const event = !e.pre_change && !e.post_change && !changedFields.length
 
   const changeRows: KvRow[] = [
     {
@@ -131,6 +129,10 @@ function ChangeLogDetail() {
       copy: e.request_id || undefined,
     },
   ]
+  const factRows: KvRow[] = (e.facts ?? []).map((f) => ({
+    label: f.label,
+    value: f.value,
+  }))
 
   return (
     <div className="flex h-full flex-1 flex-col">
@@ -194,37 +196,47 @@ function ChangeLogDetail() {
         <div className="mx-auto max-w-7xl space-y-6">
           <div className="grid gap-6 lg:grid-cols-2">
             <KvCard title="Change" rows={changeRows} />
-            <DifferenceCard e={e} labels={e.related_labels} />
+            {factRows.length > 0 ? (
+              <KvCard title="Details" rows={factRows} />
+            ) : (
+              <DifferenceCard e={e} labels={e.related_labels} />
+            )}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <SnapshotCard
-              title="Pre-change data"
-              data={e.pre_change ?? null}
-              changed={changedFields}
-              tone="removed"
-              labels={e.related_labels}
-              hidden={e.hidden_related?.pre_change}
-              emptyText={
-                e.action === "create"
-                  ? "None - the object did not exist yet."
-                  : "No snapshot recorded (entry predates snapshots)."
-              }
-            />
-            <SnapshotCard
-              title="Post-change data"
-              data={e.post_change ?? null}
-              changed={changedFields}
-              tone="added"
-              labels={e.related_labels}
-              hidden={e.hidden_related?.post_change}
-              emptyText={
-                e.action === "delete"
-                  ? "None - the object was deleted."
-                  : "No snapshot recorded (entry predates snapshots)."
-              }
-            />
-          </div>
+          {factRows.length > 0 && changedFields.length > 0 && (
+            <DifferenceCard e={e} labels={e.related_labels} />
+          )}
+
+          {!event && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <SnapshotCard
+                title="Pre-change data"
+                data={e.pre_change ?? null}
+                changed={changedFields}
+                tone="removed"
+                labels={e.related_labels}
+                hidden={e.hidden_related?.pre_change}
+                emptyText={
+                  e.action === "create"
+                    ? "None - the object did not exist yet."
+                    : "No snapshot recorded (entry predates snapshots)."
+                }
+              />
+              <SnapshotCard
+                title="Post-change data"
+                data={e.post_change ?? null}
+                changed={changedFields}
+                tone="added"
+                labels={e.related_labels}
+                hidden={e.hidden_related?.post_change}
+                emptyText={
+                  e.action === "delete"
+                    ? "None - the object was deleted."
+                    : "No snapshot recorded (entry predates snapshots)."
+                }
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -240,7 +252,7 @@ function DifferenceCard({
   e: ChangeLogEntry
   labels?: Record<string, string>
 }) {
-  const fields = Object.entries(e.changes)
+  const fields = diffEntries(e)
   const removed: Record<string, unknown> = {}
   const added: Record<string, unknown> = {}
   const removedHidden: string[] = []

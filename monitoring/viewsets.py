@@ -675,6 +675,7 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
     def perform_update(self, serializer):
         from django.db import transaction
 
+        from . import login_log
         from .secret_refs import discard_secret
 
         self._validate_device(serializer)
@@ -687,34 +688,25 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         with transaction.atomic():
             super().perform_update(serializer)
             self._store_secret(serializer.instance, value)
+            if value and serializer.instance.secret_managed:
+                login_log.secret_replaced(serializer.instance)
             if was_managed and not serializer.instance.secret_managed:
                 # Turned external: the secret Danbyte filed is no longer used.
                 discard_secret(inst.tenant_id, inst.managed_secret_ref(), old_provider)
 
     def _audit_reveal(self, cred):
-        """Record who revealed which credential's secret, when - revealing a
-        secret writes no model change, so nothing else logs it (mirrors the
-        certificate-request key-reveal trail)."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        """Record who was shown which credential's secret: on the credential,
+        and on its device or VM. Showing a secret writes no model change, so
+        nothing else logs it."""
+        from audit import events
+        from audit.models import ChangeAction
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(cred, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=cred._meta.label_lower,
-            object_label=str(cred._meta.verbose_name).capitalize(),
-            object_id=str(cred.pk),
-            object_repr=str(cred),
-            object_site_id=entry_site_id(cred),
-            changes={"revealed": "secret"},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        from . import login_log
+
+        events.record(cred, ChangeAction.REVEAL, {"revealed": "secret"}, user=self.request.user,
+                      label=str(cred._meta.verbose_name).capitalize())
+        if isinstance(cred, DeviceCredential):
+            login_log.shown(cred, self.request.user)
 
     @action(detail=True, methods=["post"], url_path="reveal")
     def reveal(self, request, pk=None):
@@ -1187,29 +1179,12 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
         return qs
 
     def _audit_key_reveal(self, req):
-        """Leave a trail whenever stored private-key material is handed out -
-        who, which request, when (revealing a secret writes no model change, so
-        nothing else logs it)."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        """Leave a trail whenever stored private-key material is handed out."""
+        from audit import events
+        from audit.models import ChangeAction
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(req, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=req._meta.label_lower,
-            object_label="Certificate request",
-            object_id=str(req.pk),
-            object_repr=str(req),
-            object_site_id=entry_site_id(req),
-            changes={"revealed": "private_key"},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        events.record(req, ChangeAction.REVEAL, {"revealed": "private_key"},
+                      user=self.request.user, label="Certificate request")
 
     def create(self, request, *args, **kwargs):
         from .csr import CsrError, generate

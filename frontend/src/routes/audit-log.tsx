@@ -75,9 +75,11 @@ function AuditLogPage() {
     "create",
     "update",
     "delete",
+    "reveal",
+    "connect",
   ])
   const [type] = useUrlText("type", "all")
-  const [via] = useUrlEnum("via", "all", ["all", "ui", "api", "system"])
+  const [via] = useUrlEnum("via", "all", ["all", "ui", "api", "chat", "system"])
   const [user] = useUrlText("user")
   const [search] = useUrlText("q", "", { replace: true })
   const [page, setPage] = useUrlInt("page", 1, { min: 1 })

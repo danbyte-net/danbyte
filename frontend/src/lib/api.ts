@@ -11883,7 +11883,15 @@ export interface JournalEntry {
   can_edit: boolean
 }
 
-export type ChangeAction = "create" | "update" | "delete"
+export type ChangeAction =
+  "create" | "update" | "delete" | "reveal" | "connect" | "provision"
+/** Something an entry says that is no before and after: the host of a
+ * terminal session, which key was shown. */
+export interface ChangeFact {
+  key: string
+  label: string
+  value: string
+}
 /** One field's before/after. FK fields also carry a resolved `*_label`
  * (e.g. the VLAN name) so the UI can show a name beside the raw UUID. */
 export interface FieldChange {
@@ -11910,6 +11918,7 @@ export interface ChangeLogEntry {
   /** The target row still exists - links render only while true. */
   object_exists: boolean
   changes: Record<string, FieldChange>
+  facts?: ChangeFact[]
   change_count: number
   request_id: string
   /** How the change arrived: "ui", "api", "system", or "" on old rows. */

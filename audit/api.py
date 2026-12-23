@@ -5,6 +5,7 @@ from django.apps import apps as django_apps
 from django.core.exceptions import FieldError
 from django.db.models import CharField, Q
 from django.db.models.functions import Cast
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -17,6 +18,7 @@ from api.viewsets import StandardPagination
 from auth_api.people_scope import MACHINES, NAME_COLUMN, MachineText, StoredName
 from auth_api.people_scope import current as people_now
 
+from . import events
 from .models import ChangeLogEntry, JournalEntry
 
 
@@ -551,6 +553,7 @@ class ChangeLogSerializer(serializers.ModelSerializer):
     object_repr = MachineText()
     change_count = serializers.SerializerMethodField()
     changes = serializers.SerializerMethodField()
+    facts = serializers.SerializerMethodField()
     object_exists = serializers.SerializerMethodField()
     user_avatar = serializers.SerializerMethodField()
 
@@ -559,7 +562,7 @@ class ChangeLogSerializer(serializers.ModelSerializer):
         fields = [
             "id", "timestamp", "user_name", "user_avatar", "action", "action_display",
             "object_type", "object_label", "object_id", "object_repr",
-            "object_exists", "changes", "change_count", "request_id", "via",
+            "object_exists", "changes", "facts", "change_count", "request_id", "via",
             "cause",
         ]
 
@@ -568,6 +571,13 @@ class ChangeLogSerializer(serializers.ModelSerializer):
 
     def get_change_count(self, obj) -> int:
         return len(obj.changes or {})
+
+    @extend_schema_field({"type": "array", "items": {"type": "object", "properties": {
+        "key": {"type": "string"}, "label": {"type": "string"}, "value": {"type": "string"}}}})
+    def get_facts(self, obj) -> list[dict]:
+        """What ``changes`` holds that is no before and after (the host of a
+        terminal session), as labelled text."""
+        return events.facts(obj.changes)
 
     def to_representation(self, obj):
         """A field the object's API hides from this caller (a contract's
@@ -586,6 +596,7 @@ class ChangeLogSerializer(serializers.ModelSerializer):
             for key in ("changes", "pre_change", "post_change"):
                 if key in data:
                     data[key] = strip_history(data[key], hidden)
+            data["facts"] = [f for f in data["facts"] if f["key"] not in hidden]
             data["change_count"] = len(data.get("changes") or {})
         masker = self._name_masker(obj, memo)
         if masker is not None:

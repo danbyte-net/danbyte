@@ -434,7 +434,8 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
             object_id=ctx["host_id"],
             object_repr=ctx["host_repr"],
             object_site_id=ctx.get("site_id"),
-            changes={"connected": "ssh_terminal", "host": ctx["host"]},
+            changes={"connected": "ssh_terminal", "host": ctx["host"],
+                     "connected_as": ctx["username"]},
             request_id=current_request_id(),
             via=current_via() or "system",
         )

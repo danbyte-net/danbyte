@@ -16,6 +16,7 @@ import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
+import { RevealSecret } from "@/components/reveal-secret"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -95,15 +96,7 @@ function Body({ req }: { req: CertificateRequest }) {
     onError: (err) => apiErrorToast(err),
   })
 
-  const fetchKey = useMutation({
-    mutationFn: () =>
-      api<{ private_key: string }>(
-        `/api/monitoring/certificate-requests/${req.id}/private-key/`
-      ),
-    onSuccess: (d) =>
-      download(`${req.common_name || "request"}.key`, d.private_key),
-    onError: (err) => apiErrorToast(err),
-  })
+  const [showKey, setShowKey] = useState(false)
 
   const subject: KvRow[] = [
     { label: "Common name", value: req.common_name },
@@ -189,10 +182,7 @@ function Body({ req }: { req: CertificateRequest }) {
             <Download className="h-3.5 w-3.5" /> CSR
           </DropdownMenuItem>
           {canDo("certificaterequest", "change") && (
-            <DropdownMenuItem
-              disabled={fetchKey.isPending}
-              onSelect={() => fetchKey.mutate()}
-            >
+            <DropdownMenuItem onSelect={() => setShowKey(true)}>
               <KeyRound className="h-3.5 w-3.5" /> Private key
             </DropdownMenuItem>
           )}
@@ -256,6 +246,19 @@ function Body({ req }: { req: CertificateRequest }) {
         <ChangeLogPanel objectType={OBJECT_TYPE} objectId={req.id} />
       </DetailTab>
 
+      <RevealSecret
+        title={`Private key of ${req.common_name || "this request"}`}
+        objectType={OBJECT_TYPE}
+        open={showKey}
+        onOpenChange={setShowKey}
+        filename={`${req.common_name || "request"}.key`}
+        load={async () => {
+          const r = await api<{ private_key: string }>(
+            `/api/monitoring/certificate-requests/${req.id}/private-key/`
+          )
+          return [{ label: "Private key", value: r.private_key }]
+        }}
+      />
       <ImportIssuedDialog
         req={req}
         open={importOpen}

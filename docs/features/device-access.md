@@ -69,7 +69,9 @@ Either way the value is never returned in the API.
 
 - The value is returned only by the **reveal** action, which is gated on its own
   **reveal** permission (independent of *change* - being able to edit a
-  credential does not let you read its secret) and is written to the change log.
+  credential does not let you read its secret) and is written to the change log
+  of the credential and of its device or VM. The dialog says so, and links to
+  the log, before anything is shown.
 - SSH credentials (password or key) are what the in-browser terminal
   authenticates with; the secret is fetched at connect time and never sent to
   the browser.
