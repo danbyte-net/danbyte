@@ -16,10 +16,9 @@ from rest_framework.routers import DefaultRouter
 
 from agents.views import mcp as agent_mcp
 from audit.api import ChangeLogViewSet, JournalEntryViewSet
-from auth_api import column_prefs, dashboard_prefs, layout_presets, sidebar_prefs
+from audit.cleanup_api import sync_entries
+from auth_api import column_prefs, dashboard_prefs, layout_presets, sidebar_prefs, working_site_api
 from auth_api import views as auth_views
-from auth_api.avatar_api import MyAvatar
-from auth_api import working_site_api
 from auth_api.api import (
     GroupViewSet,
     ObjectPermissionViewSet,
@@ -28,6 +27,7 @@ from auth_api.api import (
     rbac_object_types,
     user_access_summary,
 )
+from auth_api.avatar_api import MyAvatar
 from auth_api.ldap_api import (
     LDAPGroupMappingViewSet,
     TenantLDAPGroupMappingViewSet,
@@ -96,28 +96,21 @@ from compliance.eol_api import (
     eol_settings,
 )
 from compliance.eol_custom import EolCustomProductViewSet
-from vulnerabilities.api import (
-    vulnerability_import,
-    vulnerability_settings,
-    vulnerability_sync_run,
-)
-from vulnerabilities import browser_api as vuln_browser
-from vulnerabilities.fetch_api import vulnerability_cpe_search, vulnerability_refresh
 from core import (
     deployment,
     service_api,
     site_tls_api,
     upgrade,
+    whats_new_api,
 )
 from core import notifications_api as core_notifications
-from core import whats_new_api
+from core import setup as core_setup
 from core import (
     site_settings as site_settings_mod,
 )
 from core import (
     tenant_settings as tenant_settings_mod,
 )
-from core import setup as core_setup
 from core.bookmarks import BookmarkFolderViewSet, BookmarkViewSet
 from core.dashboards import DashboardViewSet
 from core.saved_filters import SavedFilterViewSet
@@ -128,6 +121,11 @@ from integrations.api import (
     DeviceConfigSnapshotViewSet,
     DeviceConfigStateViewSet,
     WebhookViewSet,
+)
+from integrations.catalyst_api import (
+    CatalystChangeViewSet,
+    CatalystConnectionViewSet,
+    CatalystLinkViewSet,
 )
 from integrations.connections_api import (
     VirtualizationSourceViewSet,
@@ -152,11 +150,6 @@ from integrations.netbox_api import (
 )
 from integrations.pipelines_api import DeployPipelineRunViewSet, DeployPipelineViewSet
 from integrations.script_targets import DeployResultView
-from integrations.catalyst_api import (
-    CatalystChangeViewSet,
-    CatalystConnectionViewSet,
-    CatalystLinkViewSet,
-)
 from integrations.servicenow_api import ServiceNowConnectionViewSet
 from integrations.servicenow_import_api import ServiceNowChangeViewSet, ServiceNowLinkViewSet
 from integrations.stored_configs import (
@@ -206,39 +199,59 @@ from routing.viewsets import (
     VTEPMembershipViewSet,
     VTEPViewSet,
 )
+from vulnerabilities import browser_api as vuln_browser
+from vulnerabilities.api import (
+    vulnerability_import,
+    vulnerability_settings,
+    vulnerability_sync_run,
+)
+from vulnerabilities.fetch_api import vulnerability_cpe_search, vulnerability_refresh
 
+from .accessory_type_views import AccessoryTypeViewSet
 from .application_flows_api import ApplicationFlowViewSet
-from .dependency_maps import topology_dependencies_view
-from .dependency_views import DependencyMediumViewSet, DeviceDependencyViewSet
 from .application_groups_api import ApplicationGroupAssignmentViewSet, ApplicationGroupViewSet
 from .applications_api import ApplicationViewSet, InstalledSoftwareViewSet
+from .cable_way_views import CableWayViewSet
 from .csp_views import csp_report
 from .dashboard_views import dashboard_view
 from .dcim_choices import dcim_choices_view
+from .dependency_maps import topology_dependencies_view
+from .dependency_views import DependencyMediumViewSet, DeviceDependencyViewSet
 from .editable_fields import editable_fields_view
 from .flow_requirements_api import ApplicationFlowRequirementViewSet
+from .inventory_list import InventoryViewSet
 from .inventory_views import ansible_inventory
+from .io_systems_api import IoDeviceViewSet, IoSystemViewSet
 from .io_views import (
     io_export_view,
     io_fields_view,
     io_import_view,
     io_types_view,
 )
+from .led_state_api import device_leds_view
 from .lifecycle_list import LifecycleViewSet
-from .inventory_list import InventoryViewSet
-from .reports.kinds.inventory import inventory_report_file_view, inventory_report_view
 from .list_fields import list_fields_view
 from .mac_bulk import mac_bulk_remove_view, mac_object_bulk_delete_view
 from .mac_views import MacListViewSet, mac_detail_view
-from .port_utilization_list import PortUtilizationViewSet
+from .model_pack_views import ModelPackViewSet
 from .oui_views import OuiRangeViewSet, oui_import, oui_import_run, oui_status
-from .led_state_api import device_leds_view
 from .panel_layouts_api import PanelLayoutViewSet
 from .platforms_api import PlatformViewSet
+from .port_part_views import PortPartViewSet
+from .port_utilization_list import PortUtilizationViewSet
 from .presence_views import (
     presence_heartbeat,
     presence_leave,
     presence_list,
+)
+from .rack_kit_views import RackKitViewSet
+from .rack_pathway_views import RackPathwayViewSet
+from .reports.kinds.inventory import inventory_report_file_view, inventory_report_view
+from .reports.kinds.topology import (
+    topology_report_file_view,
+    topology_report_job_file_view,
+    topology_report_job_view,
+    topology_report_view,
 )
 from .sbom import sbom
 from .schema_view import CachedSpectacularAPIView
@@ -248,31 +261,17 @@ from .site_map_views import site_map, site_map_cables, site_map_connections
 from .software_versions_api import software_versions_summary
 from .support_coverage_api import SupportContractViewSet, SupportCoverageViewSet
 from .terraform_views import vm_render_view
-from .reports.kinds.topology import (
-    topology_report_file_view,
-    topology_report_job_file_view,
-    topology_report_job_view,
-    topology_report_view,
-)
 from .topology_export import topology_pdf_file_view, topology_pdf_view
 from .topology_views import (
     topology_logical_view,
     topology_summary_view,
     topology_view,
 )
-from .model_pack_views import ModelPackViewSet
-from .accessory_type_views import AccessoryTypeViewSet
-from .port_part_views import PortPartViewSet
-from .rack_kit_views import RackKitViewSet
-from .rack_pathway_views import RackPathwayViewSet
-from .cable_way_views import CableWayViewSet
-from .io_systems_api import IoDeviceViewSet, IoSystemViewSet
 from .viewsets import (
     AggregateViewSet,
     AntennaTemplateViewSet,
     AntennaViewSet,
     AreaTypeViewSet,
-    SensitivityLabelViewSet,
     ASNViewSet,
     AuxPortTemplateViewSet,
     AuxPortViewSet,
@@ -335,7 +334,6 @@ from .viewsets import (
     IPAddressViewSet,
     IPRangeViewSet,
     IPRoleViewSet,
-    PrefixRoleViewSet,
     IPSecProfileViewSet,
     L2VPNTerminationViewSet,
     L2VPNViewSet,
@@ -346,10 +344,10 @@ from .viewsets import (
     ManufacturerViewSet,
     ModuleBayTemplateViewSet,
     ModuleBayViewSet,
+    ModuleFrontPortTemplateViewSet,
     ModuleInterfaceTemplateViewSet,
     ModulePowerPortTemplateViewSet,
     ModuleRearPortTemplateViewSet,
-    ModuleFrontPortTemplateViewSet,
     ModuleTypeViewSet,
     ModuleViewSet,
     NATRuleViewSet,
@@ -361,6 +359,7 @@ from .viewsets import (
     PowerPanelViewSet,
     PowerPortTemplateViewSet,
     PowerPortViewSet,
+    PrefixRoleViewSet,
     PrefixViewSet,
     ProviderNetworkViewSet,
     ProviderViewSet,
@@ -374,10 +373,12 @@ from .viewsets import (
     RIRViewSet,
     RoomViewSet,
     RouteTargetViewSet,
+    SensitivityLabelViewSet,
     ServiceTemplateViewSet,
     ServiceViewSet,
     SiteMarkerViewSet,
     SiteViewSet,
+    StationViewSet,
     StatusViewSet,
     TagViewSet,
     TenantGroupViewSet,
@@ -387,7 +388,6 @@ from .viewsets import (
     TunnelTerminationViewSet,
     TunnelViewSet,
     VirtualChassisViewSet,
-    StationViewSet,
     VirtualDiskViewSet,
     VirtualMachineGroupViewSet,
     VirtualMachineViewSet,
@@ -1012,6 +1012,7 @@ urlpatterns = [
     path("system/info/", deployment.system_info, name="system-info"),
     path("system/sbom/", deployment.system_sbom, name="system-sbom"),
     path("system/updates/", deployment.system_updates, name="system-updates"),
+    path("system/sync-entries/", sync_entries, name="system-sync-entries"),
     path("system/upgrade-notes/", deployment.upgrade_notes, name="system-upgrade-notes"),
     path("system/upgrade-notes/ack/", deployment.upgrade_notes_ack,
          name="system-upgrade-notes-ack"),

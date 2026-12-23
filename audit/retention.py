@@ -39,25 +39,37 @@ def _access_days(ordinary: int) -> int:
     return 0 if not days or not ordinary else max(days, ordinary)
 
 
+def _routine_days() -> int:
+    """Days to keep the entries of syncs and polls (audit.bookkeeping)."""
+    try:
+        from core.models import DeploymentSettings
+
+        return int(DeploymentSettings.load().routine_log_retention_days)
+    except Exception:  # noqa: BLE001 - as above
+        return 0
+
+
 def prune(now=None) -> dict:
     now = now or timezone.now()
     days = _retention_days()
     access_days = _access_days(days)
+    routine = _older_than(now, _routine_days(), routine=True)
     return {
-        "deleted": _older_than(now, days, access=False)
+        "routine_deleted": routine,
+        "deleted": routine + _older_than(now, days, access=False)
         + _older_than(now, access_days, access=True),
         "retention_days": days, "access_retention_days": access_days,
     }
 
 
-def _older_than(now, days: int, *, access: bool) -> int:
+def _older_than(now, days: int, **which) -> int:
     if not days:
         return 0
     cutoff = now - timedelta(days=days)
     total = 0
     while True:
         ids = list(
-            ChangeLogEntry.objects.filter(timestamp__lt=cutoff, access=access).values_list(
+            ChangeLogEntry.objects.filter(timestamp__lt=cutoff, **which).values_list(
                 "id", flat=True
             )[:_BATCH]
         )

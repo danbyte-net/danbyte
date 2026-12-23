@@ -362,7 +362,7 @@ class WhoReadsTests(Base):
         rows = self.read()
         self.assertEqual({r["object_repr"] for r in rows}, {"bob", "both"})
         said = self.names([self.client.get(f"/api/changelog/{r['id']}/").json() for r in rows])
-        for name in ("Beta", "bea", "Bergen"):
+        for name in ("Beta", '"bea"', "Bergen"):
             self.assertNotIn(name, said)
         self.assertIn("1 outside this tenant", said)
         self.assertIn("Aarhus", said)

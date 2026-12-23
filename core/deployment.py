@@ -95,6 +95,14 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
                 "Keep at least one: an upgrade prunes right after making its own."
             )
         return value
+
+    def validate_changelog_detail(self, value):
+        user = getattr(self.context.get("request"), "user", None)
+        if (self.instance is None or value != self.instance.changelog_detail) and not getattr(
+                user, "is_superuser", False):
+            raise serializers.ValidationError("Only a superuser changes what is logged.")
+        return value
+
     # Key Vault app-registration secret for the secret store (write-only).
     azure_client_secret = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
@@ -124,6 +132,8 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "deployment_name",
             "changelog_retention_days",
             "access_log_retention_days",
+            "changelog_detail",
+            "routine_log_retention_days",
             "upgrade_backups_keep",
             "log_retention_days",
             "favicon_url",
@@ -416,7 +426,7 @@ def deployment_settings(request):
     obj = DeploymentSettings.load()
     ctx = {"request": request}
     if request.method == "PUT":
-        ser = DeploymentSettingsSerializer(obj, data=request.data, partial=True)
+        ser = DeploymentSettingsSerializer(obj, data=request.data, partial=True, context=ctx)
         ser.is_valid(raise_exception=True)
         ser.save()
         # A changed idle timeout must take effect promptly, not after the cache

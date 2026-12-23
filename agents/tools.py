@@ -387,7 +387,7 @@ def _changes(ctx, type: str = "", id: str = "", since: str = "", limit: int = 20
     model = viewset.queryset.model
     found = dispatch.get_object(ctx.principal, slug, id, settings_row=ctx.settings)["object"]
     qs = ChangeLogEntry.objects.filter(
-        object_type=model._meta.label_lower, object_id=str(found.get("id"))
+        object_type=model._meta.label_lower, object_id=str(found.get("id")), routine=False
     )
     if ctx.tenant is not None:
         qs = qs.filter(tenant=ctx.tenant)

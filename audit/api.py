@@ -564,7 +564,7 @@ class ChangeLogSerializer(serializers.ModelSerializer):
             "id", "timestamp", "user_name", "user_avatar", "action", "action_display",
             "object_type", "object_label", "object_id", "object_repr",
             "object_exists", "changes", "change_count", "request_id", "via",
-            "cause",
+            "cause", "routine",
         ]
 
     def get_user_avatar(self, obj) -> dict | None:
@@ -863,6 +863,10 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
             return seen(_tenant_gate(tenant))
 
         p = self.request.query_params
+        if p.get("routine") != "1":
+            # Syncs and polls, logged with Change log detail on Everything.
+            quiet = Q(routine=False)
+            vis = quiet if vis is None else vis & quiet
         object_id = p.get("object_id")
 
         # Multi-object history (the device time machine: one device plus its

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from django.dispatch import Signal
 
-from . import access
+from . import access, bookkeeping
 from .context import current_cause, current_request_id, current_user
 from .models import ChangeAction, ChangeLogEntry
 from .signals import _actor, _diff, _ser
@@ -80,8 +80,16 @@ def log_bulk_update(rows, updates: dict, per_row: dict | None = None) -> None:
             new = _ser(v)
             if old != new:
                 changes[names.get(k, k)] = _diff(r, k, old, new)
+        label = r._meta.label_lower
+        changes, routine = bookkeeping.split(label, changes)
         if changes:
-            entries.append(_entry(r, ChangeAction.UPDATE, changes, user, rid))
+            entries.append(_entry(r, ChangeAction.UPDATE,
+                                  bookkeeping.fit_changes(label, changes), user, rid))
+        if routine and bookkeeping.everything():
+            entry = _entry(r, ChangeAction.UPDATE,
+                           bookkeeping.fit_changes(label, routine, routine=True), user, rid)
+            entry.routine = True
+            entries.append(entry)
     if entries:
         ChangeLogEntry.objects.bulk_create(entries)
     if rows:

@@ -97,10 +97,17 @@ class ChangeLogEntry(models.Model):
     about_tenants = ArrayField(models.CharField(max_length=36), null=True, blank=True)
     about = ArrayField(models.CharField(max_length=100), null=True, blank=True)
 
+    # Only what the system wrote down for itself (audit.bookkeeping): a sync or
+    # a poll, logged with Change log detail on Everything. Small, left out of
+    # the change log unless asked for, and kept for a time of its own.
+    routine = models.BooleanField(default=False, db_default=False)
+
     class Meta:
         ordering = ["-timestamp"]
         verbose_name_plural = "change log entries"
         indexes = [
+            models.Index(fields=["timestamp"], name="idx_changelog_routine",
+                         condition=models.Q(routine=True)),
             models.Index(fields=["-timestamp"], name="idx_changelog_access",
                          condition=models.Q(access=True)),
             GinIndex(fields=["about"], name="idx_changelog_about",

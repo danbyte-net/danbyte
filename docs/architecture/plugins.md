@@ -142,7 +142,7 @@ safe. Do **all** your registrations here (or in modules it imports).
 | Custom fields | mix `core.models.CustomFieldsMixin` into the model | auto-appears in `/api/customization/meta/` |
 | Tags | mix `core.models.TaggableMixin` into the model | tag support, no extra call |
 | Object-reference target | `customization.object_registry.register_reference_model(ReferenceModel(...))` | custom fields can point at your model |
-| Audit / change log | `audit.register_audited_model("app.Model")` | create/update/delete recorded |
+| Audit / change log | `audit.register_audited_model("app.Model", bookkeeping=("last_sync_at",))` | create/update/delete recorded; `bookkeeping` names the columns the plugin writes for itself, which are [no change](../features/change-log.md#syncs-and-polls) |
 | REST API | ship `api_urls.py` | mounted at `/api/plugins/<slug>/` |
 | Automation runner | `integrations.providers.register_automation_provider(kind, runner)` | new deploy target kind |
 | Import source | `integrations.providers.register_import_source(kind, handler)` | new importer |

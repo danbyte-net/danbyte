@@ -404,6 +404,17 @@ class DeploymentSettings(TimestampedModel):
         help_text="Days to keep change-log / audit entries before pruning. "
         "0 = keep forever.",
     )
+    #: What the change log holds of syncs and polls (audit.bookkeeping).
+    changelog_detail = models.CharField(
+        max_length=12, default="changes", db_default="changes",
+        choices=[("changes", "Changes"), ("everything", "Everything")],
+        help_text="Changes: what people change, and what a sync changes on an object. "
+        "Everything: each sync and poll as well.",
+    )
+    routine_log_retention_days = models.PositiveSmallIntegerField(
+        default=30, db_default=30,
+        help_text="Days to keep the entries of syncs and polls. 0 = keep forever.",
+    )
     #: Entries about accounts, groups, permissions and tokens (audit.access).
     access_log_retention_days = models.PositiveSmallIntegerField(
         default=1825, db_default=1825,

@@ -19,6 +19,7 @@ from django.contrib.auth import get_user_model
 from django.db.models.fields.files import FieldFile
 from django.db.models.signals import post_delete, post_save, pre_save
 
+from . import bookkeeping
 from .context import (
     current_cause,
     current_request_id,
@@ -134,18 +135,26 @@ def _summarise(instance, row: dict) -> dict:
     return {k: _json_summary(v) if k in fields else v for k, v in row.items()}
 
 
-def _field_dict(instance, *, raw=False) -> dict:
-    """The row as the log stores it. ``raw`` keeps summarised JSON fields
-    verbatim - the pre_save snapshot needs them to detect a change."""
+def _field_dict(instance, *, raw=False, own=False) -> dict:
+    """The row as the log stores it, without what the system keeps for itself
+    (audit.bookkeeping) unless ``own``. ``raw`` keeps every value verbatim -
+    the pre_save snapshot needs them to detect a change."""
     out = {}
+    label = instance._meta.label_lower
+    skip = _SKIP_FIELDS if own else _SKIP_FIELDS | bookkeeping.fields_of(label)
     for f in instance._meta.concrete_fields:
-        if f.name in _SKIP_FIELDS:
+        if f.name in skip:
             continue
         if _is_secret(instance, f):
             out[f.name] = "•••" if getattr(instance, f.attname) else None
             continue
         out[f.name] = _ser(getattr(instance, f.attname))
-    return out if raw else _summarise(instance, out)
+    return out if raw else _kept(instance, out)
+
+
+def _kept(instance, row: dict) -> dict:
+    """``row`` as stored: large values replaced by what they were."""
+    return bookkeeping.fit_row(instance._meta.label_lower, _summarise(instance, row))
 
 
 def _safe_repr(instance) -> str:
@@ -178,7 +187,7 @@ def _actor(user) -> tuple:
     return None, (name() if callable(name) else str(user))[:150]
 
 
-def _record(instance, action, changes, pre=None, post=None):
+def _record(instance, action, changes, pre=None, post=None, *, routine=False):
     from .site_capture import entry_site_id
 
     if is_suspended():
@@ -202,16 +211,29 @@ def _record(instance, action, changes, pre=None, post=None):
         request_id=current_request_id(),
         via=current_via() or "system",
         cause=current_cause(),
-        **settings_scope(instance, changes),
+        routine=routine,
+        **({} if routine else settings_scope(instance, changes)),
     )
 
 
-def _snapshot(sender, instance, **kwargs):
-    if instance.pk:
-        old = sender.objects.filter(pk=instance.pk).first()
-        instance._audit_old = _field_dict(old, raw=True) if old else None
-    else:
-        instance._audit_old = None
+def _only_bookkeeping(sender, update_fields) -> bool:
+    own = bookkeeping.fields_of(sender._meta.label_lower)
+    return bool(own and update_fields) and set(update_fields) <= own | _SKIP_FIELDS
+
+
+def _snapshot(sender, instance, update_fields=None, **kwargs):
+    instance._audit_old = None
+    own = bookkeeping.fields_of(sender._meta.label_lower)
+    if not instance.pk or (_only_bookkeeping(sender, update_fields)
+                           and not bookkeeping.everything()):
+        return  # a new row, or one poll of many: nothing to compare
+    rows = sender.objects.filter(pk=instance.pk)
+    routine = bool(own) and bookkeeping.everything()
+    # Often the largest columns of the row, and not looked at.
+    old = (rows if routine or not own else rows.defer(*own)).first()
+    if old is not None:
+        instance._audit_old = _field_dict(old, raw=True, own=routine)
+        instance._audit_routine = routine
 
 
 def _on_save(sender, instance, created, **kwargs):
@@ -219,20 +241,25 @@ def _on_save(sender, instance, created, **kwargs):
         _record(instance, ChangeAction.CREATE, {}, post=_field_dict(instance))
         return
     old = getattr(instance, "_audit_old", None)
-    new = _field_dict(instance, raw=True)
     if old is None:
         return
-    changes = {
+    label = instance._meta.label_lower
+    new = _field_dict(instance, raw=True, own=getattr(instance, "_audit_routine", False))
+    changes, routine = bookkeeping.split(label, {
         k: _diff(instance, k, old.get(k), v)
         for k, v in new.items()
         if old.get(k) != v
-    }
-    if not changes:
-        return
-    _record(
-        instance, ChangeAction.UPDATE, changes,
-        pre=_summarise(instance, old), post=_summarise(instance, new),
-    )
+    })
+    if changes:
+        own = bookkeeping.fields_of(label)
+        pre, post = ({k: v for k, v in row.items() if k not in own} for row in (old, new))
+        _record(
+            instance, ChangeAction.UPDATE, bookkeeping.fit_changes(label, changes),
+            pre=_kept(instance, pre), post=_kept(instance, post),
+        )
+    if routine:
+        _record(instance, ChangeAction.UPDATE,
+                bookkeeping.fit_changes(label, routine, routine=True), routine=True)
 
 
 def _on_delete(sender, instance, **kwargs):

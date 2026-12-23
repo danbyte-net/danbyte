@@ -72,6 +72,9 @@ SETTINGS = frozenset({
     "people_visibility", "override_sharing", "allow_site_editor_delegation",
     "sites_may_send", "change_sets_need_approval", "max_token_mode", "max_script_mode",
     "max_agent_mode", "hide_local_login", "session_idle_timeout_minutes",
+    # What is logged, and for how long.
+    "changelog_detail", "changelog_retention_days", "access_log_retention_days",
+    "routine_log_retention_days",
 })
 _SETTINGS_ROWS = frozenset({"core.tenantsettings", "core.deploymentsettings"})
 #: Rows that are about access whatever changes on them.
