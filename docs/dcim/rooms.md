@@ -42,7 +42,7 @@ location's page has a **Rooms** tab listing its rooms.
 
 ### Floor plan
 
-When the room is drawn as an [area on a floor plan](../features/floor-plans.md#rooms-and-areas),
+When the room is drawn as an [area on a floor plan](../features/floor-plans/rooms.md#rooms-and-areas),
 its header carries **Show on floor plan**, which opens that floor zoomed onto
 the room (`/floorplans/<id>?area=<area id>`, the room open in the map panel) -
 a menu of the floors when it is drawn on several, nothing when it is drawn on
@@ -55,7 +55,7 @@ polygon room shows its box with the outline cut out of the dimming. Pan and
 zoom as on the plan; a click on a tile opens the floor plan on it.
 
 - **Open in floor plan** opens the floor with the room selected and in view.
-- **Make snapshot…** opens the [Snapshot dialog](../features/floor-plans.md#snapshots)
+- **Make snapshot…** opens the [Snapshot dialog](../features/floor-plans/export.md#snapshots)
   for the room: an independent copy, or a live view that follows the room
   as it is moved or resized.
 - A room drawn on several floors shows a switcher of those floors.
@@ -86,7 +86,7 @@ The rules are the same for the forms, the API, import and integrations:
 - **Never from placement.** Placing an object on a floor plan, in a rack or in
   a cabinet never sets its room; only a write that names the room does. The
   floor plan offers that write when an object lands in another room's area
-  ([Rooms are never set by placing](../features/floor-plans.md#rooms-are-never-set-by-placing)).
+  ([Rooms are never set by placing](../features/floor-plans/equipment.md#rooms-are-never-set-by-placing)).
 
 The device, rack and cabinet lists take `?room=<id>`, and their tables offer a
 **Room** column (cabinets show it by default; on devices and racks it is in

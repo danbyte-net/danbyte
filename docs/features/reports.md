@@ -5,7 +5,7 @@ icon: lucide/file-text
 # PDF reports
 
 A **PDF report** prints devices, prefixes or IP addresses as clean tables,
-in the [floor plan report](floor-plans.md#the-report)'s style: statuses,
+in the [floor plan report](floor-plans/export.md#the-report)'s style: statuses,
 roles and tags as square badges in their own colours, a table header that
 repeats on every page, and the tenant, the date and the page number on each
 page. You pick what goes in it. The [topology report](#topology-report)

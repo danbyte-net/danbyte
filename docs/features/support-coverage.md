@@ -111,7 +111,7 @@ enters the warning window and once when it expires. A renewed contract, whose
 end date moves out of the window, is announced again when it next nears its
 end. The check runs with the daily digest (`manage.py send_digest`).
 
-The tenant's [email digest](monitoring.md#email-digest) also lists the contracts that end
+The tenant's [email digest](email.md#email-digest) also lists the contracts that end
 within the window and those that ended in the last 30 days.
 
 ## Compliance rules

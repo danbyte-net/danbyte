@@ -588,7 +588,7 @@ from unit 1 where the 3D rack stands it (its kit's, else 100 mm up), the
 ports a little in front of the front rail (behind the rear one), and the
 roof entries at the rack's height.
 
-When the cable has a stored [floor-plan route](../features/floor-plans.md#lengths)
+When the cable has a stored [floor-plan route](../features/floor-plans/cables.md#lengths)
 between racks, the route's first or last tray at each rack chooses the way
 out: a tray at or above half the rack's height means the **roof** entry
 (overhead), below it the **floor** entry (underfloor or on the floor). With
@@ -828,12 +828,12 @@ one request while the Overview is open (the
   port opens its own page, and a click between ports opens the device, as
   before. A disk bay or another hardware marker shows its part, and its
   card - or a right-click on it - sets the part's
-  [status](devices.md#part-status); the rest of the part is edited on the
+  [status](device-panel.md#part-status); the rest of the part is edited on the
   device.
 - **Right-click** a port for the device's port menu - connect a cable,
   trace, disconnect, reserve, mark connected, edit - and a module bay on a
   photo for its module menu (install, replace, edit, remove), the
-  [device page's menus](devices.md#right-click-menus), each item shown only
+  [device page's menus](device-panel.md#right-click-menus), each item shown only
   when you may do it. The [rack in 3D](#the-rack-in-3d) offers the same on its
   devices' photo ports, mapped model ports and module bays.
 - Every block shows its **ports in use** over its counted ports - `38 / 48`,
@@ -876,8 +876,8 @@ devices you can view.
 
 **2D | 3D**, first on the Elevation toolbar, swaps the drawing for the rack in
 3D (`?viz=3d` keeps it in the URL) - the same cabinet, devices and photo
-faceplates as the floor plan's [3D room](../features/floor-plans.md#the-3d-room-view),
-this rack alone. Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does; **Front** and **Rear**
+faceplates as the floor plan's [3D room](../features/floor-plans/3d.md),
+this rack alone. Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans/3d.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does; **Front** and **Rear**
 look straight at either face, and a double-click on a device frames it.
 Ports on the photos are coloured as the room colours them - cabled by
 speed, free faint, disabled grey, live SNMP where it is polled - and a port
@@ -1092,7 +1092,7 @@ follows the same rule. A far end is named only when its device (or, for a
 PDU inlet, its power feed) is one you can view.
 
 `GET /api/racks/{id}/scene/` returns the rack alone for a 3D view. It is the
-same object a [floor plan's](../features/floor-plans.md#the-3d-room-view) 3D
+same object a [floor plan's](../features/floor-plans/3d.md) 3D
 scene carries for a rack tile: size, numbering and outer dimensions (its
 type's when the rack has none), plus the
 positioned and side-mounted devices with their photos, port markers, power

@@ -133,7 +133,7 @@ from a click: the item is done once what it asks for exists in the tenant.
 | Monitor a prefix | Add on check assignments | A check is assigned to a prefix. |
 | Check your data quality | Add on compliance rules | The tenant has a [compliance rule](compliance.md#rule-packs). |
 | Set up email delivery | Tenant admins | The effective email settings are on, with a server. |
-| Set Address of Danbyte | Deployment admins | [The address](monitoring.md#danbytes-address) links in mails start with is set. |
+| Set Address of Danbyte | Deployment admins | [The address](email.md#address-of-danbyte) links in mails start with is set. |
 | Schedule backups | Deployment admins | An enabled backup schedule exists. |
 | Invite people or connect a directory | Tenant admins | Another user has the tenant, or LDAP or single sign-on is set up. |
 | Add people to your site groups | Deployment admins who may add groups | Not listed unless a group made by [Local IT per site](../access/local-it.md) has no members. |

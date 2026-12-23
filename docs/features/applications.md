@@ -119,7 +119,7 @@ virtual machine. The same version is recorded once per device or VM.
 | Application | From the catalog. |
 | Version | Free text, e.g. `16.4`. |
 | Cycle | The end-of-life release cycle. Blank derives it from the version and the application's product (`16.4` → `16`); a value you set sticks until you clear it. |
-| Service | Optional: the [service](../dcim/devices.md#other-tabs) it answers on - one of the same device's or VM's. |
+| Service | Optional: the [service](../dcim/devices.md#the-device-page) it answers on - one of the same device's or VM's. |
 | Released, End of support | Optional dates; each wins over the cycle's. |
 | License | Optional SPDX licence expression for this install only; blank uses the application's. The [SBOM](sbom.md) reports this one, else the application's. |
 | Package URL, CPE | Optional finished `purl` / `cpe` for this install only; blank fills in the application's template. See [Package URLs and CPEs](sbom.md#package-urls-and-cpes). |
@@ -256,7 +256,7 @@ no group made. A play can target `hosts: app_group_rds`, or loop over
 
 ## Service templates
 
-A [service template](../dcim/devices.md#other-tabs) may name the
+A [service template](../dcim/devices.md#the-device-page) may name the
 **application** behind it (*Postgres - TCP 5432* → PostgreSQL), so the
 software and the endpoint are recorded together.
 

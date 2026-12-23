@@ -527,7 +527,7 @@ who asked for it, in seconds (default `3600`).
 ## CAD drawings (`DANBYTE_CAD_CONVERTER`)
 
 `DANBYTE_CAD_CONVERTER` is the absolute path of the program that turns a DWG
-into DXF for [floor-plan CAD drawings](../features/floor-plans.md#cad-drawings).
+into DXF for [floor-plan CAD drawings](../features/floor-plans/backgrounds.md#cad-drawings).
 DXF needs nothing.
 
 Default (unset or empty): `vendor/cad/bin/dwg2dxf` in the app directory, the
@@ -817,7 +817,7 @@ Suitable for `journalctl --user -fu danbyte-backend`.
 [Forgot password?](../features/permissions.md#forgot-password-reset-by-email)
 by email. Default: off. Even when on, it is offered only while deployment
 email is enabled, the deployment has a mail server of its own (an SMTP host,
-or a delivering `EMAIL_BACKEND`) and [Danbyte's address](../features/monitoring.md#danbytes-address) is set: the link is
+or a delivering `EMAIL_BACKEND`) and [Danbyte's address](../features/email.md#address-of-danbyte) is set: the link is
 built from that URL, never from the request's `Host` header.
 
 `PASSWORD_RESET_LINK_TIMEOUT` is how long a reset link works, in seconds
@@ -842,7 +842,7 @@ and outbound-delivery options are normally configured at runtime under
 **Settings → Email** (`users.manage`). They live in the
 for all tenants singleton `core.DeploymentSettings`; the SMTP password is
 Fernet-encrypted at rest. See
-[Notifications](../features/monitoring.md#notifications).
+[Notifications](../monitoring/notifications.md).
 
 ### The secret store
 
@@ -977,10 +977,10 @@ have working defaults, so the feature runs with none of them set.
 | `MONITORING_SHARD_SIZE` | `2000` | Targets per ICMP multiping shard (one RQ job each). |
 | `MONITORING_GENERIC_SHARD_SIZE` | `200` | Targets per TCP/HTTP/… shard. |
 | `MONITORING_INFLIGHT_DEADLINE_SECONDS` | `600` | A check claimed (`in_flight`) longer than this is treated as orphaned by a dead/restarted worker and reclaimed by the dispatcher's reaper, so it re-runs instead of being stuck `unknown`. A healthy run clears `in_flight` within seconds. |
-| `MONITORING_EXEC_ENABLED` | `False` | Master switch for `exec` (script/plugin) checks. Off by default - running local commands from the UI is privileged. Set `True` **and** `MONITORING_PLUGIN_DIR` to use them. See [Script / exec checks](../features/monitoring.md#check-types). |
+| `MONITORING_EXEC_ENABLED` | `False` | Master switch for `exec` (script/plugin) checks. Off by default - running local commands from the UI is privileged. Set `True` **and** `MONITORING_PLUGIN_DIR` to use them. See [Script / exec checks](../monitoring/checks.md#check-types). |
 | `MONITORING_PLUGIN_DIR` | empty | Directory of trusted Nagios-style plugins. An `exec` check may only run a plugin (by bare name, no path traversal) inside this dir; args are passed without a shell. |
 | `MONITORING_WEBHOOK_TIMEOUT` | `5` | Per-channel webhook POST timeout (seconds). |
 | `MONITORING_RESULT_RETENTION_DAYS` | `30` | Delete `CheckResult` rows older than this (daily prune). Raw results run ~600k rows/day on a busy install (~2.4 GB heap at 17 days) - raise only with the disk to match; the rolled-up state + transitions carry the long-term story. |
 | `MONITORING_TRANSITION_RETENTION_DAYS` | `365` | Delete `StateTransition` rows older than this. Each check's newest change before the cutoff is kept, so a check that has not changed for longer still has its status. |
 | `MONITORING_SNMP_SAMPLE_RETENTION_DAYS` | `3` | Delete SNMP interface counter samples (the utilisation sparklines) older than this; the sparklines read only this window. |
-| `MONITORING_ROLLUP_HOURLY_RETENTION_DAYS` | `30` | Delete hourly check rollups older than this. Daily rollups are never pruned. See [Rollups](../features/monitoring.md#rollups). |
+| `MONITORING_ROLLUP_HOURLY_RETENTION_DAYS` | `30` | Delete hourly check rollups older than this. Daily rollups are never pruned. See [Rollups](../features/monitoring.md#uptime-sla). |

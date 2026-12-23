@@ -174,7 +174,7 @@ tenant. Danbyte ships none - make the ones you use.
 
 What is not a location - a car park, a fence, a road drawn on a floor plan -
 has a catalog of its own beside this one, **Organization → Area types**
-([area types](floor-plans.md#area-types)): a colour, a fill pattern and an
+([area types](floor-plans/rooms.md#area-types)): a colour, a fill pattern and an
 icon for the plain areas of a plan.
 
 API: `/api/location-types/` (`?picker=1` for the short form);
@@ -194,7 +194,7 @@ cannot be deleted.
 
 A location can be drawn as a **[floor plan](floor-plans.md)** - a grid canvas
 of tiles (racks, walls, cooling…) linked to real objects, with one or more
-[floors](floor-plans.md#floors). The Location page's **Floor plan** button
+[floors](floor-plans/floors.md). The Location page's **Floor plan** button
 opens the location's plan, or creates one if none exists yet. A floor may
 sit at a location nested under its floor plan's location, so floors
 modelled as locations (Building A → Level 2) belong to one floor plan. A
@@ -203,7 +203,7 @@ floor plan need not have a location at all: a
 site with many buildings, and its areas may stand for any location of the
 site.
 
-When the location is drawn as an [area](floor-plans.md#rooms-and-areas) on a
+When the location is drawn as an [area](floor-plans/rooms.md#rooms-and-areas) on a
 floor plan, its page gets a **Floor plan** tab: its part of that floor,
 read-only and live, outside its outline dimmed, with **Open in floor plan**,
 **Make snapshot…** and a switcher when it is drawn on several floors - the

@@ -116,7 +116,7 @@ extend the monitoring engine, check that doc.**
 ## Sub-minute checks on an Outpost {#fast-lane}
 
 A check with an interval under a minute (see
-[the fast lane](../features/monitoring.md#fast-lane)) bound to an Outpost is
+[the fast lane](checks.md#fast-lane)) bound to an Outpost is
 probed *by* that Outpost, from its own in-memory schedule, alongside its
 ordinary poll loop. The agent says `fast: true` in its hello; from then on
 the core hands sub-minute checks to `GET /api/outpost/fast-work/` (the whole

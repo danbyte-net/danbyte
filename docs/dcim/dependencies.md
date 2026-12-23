@@ -13,7 +13,7 @@ depends on the radio link, the radio depends on the core.
 Danbyte uses the dependencies to answer "what goes down if this fails?" on
 the device page, the Topology map and in the API, to fill a maintenance
 event's impacts, to send one
-[root-cause alert](../features/monitoring.md#root-causes) for a down device
+[root-cause alert](../monitoring/alerts.md#root-causes) for a down device
 instead of one per device behind it, and to draw them on the
 [maps](#on-the-maps).
 
@@ -123,7 +123,7 @@ The device page's **Dependencies** tab, under **Connections**, has two views:
   shows as *Hidden* so the shape of the tree still reads. **Peers** lists the
   device's peer links. Edit and delete each link in place. When an
   upstream's fastest check runs less often than the
-  [root-cause hold](../features/monitoring.md#root-causes), the Upstream
+  [root-cause hold](../monitoring/alerts.md#root-causes), the Upstream
   tree says so: its dependents' alerts will usually go out before it is
   seen down.
 - **What if this fails?** - the devices that would go down with this one

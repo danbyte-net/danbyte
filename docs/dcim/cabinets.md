@@ -118,9 +118,9 @@ to the colours sits under the plate. Images reads every device's markers in
 one request; the interfaces they stand for load per device, as Render loads
 them, and the live SNMP state only for a photo that marks interfaces. Disk
 bays and other hardware markers show their part, and their card - or a
-right-click - sets the part's [status](devices.md#part-status); the rest of
+right-click - sets the part's [status](device-panel.md#part-status); the rest of
 the part is edited on the device. A right-click on a port or a module bay
-opens the device's [port or module menu](devices.md#right-click-menus), on
+opens the device's [port or module menu](device-panel.md#right-click-menus), on
 the plate and in the cabinet's 3D view.
 **Display ▾** holds the plate's ticks (on a narrow screen the button is its
 icon): **Labels** hides the device names (and, in Names, the rail labels);
@@ -187,7 +187,7 @@ into its body on the plate (its type's width and height, and its depth where
 the type records one; a pack model authored at its true size is drawn at it),
 centred across and up the body so the rail runs through it at the type's
 `din_rail_mm`, its back on the rail and its front out of the cabinet. It is
-drawn the way a [racked device's model](../features/floor-plans.md#the-3d-room-view)
+drawn the way a [racked device's model](../features/floor-plans/3d.md)
 is - full up close and as its far copy further off, measured across the
 plate, within the same triangle budget, identical devices instanced, its
 status LEDs lit and cabled ports showing their plugs - and a hover or a
@@ -206,7 +206,7 @@ calibrated photo is clipped to its device, so are its ports. They resolve
 in one request when the view opens - the room's own, so the drift outline
 costs a check per device - and the key to their colours sits under the view.
 
-Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does. **Close door** and **Open door** swing
+Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans/3d.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does. **Close door** and **Open door** swing
 the door on its left-hand hinge (it snaps when the system asks for reduced
 motion); **Front** and **Rear** look straight at either side, as a
 double-click on the cabinet does; **PNG** downloads `<cabinet>-3d.png`.
@@ -215,7 +215,7 @@ it to keep the card with **Open device**; hover a port for its card - state,
 speed, the cable and its far end - and click it to keep that one. The view
 draws at the quality picked in a floor plan's 3D View menu on this device. The same cabinet,
 door and all, opens in a floor plan's
-[3D room](../features/floor-plans.md#the-3d-room-view).
+[3D room](../features/floor-plans/3d.md).
 
 ### Placing a device
 

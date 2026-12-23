@@ -42,7 +42,7 @@ does:
 | **Closes the event** | An event in this status counts as finished and releases its silence. |
 
 **Planned** marks a status as planned work, not yet built: a cable in it
-draws as a planned run (long dash) on [floor plans](floor-plans.md#colour-styles-and-the-legend).
+draws as a planned run (long dash) on [floor plans](floor-plans/cables.md#seeing-cables-ab-routed-through-the-trays).
 A device, rack or part in it counts as arriving, not installed, on the
 [Sites overview](site-overview.md#planned-equipment) and a site's
 [Equipment tab](../models/site.md#the-equipment-tab), and a device in it shows

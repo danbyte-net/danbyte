@@ -371,7 +371,7 @@ band's colour and width:
   then. Interfaces you may not view count as no data.
 
 Keeping the figures current needs polling: turn on **Poll devices every**
-under [MAC tracking](monitoring.md#mac-tracking), or poll by hand.
+under [MAC tracking](snmp-discovery.md#mac-tables), or poll by hand.
 
 !!! note "Changed in 0.17"
     A cable with no color of its own was drawn in the circuits' sky blue
@@ -554,10 +554,10 @@ fetches tiles for this either.
 A floor plan [made from the map](#new-floor-plan-from-this-view) keeps the
 box it spans. The map draws each one you may view as a faint dashed
 rectangle, named on hover (the floor plan and the floor); a click opens the
-plan. The levels of an [aligned floor plan](floor-plans.md#building-levels)
+plan. The levels of an [aligned floor plan](floor-plans/floors.md#building-levels)
 share one box and are drawn once: named after the floor plan, listing its
 levels on hover, and opening its ground level. **Display → Layers → Floor plans** turns them on and off. A plan
-whose box was [expanded](floor-plans.md#expand) shows its new box. Plans of
+whose box was [expanded](floor-plans/backgrounds.md#from-site-map) shows its new box. Plans of
 sites hidden in the sidebar are hidden with them.
 
 ## Placing a site from its address

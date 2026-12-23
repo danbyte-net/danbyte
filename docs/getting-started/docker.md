@@ -177,7 +177,7 @@ site's public name still come from your `ALLOWED_HOSTS`. Override it in
 ### DWG drawings
 
 The image includes LibreDWG's `dwg2dxf`, so
-[floor-plan drawings](../features/floor-plans.md#cad-drawings) take DWG as
+[floor-plan drawings](../features/floor-plans/backgrounds.md#cad-drawings) take DWG as
 well as DXF with nothing to install: `DANBYTE_CAD_CONVERTER` is set to
 `/usr/local/bin/dwg2dxf` in the image. Debian does not package LibreDWG, so
 the `cad-tools` stage of the `Dockerfile` builds it on Alpine with

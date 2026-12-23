@@ -459,7 +459,7 @@ gzip has no such padding, so it stays off for them.
 
 ### DWG converter
 
-[Floor-plan drawings](../features/floor-plans.md#cad-drawings) read DXF
+[Floor-plan drawings](../features/floor-plans/backgrounds.md#cad-drawings) read DXF
 natively; DWG goes through a converter program. The release bundle ships one:
 LibreDWG's `dwg2dxf`, statically linked so it runs on any x86_64 Linux,
 installed at `vendor/cad/bin/dwg2dxf` in the app directory. A fresh install

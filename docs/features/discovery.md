@@ -57,7 +57,7 @@ profile is one of two kinds, fixed when it is created:
 Neither is the **address discovery** sweep. That one pings the addresses of
 enrolled prefixes and records the ones that answer as new IPs in IPAM; it
 logs in nowhere, has no profiles and has its own switch
-([Monitoring: Address discovery](monitoring.md#address-discovery)). Discovery
+([Monitoring: Address discovery](../monitoring/address-discovery.md)). Discovery
 reads only hosts and addresses that are already in IPAM.
 
 ## How the data flows

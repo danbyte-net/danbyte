@@ -1079,7 +1079,7 @@ checked](compliance.md#not-checked).
 ## Notifications
 
 After each recompute, a tenant gets **one** message through its
-[notification channels](monitoring.md#notifications) (email and webhook)
+[notification channels](../monitoring/notifications.md) (email and webhook)
 when it found matches the policy asks about (`notify_on`):
 
 | `notify_on` | A new match whose |

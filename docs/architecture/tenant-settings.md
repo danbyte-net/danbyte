@@ -49,7 +49,7 @@ length - `{"slack_pct", "service_loop_mm", "step_mm",
 "standalone_height_mm"}` from `cable_slack_pct`, `cable_service_loop_mm`,
 `cable_length_step_mm` and `cable_standalone_height_mm` (10 / 0 / 500 / 0
 without a row; Settings → Devices & maps → Floor plans → Cable lengths;
-[stored routes and lengths](../features/floor-plans.md#lengths)).
+[stored routes and lengths](../features/floor-plans/cables.md#lengths)).
 `cable_ways_mode(tenant)` returns `"propose"` (the default, no row) or
 `"record"` from `cable_ways_mode`: whether a cable's
 [way through a rack](../dcim/racks.md#cable-ways) waits to be accepted or

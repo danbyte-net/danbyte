@@ -8,7 +8,7 @@ A **model pack** brings 3D models for a family of hardware: a chassis
 model per device type and a model per module type (power supplies, fans,
 network modules, line cards). Danbyte puts each device together from the
 parts it has installed, so a switch with one PSU and an empty second bay
-shows exactly that in the [3D room](../features/floor-plans.md#the-3d-room-view)
+shows exactly that in the [3D room](../features/floor-plans/3d.md)
 and in the device's 3D viewer.
 
 A pack is the device type and module type YAML of the
@@ -333,7 +333,7 @@ A far copy without the node prints nothing.
   front of the rail; an origin anywhere else puts the model off its rail.
   At either level every identical device in the rack (same
   model, same installed modules) shares one instanced draw per part.
-  See [Devices in racks](../features/floor-plans.md#the-3d-room-view).
+  See [Devices in racks](../features/floor-plans/3d.md).
 - **Budget.** Every part counts against the room's triangle budget. Past
   it, a floor device draws its chassis alone, then its box; a racked device
   its far copy, then its box. Floor devices spend first.
@@ -651,7 +651,7 @@ emission.
 | `module.status` | The installed module's status. A module with no status reads as its device's lifecycle status. |
 | `modules.status` | The worst status of the modules installed in the bays that match a glob: `"modules.status: PS-*"`, or `{source: modules.status, bays: ["PS-*"]}`. For a chassis' front PSU and FAN lights. |
 | `interface.oper_status` | A `port:<name>` light (a lane light `port:<name>:<n>` too): the interface's state from the last SNMP poll. Up is green, testing is amber, anything else is off, and so is a poll that went stale. A device SNMP doesn't poll at all shows what Danbyte records: green for an enabled port that is cabled or marked connected. |
-| `device.locate` | The [locate beacon](devices.md#locate): blinking blue while it is on. |
+| `device.locate` | The [locate beacon](device-panel.md#locate): blinking blue while it is on. |
 | `device.stack_number` | One segment of a seven-segment stack ID display: lit while the digit of the device's stack member number uses it. The entry names its `segment` (`a` top, `b` top right, `c` bottom right, `d` bottom, `e` bottom left, `f` top left, `g` middle) and may give its `color` (green unless it says otherwise). A switch in no stack shows 0; a member without a number, or above 9, shows nothing. A two-digit display gives each entry its `digit`: `units` (the last digit of 0-99) or `tens` (blank below 10), so member 12 shows 1 and 2. |
 | `none` | A light Danbyte doesn't drive. Always off. |
 
@@ -1394,7 +1394,7 @@ Plain `mmf` counts as OM1/OM2, `smf` as OS1/OS2, `aoc` as OM3/OM4. A cable
 the reader may not view leaves all four grey. The Pluggables page's
 preview shows an `END_BAND` as an A end.
 
-**Cable runs from a cord.** In the [3D room](../features/floor-plans.md#the-3d-room-view),
+**Cable runs from a cord.** In the [3D room](../features/floor-plans/3d.md),
 where a cord is drawn at an end, the cable's run starts at the cord's
 `cable` empty and leaves straight along its +Z, so it continues the stub.
 With the cord's `cable:` block the run takes its cross-section at life size
@@ -1425,7 +1425,7 @@ While the device viewer's **Ports** is on, the parts ghost for as long as
 it is on, unless they are hidden. The hovered or selected port keeps its
 own part solid.
 
-With the parts ghosted, each port's [marker](../features/floor-plans.md#port-markers-on-3d-models)
+With the parts ghosted, each port's [marker](../features/floor-plans/3d.md#port-markers-on-3d-models)
 draws its wash on the front of the part in it - the transceiver's nose, or
 the cord's mating face - instead of at the cage mouth behind it, and the
 rims draw about twice as thick. A hovered or selected port's wash moves to
@@ -2003,7 +2003,7 @@ links only there; its next import creates the documents.
 | `GET /api/port-parts/{id}/model/` | A port part's model. View on device types or module types. |
 | `GET /api/devices/{id}/port-part/{part id}/` | The same through a device, for a reader who may view the device but neither. |
 | `GET /api/device-leds/?devices=<id>,<id>…` | What the status LEDs show now. Also `?device=<id>` or `?rack=<id>`. POST the same keys as a JSON body for long lists (`{"devices": [...]}`). Any other parameter is a 400. |
-| `GET/POST /api/devices/{id}/locate/` | The [locate beacon](devices.md#locate). |
+| `GET/POST /api/devices/{id}/locate/` | The [locate beacon](device-panel.md#locate). |
 
 A device type's read carries `iso_image`, `image_leds`, `model_reference`
 (bay name → module type id, writable with `PATCH`, null for covers) and, on

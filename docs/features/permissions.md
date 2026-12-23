@@ -362,7 +362,7 @@ site limit does not narrow a catalog.
     [building outlines](site-map.md#building-outlines) of their sites
     (`sitemapoutline`), and site viewers and silo site editors view on
     [location types](regions-locations.md#location-types) (`locationtype`)
-    and [area types](floor-plans.md#area-types) (`areatype`). Site viewers
+    and [area types](floor-plans/rooms.md#area-types) (`areatype`). Site viewers
     and silo site editors also view the
     [sensitivity labels](sensitivity-labels.md#permissions)
     (`sensitivitylabel`) their PDF reports are marked with.
@@ -518,7 +518,7 @@ link; one isn't sent to a disabled account.
 
 !!! note
     Inviting requires an email address on the account, working email settings
-    for your deployment, and [Danbyte's address](monitoring.md#danbytes-address)
+    for your deployment, and [Danbyte's address](email.md#address-of-danbyte)
     for the link. Without that address the link uses the one your browser is at,
     if `ALLOWED_HOSTS` names it; otherwise the invite is refused and no account is
     made. People who sign in through your company directory don't
@@ -594,7 +594,7 @@ Off by default. An administrator turns it on with `PASSWORD_RESET_ENABLED`
 (see [Settings](../reference/settings.md#password-reset-password_reset_enabled)).
 **Forgot password?** then shows on the sign-in page, as long as deployment
 email is enabled with a mail server of its own (**Settings → Email**) and the
-[address of Danbyte](monitoring.md#danbytes-address) is set (**Settings →
+[address of Danbyte](email.md#address-of-danbyte) is set (**Settings →
 Email**).
 
 - Enter your username or email address. The answer is always the same,

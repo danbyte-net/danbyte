@@ -13,7 +13,8 @@ site_dir = "site"
 extra_css = ["stylesheets/extra.css"]
 # Client-side secret generator for the install guide - fills [data-secret]
 # placeholders with crypto-random values in the reader's browser.
-extra_javascript = ["javascripts/gen-secrets.js"]
+# moved.js sends old #anchors of a page that was split to the new page.
+extra_javascript = ["javascripts/gen-secrets.js", "javascripts/moved.js"]
 
 # Explicit navigation - a single, collapsible LEFT sidebar (no top tabs).
 # The groups mirror the app's own sidebar (Organization, IPAM, DCIM, Maps,
@@ -61,6 +62,8 @@ nav = [
   { "DCIM" = [
     "dcim/index.md",
     { "Devices"           = "dcim/devices.md" },
+    { "Ports and parts"   = "dcim/components.md" },
+    { "Panel and 3D model" = "dcim/device-panel.md" },
     { "Virtual chassis"   = "dcim/virtual-chassis.md" },
     { "Stations"          = "dcim/stations.md" },
     { "Device catalog"    = "dcim/device-catalog.md" },
@@ -88,7 +91,16 @@ nav = [
   ] },
   { "Maps" = [
     { "Site map"          = "features/site-map.md" },
-    { "Floor plans"       = "features/floor-plans.md" },
+    { "Floor plans" = [
+      "features/floor-plans.md",
+      { "Placing equipment" = "features/floor-plans/equipment.md" },
+      { "Rooms, areas, walls and doors" = "features/floor-plans/rooms.md" },
+      { "Cables and trays" = "features/floor-plans/cables.md" },
+      { "Floors and building levels" = "features/floor-plans/floors.md" },
+      { "Backgrounds and CAD drawings" = "features/floor-plans/backgrounds.md" },
+      { "The 3D room"     = "features/floor-plans/3d.md" },
+      { "Snapshots, copies and export" = "features/floor-plans/export.md" },
+    ] },
     { "Topology"          = "features/topology.md" },
   ] },
   { "Circuits & connectivity" = [
@@ -112,6 +124,10 @@ nav = [
   { "Monitoring & compliance" = [
     "monitoring/index.md",
     { "Monitoring"        = "features/monitoring.md" },
+    { "Checks and policies" = "monitoring/checks.md" },
+    { "Alerts"            = "monitoring/alerts.md" },
+    { "Notifications"     = "monitoring/notifications.md" },
+    { "Address discovery" = "monitoring/address-discovery.md" },
     { "SLAs"              = "features/sla.md" },
     { "Outposts (remote engines)" = "monitoring/outposts.md" },
     { "Zabbix" = "monitoring/zabbix.md" },
@@ -193,6 +209,7 @@ nav = [
     { "Local IT per site" = "access/local-it.md" },
     { "Site separation"   = "access/site-separation.md" },
     { "Working site"      = "access/working-site.md" },
+    { "Email and address of Danbyte" = "features/email.md" },
   ] },
   { "Plugins" = "architecture/plugins.md" },
   { "Architecture" = [
@@ -223,6 +240,9 @@ nav = [
   ] },
   { "Reference" = [
     { "REST API & OpenAPI" = "reference/api.md" },
+    { "Devices API"       = "reference/api/devices.md" },
+    { "Floor plans API"   = "reference/api/floor-plans.md" },
+    { "Monitoring API"    = "reference/api/monitoring.md" },
     { "Script SDK"        = "reference/scripts-sdk.md" },
     { "URL routes"        = "reference/url-routes.md" },
     { "Settings"          = "reference/settings.md" },
