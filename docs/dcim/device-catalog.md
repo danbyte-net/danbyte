@@ -229,6 +229,10 @@ For anything that isn't in the list, **Link or file…** on that page takes:
 - the **YAML itself**, or
 - **files**: `.yaml` files, or a `.zip` of them to pick from in the list.
 
+A file may be 2 MB. Aliases (`*name`) and merge keys (`<<`) are refused, since a
+few lines of them can unfold into millions; no library file has any. The message
+names the line.
+
 The elevation images a file declares are downloaded with it from the community
 project, except for a type added from the list, which asks first.
 

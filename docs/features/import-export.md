@@ -239,7 +239,7 @@ background, with their status and result.
 | Devices | A new device gets its type's interfaces and other components, as one added in the UI does. |
 | Cables | Updated only: a row can't carry a cable's ends, and a cable needs both. |
 | **Check** | A dry run - the same checks as the import, with the same errors, writing nothing. |
-| Limit | Up to 100,000 rows. A CSV or JSON file may be up to 200 MB. An Excel file may be up to 50 MB, 300 MB once unpacked, with at most 500,000 distinct texts and 500 columns per row; a larger workbook is refused before it is read. |
+| Limit | Up to 100,000 rows. A CSV or JSON file may be up to 200 MB, and a CSV or Excel file 500 columns wide. An Excel file may be up to 50 MB, 300 MB once unpacked, with at most 500,000 distinct texts; a larger workbook is refused before it is read. |
 
 !!! note
     You can only import object types you have **add** permission for - see

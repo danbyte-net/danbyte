@@ -842,12 +842,12 @@ def _check_bundle(pack, files, catalog: Catalog) -> None:
 
 
 def _description(files) -> str:
-    import yaml
+    from core import safe_yaml
 
     from .model_pack import MAX_YAML_BYTES
 
     try:
-        meta = yaml.safe_load(files.read("pack.yaml", MAX_YAML_BYTES) or b"")
+        meta = safe_yaml.load(files.read("pack.yaml", MAX_YAML_BYTES) or b"")
     except Exception:  # noqa: BLE001 - the checker reports it
         return ""
     return str(meta.get("description") or "")[:500] if isinstance(meta, dict) else ""

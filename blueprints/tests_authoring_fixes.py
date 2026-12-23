@@ -77,7 +77,7 @@ class DumpLimitTests(Base):
 
     def test_too_deep(self):
         d = "x"
-        for _ in range(200):
+        for _ in range(60):
             d = {"a": d}
         r = self.dump({"objects": [d]})
         self.assertEqual(r.status_code, 400)

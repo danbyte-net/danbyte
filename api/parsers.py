@@ -16,11 +16,30 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import JSONParser
 
 NOT_AN_OBJECT = "Expected a JSON object."
+#: How deep a body may nest. Nothing Danbyte reads comes near, and what walks a
+#: deeper one runs out of stack (#614).
+MAX_DEPTH = 100
+TOO_DEEP = f"The JSON is nested more than {MAX_DEPTH} levels deep."
+
+
+def _too_deep(data) -> bool:
+    level = [data] if isinstance(data, (dict, list)) else []
+    for _ in range(MAX_DEPTH + 1):
+        level = [v for one in level for v in (one.values() if isinstance(one, dict) else one)
+                 if isinstance(v, (dict, list))]
+        if not level:
+            return False
+    return True
 
 
 class ObjectJSONParser(JSONParser):
     def parse(self, stream, media_type=None, parser_context=None):
-        data = super().parse(stream, media_type, parser_context)
+        try:
+            data = super().parse(stream, media_type, parser_context)
+        except RecursionError:
+            raise ValidationError({"non_field_errors": [TOO_DEEP]}) from None
+        if _too_deep(data):
+            raise ValidationError({"non_field_errors": [TOO_DEEP]})
         if isinstance(data, dict):
             return data
         view = (parser_context or {}).get("view")

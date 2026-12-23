@@ -38,6 +38,8 @@ from urllib.parse import quote, urljoin
 import yaml
 from django.conf import settings
 
+from core import safe_yaml
+
 from . import model_pack_install as mpi
 
 INDEX = "community.json"
@@ -61,7 +63,6 @@ KIND_FOR_IMPORT = {"device": "device-type", "module": "module-type"}
 
 _FILE_RE = re.compile(r"^(device|module)-types/([^/\\\x00-\x1f]+)/[^/\\\x00-\x1f]+\.ya?ml$")
 _HASH_RE = re.compile(r"^[0-9a-f]{8,64}$")
-_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 class OfferRefused(ValueError):
@@ -492,8 +493,8 @@ def _row_of(raw: bytes) -> list | None:
     from .devicetype_import import detect_kind
 
     try:
-        doc = yaml.load(raw, Loader=_Loader)  # noqa: S506 - a safe loader
-    except (yaml.YAMLError, UnicodeDecodeError, ValueError, RecursionError):
+        doc = safe_yaml.load(raw, max_bytes=MAX_YAML_BYTES)
+    except yaml.YAMLError:
         return None
     if not isinstance(doc, dict):
         return None
@@ -706,12 +707,9 @@ def add_type(tenant, t: Type, raw: bytes, *, allowed: set[str], owning_site=None
 
     try:
         text = raw.decode("utf-8")
-        # No library file uses an alias, and nested ones grow without bound.
-        if any(isinstance(ev, yaml.AliasEvent) for ev in yaml.parse(text, Loader=_Loader)):
-            raise NotAdded("The file isn't a plain device type.")
-        data = yaml.load(text, Loader=_Loader)  # noqa: S506 - a safe loader
-    except (UnicodeDecodeError, yaml.YAMLError, ValueError, RecursionError) as exc:
-        raise NotAdded("The file isn't readable.") from exc
+        data = safe_yaml.load(text, max_bytes=MAX_YAML_BYTES)
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise NotAdded(f"The file isn't readable: {exc}") from exc
     kind = di.detect_kind(data)
     if not isinstance(data, dict) or kind not in KIND_FOR_IMPORT.values():
         raise NotAdded("The file isn't a device or module type.")
