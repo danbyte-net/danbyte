@@ -239,7 +239,18 @@ def plan_details(request, tenant, context, payload) -> dict:
     return details
 
 
-class _UpgradeSerializer(serializers.Serializer):
+class _Readable(serializers.Serializer):
+    """What is typed at a deploy, in dictionaries whose contents no field
+    checks: half a character in there would end in no answer at all (#605)."""
+
+    def to_internal_value(self, data):
+        for key in ("values", "overrides", "adopt"):
+            if isinstance(data, dict) and (problem := schema.first_unusable(data.get(key))):
+                raise ValidationError({key: problem[:1].upper() + problem[1:]})
+        return super().to_internal_value(data)
+
+
+class _UpgradeSerializer(_Readable):
     #: The version to upgrade to; the blueprint's current one when left out.
     version = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     values = serializers.DictField(required=False)
@@ -263,7 +274,7 @@ class _StageUpgradeSerializer(_UpgradeSerializer):
     note = serializers.CharField(required=False, allow_blank=True, max_length=255)
 
 
-class _TargetSerializer(serializers.Serializer):
+class _TargetSerializer(_Readable):
     site_id = serializers.UUIDField()
     location_id = serializers.UUIDField(required=False, allow_null=True)
     values = serializers.DictField(required=False)
