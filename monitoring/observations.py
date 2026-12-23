@@ -23,20 +23,22 @@ import logging
 
 log = logging.getLogger("monitoring.observations")
 
-#: name → (label, loader). ``loader(device, tenant)`` returns a state-shaped
-#: object or None.
-_SOURCES: dict[str, tuple[str, object]] = {}
+#: name → (label, loader, many). ``loader(device, tenant)`` returns a
+#: state-shaped object or None; ``many(devices, tenant)`` the same as ``{device
+#: id: state}``, for a list.
+_SOURCES: dict[str, tuple[str, object, object]] = {}
 
 
-def register_observation_source(name: str, label: str, loader) -> None:
-    """Declare that ``name`` can observe a device. Called from an ``AppConfig``."""
+def register_observation_source(name: str, label: str, loader, many=None) -> None:
+    """Declare that ``name`` can observe a device. Called from an ``AppConfig``.
+    Without ``many`` a list of devices asks ``loader`` for each."""
     if name == "snmp":
         raise ValueError("'snmp' is the direct poll - it is not a registered source.")
-    _SOURCES[name] = (label, loader)
+    _SOURCES[name] = (label, loader, many)
 
 
 def observation_sources() -> list[tuple[str, str]]:
-    return sorted((name, label) for name, (label, _) in _SOURCES.items())
+    return sorted((name, label) for name, (label, *_) in _SOURCES.items())
 
 
 def source_label(name: str) -> str:
@@ -53,19 +55,39 @@ def observations_for(device, tenant) -> list[tuple[str, object]]:
     page missing one integration's opinion.
     """
     out: list[tuple[str, object]] = []
-    for name, (_label, loader) in sorted(_SOURCES.items()):
+    for name, (_label, loader, _many) in sorted(_SOURCES.items()):
         try:
             state = loader(device, tenant)
         except Exception:
             log.exception("observation source %r failed for device %s", name, device.pk)
             continue
-        # No observation is not the same as an observation of nothing: a source
-        # that has never looked - or that looked and could not see the device -
-        # must not make every field read as drift. Same rule the direct poll
-        # gets, applied here so no source has to remember it.
-        if state is None or not getattr(state, "polled_at", None):
-            continue
-        if getattr(state, "reachable", None) is False:
-            continue
-        out.append((name, state))
+        if _speaks(state):
+            out.append((name, state))
     return out
+
+
+def observations_for_many(devices, tenant) -> dict:
+    """``{device id: observations_for(device)}``, with one question per source."""
+    out: dict = {d.pk: [] for d in devices}
+    if not out:
+        return out
+    for name, (_label, loader, many) in sorted(_SOURCES.items()):
+        try:
+            found = many(devices, tenant) if many else {
+                d.pk: loader(d, tenant) for d in devices}
+        except Exception:
+            log.exception("observation source %r failed for %s devices", name, len(out))
+            continue
+        for pk, state in found.items():
+            if _speaks(state):
+                out[pk].append((name, state))
+    return out
+
+
+def _speaks(state) -> bool:
+    """No observation is not the same as an observation of nothing: a source
+    that has never looked - or that looked and could not see the device - must
+    not make every field read as drift. Same rule the direct poll gets, applied
+    here so no source has to remember it."""
+    return (state is not None and bool(getattr(state, "polled_at", None))
+            and getattr(state, "reachable", None) is not False)

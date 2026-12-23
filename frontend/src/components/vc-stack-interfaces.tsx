@@ -126,9 +126,10 @@ export function StackInterfacesTable({
     onAssignIp,
   } = actions ?? {}
   // This table spans every stack member, so the owning device's per-device drift
-  // query (which the "This member" table uses) can only cover one of them. The
-  // fleet map is one request for all members' ports.
-  const drift = useInterfaceDriftMap()
+  // query (which the "This member" table uses) can only cover one of them: one
+  // request for all members' ports.
+  const portIds = useMemo(() => rows.map(({ iface }) => iface.id), [rows])
+  const drift = useInterfaceDriftMap(portIds)
   const plannedMap = usePlannedChangeMap()
   const columns = useMemo<ColumnDef<StackRow>[]>(() => {
     const actionCols =

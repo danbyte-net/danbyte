@@ -31,6 +31,9 @@ from typing import TYPE_CHECKING
 
 from django.db.models import Prefetch
 
+from core.batch_memo import active as batching
+from core.batch_memo import remember
+
 from .models import (
     CheckAssignment,
     CheckTemplate,
@@ -235,16 +238,68 @@ def _in_policy_deny(ip: "IPAddress") -> bool:
         addr = ipaddress.ip_address(ip.ip_address)
     except (ValueError, TypeError):
         return False
-    for row in MonitoringDenySubnet.objects.filter(
-        tenant_id=ip.tenant_id, vrf_id=ip.vrf_id
-    ):
+    return any(addr.version == net.version and addr in net for net in remember(
+        ("monitoring-deny", ip.tenant_id, ip.vrf_id), [MonitoringDenySubnet],
+        lambda: _deny_networks(ip.tenant_id, ip.vrf_id)))
+
+
+def _deny_networks(tenant_id, vrf_id) -> list:
+    nets = []
+    for row in MonitoringDenySubnet.objects.filter(tenant_id=tenant_id, vrf_id=vrf_id):
         try:
-            net = ipaddress.ip_network(row.cidr, strict=False)
+            nets.append(ipaddress.ip_network(row.cidr, strict=False))
         except ValueError:
             continue
-        if addr.version == net.version and addr in net:
-            return True
-    return False
+    return nets
+
+
+def _policies(tenant_id) -> list:
+    """The tenant's enabled policies. The enabled-only filter has to be in the
+    prefetch: `policy.templates.filter(...)` ignores a prefetch and re-queries
+    per policy, per IP - which, with one enabled policy making every IP in the
+    tenant a candidate, is the difference between a handful of queries and
+    thousands."""
+    return list(MonitoringPolicy.objects.filter(
+        tenant_id=tenant_id, enabled=True
+    ).prefetch_related(
+        Prefetch("templates", queryset=CheckTemplate.objects.filter(enabled=True)),
+        Prefetch(
+            "profiles",
+            queryset=MonitoringProfile.objects.filter(enabled=True).prefetch_related(
+                Prefetch(
+                    "templates",
+                    queryset=CheckTemplate.objects.filter(enabled=True),
+                )
+            ),
+        ),
+    ))
+
+
+def _assignments(tenant_id) -> tuple[dict, dict]:
+    """Every assignment of the tenant, by address and by prefix."""
+    by_ip: dict = {}
+    by_prefix: dict = {}
+    for a in CheckAssignment.objects.filter(
+            tenant_id=tenant_id).select_related("template").prefetch_related("exclusions"):
+        if a.ip_address_id:
+            by_ip.setdefault(a.ip_address_id, []).append(a)
+        elif a.prefix_id:
+            by_prefix.setdefault(a.prefix_id, []).append(a)
+    return by_ip, by_prefix
+
+
+def _assigned(ip: "IPAddress", prefix_ids) -> tuple[list, list]:
+    """The assignments on this address and on these prefixes. In a batch of
+    addresses the tenant's are read once."""
+    if not batching():
+        inherited = CheckAssignment.objects.filter(prefix_id__in=prefix_ids).select_related(
+            "template").prefetch_related("exclusions") if prefix_ids else []
+        return (list(CheckAssignment.objects.filter(ip_address=ip).select_related("template")),
+                list(inherited))
+    by_ip, by_prefix = remember(
+        ("monitoring-assignments", ip.tenant_id), [CheckAssignment, CheckTemplate],
+        lambda: _assignments(ip.tenant_id))
+    return by_ip.get(ip.id, []), [a for pk in prefix_ids for a in by_prefix.get(pk, ())]
 
 
 def _target_ok(policy, ip, device) -> bool:
@@ -282,10 +337,14 @@ def policy_match(policy, ip, device, enclosing, device_tags=None, device_hardwar
     prefixes, most specific first (only a prefix scope reads it).
     """
     def tags() -> set:
+        if not getattr(policy, "match_tags", None):
+            return set()
         return device_tags() if device_tags is not None else (
             {t.slug for t in device.tags.all()} if device is not None else set())
 
     def hardware() -> set:
+        if not getattr(policy, "match_hardware", ""):
+            return set()
         return device_hardware() if device_hardware is not None else hardware_names(device)
 
     scope = scope_for(policy.scope)
@@ -318,25 +377,9 @@ def _policy_templates(ip: "IPAddress", enclosing: list["Prefix"]) -> list[_Candi
         return []
 
     device = getattr(ip, "assigned_device", None)
-    # The enabled-only filter has to be in the prefetch, not in the loop below:
-    # `policy.templates.filter(...)` ignores a prefetch and re-queries per
-    # policy, per IP - which, with one enabled policy making every IP in the
-    # tenant a candidate, is the difference between a handful of queries and
-    # thousands.
-    policies = MonitoringPolicy.objects.filter(
-        tenant_id=ip.tenant_id, enabled=True
-    ).prefetch_related(
-        Prefetch("templates", queryset=CheckTemplate.objects.filter(enabled=True)),
-        Prefetch(
-            "profiles",
-            queryset=MonitoringProfile.objects.filter(enabled=True).prefetch_related(
-                Prefetch(
-                    "templates",
-                    queryset=CheckTemplate.objects.filter(enabled=True),
-                )
-            ),
-        ),
-    )
+    policies = remember(
+        ("monitoring-policies", ip.tenant_id),
+        [MonitoringPolicy, MonitoringProfile, CheckTemplate], lambda: _policies(ip.tenant_id))
     candidates: list[_Candidate] = []
     # One read of the device's tags for the whole pass, and only when some
     # policy actually filters on them.
@@ -379,7 +422,8 @@ def _policy_templates(ip: "IPAddress", enclosing: list["Prefix"]) -> list[_Candi
             # produces a check.
             if policy.inherit:
                 return
-            templates = [default_ping_template(ip.tenant_id)]
+            templates = [remember(("default-ping", ip.tenant_id), [CheckTemplate],
+                                  lambda: default_ping_template(ip.tenant_id))]
         seen = set()
         for template in templates:
             if template.id in seen:
@@ -420,8 +464,11 @@ def resolve_effective_checks(
     """
     candidates: list[_Candidate] = []
 
+    enclosing = _enclosing_prefixes(ip, prefix_index)
+    pfx_by_id = {p.id: p for p in enclosing}
+    direct, inherited = _assigned(ip, list(pfx_by_id))
+
     # Direct IP assignments - highest specificity.
-    direct = CheckAssignment.objects.filter(ip_address=ip).select_related("template")
     for a in direct:
         if not a.template.enabled:
             continue
@@ -430,29 +477,20 @@ def resolve_effective_checks(
         )
 
     # Inherited from enclosing prefixes.
-    enclosing = _enclosing_prefixes(ip, prefix_index)
-    if enclosing:
-        pfx_by_id = {p.id: p for p in enclosing}
-        masklen = {p.id: p.network.prefixlen for p in enclosing}
-        inherited = (
-            CheckAssignment.objects.filter(prefix_id__in=pfx_by_id.keys())
-            .select_related("template")
-            .prefetch_related("exclusions")
-        )
-        for a in inherited:
-            if not a.template.enabled or not a.apply_to_children:
-                continue
-            excluded = any(ex.id == ip.id for ex in a.exclusions.all())
-            candidates.append(
-                _Candidate(
-                    a,
-                    None,
-                    masklen[a.prefix_id],
-                    "inherited",
-                    pfx_by_id[a.prefix_id],
-                    excluded=excluded,
-                )
+    for a in inherited:
+        if not a.template.enabled or not a.apply_to_children:
+            continue
+        prefix = pfx_by_id[a.prefix_id]
+        candidates.append(
+            _Candidate(
+                a,
+                None,
+                prefix.network.prefixlen,
+                "inherited",
+                prefix,
+                excluded=any(ex.id == ip.id for ex in a.exclusions.all()),
             )
+        )
 
     candidates.extend(_policy_templates(ip, enclosing))
 

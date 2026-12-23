@@ -26,6 +26,7 @@ nav = [
   { "Home" = "index.md" },
   { "Getting started" = [
     { "Installation"      = "getting-started/installation.md" },
+    { "Sizing"            = "getting-started/sizing.md" },
     { "Deploy with Docker" = "getting-started/docker.md" },
     { "Upgrading"         = "getting-started/upgrading.md" },
     { "Hardening"         = "getting-started/hardening.md" },

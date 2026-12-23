@@ -439,6 +439,18 @@ Click a device to open its inspector:
 
 The device popover shows a cable count and a **Trace** shortcut.
 
+### Many cables between the same places {#cable-bundles}
+
+A device without coordinates is drawn at its site, so all cables between two sites run
+from point to point, and those inside a site stay at one point. Up to ten of them are
+drawn one by one. More are **one line** with their number, *120 cables*. Click it for
+the list, and a cable in the list to follow that one. A cable on a route, or at a device
+with coordinates of its own, always has its own line.
+
+`GET /api/site-map/cables/` returns those lines as `bundles`, each with a `count`.
+`?between=<site>,<site>` (one site for the cables inside it) lists the cables of one, and
+`?cable=<id>` a single cable.
+
 ## Cables mode - routes for the outside plant
 
 The header's **Cables** tab (editors only) is the floor planner's tray editor,

@@ -36,9 +36,9 @@ class ZabbixConfig(AppConfig):
 
         # What Zabbix knows about a device reaches the drift inbox the SNMP
         # poller fills, rather than a second one beside it.
-        from .facts import observed_state
+        from .facts import observed_state, observed_states
 
-        register_observation_source("zabbix", "Zabbix", observed_state)
+        register_observation_source("zabbix", "Zabbix", observed_state, observed_states)
 
         register_monitoring_engine(
             "zabbix",
