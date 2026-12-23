@@ -55,8 +55,14 @@ export function setProofHandler(
 }
 
 /** Something the server says once with a write that went well. */
-let onNotice: ((text: string) => void) | null = null
-export function setNoticeHandler(fn: ((text: string) => void) | null) {
+export interface Notice {
+  text: string
+  /** A page of the app to go on to, and what the link is called. */
+  page?: string
+  label?: string
+}
+let onNotice: ((n: Notice) => void) | null = null
+export function setNoticeHandler(fn: ((n: Notice) => void) | null) {
   onNotice = fn
 }
 
@@ -182,10 +188,13 @@ export async function apiStatus<T>(
   const data = (await res.json()) as T
   keepVersion(res, data, !!isMutation)
   noteAnswer(res.status, data)
-  const notice = isMutation
-    ? (data as { notice?: unknown } | null)?.notice
-    : undefined
-  if (typeof notice === "string" && notice) onNotice?.(notice)
+  const said = isMutation ? (data as Record<string, unknown> | null) : null
+  if (typeof said?.notice === "string" && said.notice)
+    onNotice?.({
+      text: said.notice,
+      page: said.notice_page as string | undefined,
+      label: said.notice_label as string | undefined,
+    })
   return { data, status: res.status }
 }
 
@@ -625,6 +634,9 @@ export interface Me {
   faceplate_port_label_color?: string
   /** Whether the in-browser SSH terminal is enabled deployment-wide. */
   ssh_terminal_enabled?: boolean
+  /** Where typed secrets are kept: the store in use ("" when none is set up)
+   * and every store's name by kind. */
+  secret_store?: { in: string; stores: Record<string, string> }
   /** First-run wizard: true once this tenant has completed or skipped it. */
   onboarding_dismissed?: boolean
   /** First-time setup: true once a deployment admin completed or skipped it. */

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -9,6 +9,7 @@ import type { SharedCredential } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { ProofCancelled, proven } from "@/lib/prove"
+import { KeptBy } from "@/components/kept-by"
 import { useMe } from "@/lib/use-me"
 import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
@@ -269,12 +270,9 @@ function CredentialForm({
   const isEdit = !!credential
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
-  // An external path is read with the deployment's one store token, so only a
-  // deployment admin may set or change one; the server enforces it. Others
-  // still see an existing external credential's path, read-only, and may turn
-  // it into a managed one.
+  // Only a deployment administrator points one at an external path; for
+  // everybody else the line under the fields says where it is kept.
   const { canManageDeployment: canExternal } = useMe()
-  const showSourceToggle = canExternal || (isEdit && !credential.secret_managed)
 
   const [name, setName] = useState("")
   const [kind, setKind] = useState<DeviceCredential["kind"]>("ssh_password")
@@ -351,13 +349,9 @@ function CredentialForm({
     },
   })
 
-  const secretHint = useMemo(
-    () =>
-      isEdit
-        ? "Leave blank to keep the stored secret."
-        : "Stored in the configured secret manager (local or Vault).",
-    [isEdit]
-  )
+  const secretHint = isEdit
+    ? "Leave blank to keep the stored secret."
+    : undefined
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -413,14 +407,21 @@ function CredentialForm({
             <div />
           </FormRow>
 
-          {showSourceToggle && (
-            <FormCheckbox
-              label="Let Danbyte store the secret for me (recommended)"
-              hint="Keep this checked: type the password or key below and Danbyte saves it in the configured secret store for you (right now that's Vault) - you don't deal with Vault paths at all. Only uncheck it if you want to point at a secret you already manage in Vault yourself."
-              checked={managed}
-              onChange={setManaged}
+          <div className="grid gap-1">
+            {canExternal && (
+              <FormCheckbox
+                label="Kept by Danbyte"
+                checked={managed}
+                onChange={setManaged}
+                info="Off for a secret you already keep in the store yourself: Danbyte then reads it from the path you give."
+              />
+            )}
+            <KeptBy
+              label={!canExternal}
+              managed={managed}
+              store={credential?.secret_set ? credential.secret_provider : ""}
             />
-          )}
+          </div>
 
           {managed ? (
             kind === "ssh_key" || kind === "winrm_cert" ? (
@@ -468,12 +469,8 @@ function CredentialForm({
                 error={fieldErrors.password}
               />
             )
-          ) : (
+          ) : !canExternal ? null : (
             <div className="space-y-2 rounded-md border border-border p-3">
-              <p className="text-xs text-muted-foreground">
-                Advanced - reference a secret that already exists in your store.
-                Most people should leave the box above checked instead.
-              </p>
               <FormRow>
                 <FormSelect
                   label="Store"
@@ -485,7 +482,6 @@ function CredentialForm({
                     { value: "local", label: "Local" },
                     { value: "vault", label: "Vault" },
                   ]}
-                  disabled={!canExternal}
                 />
                 <FormText
                   label="Path"
@@ -493,7 +489,6 @@ function CredentialForm({
                   value={path}
                   onChange={setPath}
                   placeholder="kv/data/team/ssh"
-                  disabled={!canExternal}
                   error={fieldErrors.secret_path}
                 />
               </FormRow>

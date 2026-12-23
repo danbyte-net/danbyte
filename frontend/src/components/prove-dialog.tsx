@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { useRouter } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { ApiError, api, setNoticeHandler } from "@/lib/api"
+import type { Notice } from "@/lib/api"
 import { setProofAsker } from "@/lib/prove"
 import type { ProofQuestion } from "@/lib/prove"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -33,10 +35,24 @@ const KEY = ["prove"]
 
 /** Asks who is there, once for the whole app; lib/prove.ts opens it. */
 export function ProveDialogHost() {
+  const router = useRouter({ warn: false })
   const [q, setQ] = useState<ProofQuestion | null>(null)
   useEffect(() => {
     setProofAsker(setQuestion)
-    setNoticeHandler((text) => toast.info(text, { duration: 15_000 }))
+    // A moment later, or the form's own "saved" lies on top of it.
+    const show = ({ text, page, label }: Notice) =>
+      toast.info(text, {
+        duration: 15_000,
+        ...(page
+          ? {
+              action: {
+                label: label || "Open",
+                onClick: () => router.navigate({ href: page }),
+              },
+            }
+          : {}),
+      })
+    setNoticeHandler((n) => setTimeout(() => show(n), 400))
     function setQuestion(next: ProofQuestion) {
       setQ(next)
     }
@@ -44,7 +60,7 @@ export function ProveDialogHost() {
       setProofAsker(null)
       setNoticeHandler(null)
     }
-  }, [])
+  }, [router])
   if (!q) return null
   const end = (how: "done" | "cancel") => {
     setQ(null)

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Plus, X } from "lucide-react"
 
+import { KeptBy } from "@/components/kept-by"
 import { apiAll } from "@/lib/api-all"
 import type {
   ASNMini,
@@ -593,9 +594,9 @@ export function RoutingKeychainForm({
           onChange={setPsk}
           placeholder={item?.psk_set ? "Stored - type to replace" : "Not set"}
           hint={item?.psk_set ? "blank keeps the stored key" : "optional"}
-          info="The key is written to the deployment's secret store, never to this record. An administrator must enable a store under Settings → Security first."
           error={fieldErrors.psk}
         />
+        <KeptBy />
         <FormTextarea
           label="Description"
           value={description}
@@ -1368,9 +1369,9 @@ export function RPKICacheForm({
                 ? "Stored - paste to replace"
                 : "Not set"
             }
-            info="Written to the deployment's secret store, never to this record. An administrator must enable a store under Settings → Security first."
             error={fieldErrors.ssh_private_key}
           />
+          <KeptBy />
         </FormSection>
       )}
       <FormSection title="Details" card>

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { api, type CheckKind, type CheckTemplate } from "@/lib/api"
+import { KeptBy } from "@/components/kept-by"
 import {
   FormCheckbox,
   FormSelect,
@@ -112,13 +113,7 @@ export function intervalBody(
 }
 
 type FieldType =
-  | "text"
-  | "number"
-  | "csvint"
-  | "select"
-  | "checkbox"
-  | "textarea"
-  | "args"
+  "text" | "number" | "csvint" | "select" | "checkbox" | "textarea" | "args"
 
 export interface Spec {
   key: string
@@ -430,11 +425,7 @@ export function CheckFields({
           />
         )
       })}
-      {specs.some((s) => s.secret) && (
-        <p className="text-[11px] text-muted-foreground">
-          Credentials are encrypted at rest and never shown again after saving.
-        </p>
-      )}
+      {specs.some((s) => s.secret) && <KeptBy inDatabase />}
     </>
   )
 }

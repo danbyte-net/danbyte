@@ -27,6 +27,7 @@ export const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "api.prefix", label: "Prefix" },
   { value: "api.ipaddress", label: "IP address" },
   { value: "api.device", label: "Device" },
+  { value: "monitoring.sshhostkey", label: "SSH host key" },
   { value: "api.vlan", label: "VLAN" },
   { value: "api.vrf", label: "VRF" },
   { value: "api.site", label: "Site" },

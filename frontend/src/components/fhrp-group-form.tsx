@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { KeptBy } from "@/components/kept-by"
 import {
   type FHRPGroup,
   type FHRPGroupWritePayload,
@@ -239,7 +240,6 @@ export function FhrpGroupForm({
                 ? "blank keeps the stored key"
                 : undefined
             }
-            info="The key is written to the deployment's secret store, never to this record. An administrator must enable a store under Settings → Security first."
             error={fieldErrors.auth_key}
           >
             <Input
@@ -258,6 +258,7 @@ export function FhrpGroupForm({
               className="font-mono"
             />
           </Field>
+          <KeptBy />
         </div>
       </FormSection>
 

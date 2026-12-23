@@ -53,13 +53,17 @@ question names what it is for.
 
 An **import** asks once, before the first row is saved, when a row would do one of
 the things above; its preview asks as well. An import in the background asks when you
-start it, and goes on by itself however long it waits: for logins, PRTG and Zabbix
+start it, and goes on by itself however long it waits; **Continue** on one that was
+cancelled asks again. It covers logins, PRTG and Zabbix
 connections, PRTG policies and profiles, and discovery profiles.
 None of this can be a planned change or wait in a change set, so applying or merging
 one never comes to the question.
 
 One exception, for adding machines: a proof you accepted a host key with counts
 **30 minutes** for accepting further host keys, and for nothing else.
+
+Keys accepted while Danbyte kept no SSH login asked nobody. The first login that is
+saved says how many there are, with a link to them in the change log.
 
 Wrong passwords and codes count as failed sign-ins, with the same limits.
 

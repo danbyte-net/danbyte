@@ -13,6 +13,7 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import { KeptBy } from "@/components/kept-by"
 import { NamedHosts } from "@/components/logins/set-login"
 import { RevealSecret, secretParts } from "@/components/reveal-secret"
 import { ProofCancelled, proven } from "@/lib/prove"
@@ -411,7 +412,6 @@ function CredentialDialog({
                 onChange={setPrivateKey}
                 placeholder={keep || "-----BEGIN OPENSSH PRIVATE KEY-----"}
                 error={fieldErrors.private_key}
-                info="Write-only: stored in the secret store, never shown again."
               />
               <FormText
                 label="Passphrase"
@@ -430,9 +430,11 @@ function CredentialDialog({
               onChange={setPassword}
               placeholder={keep}
               error={fieldErrors.password}
-              info="Write-only: stored in the secret store, never shown again."
             />
           )}
+          <KeptBy
+            store={credential?.secret_set ? credential.secret_provider : ""}
+          />
           <Field
             label="Scope"
             group

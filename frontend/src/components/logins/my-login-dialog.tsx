@@ -8,6 +8,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { MY_LOGINS_KEY, MY_LOGINS_URL } from "@/lib/logins"
 import type { MyLogin, MyLoginKind } from "@/lib/logins"
 import { ProofCancelled, proven } from "@/lib/prove"
+import { KeptBy } from "@/components/kept-by"
 import {
   Field,
   FormFooter,
@@ -187,6 +188,7 @@ export function MyLoginDialog({
               />
             </>
           )}
+          <KeptBy />
           <Field
             label="Offer first on machines"
             info="Connect picks this login first there. You can always pick another."
