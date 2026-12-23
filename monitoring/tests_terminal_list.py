@@ -123,6 +123,23 @@ class TerminalListTests(_Sessions):
         self.assertEqual(out["blind"][1]["results"][0]["host"],
                          {"kind": "device", "id": None, "name": ""})
 
+    def test_the_login_is_for_who_may_view_logins(self):
+        """As in Connect and the change log."""
+        blind = self.tenant_admin(self.tenant, "nologins")
+        sees = self.tenant_admin(self.tenant, "sees", also=("device", "devicecredential"))
+
+        async def scene(_host):
+            await self.opened()
+            await self.listed()
+            return [(await self.call(u))[1]["results"][0] for u in (blind, sees, self.boss)]
+
+        rows = self.run_(scene)
+        self.assertEqual([(r["login"], r["username"]) for r in rows], [
+            ("Login of the machine", ""), ("ops, this device", "netadmin"),
+            ("ops, this device", "netadmin")])
+        for row in rows:
+            self.assertNotIn("login_of", row)
+
     def test_ended_with_a_reason(self):
         async def scene(_host):
             page = await self.opened()

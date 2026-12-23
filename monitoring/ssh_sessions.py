@@ -489,7 +489,7 @@ class SshSession:
 #: What of the opening context a session keeps.
 _ABOUT = ("user_id", "user_name", "tenant_id", "tenant_name", "site_id", "site_name", "host",
           "host_kind", "host_id", "host_repr", "host_noun", "username", "login", "login_logged",
-          "login_source")
+          "login_source", "login_id")
 
 
 def login_facts(about: dict) -> dict:

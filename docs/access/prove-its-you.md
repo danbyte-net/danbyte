@@ -109,6 +109,9 @@ or a change set. Asking less, or a longer time, asks for a proof one last time. 
 other superusers get a notification, and it is in the access log. An install that had
 **Ask who it is before one is used** switched off starts at *Only for secrets*.
 
+**Restoring a backup** brings back the setting of the day the backup was made, with
+everything else in it. Look at it after a restore.
+
 If no superuser can prove it any more, because the identity provider doesn't say
 [when somebody signed in](#identity-providers), set it on the server:
 

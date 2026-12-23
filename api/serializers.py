@@ -12497,21 +12497,24 @@ class LabelTemplateSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMi
             raise serializers.ValidationError("This type cannot be labelled by template.")
         return value
 
-    def _check_jinja(self, value):
-        from jinja2 import TemplateSyntaxError
-        from jinja2.sandbox import SandboxedEnvironment
+    def _check_jinja(self, value, html=True):
+        from jinja2 import TemplateError
+
+        from .label_templates import label_env
 
         try:
-            SandboxedEnvironment(autoescape=True).from_string(value or "")
-        except TemplateSyntaxError as exc:
-            raise serializers.ValidationError(f"Template syntax error: {exc}")
+            # What it is rendered in: compiling works out constant sums, and
+            # here within the limits of a render.
+            label_env(html=html).from_string(value or "")
+        except TemplateError as exc:
+            raise serializers.ValidationError(f"Template syntax error: {exc}") from None
         return value
 
     def validate_template_html(self, value):
         return self._check_jinja(value)
 
     def validate_qr_content(self, value):
-        return self._check_jinja(value)
+        return self._check_jinja(value, html=False)
 
     def create(self, validated_data):
         request = self.context.get("request")

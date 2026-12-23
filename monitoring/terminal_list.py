@@ -41,6 +41,9 @@ MAX_REASON = 200
 #: Logins of the install, which the list names. Any other kind is a person's.
 _NAMED = ("device", "shared")
 
+#: And what they are called to who may not view them.
+_UNSEEN = {"device": "Login of the machine", "shared": "Shared login"}
+
 _away = False
 
 
@@ -60,6 +63,8 @@ def _row(session) -> dict:
         "site": a["site_name"] or "",
         "host": {"kind": a["host_kind"], "id": a["host_id"], "name": a["host_repr"]},
         "login": own or a["login"] or a["username"], "username": "" if own else a["username"],
+        # For the page only, which asks whether the reader may view that login.
+        "login_of": None if own else [source, a["login_id"]],
         "since": _iso(session.started_at),
         "last_input": _iso(session.input_at) if session.input_at else None,
         "waiting": session.holder is None,
@@ -121,13 +126,12 @@ def _visible(request) -> list[dict]:
     whole = can_manage_deployment(user) and getattr(request.auth, "tenant_id", None) is None
     if not whole and (tenant is None or not can_manage_admin(user, tenant)):
         raise PermissionDenied("Only an administrator sees the open terminals.")
-    rows = sorted(_listed().values(), key=lambda r: r["since"])
+    rows = [_as_seen(user, r) for r in sorted(_listed().values(), key=lambda r: r["since"])
+            if whole or tenant is not None and r["tenant_id"] == str(tenant.pk)]
     if whole:
         return rows
     out = []
     for row in rows:
-        if row["tenant_id"] != str(tenant.pk):
-            continue
         kind = row["host"]["kind"]
         host = _HOSTS[kind]["model"]().objects.filter(
             pk=row["host"]["id"], tenant_id=tenant.pk).first()
@@ -135,6 +139,28 @@ def _visible(request) -> list[dict]:
             row = {**row, "host": {"kind": kind, "id": None, "name": ""}, "site": ""}
         out.append(row)
     return out
+
+
+def _as_seen(user, row: dict) -> dict:
+    """``row`` without the login's name and account for who may not view that
+    login: Connect and the change log don't tell them either."""
+    from auth_api import rbac
+    from core.models import Tenant
+
+    from .models import DeviceCredential, SharedCredential
+
+    row = dict(row)
+    of = row.pop("login_of", None)
+    if of is None or user.is_superuser:
+        return row
+    source, pk = of
+    model, slug = {"device": (DeviceCredential, "devicecredential"),
+                   "shared": (SharedCredential, "sharedcredential")}[source]
+    login = model.objects.filter(pk=pk, tenant_id=row["tenant_id"]).first()
+    tenant = Tenant.objects.filter(pk=row["tenant_id"]).first()
+    if login is None or tenant is None or not rbac.can_act_on(user, tenant, slug, "view", login):
+        row |= {"login": _UNSEEN[source], "username": ""}
+    return row
 
 
 def _no_answer() -> Response:
