@@ -183,7 +183,7 @@ tenant default.
 | **Timestamps** | Relative ("3h ago") or absolute in tables - the exact form is always on hover. |
 | **Date format** | How calendar dates render: ISO (`2026-01-31`), `31.01.2026`, `01/31/2026`, `31 Jan 2026`, … |
 | **Clock** | 24-hour (`14:30`) or 12-hour (`2:30 PM`). Chart axes, time pickers and service hours follow it too, whatever the browser's language. |
-| **Timezone** | The IANA timezone times render in (e.g. `Europe/Copenhagen`). The list comes from the server's own timezone database, so every offered zone is one it accepts; renamed zones (`Europe/Kiev` → `Europe/Kyiv`) are converted on save. |
+| **Time zone** | Left alone, times are shown in the zone of your own computer, also when you travel. Pick a zone (e.g. `Europe/Copenhagen`) to see them in that one instead. The list comes from the server's own time zone database; renamed zones (`Europe/Kiev` → `Europe/Kyiv`) are converted on save. |
 | **Landing page** | Where Danbyte opens right after you log in. |
 | **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
@@ -195,13 +195,41 @@ tenant default.
 These are saved to your own profile, so they follow you and don't affect other
 users. Each acts as a personal override on top of the tenant default.
 
-Date format, clock, and timezone default to **Auto (tenant default)**: they
+Date format and clock default to **Auto (tenant default)**: they
 follow the *Date & time* card under **Settings → Tenant policy**, which in
 turn inherits the deployment default (**Settings → Branding & identity →
 Date & time**) until a tenant admin overrides it. Pick an explicit value to
 override just for yourself; set it back to Auto to inherit again. Date pickers
 across the app display dates in whatever format resolves for you (the value
 stored is always ISO).
+
+### Whose time zone {#time-zones}
+
+Everybody sees times where they are. A person's time zone is, in this order:
+
+1. the one they picked under **Preferences**;
+2. the one of their computer, unless an administrator shows one zone to
+   everybody;
+3. the install's or tenant's.
+
+**Display time zone** on the *Date & time* card (install: **Settings →
+Branding & identity**; tenant: **Settings → Tenant policy**) is **Each
+person's own** or **One zone for everybody**. The zone beside it is what
+everybody gets, or, with each person's own, what is used where no one person
+reads: scheduled reports, digests and mails to a channel.
+
+Mails and bell messages to a person use the same order. Danbyte keeps the last
+zone your browser had on your profile for that, overwritten each time, and
+always names the zone in them. The calendar feed carries its zone, so your
+calendar app shows its own.
+
+Where a time isn't your computer's, it says so: *2026-12-23 01:30 to 02:30
+Kyiv time* beside a planned change, a maintenance window or a silence, and in
+a date and time field *01:30 Kyiv is 00:30 where you are.* What you type is
+always meant in the zone the page shows.
+
+Over the API, `display_timezone` sent without `one_timezone` turns on one zone
+for everybody, as it did before 0.22.
 
 ### Sidebar {#sidebar}
 

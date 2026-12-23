@@ -164,7 +164,7 @@ describe("the topology report dialog", () => {
   it("draws the map's view when the report is made and posts it", async () => {
     const draw = vi.fn(async () => drawn("DC1"))
     apiMock.mockImplementation(async (path, init) => {
-      if (!init) return get(path)
+      if (init?.method !== "POST") return get(path)
       if (path.includes("estimate"))
         return {
           cells: 4,
@@ -240,7 +240,7 @@ describe("the topology report dialog", () => {
       },
     ]
     apiMock.mockImplementation(async (path, init) =>
-      init
+      init?.method === "POST"
         ? { url: "/api/topology/report/abcdefghijklmnopqrstuvwx/" }
         : get(path)
     )

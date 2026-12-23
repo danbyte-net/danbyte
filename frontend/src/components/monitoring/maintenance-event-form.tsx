@@ -29,6 +29,7 @@ import {
 } from "@/components/forms"
 import { Button } from "@/components/ui/button"
 import { fromNow } from "@/lib/date-input"
+import { useDateFormat } from "@/lib/datetime"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useTimezoneOptions } from "@/lib/use-timezones"
 import { useOpened } from "@/lib/edit-conflict"
@@ -146,7 +147,9 @@ export function MaintenanceEventForm({
       ? endTime(event.recurrence_start_time, event.recurrence_duration)
       : "06:00"
   )
-  const [zone, setZone] = useState(event?.timezone ?? "")
+  // The hours are typed in the zone the page shows, so that is the one.
+  const { settings } = useDateFormat()
+  const [zone, setZone] = useState(event?.timezone || settings.timezone)
   const timezones = useTimezoneOptions()
   const repeats = kind === "maintenance" && repeat !== ""
 

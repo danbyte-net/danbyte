@@ -28,6 +28,14 @@ from .public_url import public_url
 from .stored_secret import require_again, require_smtp_password
 
 
+def ask_one_timezone(attrs: dict) -> dict:
+    """A zone sent without ``one_timezone`` is for everybody: what the field
+    meant before there was a choice, so older scripts still do that."""
+    if attrs.get("display_timezone") and "one_timezone" not in attrs:
+        attrs["one_timezone"] = True
+    return attrs
+
+
 def clean_display_timezone(value: str) -> str:
     """Validate an IANA timezone name, canonicalising legacy ones. Blank =
     inherit (server / deployment). Shared by the deployment and tenant
@@ -183,6 +191,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "date_format",
             "time_style",
             "display_timezone",
+            "one_timezone",
             "release_repo_url",
             "release_repo_token",
             "release_repo_token_set",
@@ -284,7 +293,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        attrs = super().validate(attrs)
+        attrs = ask_one_timezone(super().validate(attrs))
         require_smtp_password(self.instance, attrs)
         stored = (self.instance.secrets or {}) if self.instance else {}
         # The release token only ever goes to api.github.com, whatever the

@@ -26,6 +26,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { wallOf } from "@/lib/date-input"
+import { useDateFormat } from "@/lib/datetime"
 import { cn } from "@/lib/utils"
 
 /**
@@ -173,7 +175,10 @@ export function CalendarMonth({
       onMoveMilestone(payload.milestone, day)
   }
 
+  const { settings } = useDateFormat()
   const byDay = useMemo(() => {
+    // The day a moment falls on where the page's times are.
+    const dayOf = (at: string) => wallOf(at, settings.timezone)?.date ?? ""
     const milestones = new Map<string, PlanningCalendarMilestone[]>()
     const changes = new Map<string, PlanningCalendarChange[]>()
     const events = new Map<string, PlanningCalendarEvent[]>()
@@ -197,8 +202,8 @@ export function CalendarMonth({
     // A window spans days; mark each day it touches. The entry carries times,
     // so the tooltip still says exactly when inside the day.
     for (const e of [...(data?.events ?? []), ...(data?.change_sets ?? [])]) {
-      const from = e.starts_at.slice(0, 10)
-      const to = (e.ends_at ?? e.etr ?? e.starts_at).slice(0, 10)
+      const from = dayOf(e.starts_at)
+      const to = dayOf(e.ends_at ?? e.etr ?? e.starts_at)
       for (let d = from; d <= to; d = nextDay(d)) {
         // A repeating event shows once a day, however many of its
         // occurrences touch it.
@@ -207,7 +212,7 @@ export function CalendarMonth({
       }
     }
     return { milestones, changes, events, deliveries }
-  }, [data])
+  }, [data, settings.timezone])
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
@@ -441,14 +446,14 @@ const EVENT_LABEL: Record<PlanningCalendarEvent["kind"], string> = {
 }
 
 function EventTip({ event }: { event: PlanningCalendarEvent }) {
+  const { formatSpan } = useDateFormat()
   const when =
-    event.recurrence_summary ||
-    event.starts_at.slice(0, 16).replace("T", " ") +
-      (event.ends_at
-        ? ` → ${event.ends_at.slice(0, 16).replace("T", " ")}`
-        : event.etr
-          ? ` · ETR ${event.etr.slice(0, 16).replace("T", " ")}`
-          : " · open-ended")
+    formatSpan(event.starts_at, event.ends_at) +
+    (event.ends_at
+      ? ""
+      : event.etr
+        ? ` · ETR ${formatSpan(event.etr)}`
+        : " · open-ended")
   return (
     <>
       <p className="font-medium">
