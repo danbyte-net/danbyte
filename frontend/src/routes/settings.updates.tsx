@@ -29,6 +29,7 @@ import {
   PastHighlightsCard,
   WhatsNewDeploymentCard,
 } from "@/components/settings/whats-new-cards"
+import { SyncEntries } from "@/components/settings/sync-entries"
 import {
   SettingsCard,
   SettingsHeader,
@@ -1017,6 +1018,7 @@ function UpgradeNoteRow({
       {note.parts && note.parts.some((p) => p.snippet) && (
         <ByHand parts={note.parts} />
       )}
+      {note.id === "0.22.0-changelog-detail" && <SyncEntries />}
       {note.docs && (
         <a
           className="link text-xs"

@@ -16,11 +16,12 @@ from datetime import timedelta
 
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
+from core import told
 
 from . import access
 from .models import Delivery, DeliveryEvent, DeliveryItem
 
-Kind, Mail = DeliveryEvent.Kind, DeliveryEvent.Mail
+Kind = DeliveryEvent.Kind
 
 #: Events of one kind by one person this close together are one line.
 TOGETHER = timedelta(minutes=10)
@@ -146,37 +147,12 @@ def _told(see, group) -> dict:
         who = None if not e.recipient_name and e.recipient_id is None else see.person(
             e.recipient, e.recipient_name)
         box = bool(e.data.get("mailbox"))
-        to.append({
-            "person": None if box else who,
-            "name": f"The shared mailbox of {see.d.to_name}" if box
+        to.append(told.recipient(
+            None if box else who,
+            f"The shared mailbox of {see.d.to_name}" if box
             else (who or {}).get("display_name") or "Somebody",
-            "address": e.address if e.address and (see.mailbox if box else see.addresses)
-            and not (who or {}).get("hidden") else "",
-            "bell": e.bell, "mail": e.mail, "mail_label": e.get_mail_display() if e.mail else "",
-        })
-    about = _ABOUT.get(group[0].data.get("about"), "about it")
-    if len(to) == 1:
-        text = f"{to[0]['name']} told {about}." + (
-            f" {to[0]['mail_label']}." if to[0]["mail"] else "")
-        if to[0]["mail"] in (Mail.FAILED, Mail.NO_ADDRESS, Mail.TURNED_OFF, Mail.NO_SERVER) and (
-                not to[0]["bell"]):
-            text = f"{to[0]['name']} not told {about}. {to[0]['mail_label']}."
-    else:
-        n = {m: sum(1 for t in to if t["mail"] == m) for m in Mail.values}
-        rest = n[Mail.NO_ADDRESS] + n[Mail.TURNED_OFF] + n[Mail.NO_SERVER]
-        tried = [(n[Mail.SENT], "sent"), (n[Mail.FAILED], "failed"), (rest, "not sent")]
-        bits = [f"{k} {word}" for k, word in tried if k]
-        mails = ", ".join(bits)
-        if bits:  # "2 emails sent, 1 not sent"
-            k = next(k for k, _w in tried if k)
-            mails = mails.replace(f"{k} ", f"{k} email{'s' if k != 1 else ''} ", 1)
-        people = sum(1 for t in to if t["person"])
-        who = f"{people} {'person' if people == 1 else 'people'}" if people else ""
-        if people != len(to):
-            who = " and ".join(x for x in (who, "the shared mailbox") if x)
-        text = f"{who[0].upper()}{who[1:]} told {about}." + (f" {mails}." if mails else "")
-    return {"text": text, "told": to,
-            "failed": any(t["mail"] == Mail.FAILED for t in to)}
+            e.address if (see.mailbox if box else see.addresses) else "", e.bell, e.mail))
+    return told.in_words(to, _ABOUT.get(group[0].data.get("about"), "about it"))
 
 
 def _changes(see, e) -> list[dict]:

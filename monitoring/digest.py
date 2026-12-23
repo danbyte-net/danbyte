@@ -89,7 +89,7 @@ def build_digest(tenant, since) -> dict:
         from audit.models import ChangeLogEntry
 
         changes = ChangeLogEntry.objects.filter(
-            tenant=tenant, timestamp__gte=since
+            tenant=tenant, timestamp__gte=since, routine=False
         ).count()
     except Exception:  # noqa: BLE001
         pass

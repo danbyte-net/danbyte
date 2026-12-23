@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from django.dispatch import Signal
 
+from . import access, bookkeeping
 from .context import current_cause, current_request_id, current_user
 from .models import ChangeAction, ChangeLogEntry
 from .signals import _actor, _diff, _ser
@@ -60,6 +61,10 @@ def log_bulk_update(rows, updates: dict, per_row: dict | None = None) -> None:
     merged ``custom_fields``, a group dropped by a cluster move - to that
     row's one entry. ``rows`` hold the values from before the write."""
     rows = list(rows)
+    if rows and access.covers(type(rows[0])):
+        access.bulk_update(rows, updates, per_row)
+        bulk_updated.send(sender=type(rows[0]), rows=rows, updates=updates, per_row=per_row)
+        return
     user = current_user()
     rid = current_request_id()
     entries = []
@@ -75,8 +80,16 @@ def log_bulk_update(rows, updates: dict, per_row: dict | None = None) -> None:
             new = _ser(v)
             if old != new:
                 changes[names.get(k, k)] = _diff(r, k, old, new)
+        label = r._meta.label_lower
+        changes, routine = bookkeeping.split(label, changes)
         if changes:
-            entries.append(_entry(r, ChangeAction.UPDATE, changes, user, rid))
+            entries.append(_entry(r, ChangeAction.UPDATE,
+                                  bookkeeping.fit_changes(label, changes), user, rid))
+        if routine and bookkeeping.everything():
+            entry = _entry(r, ChangeAction.UPDATE,
+                           bookkeeping.fit_changes(label, routine, routine=True), user, rid)
+            entry.routine = True
+            entries.append(entry)
     if entries:
         ChangeLogEntry.objects.bulk_create(entries)
     if rows:
@@ -92,8 +105,8 @@ def log_bulk_delete(rows) -> None:
     from django.utils import timezone
 
     rows = list(rows)
-    if not rows:
-        return
+    if not rows or access.covers(type(rows[0])):
+        return  # the access signals wrote them (audit.access)
     user = current_user()
     rid = current_request_id()
     logged = ChangeLogEntry.objects.filter(

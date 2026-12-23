@@ -1412,6 +1412,9 @@ def review(tenant, user, change_set, *, outer=None, **how) -> dict:
     report, revision = run_undone(tenant, user, change_set, outer=outer, check=True,
                                   **how)
     _keep(change_set, user, report, revision)
+    approval.note(change_set, ChangeSetEvent.Kind.REVIEWED, user, problems=max(
+        report["counts"]["problems"], 0 if report["ok"] else 1))
+    approval.rechecked(change_set, report)
     if change_set.undoes_id:
         undo.note_kept(change_set.changes(), *_kept_in(report))
     return report

@@ -8,7 +8,7 @@ import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import type { ChangeLogEntry } from "@/lib/api"
 import { VIA_LABEL } from "@/lib/audit-source"
-import { objectDetailRoute, objectListRoute } from "@/lib/object-routes"
+import { changeLogRoute, objectListRoute } from "@/lib/object-routes"
 import { ACTION_VARIANT, diffEntries } from "@/components/audit/entry-changes"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -71,7 +71,7 @@ function ChangeLogDetail() {
   if (!e) return null
 
   const alive = e.action !== "delete" && e.object_exists
-  const route = alive ? objectDetailRoute(e.object_type) : undefined
+  const route = alive ? changeLogRoute(e.object_type) : undefined
   const listRoute = alive && !route ? objectListRoute(e.object_type) : undefined
   const changedFields = diffEntries(e).map(([f]) => f)
   // An event (a secret shown, a terminal opened) changed no field.
@@ -123,6 +123,7 @@ function ChangeLogDetail() {
         <span className="font-medium">{e.object_repr}</span>
       ),
     },
+    ...(e.cause ? [{ label: "Because", value: e.cause }] : []),
     {
       label: "Request ID",
       value: e.request_id ? mono(e.request_id) : dash,

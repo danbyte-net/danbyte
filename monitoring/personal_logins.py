@@ -240,7 +240,7 @@ def describe(login) -> str:
 def record(login, changes: dict, *, action=ChangeAction.UPDATE, user=None) -> None:
     """On the person's own history, in the login's tenant. Names, no values."""
     events.record(login.owner, action, changes, user=user, label="User",
-                  tenant_id=login.tenant_id)
+                  tenant_id=login.tenant_id, access=True)
 
 
 # ─── somebody else changed who may sign in ───────────────────────────────────
@@ -252,7 +252,7 @@ def lock_all(user, why: str) -> int:
     n = rows.update(locked_at=timezone.now())
     for tenant_id in tenants:
         events.record(user, ChangeAction.UPDATE, {"personal_logins_locked": why}, label="User",
-                      tenant_id=tenant_id)
+                      tenant_id=tenant_id, access=True)
     return n
 
 

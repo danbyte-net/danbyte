@@ -24,6 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { PersonLink } from "@/components/user-avatar"
+import { ChangeSetActivityList } from "@/components/change-sets/activity"
 import { Stuck } from "@/components/change-sets/stuck"
 import { WhatChanges } from "@/components/change-sets/what-changes"
 import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
@@ -215,11 +216,14 @@ export function ChangeSetOverview({
   data,
   looking,
   onLook,
+  onActivity,
 }: {
   set: ChangeSet
   data: ChangeSetChanges
   looking: boolean
   onLook?: (on: boolean) => void
+  /** To the whole activity. */
+  onActivity: () => void
 }) {
   const time = usePlannedTime(set)
   const live = ["open", "submitted", "approved"].includes(set.state)
@@ -311,6 +315,7 @@ export function ChangeSetOverview({
       <WhatChanges
         changes={data.changes}
         hidden={data.hidden}
+        set={set.id}
         looking={looking}
         onLook={onLook}
       />
@@ -322,6 +327,7 @@ export function ChangeSetOverview({
           <ApprovalsTable asks={approval.asks} state={set.state} />
         </section>
       )}
+      <ChangeSetActivityList id={set.id} onAll={onActivity} />
     </div>
   )
 }

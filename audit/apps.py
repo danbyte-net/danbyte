@@ -1,6 +1,8 @@
 from django.apps import AppConfig
 
 # Models whose single-object create/update/delete are recorded in the change log.
+# Columns such as ``last_sync_at`` are placed in audit/bookkeeping.py: a test
+# asks for it.
 AUDITED_MODELS = [
     "api.RouteTarget",
     "api.VRF",
@@ -338,3 +340,17 @@ class AuditConfig(AppConfig):
             except LookupError:
                 continue
         signals.connect(models)
+
+        from . import access
+
+        access.connect()
+
+        from django.db.models.signals import post_migrate, post_save, pre_migrate
+
+        from . import bookkeeping, upgrades
+
+        post_save.connect(bookkeeping.forget, sender="core.DeploymentSettings",
+                          dispatch_uid="audit:detail")
+
+        pre_migrate.connect(upgrades.before, sender=self, dispatch_uid="access:upgrade:before")
+        post_migrate.connect(upgrades.after, sender=self, dispatch_uid="access:upgrade:after")

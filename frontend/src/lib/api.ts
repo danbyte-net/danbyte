@@ -11936,6 +11936,8 @@ export interface ChangeLogEntry {
   /** Why a derived write happened ("Requirement 'WMS to Broker': install
    * added on wms-07"); blank for ordinary edits. */
   cause?: string
+  /** A sync or a poll: nothing changed on the object itself. */
+  routine?: boolean
   /** Full row snapshots - only present on the detail endpoint. Pre is null
    * for a create, post is null for a delete. */
   pre_change?: Record<string, unknown> | null
@@ -12533,6 +12535,12 @@ export interface DeploymentSettings {
   outbound_proxy: string
   deployment_name: string
   changelog_retention_days: number
+  /** Of the entries about who may do what. */
+  access_log_retention_days: number
+  /** Of the entries of syncs and polls. */
+  routine_log_retention_days: number
+  /** "everything" also logs each sync and poll. */
+  changelog_detail: "changes" | "everything"
   /** Before-upgrade backups and code rollback archives kept, each. */
   upgrade_backups_keep: number
   /** Days rotated log files are kept; 0 = forever. */
@@ -13459,6 +13467,8 @@ export interface ChangeSetChanges {
     /** The business approval is asked for, and why the reader can't give it. */
     business: boolean
     business_blocked: string
+    /** The approvals the reader gave and can withdraw. */
+    mine: ApprovalKind[]
     may_send_back: boolean
     /** The reader made the set or worked on it. */
     worked: boolean
@@ -13509,6 +13519,8 @@ export interface ChangeSetEvent {
   by: string
   by_id: number | null
   comment: string
+  /** Somebody took their own approval back; the comment is theirs. */
+  own?: boolean
   at: string
   /** The change set that undid it or merged it again. */
   round: { id: string; name: string } | null
@@ -23253,8 +23265,48 @@ export interface DeliveryDetail extends Delivery {
 }
 
 /** One line of what happened to a delivery (`…/activity/`), latest first. */
-export interface DeliveryActivity {
+/** One line of what happened to something, with who was told: a delivery's
+ * activity, a change set's. */
+export interface ActivityLine {
   id: string
+  kind: string
+  label: string
+  at: string
+  by: ActivityActor | null
+  text: string
+  /** What they wrote: a reason, a note, a comment. */
+  comment: string
+  /** `short: false`: the values are long, only that it changed is said. */
+  changes: {
+    field: string
+    label: string
+    from: string
+    to: string
+    short?: boolean
+  }[]
+  told: {
+    person: ActivityActor | null
+    name: string
+    /** Only for whoever may see it. */
+    address: string
+    bell: boolean
+    mail:
+      | ""
+      | "sent"
+      | "failed"
+      | "no_address"
+      | "turned_off"
+      | "no_server"
+      | "recent"
+    mail_label: string
+  }[]
+  /** A mail to one of them failed. */
+  failed: boolean
+  /** Something a person wrote, that they may change. */
+  note: { id: string; can_edit: boolean; edited_at?: string | null } | null
+}
+
+export interface DeliveryActivity extends ActivityLine {
   kind:
     | "made"
     | "sent"
@@ -23267,12 +23319,6 @@ export interface DeliveryActivity {
     | "late"
     | "told"
     | "note"
-  label: string
-  at: string
-  by: DeliveryActor | null
-  text: string
-  /** What they wrote: a reason, a row's note, a journal note. */
-  comment: string
   rows: {
     id: string
     kind: "device" | "part"
@@ -23284,23 +23330,24 @@ export interface DeliveryActivity {
   }[]
   /** Rows the reader may not view: counted, not named. */
   hidden: number
-  changes: { field: string; label: string; from: string; to: string }[]
-  told: {
-    person: DeliveryActor | null
-    name: string
-    /** Only for whoever may see it. */
-    address: string
-    bell: boolean
-    mail: "" | "sent" | "failed" | "no_address" | "turned_off" | "no_server"
-    mail_label: string
-  }[]
-  /** A mail to one of them failed. */
-  failed: boolean
   due: string | null
-  note: { id: string; can_edit: boolean } | null
 }
 
-export type DeliveryActor = DeliveryPerson & { avatar?: UserAvatarInfo | null }
+export interface ChangeSetActivity extends ActivityLine {
+  kind:
+    | ChangeSetEvent["kind"]
+    | "made"
+    | "reviewed"
+    | "changed"
+    | "told"
+    | "comment"
+  /** The change set that undid it or merged it again. */
+  round: { id: string; name: string } | null
+  /** The change a comment is about; no id once it was taken out. */
+  about: { id: string | null; name: string } | null
+}
+
+export type ActivityActor = DeliveryPerson & { avatar?: UserAvatarInfo | null }
 
 /** "On the way from X, due 3 Jan" on a device or an Equipment row. */
 export interface DeliveryBadge {

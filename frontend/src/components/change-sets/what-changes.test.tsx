@@ -35,7 +35,7 @@ const change = (n: number, over: Partial<ChangeSetChange> = {}) =>
 
 it("folds many of one type at one site into a line that opens", () => {
   const cables = Array.from({ length: 40 }, (_, n) => change(n))
-  render(<WhatChanges changes={cables} hidden={0} looking={false} />)
+  render(<WhatChanges set="s" changes={cables} hidden={0} looking={false} />)
   expect(screen.queryByText("cable 3")).toBeNull()
   fireEvent.click(
     screen.getByText("40 cables at Utrecht, between sw-01 and sw-06")
@@ -59,7 +59,7 @@ it("shows an edit's values before and after, and what stays hidden", () => {
       { field: "status_id", label: "Status", from: "Active", to: "Offline" },
     ] as ChangeSetChange["display"],
   })
-  render(<WhatChanges changes={[edit]} hidden={2} looking={false} />)
+  render(<WhatChanges set="s" changes={[edit]} hidden={2} looking={false} />)
   expect(screen.getByText("Active").className).toContain("line-through")
   expect(screen.getByText("Offline").className).toContain("emerald")
   expect(screen.getByText("And 2 more you can’t see")).toBeTruthy()
@@ -69,7 +69,13 @@ it("opens the first thing that will be there", () => {
   const look = vi.fn()
   const site = change(7, { object_type: "api.site", name: "Utrecht" })
   render(
-    <WhatChanges changes={[site]} hidden={0} looking={false} onLook={look} />
+    <WhatChanges
+      set="s"
+      changes={[site]}
+      hidden={0}
+      looking={false}
+      onLook={look}
+    />
   )
   fireEvent.click(screen.getByText("See it in Danbyte"))
   expect(look).toHaveBeenCalledWith(true)

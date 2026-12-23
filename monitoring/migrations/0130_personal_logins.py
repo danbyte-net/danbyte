@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('api', '0325_contact_account_was'),
-        ('core', '0084_personal_logins'),
+        ('core', '0086_personal_logins'),
         ('monitoring', '0129_neighbor_seen_by'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

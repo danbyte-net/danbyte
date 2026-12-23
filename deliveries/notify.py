@@ -19,6 +19,8 @@ import logging
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 
+from core.told import mail_state, why_no_mail
+
 from . import activity
 from .models import Delivery, DeliveryEvent, DeliveryItem, DeliveryNotice
 
@@ -26,7 +28,7 @@ log = logging.getLogger(__name__)
 
 PREF = "notify_deliveries"
 
-Kind, Mail = DeliveryEvent.Kind, DeliveryEvent.Mail
+Kind = DeliveryEvent.Kind
 
 
 def enqueue(func, *args) -> None:
@@ -143,32 +145,6 @@ def _may_view(users, d: Delivery) -> list:
     return out
 
 
-def _no_mail(user) -> str:
-    """Why this person gets no mail, as the activity list says it; "" when
-    they do."""
-    from auth_api import user_prefs
-
-    if not (user.email or "").strip():
-        return Mail.NO_ADDRESS
-    try:
-        return "" if user_prefs.get(user, PREF) else Mail.TURNED_OFF
-    except KeyError:
-        return Mail.TURNED_OFF
-
-
-def _mail_state(d: Delivery, ok: bool) -> str:
-    """What became of a mail that was tried. Without a mail server Danbyte
-    only prints it, which is not sending."""
-    from django.conf import settings
-
-    from core.effective_settings import effective_email
-
-    if ok and not effective_email(d.tenant, d.destination).smtp_host and (
-            settings.EMAIL_BACKEND.endswith((".console.EmailBackend", ".dummy.EmailBackend"))):
-        return Mail.NO_SERVER
-    return Mail.SENT if ok else Mail.FAILED
-
-
 # ─── How ─────────────────────────────────────────────────────────────────────
 
 def _load(delivery_id):
@@ -260,13 +236,13 @@ def _mail(d: Delivery, users, words: dict) -> dict:
     what became of it}``."""
     from core import email as ek
 
-    out = {u.pk: _no_mail(u) for u in users}
+    out = {u.pk: why_no_mail(u, PREF) for u in users}
     for u in users:
         if out[u.pk]:
             continue
         ok = ek.send_mail(delivery_mail(d, u, words), [u.email], tenant=d.tenant,
                           site=d.destination, reader=u)
-        out[u.pk] = _mail_state(d, ok)
+        out[u.pk] = mail_state(ok, d.tenant, d.destination)
     return out
 
 
@@ -293,7 +269,7 @@ def _mailbox(d: Delivery, about: str, words: dict) -> None:
     ok = ek.send_mail(mailbox_mail(d, words), [to], tenant=d.tenant, site=d.destination)
     DeliveryEvent.objects.create(
         delivery=d, kind=DeliveryEvent.Kind.TOLD, data={"about": about, "mailbox": True},
-        address=to, mail=_mail_state(d, ok))
+        address=to, mail=mail_state(ok, d.tenant, d.destination))
 
 
 def _bell(users, d: Delivery, *, kind: str, title: str, body: str, actor=None) -> None:

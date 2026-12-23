@@ -3,8 +3,8 @@ import type { ColumnDef } from "@tanstack/react-table"
 
 import type { ChangeLogEntry } from "@/lib/api"
 import { VIA_LABEL } from "@/lib/audit-source"
-import { objectDetailRoute, objectListRoute } from "@/lib/object-routes"
 import { ACTION_VARIANT, ChangesCell } from "@/components/audit/entry-changes"
+import { changeLogRoute, objectListRoute } from "@/lib/object-routes"
 import { Badge } from "@/components/ui/badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { SortHeader } from "@/components/data-table"
@@ -44,6 +44,16 @@ export const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "api.status", label: "Status" },
   { value: "api.iprole", label: "IP role" },
   { value: "api.prefixrole", label: "Prefix role" },
+]
+
+/** Read by administrators only. "Access" is all of them, with the separation,
+ * directory and approval settings. */
+export const ACCESS_OPTIONS: { value: string; label: string }[] = [
+  { value: "access", label: "Access" },
+  { value: "auth.user", label: "User" },
+  { value: "auth.group", label: "Group" },
+  { value: "auth_api.objectpermission", label: "Permission" },
+  { value: "auth_api.apitoken", label: "API token" },
 ]
 
 export function buildChangeLogColumns(
@@ -115,7 +125,7 @@ export function buildChangeLogColumns(
       cell: ({ row }) => {
         const e = row.original
         const alive = e.action !== "delete" && e.object_exists
-        const route = alive ? objectDetailRoute(e.object_type) : undefined
+        const route = alive ? changeLogRoute(e.object_type) : undefined
         // Types without a detail page (e.g. port reservations) link to the
         // list page that shows them instead of rendering plain text.
         const listRoute =

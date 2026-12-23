@@ -322,15 +322,15 @@ class UploadScanTests(_Base):
         row = self.client.get("/api/device-types/").json()["results"][0]
         self.assertIsNone(row["model_3d_scan"])
 
-    def test_change_log_summarises_the_anchors(self):
+    def test_change_log_names_the_model_and_not_its_anchors(self):
         before = set(ChangeLogEntry.objects.values_list("id", flat=True))
         self._upload(f"/api/device-types/{self.dt.id}/model/", chassis())
         entry = ChangeLogEntry.objects.exclude(id__in=before).get(action="update")
-        anchors = entry.changes["model_anchors"]
-        self.assertIn("ports", anchors["changed_keys"])
-        # A summary, not every port's position.
-        self.assertEqual(set(anchors["new"]), {"keys", "bytes"})
-        self.assertNotIn("Te1/0/1", json.dumps(anchors))
+        self.assertIn("model_3d", entry.changes)
+        # Read out of the file: no change of its own (audit.bookkeeping).
+        said = json.dumps([entry.changes, entry.pre_change, entry.post_change])
+        self.assertNotIn("model_anchors", said)
+        self.assertNotIn("Te1/0/1", said)
 
     def test_far_model(self):
         url = f"/api/device-types/{self.dt.id}/model-far/"

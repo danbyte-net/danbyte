@@ -20,6 +20,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { followRun } from "@/lib/follow-run"
 import { lookAt, useView, useWorkingSet } from "@/lib/change-set"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
+import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { proposerText } from "@/components/write-mode"
@@ -52,6 +53,11 @@ import {
   hasPlan,
   usePlannedTime,
 } from "@/components/change-sets/approvals"
+import {
+  AskAbout,
+  ChangeSetActivityList,
+  STEP,
+} from "@/components/change-sets/activity"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
@@ -123,14 +129,44 @@ type Show = "all" | "kept" | ChangeSetChange["kind"] | "problems"
 
 interface ToolProps {
   label: string
+  /** What it does, for somebody who sees it for the first time. */
+  hint?: string
+  /** In the bar; else under More. */
+  out: boolean
   icon?: ComponentType<{ className?: string }>
   primary?: boolean
   disabled?: boolean
   onClick: () => void
 }
 
-function Tool({ label, icon: Icon, primary, disabled, onClick }: ToolProps) {
+/** `children` with what it does beside it, if there is something to say. */
+function Hinted({
+  hint,
+  side,
+  children,
+}: {
+  hint?: string
+  side?: "left"
+  children: React.ReactElement
+}) {
+  if (!hint) return children
   return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side={side}>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function Tool({
+  label,
+  hint,
+  icon: Icon,
+  primary,
+  disabled,
+  onClick,
+}: ToolProps) {
+  const button = (
     <Button
       variant={primary ? "default" : "outline"}
       size="sm"
@@ -140,6 +176,7 @@ function Tool({ label, icon: Icon, primary, disabled, onClick }: ToolProps) {
       {Icon && <Icon className="h-3.5 w-3.5" />} {label}
     </Button>
   )
+  return <Hinted hint={hint}>{button}</Hinted>
 }
 
 function ChangeSetPage() {
@@ -290,65 +327,12 @@ function TakeOut({
   )
 }
 
-const STEP: Record<
-  ChangeSetEvent["kind"],
-  "info" | "success" | "warning" | "destructive" | "secondary"
-> = {
-  submitted: "info",
-  approved: "success",
-  approved_business: "success",
-  sent_back: "warning",
-  withdrawn: "warning",
-  merged: "success",
-  merged_unapproved: "destructive",
-  past_rule: "destructive",
-  outside_window: "warning",
-  closed: "secondary",
-  reopened: "secondary",
-  undone: "secondary",
-  merged_again: "success",
-}
-
-const STEP_COLUMNS: SimpleColumn<ChangeSetEvent>[] = [
-  { id: "at", header: "When", cell: (e) => <TimeCell iso={e.at} /> },
-  {
-    id: "step",
-    header: "Step",
-    cell: (e) => <Badge variant={STEP[e.kind]}>{e.label}</Badge>,
-  },
-  {
-    id: "by",
-    header: "By",
-    cell: (e) => (e.by ? <By name={e.by} id={e.by_id} /> : "-"),
-  },
-  {
-    id: "comment",
-    header: "Comment",
-    flex: true,
-    cell: (e) => (
-      <span className="whitespace-pre-wrap">
-        {e.round && (
-          <Link
-            to="/change-sets/$id"
-            params={{ id: e.round.id }}
-            className="link"
-          >
-            {e.round.name}
-          </Link>
-        )}
-        {e.round && e.comment ? ": " : ""}
-        {e.comment || (e.round ? "" : "-")}
-      </span>
-    ),
-  },
-]
-
 /** What the people working on it have to know now: why it came back, why the
  * approval is gone, or that nobody approved what went live. */
 function LastWord({ set, event }: { set: ChangeSet; event?: ChangeSetEvent }) {
   const says =
     event &&
-    (set.state === "open"
+    (set.state === "open" || set.state === "submitted"
       ? event.kind === "sent_back" || event.kind === "withdrawn"
       : event.kind === "merged_unapproved")
   if (!says) return null
@@ -356,10 +340,10 @@ function LastWord({ set, event }: { set: ChangeSet; event?: ChangeSetEvent }) {
     <p className="mb-3 flex items-baseline gap-2 text-[13px]">
       <Badge variant={STEP[event.kind]}>{event.label}</Badge>
       <span className="whitespace-pre-wrap">
-        {event.kind !== "withdrawn" && (
+        {(event.kind !== "withdrawn" || event.own) && (
           <>
             <By name={event.by} id={event.by_id} />
-            {": "}
+            {event.comment && ": "}
           </>
         )}
         {event.comment}
@@ -373,17 +357,19 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const nav = useNavigate()
   const work = useWorkIn()
   const working = useWorkingSet()
-  const { canDo } = useMe()
+  const { canDo, me } = useMe()
   const search = Route.useSearch()
   // Somebody decides on the whole of it, or it says more than its name.
   const overview =
     data.approval.required || data.approval.business || hasPlan(set)
-  const [tab, setTab] = useUrlTab<"overview" | "changes" | "steps" | "history">(
+  const [tab, setTab] = useUrlTab<
+    "overview" | "changes" | "activity" | "history"
+  >(
     overview && !search.change ? "overview" : "changes",
     "tab",
     overview
-      ? ["overview", "changes", "steps", "history"]
-      : ["changes", "steps", "history"]
+      ? ["overview", "changes", "activity", "history"]
+      : ["changes", "activity", "history"]
   )
   const [show, setShow] = useState<Show>("all")
   const [editing, setEditing] = useState(false)
@@ -396,6 +382,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     | "outside"
     | "decide"
     | "submit"
+    | "withdraw"
     | null
   >(null)
   // Still worked on: it takes changes, whether or not somebody approved it.
@@ -431,6 +418,13 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const lastRound = events.find((e) => e.round)
   const problems = changes.filter(isProblem)
   const planned = usePlannedTime(set)
+  const format = useDateFormat()
+  const starts =
+    set.planned_from &&
+    (format.formatDate(set.planned_from) ===
+    format.formatDate(new Date().toISOString())
+      ? format.formatTime(set.planned_from)
+      : format.formatDateTime(set.planned_from))
   const approvers = new Map(
     approval.asks.flatMap((a) => a.given.map((g) => [g.by, g.by_id] as const))
   )
@@ -496,7 +490,12 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   })
   const step = useMutation({
     mutationFn: (v: {
-      path: "submit" | "approve" | "approve-business" | "send-back"
+      path:
+        | "submit"
+        | "approve"
+        | "approve-business"
+        | "send-back"
+        | "withdraw-approval"
       body?: unknown
     }) =>
       post<ChangeSet | { run: BackgroundRun }>(v.path, {
@@ -513,6 +512,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           approve: "Approved",
           "approve-business": "Approved",
           "send-back": "Sent back",
+          "withdraw-approval": "Approval withdrawn",
         }[v.path]
       )
     },
@@ -608,6 +608,30 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     !!review &&
     !review.stale &&
     ((approves && !approval.blocked) || (decides && !approval.business_blocked))
+  // What is left is to merge it, or to take one's word back.
+  const gave = approval.mine.length > 0
+  const calm = deciding || gave || (set.state === "approved" && !waits)
+  // The time it is planned for comes, and goes, with the page open.
+  const early =
+    approval.outside &&
+    !!set.planned_from &&
+    Date.parse(set.planned_from) > Date.now()
+  const nextTime = [set.planned_from, set.planned_to]
+    .map((t) => (t ? Date.parse(t) : 0))
+    .find((t) => t > Date.now())
+  useEffect(() => {
+    if (!open || !nextTime) return
+    // A timer holds no more than 24 days.
+    const wait = Math.min(nextTime - Date.now() + 1000, 2_000_000_000)
+    const timer = setTimeout(
+      () =>
+        void qc.invalidateQueries({
+          queryKey: ["change-set", set.id, "changes"],
+        }),
+      wait
+    )
+    return () => clearTimeout(timer)
+  }, [open, nextTime, qc, set.id])
   // Taking a change out would make an approver one who worked on it.
   const mayTake = open && may && !deciding
 
@@ -659,34 +683,33 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             },
           ]
         : []),
-      ...(mayTake
-        ? [
-            {
-              id: "remove",
-              header: "",
-              align: "right" as const,
-              cell: (c: ChangeSetChange) => (
-                <span className="flex justify-end">
-                  {here && <EditChange c={c} />}
-                  <TakeOut
-                    c={c}
-                    keeps={!!set.origin}
-                    pending={settling.isPending}
-                    onClick={() =>
-                      settling.mutate(
-                        c.kept
-                          ? { change: c.id, field: "object", keep: "ask" }
-                          : { change: c.id }
-                      )
-                    }
-                  />
-                </span>
-              ),
-            },
-          ]
-        : []),
+      {
+        id: "remove",
+        header: "",
+        align: "right" as const,
+        cell: (c) => (
+          <span className="flex justify-end">
+            <AskAbout set={set.id} change={c} />
+            {mayTake && here && <EditChange c={c} />}
+            {mayTake && (
+              <TakeOut
+                c={c}
+                keeps={!!set.origin}
+                pending={settling.isPending}
+                onClick={() =>
+                  settling.mutate(
+                    c.kept
+                      ? { change: c.id, field: "object", keep: "ask" }
+                      : { change: c.id }
+                  )
+                }
+              />
+            )}
+          </span>
+        ),
+      },
     ],
-    [review, open, mayTake, here, live, set.origin, set.redo, settling]
+    [review, open, mayTake, here, live, set.id, set.origin, set.redo, settling]
   )
 
   const items: { value: Show; label: string; count: number }[] = [
@@ -719,7 +742,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const canLook = open && !here && total > 0 && !!review
   const tools: ToolProps[] = [
     ...(open && may && !here && !set.origin
-      ? [{ label: "Work in this set", onClick: () => work(set) }]
+      ? [{ label: "Work in this set", out: !calm, onClick: () => work(set) }]
       : []),
     // Beside what changes, where there is an overview.
     ...(canLook && !overview
@@ -727,6 +750,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           {
             label: looking ? "Back to live" : "Preview",
             icon: Eye,
+            out: !calm,
             onClick: () => look(!looking),
           },
         ]
@@ -738,8 +762,17 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               reviewing.isPending || (going && !going.approves)
                 ? progress("Reviewing…")
                 : review
-                  ? "Review again"
+                  ? "Check again"
                   : "Review",
+            hint: review
+              ? `Compares with the live data and the rules once more.${
+                  approval.asks.some((a) => a.given.length)
+                    ? " Approvals stay unless something changed."
+                    : ""
+                }`
+              : undefined,
+            // Only while nothing goes on without it.
+            out: !review || review.stale || reviewing.isPending || !!going,
             primary: !review || review.stale,
             disabled: reviewing.isPending || !!going,
             onClick: () => reviewing.mutate(),
@@ -747,12 +780,24 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         ]
       : []),
     ...(!live && may && (!set.origin || approval.business)
-      ? [{ label: "Edit", icon: Pencil, onClick: () => setEditing(true) }]
+      ? [
+          {
+            label: "Edit",
+            icon: Pencil,
+            out: !calm,
+            onClick: () => setEditing(true),
+          },
+        ]
       : []),
     ...(open && may
-      ? [{ label: "Close", onClick: () => setAsking("close") }]
+      ? [{ label: "Close", out: !calm, onClick: () => setAsking("close") }]
       : []),
   ]
+  const backs =
+    (set.state === "submitted" || set.state === "approved") &&
+    approval.may_send_back
+  const verb = round?.verb ?? "Merge"
+  const mergeable = open && merges && !waits && !!review?.ok && !going
 
   return (
     <DetailShell
@@ -762,7 +807,11 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       actions={
         <>
           <UndoButton set={set} hidden={data.hidden > 0} />
-          {!deciding && tools.map((t) => <Tool key={t.label} {...t} />)}
+          {tools
+            .filter((t) => t.out)
+            .map((t) => (
+              <Tool key={t.label} {...t} />
+            ))}
           {set.state === "open" && may && waits && review?.ok && (
             <Button
               size="sm"
@@ -776,16 +825,24 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               {step.isPending ? "Submitting…" : "Submit for approval"}
             </Button>
           )}
-          {(set.state === "submitted" || set.state === "approved") &&
-            approval.may_send_back && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAsking("send-back")}
-              >
-                Send back
-              </Button>
-            )}
+          {backs && waits && !gave && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setAsking("send-back")}
+            >
+              Send back
+            </Button>
+          )}
+          {gave && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setAsking("withdraw")}
+            >
+              Withdraw approval
+            </Button>
+          )}
           {waits && set.state !== "open" && open && approves && (
             <GatedButton
               label={decides ? "Approve technical part" : "Approve"}
@@ -818,11 +875,15 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               onClick={() => setAsking("decide")}
             />
           )}
-          {open && merges && !waits && review?.ok && !going && (
+          {mergeable && (
             <GatedButton
-              label={round?.verb ?? "Merge"}
+              label={early ? `${verb} from ${starts}` : verb}
               blocked={
-                stopped ? "A rule that blocks merging would newly fail" : ""
+                stopped
+                  ? "A rule that blocks merging would newly fail"
+                  : early
+                    ? `Planned for ${planned}. To merge it before that, see More.`
+                    : ""
               }
               onClick={() => setAsking(approval.outside ? "outside" : "merge")}
             />
@@ -841,16 +902,25 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       }
       more={
         <>
-          {deciding &&
-            tools.map((t) => (
-              <DropdownMenuItem
-                key={t.label}
-                disabled={t.disabled}
-                onSelect={t.onClick}
-              >
-                {t.label}
-              </DropdownMenuItem>
+          {tools
+            .filter((t) => !t.out)
+            .map((t) => (
+              <Hinted key={t.label} hint={t.hint} side="left">
+                <DropdownMenuItem disabled={t.disabled} onSelect={t.onClick}>
+                  {t.label}
+                </DropdownMenuItem>
+              </Hinted>
             ))}
+          {backs && (!waits || gave) && (
+            <DropdownMenuItem onSelect={() => setAsking("send-back")}>
+              Send back…
+            </DropdownMenuItem>
+          )}
+          {mergeable && early && !stopped && (
+            <DropdownMenuItem onSelect={() => setAsking("outside")}>
+              {verb} before the planned time…
+            </DropdownMenuItem>
+          )}
           {open && merges && review?.ok && mayPast && (
             <DropdownMenuItem onSelect={() => setAsking("past-rule")}>
               {waits
@@ -938,9 +1008,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       tabs={[
         ...(overview ? [{ value: "overview", label: "Overview" }] : []),
         { value: "changes", label: "Changes", count: total },
-        ...(events.length
-          ? [{ value: "steps", label: "Steps", count: events.length }]
-          : []),
+        { value: "activity", label: "Activity" },
         { value: "history", label: "Change log" },
       ]}
       tab={tab}
@@ -954,6 +1022,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             data={data}
             looking={looking}
             onLook={canLook ? look : undefined}
+            onActivity={() => setTab("activity")}
           />
         </DetailTab>
       )}
@@ -1024,12 +1093,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           </div>
         )}
       </DetailTab>
-      <DetailTab value="steps">
-        <SimpleTable
-          columns={STEP_COLUMNS}
-          data={events}
-          getRowKey={(e) => e.id}
-        />
+      <DetailTab value="activity">
+        <ChangeSetActivityList id={set.id} />
       </DetailTab>
       <DetailTab value="history">
         <ChangeLogPanel objectType="planning.changeset" objectId={set.id} />
@@ -1109,6 +1174,25 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           pending={step.isPending}
           onConfirm={(comment) =>
             step.mutate({ path: "send-back", body: { comment } })
+          }
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking === "withdraw" && (
+        <ReasonDialog
+          title={`Withdraw your approval of ${set.name}?`}
+          label="Reason"
+          optional
+          note={
+            [...approvers.values()].some((by) => by !== me.id)
+              ? "It waits for approval again. What others approved stays."
+              : "It waits for approval again."
+          }
+          confirmLabel="Withdraw approval"
+          pendingLabel="Withdrawing…"
+          pending={step.isPending}
+          onConfirm={(comment) =>
+            step.mutate({ path: "withdraw-approval", body: { comment } })
           }
           onClose={() => setAsking(null)}
         />

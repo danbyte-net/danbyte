@@ -75,9 +75,11 @@ def facts(changes: dict | None) -> list[dict]:
 
 
 def record(obj, action, changes: dict, *, user=None, label: str = "", cause: str = "",
-           tenant_id=None) -> None:
+           tenant_id=None, access: bool = False) -> None:
     """Write an entry about ``obj``. ``user`` defaults to who is acting;
-    ``tenant_id`` is for an object that has none of its own (an account)."""
+    ``tenant_id`` is for an object that has none of its own (an account);
+    ``access`` puts it in the log of who may do what (``audit.access``), which
+    administrators of that tenant read."""
     from .models import ChangeLogEntry
     from .signals import _actor, _safe_repr
     from .site_capture import entry_site_id
@@ -86,7 +88,7 @@ def record(obj, action, changes: dict, *, user=None, label: str = "", cause: str
         return
     actor, name = _actor(user if user is not None else current_user())
     ChangeLogEntry.objects.create(
-        tenant_id=tenant_id or getattr(obj, "tenant_id", None),
+        tenant_id=None if access else tenant_id or getattr(obj, "tenant_id", None),
         user=actor,
         user_name=name,
         action=action,
@@ -99,4 +101,5 @@ def record(obj, action, changes: dict, *, user=None, label: str = "", cause: str
         request_id=current_request_id(),
         via=current_via() or "system",
         cause=(cause or current_cause())[:255],
+        **({"access": True, "about_tenants": [str(tenant_id)], "about": []} if access else {}),
     )

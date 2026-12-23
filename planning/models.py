@@ -21,6 +21,7 @@ from django.conf import settings
 from django.db import models
 
 from core.models import TaggableMixin, Tenant, TimestampedModel
+from core.told import LABELS, forget_address
 
 
 class Board(TaggableMixin, TimestampedModel):
@@ -594,7 +595,8 @@ class AfterRow(models.Model):
 
 class ChangeSetEvent(models.Model):
     """What happened to a change set on its way: submitted, approved, sent back
-    with a comment. Written with the state it leads to and never edited."""
+    with a comment. Written with the state it leads to and never edited. Being
+    told is one row per recipient (:mod:`planning.activity`)."""
 
     class Kind(models.TextChoices):
         SUBMITTED = "submitted", "Submitted"
@@ -610,6 +612,10 @@ class ChangeSetEvent(models.Model):
         REOPENED = "reopened", "Reopened"
         # Not written: read off the set's rounds (planning.undo.rounds_of).
         UNDONE = "undone", "Undone"
+        # Beside its way: what the activity lists besides the steps.
+        REVIEWED = "reviewed", "Reviewed"
+        CHANGED = "changed", "Changed"
+        TOLD = "told", "Told"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     change_set = models.ForeignKey(ChangeSet, on_delete=models.CASCADE, related_name="events")
@@ -621,6 +627,20 @@ class ChangeSetEvent(models.Model):
     # The name as it was, for when the account is gone.
     user_name = models.CharField(max_length=255, blank=True, default="")
     comment = models.TextField(blank=True, default="")
+    # By kind: ``problems`` of a review, ``changes`` of an edit, ``own`` when
+    # somebody took their own approval back; for being told ``about`` and, for
+    # a comment, its ``comment``.
+    data = models.JSONField(default=dict, blank=True, db_default=models.Value(
+        {}, models.JSONField()))
+    # Being told: who, and how.
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=forget_address, null=True, blank=True,
+        related_name="+")
+    recipient_name = models.CharField(max_length=255, blank=True, default="", db_default="")
+    address = models.CharField(max_length=254, blank=True, default="", db_default="")
+    bell = models.BooleanField(default=False, db_default=False)
+    mail = models.CharField(max_length=10, choices=list(LABELS.items()), blank=True,
+                            default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -628,6 +648,37 @@ class ChangeSetEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.change_set_id}: {self.kind}"
+
+
+class ChangeSetComment(models.Model):
+    """What somebody who can see a change set said about it, or about one
+    change in it. It touches neither the set nor its approvals, and does not
+    make its writer somebody who worked on it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    change_set = models.ForeignKey(
+        ChangeSet, on_delete=models.CASCADE, related_name="comments")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    # The name as it was, for when the account is gone.
+    user_name = models.CharField(max_length=255, blank=True, default="")
+    text = models.TextField()
+    # The change it is about, if one: who may not view that doesn't get the
+    # comment either. What it was, for when it is taken out of the set.
+    change = models.ForeignKey(
+        "PlannedChange", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    change_name = models.CharField(max_length=255, blank=True, default="")
+    object_type = models.CharField(max_length=80, blank=True, default="")
+    object_site_id = models.UUIDField(null=True, blank=True)
+    mentioned = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.change_set_id}: {self.user_name}"
 
 
 class _OnTasks(models.Manager):

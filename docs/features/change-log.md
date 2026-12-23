@@ -127,15 +127,128 @@ itself, and is named that way - `outpost:probe-1` - with no linked user account,
 because there is no user to link. The name is the whole record of who, which is
 what you want it to say.
 
-!!! note
-    High-volume automatic data - like individual monitoring check results - is
-    deliberately left out so the log stays readable and focused on human changes.
+### Access
+
+Who may do what is logged too, since 0.22. Pick **Access** in the type filter
+for all of it, or one type:
+
+| | What an entry says |
+|---|---|
+| **User** | Made, changed, activated or deactivated, deleted, superuser given or taken, tenants, groups joined and left. That a password was changed or reset and that a link to choose one was sent, never the password. Two-step sign-in turned on, off or required |
+| **Group** | Made, renamed, deleted. Who joined or left is one entry, on the user; the group's own Change log tab shows it as well |
+| **Permission** | Which object types, actions, sites, tenants, groups and users came and went |
+| **API token** | Made, changed, revoked, for whom and what it may do. Of the token only the prefix the list shows |
+| **Identity providers and group mappings** | Every field. Secrets only as *changed* |
+| **Directory settings, separation, names of colleagues, approval rules** | As any other setting, and found under **Access** |
+
+One save is one entry per object, whatever it touches. A save or a sign-in that
+changes nothing writes nothing, so a directory with thousands of people does not
+fill the log.
+
+Changes nobody made by hand are by **System**, and say why: *Sign-in through
+Entra* when a provider or the directory moves somebody between groups,
+*Upgrade to 0.22.0* when a release changes a built-in group.
+
+The user, group and permission forms have a **Change log** tab for the history
+of that one.
+
+**Who reads them.** These objects belong to the installation, not to a tenant.
+
+- A deployment administrator reads every entry.
+- A tenant administrator reads those that concern the tenant: its users, the
+  groups and permissions that give rights in it, its tokens. Names from other
+  tenants are left out and counted: *2 outside this tenant*.
+- Nobody else reads any, whatever they may view.
+
+Settings and approval rules stay readable as before for those who can view them.
+
+**They stay as written.** Nothing in the interface or the API edits or deletes
+an entry. These are kept for five years, see
+[below](#how-long-entries-are-kept).
+
+They are not sent to [webhooks](webhooks.md), also not to one
+that takes every type.
+
+Sign-ins and failed sign-ins are not in the change log. In the API,
+`/api/changelog/?access=1` lists the entries.
+
+!!! note "Changed in 0.22"
+    Logging of accounts, groups, permissions and tokens starts with this
+    version. What was changed before the upgrade was not recorded and can't be
+    recovered.
+
+### Syncs and polls
+
+Danbyte reads a source such as PRTG, Zabbix, a Windows server or a hypervisor
+every few minutes and writes down when it did and what came of it. That is no
+change to the object, so by default it is not logged, and an entry about a real
+change leaves those columns out. What a sync changes stays logged by
+**System**: a DHCP reservation that moved, a connection that was turned off.
+
+A company that wants a record of everything sets **Change log detail** to
+**Everything** under **Settings → Branding & identity**. Only a superuser can,
+and the switch is an entry itself.
+
+| | Changes (default) | Everything |
+|---|---|---|
+| What people change | Yes | Yes |
+| What a sync changes on an object | Yes | Yes |
+| Each sync and poll | No | Yes, as a small entry with only the columns that moved |
+
+Those entries stay out of the change log until you turn on **Show syncs** in
+its filters; the download then has them too. In the API, add `routine=1` to
+`/api/changelog/`. They carry `routine: true`. Measured with the default
+intervals:
+
+| One of these, per day | Up to 0.21 | Changes | Everything |
+|---|---|---|---|
+| PRTG connection, 400 groups | 1,008 entries, 85 MB | 0 | 1,008 entries, 0.6 MB |
+| Zabbix connection | 312 entries, 0.6 MB | 0 | 312 entries, 0.1 MB |
+| Windows server, 35 scopes, reservations and zones | 10,656 entries, 11 MB | 0 | 10,656 entries, 3.9 MB |
+| Proxmox source | 288 entries, 7.8 MB | 0 | 288 entries, 0.1 MB |
+
+High-volume data such as individual check results is never in the change log.
+
+#### Entries of syncs from before 0.22
+
+They stay until a superuser removes them, with **Remove…** under **Settings →
+Updates → After this upgrade** or **Settings → Branding & identity**, or on the
+server:
+
+```bash
+.venv/bin/python manage.py remove_sync_entries            # what would go
+.venv/bin/python manage.py remove_sync_entries --delete
+```
+
+Only updates go that name no person and no cause, and whose every changed column
+is one the system keeps for itself. An entry that shows anything else stays. With
+**Everything**, only entries older than **Keep syncs for** go. It works in small
+steps while Danbyte is in use, and writes one entry that says how many went.
+
+The database reuses the space at once and gives most of it back to the disk.
+`--give-back-disk` rewrites the table to give back the rest: everything that
+saves waits while it runs, seconds for each gigabyte that is left, so do that
+at a quiet moment.
+
+### Large values
+
+A value over 8 KB is not copied into an entry: a structure shows as its keys and
+size, a text as its beginning and length. One copy of an object is 64 KB at
+most. Files and images are named, never copied. The code of scripts, export
+templates and label templates is kept whole, because earlier versions are read
+back from the log.
 
 ## How long entries are kept
 
 Old entries are pruned automatically. By default they're kept for **730 days**
-(two years), after which they're removed. An administrator can change or disable
-this retention period for your deployment.
+(two years), after which they're removed. Entries about [access](#access) are
+kept for **1825 days** (five years), and never shorter than the others.
+
+Entries of [syncs and polls](#syncs-and-polls), if you log them, are kept for
+**30 days**.
+
+A deployment administrator changes these under **Settings → Branding & identity**; 0 keeps
+entries forever.
 
 ## Related
 

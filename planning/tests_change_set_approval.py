@@ -221,7 +221,6 @@ class WithdrawnTests(_Approval):
         self.step("approve", {"token": self.token()})
         InterfaceTemplate.objects.create(device_type=self.dtype, name="Gi9", type="1000base-t")
         self.as_user(self.admin)
-        self.review()
         self.assertEqual(self.step("merge", {"token": self.token()}, 409)["code"],
                          "approval_outdated")
         self.assertFalse(Site.objects.filter(pk=self.site).exists())

@@ -371,13 +371,23 @@ def resolve_user(provider, claims):
                 "This account isn't provisioned in Danbyte. Ask an administrator "
                 "to create it first."
             )
-        user = User.objects.create_user(username=username or subject, email=email)
-        user.set_unusable_password()
-        user.save()
+        with _signing_in(provider):
+            user = User(username=User.normalize_username(username or subject),
+                        email=User.objects.normalize_email(email))
+            user.set_unusable_password()
+            user.save()
 
-    _sync_names(user, provider, claims)
-    _apply_profile_and_groups(provider, user, claims, subject)
+    with _signing_in(provider):
+        _sync_names(user, provider, claims)
+        _apply_profile_and_groups(provider, user, claims, subject)
     return user
+
+
+def _signing_in(provider):
+    """What the provider says about somebody who signs in is nobody's edit."""
+    from audit.context import by_the_system
+
+    return by_the_system(f"Sign-in through {provider.name}")
 
 
 def _sync_names(user, provider, claims) -> None:
