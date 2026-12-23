@@ -60,6 +60,10 @@ DEFAULT_AGENT_PORT = "10050"
 FALLBACK_GROUP = "Danbyte"
 
 
+def sends_logins(conn: ZabbixConnection) -> bool:
+    return conn.send_snmp_credentials and not conn.logins_held
+
+
 def _client(conn: ZabbixConnection) -> ZabbixClient:
     return ZabbixClient(
         conn.api_url, (conn.credentials or {}).get("token", ""),
@@ -553,7 +557,7 @@ def apply_change(change: ZabbixChange) -> str:
         found = client.template_ids(wanted)
         missing = [n for n in wanted if n not in found]
         profile = profile_for(device, conn.tenant)
-        macros = snmp_macros(profile) if conn.send_snmp_credentials else []
+        macros = snmp_macros(profile) if sends_logins(conn) else []
         proxy_name = proxy_for(device, rules)
         proxyid = client.proxy_id(proxy_name) if proxy_name else None
         hostid = client.create_host(host_payload(
@@ -658,7 +662,7 @@ def _ensure_snmp_ready(client, conn, device, hostid) -> bool:
         if payload is not None:
             client.create_interface(hostid, payload)
             acted = True
-    if conn.send_snmp_credentials:
+    if sends_logins(conn):
         # A secret macro's value never comes back, so presence is the only
         # honest question - and the only one worth asking, because a value
         # somebody changed is theirs.

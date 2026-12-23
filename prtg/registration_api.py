@@ -13,9 +13,11 @@ from rest_framework.views import APIView
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from core.secret_routes import decides
 from integrations.toggles import IntegrationToggleMixin, integration_enabled
 
 from . import sensor_kinds as sk
+from .credentials import INHERIT, held_logins
 from .models import PrtgConnection, PrtgCredential, PrtgPolicy, PrtgSensorProfile
 from .policy_api import PolicyMatchesMixin
 from .registration_serializers import (
@@ -32,8 +34,26 @@ class _ByConnection:
         return qs.filter(connection_id=conn) if conn else qs
 
 
+class _AsksBeforePlacing:
+    """A profile or policy that sets logins in PRTG sends them there."""
+
+    def _ask(self, was, serializer):
+        placed = serializer.validated_data.get("credential_placement")
+        if placed and placed != was and any(
+                (e or {}).get("mode", INHERIT) != INHERIT for e in placed.values()):
+            decides(self.request, tenant=self._tenant_or_403(), reveals=held_logins())
+
+    def perform_create(self, serializer):
+        self._ask({}, serializer)
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        self._ask(serializer.instance.credential_placement, serializer)
+        super().perform_update(serializer)
+
+
 class PrtgPolicyViewSet(
-    PolicyMatchesMixin, IntegrationToggleMixin, _ByConnection, TenantScopedViewSet
+    _AsksBeforePlacing, PolicyMatchesMixin, IntegrationToggleMixin, _ByConnection, TenantScopedViewSet
 ):
     """Which devices and VMs PRTG should have. Lower priority first.
     ``<id>/matches/`` lists who a policy hits; ``<id>/`` adds ``match_count``."""
@@ -47,7 +67,7 @@ class PrtgPolicyViewSet(
     serializer_class = PrtgPolicySerializer
 
 
-class PrtgSensorProfileViewSet(IntegrationToggleMixin, _ByConnection, TenantScopedViewSet):
+class PrtgSensorProfileViewSet(_AsksBeforePlacing, IntegrationToggleMixin, _ByConnection, TenantScopedViewSet):
     """Sensor profiles with their definitions nested, in order.
 
     ``starter/`` makes the starter profile on request (``{connection}``);

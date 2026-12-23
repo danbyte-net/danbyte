@@ -28,6 +28,9 @@ class UpgradeNote:
     body: str
     snippet: str = ""
     docs: str = ""
+    #: A page of the web app to go on from, and what the link is called.
+    page: str = ""
+    page_label: str = ""
     platforms: tuple[str, ...] = PLATFORMS
     # Returns True when the step is already done; such a note is never shown.
     check: Callable[[], bool] | None = None
@@ -54,6 +57,8 @@ class UpgradeNote:
             "body": " ".join(filter(None, (self.body, self.says and self.says()))),
             "snippet": snippet,
             "docs": self.docs,
+            "page": self.page,
+            "page_label": self.page_label,
             "platforms": list(self.platforms),
         }
 
@@ -664,6 +669,38 @@ def _reading_tokens():
         "user", "tenant").order_by("tenant__name", "user__username", "name")
 
 
+def _no_checks_waiting() -> bool:
+    from monitoring.host_key_trust import waiting_checks
+
+    return not waiting_checks()
+
+
+def _checks_waiting() -> str:
+    from monitoring.host_key_trust import waiting_checks
+
+    n = len(waiting_checks())
+    return f"{n} check{' does' if n == 1 else 's do'} not sign in now."
+
+
+def _oidc_people():
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.filter(
+        is_active=True, profile__auth_source="sso", profile__sso_provider__enabled=True,
+        profile__sso_provider__protocol="oidc")
+
+
+def _no_oidc() -> bool:
+    from auth_api.models import IdentityProvider
+
+    return not IdentityProvider.objects.filter(enabled=True, protocol="oidc").exists()
+
+
+def _who_signs_in_with_sso() -> str:
+    n = _oidc_people().count()
+    return f"{n} {'person signs' if n == 1 else 'people sign'} in that way here."
+
+
 def _no_schedules() -> bool:
     from discovery.models import InventoryProfile
 
@@ -791,6 +828,36 @@ NOTES: tuple[UpgradeNote, ...] = (
         says=_machines_without_key,
         docs="features/device-access/#which-machine-a-login-goes-to",
         check=_no_machine_without_key,
+    ),
+    UpgradeNote(
+        id="0.22.0-ssh-checks",
+        version="0.22.0",
+        title="Accept the host keys your SSH checks sign in to",
+        body=(
+            "An SSH check now sends its password or key only where somebody accepted the "
+            "host key. Checks that signed in before go on wherever Danbyte had noted the "
+            "key. The others don't sign in and show as degraded until a key is accepted, "
+            "on the machine's page or that of the address."
+        ),
+        says=_checks_waiting,
+        docs="monitoring/ssh-host-keys/#accepted-for-an-address",
+        page="/monitoring/checks?sign_in=waiting",
+        page_label="Show these checks",
+        check=_no_checks_waiting,
+    ),
+    UpgradeNote(
+        id="0.22.0-auth-time",
+        version="0.22.0",
+        title="Let people prove who they are with single sign-on",
+        body=(
+            "Reading a stored secret, accepting a host key and using a login of one's own "
+            "now ask who is there. Somebody who signs in through OpenID Connect can only "
+            "answer when the provider sends the auth_time claim. Entra ID leaves it out "
+            "until you add it under Token configuration."
+        ),
+        says=_who_signs_in_with_sso,
+        docs="access/prove-its-you/#identity-providers",
+        check=_no_oidc,
     ),
     UpgradeNote(
         id="0.22.0-schedules-need-scan",

@@ -26,14 +26,19 @@ def bare(address) -> str:
 
 
 def host_filter(host) -> dict:
-    from api.models import VirtualMachine
+    from api.models import IPAddress, VirtualMachine
 
+    if isinstance(host, IPAddress):
+        return {"ip_address": host}
     return {"virtual_machine": host} if isinstance(host, VirtualMachine) else {"device": host}
 
 
 def address_of(host) -> str:
     """Where Danbyte reaches ``host``: its primary address, else a device's
-    out-of-band one. The one rule the terminal and Discovery use too."""
+    out-of-band one. The one rule the terminal and Discovery use too. A lone
+    address is itself."""
+    if "ip_address" in host_filter(host):
+        return bare(host.ip_address)
     for name in ("primary_ip", "oob_ip"):
         ip = getattr(host, name, None)
         if ip is not None and ip.ip_address:
@@ -45,9 +50,13 @@ class Reach:
     """On which ports the machines of one tenant are signed in to, by the SSH
     logins kept on them or shared with them. Made once for many machines."""
 
-    def __init__(self, tenant):
+    def __init__(self, tenant, also=()):
+        """``also``: ports of a login that goes beyond its scope, as the one a
+        discovery profile was given can."""
         from .credentials import CredentialResolver
         from .models import DeviceCredential
+
+        self.tenant, self.also = tenant, {p or 22 for p in also}
 
         self.shared = CredentialResolver(tenant, kinds=SSH_KINDS)
         self.own: dict = {}
@@ -57,17 +66,25 @@ class Reach:
             self.own.setdefault(device or vm, set()).add(port or 22)
 
     def of_logins(self, host) -> set[int]:
+        if "ip_address" in host_filter(host):
+            return {port for _where, port in _checked(host)} or {22}
         return {*self.own.get(host.pk, ()),
-                *(c.port or 22 for c in self.shared.shared_for(host))} or {22}
+                *(c.port or 22 for c in self.shared.shared_for(host)), *self.also} or {22}
 
     def ports(self, host) -> list[int]:
-        """Those, and 22: a typed login goes there."""
-        return sorted({22, *self.of_logins(host)})[:MAX_PORTS]
+        """Those, 22, where a typed login goes, and those of the logins that
+        discovery profiles send beyond their scope."""
+        from discovery.models import InventoryProfile
+
+        chosen = InventoryProfile.objects.filter(
+            tenant=self.tenant, login_beyond_scope=True,
+            shared_credential__kind__in=SSH_KINDS).values_list("shared_credential__port", flat=True)
+        return sorted({22, *self.of_logins(host), *(p or 22 for p in chosen)})[:MAX_PORTS]
 
     def counts_here(self, key) -> bool:
         """Whether ``key`` is accepted where its machine is reached now, on
         every port its logins use."""
-        host = key.device or key.virtual_machine
+        host = key.host
         address = address_of(host)
         have = {a.port for a in key.acceptances.all()
                 if not a.checks_only and bare(a.address) == address}
@@ -76,20 +93,50 @@ class Reach:
 
 def _checked(host) -> list[tuple[str, int]]:
     """Where SSH checks sign in to ``host``, its other addresses included."""
-    from .models import CheckState
+    field = {"device": "target_ip__assigned_device", "virtual_machine": "target_ip__assigned_vm",
+             "ip_address": "target_ip"}[next(iter(host_filter(host)))]
+    return sorted({(bare(state.target_ip.ip_address), port_of(state)) for state in signing_checks(
+        tenant_id=host.tenant_id, **{field: host})})[:MAX_PORTS]
 
-    where = {"target_ip__assigned_device": host} if "device" in host_filter(host) else {
-        "target_ip__assigned_vm": host}
-    out = set()
-    for state in CheckState.objects.filter(
-            tenant_id=host.tenant_id, template__kind="ssh", **where,
-    ).select_related("template", "assignment", "target_ip"):
-        if signs_in(state.template.secret_params):
-            overrides = (state.assignment.overrides if state.assignment else None) or {}
-            port = (overrides.get("params") or {}).get("port") or (
-                state.template.params or {}).get("port") or 22
-            out.add((bare(state.target_ip.ip_address), int(port)))
-    return sorted(out)[:MAX_PORTS]
+
+def signing_checks(**where):
+    """The SSH checks that have a password or key to sign in with."""
+    from .models import CheckState, CheckTemplate
+
+    # Encrypted, so it's read here and not asked of the database.
+    templates = CheckTemplate.objects.filter(kind="ssh", **(
+        {"tenant_id": where["tenant_id"]} if "tenant_id" in where else {}))
+    signing = [t.pk for t in templates if signs_in(t.secret_params)]
+    return CheckState.objects.filter(template__in=signing, **where).select_related(
+        "template", "assignment", "target_ip")
+
+
+def port_of(state) -> int:
+    overrides = (state.assignment.overrides if state.assignment else None) or {}
+    port = (overrides.get("params") or {}).get("port") or (
+        state.template.params or {}).get("port") or 22
+    try:
+        return int(port)
+    except (TypeError, ValueError):
+        return 22
+
+
+def waiting_checks(**where) -> list:
+    """The ids of the SSH checks that have a login and don't send it, as nobody
+    accepted a key for where they go. Counted on the upgrade card, and a filter
+    of the list of checks."""
+    from .models import HostKeyAcceptance
+
+    checks = list(signing_checks(target_ip__monitoring_excluded=False, **where))
+    accepted = set()
+    for key in HostKeyAcceptance.objects.filter(
+            key__tenant__in={c.tenant_id for c in checks}).values_list(
+            "key__device_id", "key__virtual_machine_id", "key__ip_address_id", "address", "port"):
+        *hosts, address, port = key
+        accepted.add((next(h for h in hosts if h), bare(address), port))
+    return [c.pk for c in checks if not any(
+        (host, bare(c.target_ip.ip_address), port_of(c)) in accepted
+        for host in (c.target_ip.assigned_device_id, c.target_ip.assigned_vm_id, c.target_ip_id))]
 
 
 def signs_in(secret_params) -> bool:
@@ -108,7 +155,7 @@ def accept(key, *, address: str = "", ports=None, by=None, log: bool = False) ->
 
     from .models import HostKeyAcceptance
 
-    host = key.device or key.virtual_machine
+    host = key.host
     address = bare(address) or address_of(host)
     new: list[str] = []
     places = {(address, p) for p in ports or Reach(host.tenant).ports(host)} if address else set()
@@ -127,18 +174,19 @@ def accept(key, *, address: str = "", ports=None, by=None, log: bool = False) ->
     return bool(address)
 
 
-def accepted_at(tenant, device_ids=(), vm_ids=(), *, checks: bool = False) -> dict:
-    """``{("device" | "virtual_machine", id): [(address, port, key)]}``."""
+def accepted_at(tenant, device_ids=(), vm_ids=(), ip_ids=(), *, checks: bool = False) -> dict:
+    """``{("device" | "virtual_machine" | "ip_address", id): [(address, port, key)]}``."""
     from .models import HostKeyAcceptance
 
     rows = HostKeyAcceptance.objects.filter(key__tenant=tenant).filter(
-        Q(key__device_id__in=list(device_ids)) | Q(key__virtual_machine_id__in=list(vm_ids)))
+        Q(key__device_id__in=list(device_ids)) | Q(key__virtual_machine_id__in=list(vm_ids))
+        | Q(key__ip_address_id__in=list(ip_ids)))
     if not checks:
         rows = rows.filter(checks_only=False)
     out: dict = {}
     for row in rows.select_related("key"):
-        where = ("device", row.key.device_id) if row.key.device_id else (
-            "virtual_machine", row.key.virtual_machine_id)
+        where = next((field, pk) for field in ("device", "virtual_machine", "ip_address")
+                     if (pk := getattr(row.key, f"{field}_id")))
         out.setdefault(where, []).append((bare(row.address), row.port, row.key))
     return out
 
@@ -150,9 +198,12 @@ def for_check(resolved, ip) -> None:
     if resolved.kind != "ssh" or not signs_in(resolved.template.secret_params):
         return
     device, vm = getattr(ip, "assigned_device_id", None), getattr(ip, "assigned_vm_id", None)
-    port = int(resolved.params.get("port") or 22)
+    try:
+        port = int(resolved.params.get("port") or 22)
+    except (TypeError, ValueError):
+        port = 22
     places = accepted_at(ip.tenant_id, [device] if device else [], [vm] if vm else [],
-                         checks=True)
+                         [ip.pk], checks=True)
     keys = [f"{key.key_type} {key.public_key}"
             for rows in places.values() for where, at, key in rows
             if (where, at) == (bare(ip.ip_address), port)]
@@ -162,35 +213,41 @@ def for_check(resolved, ip) -> None:
 # ─── who may ─────────────────────────────────────────────────────────────────
 
 
+def logins_could_go(hosts) -> bool:
+    """Whether a kept login would follow a key accepted for one of ``hosts``:
+    it has one of its own, a check signs in to it, or the tenant shares any. Any,
+    and not one that covers it: what a shared login covers is a tag or a site
+    away, and moving one of those asks nothing."""
+    from .models import DeviceCredential, SharedCredential
+
+    ids = [h.pk for h in hosts]
+    return SharedCredential.objects.filter(
+        tenant__in={h.tenant_id for h in hosts}, kind__in=SSH_KINDS).exists() \
+        or DeviceCredential.objects.filter(
+            Q(device__in=ids) | Q(virtual_machine__in=ids), kind__in=SSH_KINDS).exists() \
+        or any(_checked(h) for h in hosts)
+
+
 def needs_change(tenant, host) -> bool:
-    """Whether accepting this key takes *change* on SSH host keys and not only
-    *add*: the machine has a declared key already, this one or another."""
+    """Whether accepting a key of ``host`` takes *change* on SSH host keys and
+    not only *add*: it has a declared key already, or a login would follow this
+    one. *add* is for writing down the keys of machines nothing signs in to."""
     from .models import SSHHostKey
 
-    return SSHHostKey.objects.filter(
+    return logins_could_go([host]) or SSHHostKey.objects.filter(
         tenant=tenant, uploaded=True, **host_filter(host)).exists()
 
 
 def guard(request, hosts) -> None:
     """Before a person or a token says a key is the right one: whoever does
-    decides where the logins kept for these machines go.
+    decides where the logins kept for these machines go
+    (:mod:`core.secret_routes`). A token has to be allowed to, login or not: one
+    may be kept there tomorrow."""
+    from auth_api.prove import in_browser
+    from core.secret_routes import decides
 
-    A person proves it's them when a machine has an SSH login of its own, or
-    the tenant shares any. Any, and not one that covers the machine: what it
-    covers is a tag or a site away, and that asks nothing. A token has to be
-    allowed to read stored secrets, login or not."""
-    from auth_api.prove import in_browser, require_proof, require_reader
-
-    from .models import DeviceCredential, SharedCredential
-
-    if not in_browser(request):
-        require_reader(request)
-    elif SharedCredential.objects.filter(
-            tenant__in={h.tenant_id for h in hosts}, kind__in=SSH_KINDS).exists() \
-            or DeviceCredential.objects.filter(
-                Q(device__in=[h.pk for h in hosts]) | Q(virtual_machine__in=[h.pk for h in hosts]),
-                kind__in=SSH_KINDS).exists():
-        require_proof(request)
+    if not in_browser(request) or logins_could_go(hosts):
+        decides(request)
 
 
 class Accepters:
@@ -227,6 +284,8 @@ class Accepters:
         from .models import SSHHostKey
 
         site = getattr(host, "site_id", None)
+        if site is None and "ip_address" in host_filter(host) and host.prefix_id:
+            site = host.prefix.site_id
         if site not in self._by_site:
             shell = SSHHostKey(tenant=self.tenant, **host_filter(host))
             names = [full_name(u) for u in self._all() if rbac.can_act_at_site(

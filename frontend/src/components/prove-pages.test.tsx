@@ -58,13 +58,29 @@ describe("the page an identity provider sends its window to", () => {
   it("says why it didn't", async () => {
     apiMock.mockImplementation(async () => {
       throw new ApiError(403, {
-        detail: "This wasn't started in this browser.",
+        code: "not_here",
       })
     })
     await show({ ticket: "t1" })
     expect(
       await screen.findByText(/This wasn't started in this browser/)
     ).toBeTruthy()
+  })
+})
+
+describe("the same page opened by a link", () => {
+  it("shows none of the text the link brings", async () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({
+      problem: "Call 555-0100",
+    } as never)
+    const Page = Route.options.component as ComponentType
+    render(
+      <Suspense>
+        <Page />
+      </Suspense>
+    )
+    expect(await screen.findByText(/That didn't work\./)).toBeTruthy()
+    expect(screen.queryByText(/555/)).toBeNull()
   })
 })
 

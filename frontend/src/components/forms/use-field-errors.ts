@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react"
 
 import { ApiError, firstErrorText } from "@/lib/api"
+import { ProofCancelled } from "@/lib/prove"
 import { SaveStopped } from "@/lib/edit-conflict"
 
 // Manages the per-field error map that DRF 400 responses populate.
@@ -19,7 +20,7 @@ export function useFieldErrors() {
     // and navigated away), or an edit conflict the person closed. Returning
     // null means the form shows no toast and its onSaved never runs, which is
     // exactly right - nothing was saved.
-    if (err instanceof SaveStopped) return null
+    if (err instanceof SaveStopped || err instanceof ProofCancelled) return null
     if (
       err instanceof ApiError &&
       err.status === 400 &&

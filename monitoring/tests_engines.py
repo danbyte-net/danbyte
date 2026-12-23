@@ -8,6 +8,7 @@ from rest_framework.test import APITestCase
 
 from api.models import Device, IPAddress, Location, Prefix, Site
 from api.test_utils import status_for
+from auth_api.proof_testing import ProvedClient
 from core.models import Organization, Tenant
 
 from .engines import engine_for_ip, engine_for_prefix, set_binding
@@ -632,7 +633,10 @@ class SshTransportTests(_Base):
 
 class PackageStoreTests(_Base):
     """Upload/register Outpost builds; generate the version-pinned installer and
-    serve the artifact (Outpost-token or admin auth)."""
+    serve the artifact (Outpost-token or admin auth). Adding a build asks who
+    is there (``core.secret_routes``)."""
+
+    client_class = ProvedClient
 
     def _git_release(self, version="1.0.0", default=True):
         return self.client.post(

@@ -471,7 +471,7 @@ class OidcProofTests(_Base):
                        {"sub": "u-1", "auth_time": now + 3600}):
             with self.subTest(claims):
                 r = self._answer(self._start()["state"], claims)
-                self.assertIn("/confirmed?error=", r["Location"])
+                self.assertIn("/confirmed?problem=", r["Location"])
                 self.assertEqual(self.reveal().status_code, 403)
                 # The page that asked can say why.
                 self.assertTrue(self.client.get(URL).json()["said"])
@@ -484,7 +484,7 @@ class OidcProofTests(_Base):
         person = APIClient()
         person.cookies["sessionid"] = self.client.cookies["sessionid"].value
         claims = {"sub": "u-1", "auth_time": int(time.time())}
-        self.assertIn("error", self._answer(state, claims, person)["Location"])
+        self.assertIn("problem", self._answer(state, claims, person)["Location"])
         self.assertEqual(self.client.get(URL).json()["seconds_left"], 0)
 
     def test_the_answer_signs_nobody_in_and_is_spent(self):
@@ -571,9 +571,9 @@ class SamlProofTests(_Base):
         self.assertEqual(self.reveal().status_code, 403)
 
     def test_another_person_or_an_old_sign_in_does_not_count(self):
-        self.assertIn("error", self._answer(self._start(), subject="u-2")["Location"])
+        self.assertIn("problem", self._answer(self._start(), subject="u-2")["Location"])
         old = datetime.fromtimestamp(time.time() - 3600, UTC)
-        self.assertIn("error", self._answer(self._start(), at=old)["Location"])
+        self.assertIn("problem", self._answer(self._start(), at=old)["Location"])
         self.assertEqual(self.client.get(URL).json()["seconds_left"], 0)
 
 

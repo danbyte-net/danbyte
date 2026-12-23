@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import resource
+import socket
 import sys
 import time
 from pathlib import Path
@@ -24,6 +25,13 @@ class _Window:
             self.session.told({"t": "k", "k": frame["k"]})
 
     async def shut(self):
+        pass
+
+
+class _Keeps(list):
+    """A set of lines that takes no more."""
+
+    def add(self, _line):
         pass
 
 
@@ -57,6 +65,8 @@ class HostileHostTests(SimpleTestCase):
     async def _open(self, port):
         pick = terminal_login.Pick("typed", "", 1, 1, "device", "1", username="u", port=port)
         conn = await terminal_login.open_ssh(pick, "127.0.0.1", typed="p")
+        conn.danbyte_line.wire.get_extra_info("socket").setsockopt(
+            socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
         proc = await conn.create_process(term_type="xterm-256color", encoding=None,
                                          window=ssh_sessions.WINDOW)
         place, _why = registry.take(1, ssh_sessions.Limits())
@@ -109,7 +119,7 @@ class HostileHostTests(SimpleTestCase):
 
     def test_questions_nobody_reads_the_answers_to(self):
         with mock.patch.object(ssh_line, "UNSENT_SECONDS", 1.5):
-            worst, (reason, _unsent) = self._run("asks", 1_000_000, seconds=25)
+            worst, (reason, _unsent) = self._run("asks", 1_000_000, seconds=20)
         self.assertLess(worst, 0.5)
         self.assertEqual(reason, ssh_line.DEAF)
 
@@ -119,24 +129,48 @@ class HostileHostTests(SimpleTestCase):
         self.assertLess(unsent, 4 * ssh_line.MAX_UNSENT)
 
     def test_small_packets_without_end_get_their_share_and_no_more(self):
+        """As beside a session that has something to read as well."""
+        other = mock.Mock(why="", _wanted=float("inf"))
         for what in ("asks-and-listens", "noise"):
             with self.subTest(what):
                 cpu = time.process_time()
-                worst, _said = self._run(what, 2_000_000, seconds=4)
+                with mock.patch.object(ssh_line.Line, "open", _Keeps([other])):
+                    worst, _said = self._run(what, 2_000_000, seconds=4)
                 self.assertLess(worst, 0.5)
                 self.assertLess(time.process_time() - cpu, 4 * (ssh_line.SHARE + 0.25))
+
+    def test_the_share_goes_round(self):
+        def line(wanted, why=""):
+            x = ssh_line.Line.__new__(ssh_line.Line)
+            x._wanted, x.why = wanted, why
+            return x
+
+        now, idle = time.monotonic(), time.monotonic() - 60
+        me = line(now)
+        for others, share in (([], ssh_line.ALONE), ([line(idle)], ssh_line.ALONE),
+                              ([line(now, "cut")], ssh_line.ALONE),
+                              ([line(now)], ssh_line.SHARE),
+                              ([line(now) for _ in range(7)], ssh_line.ALONE / 8)):
+            with mock.patch.object(ssh_line.Line, "open", _Keeps([me, *others])):
+                self.assertAlmostEqual(me.share, share)
 
     def test_a_packet_that_unpacks_to_100_mb(self):
         before = _peak()
         self._run("bomb", 100_000_000, seconds=3)
         self.assertLess(_peak() - before, 60)
 
-    def test_channels_and_new_keys_without_end(self):
-        for what in ("channels", "keys"):
-            with self.subTest(what):
-                worst, (reason, _unsent) = self._run(what, 5000, seconds=8)
-                self.assertLess(worst, 0.5)
-                self.assertEqual(reason, ssh_line.TOO_MUCH)
+    def test_channels_without_end(self):
+        worst, (reason, _unsent) = self._run("channels", 5000, seconds=8)
+        self.assertLess(worst, 0.5)
+        self.assertEqual(reason, ssh_line.TOO_MUCH)
+
+    def test_new_keys_again_and_again_take_time_and_end_nothing(self):
+        """An honest host with a small limit does this too."""
+        cpu = time.process_time()
+        worst, (reason, _unsent) = self._run("keys", 5000, seconds=6)
+        self.assertLess(worst, 0.5)
+        self.assertEqual(reason, "")
+        self.assertLess(time.process_time() - cpu, 6 * (ssh_line.ALONE + 0.15))
 
     def test_questions_at_the_sign_in_without_end(self):
         worst, said = self._run("questions", seconds=6, opens=False)

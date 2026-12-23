@@ -22,6 +22,7 @@ otherwise enrol their own and prove it's them.
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import time
 
@@ -39,6 +40,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .token_auth import ApiTokenAuthentication
+
+log = logging.getLogger(__name__)
 
 SECONDS = 300
 #: How long the same proof lets somebody use a login of their own.
@@ -198,7 +201,8 @@ class ProveView(APIView):
         how, provider = method(request)
         return {"method": how, "provider": provider.name if provider else "",
                 "seconds_left": seconds_left(request),
-                "said": "" if seconds_left(request) else request.session.get(SAID_KEY, "")}
+                "said": "" if seconds_left(request) else SAID.get(
+                    request.session.get(SAID_KEY, ""), "")}
 
     @extend_schema(tags=["auth"], request=None, responses=OpenApiTypes.OBJECT,
                    summary="How the signed-in person proves it's them")
@@ -263,10 +267,31 @@ class ProveView(APIView):
 # that the account this session belongs to signed in there just now.
 
 
-def _done(error: str = "") -> HttpResponseRedirect:
-    from urllib.parse import quote
+#: What can go wrong, by the code our page is opened with. The page has the same
+#: words (``routes/confirmed.tsx``): it shows none that a link brings along.
+SAID = {
+    "sign_in": "Sign in to Danbyte first.",
+    "not_sso": "This account doesn't sign in through an identity provider.",
+    "provider": "The identity provider can't be asked now. Tell an administrator if it stays so.",
+    "refused": "The identity provider didn't confirm it.",
+    "not_here": "This wasn't started in this browser, or took too long. Try again.",
+    "no_auth_time": "The identity provider doesn't say when you signed in, so this can't be "
+                    "confirmed. Ask an administrator to add the auth_time claim.",
+    "not_fresh": "The identity provider didn't ask you to sign in again.",
+    "somebody_else": "You signed in there as somebody else.",
+}
+NOT_HERE = SAID["not_here"]
 
-    return HttpResponseRedirect("/confirmed" + (f"?error={quote(error)}" if error else ""))
+
+def _done(problem: str = "") -> HttpResponseRedirect:
+    """To our page, with one of :data:`SAID` or nothing."""
+    return HttpResponseRedirect("/confirmed" + (f"?problem={problem}" if problem else ""))
+
+
+def _failed(request, problem: str) -> HttpResponseRedirect:
+    """The same, and the window that asked hears of it."""
+    request.session[SAID_KEY] = problem
+    return _done(problem)
 
 
 def start_sso(request):
@@ -278,10 +303,10 @@ def start_sso(request):
     from .sso_api import _acs_uri, _base_url, _callback_uri
 
     if request.method != "GET" or not request.user.is_authenticated:
-        return _done("Sign in to Danbyte first.")
+        return _done("sign_in")
     how, provider = method(request)
     if how != "sso":
-        return _done("This account doesn't sign in through an identity provider.")
+        return _done("not_sso")
     started = {"user": request.user.pk, "provider": str(provider.pk), "at": time.time()}
     try:
         if provider.protocol == IdentityProvider.Protocol.SAML:
@@ -299,7 +324,8 @@ def start_sso(request):
                 provider, _callback_uri(request, provider.slug), state, nonce, challenge,
                 fresh=True)
     except (SamlError, SsoError) as exc:
-        return _done(str(exc))
+        log.warning("prove it's you: %s can't be asked: %s", provider.slug, exc)
+        return _failed(request, "provider")
     browser = secrets.token_urlsafe(32)
     started["browser"] = _digest(browser)
     request.session[SSO_KEY] = started
@@ -312,9 +338,6 @@ def start_sso(request):
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
-
-
-NOT_HERE = "This wasn't started in this browser, or took too long. Try again."
 
 
 def _started(request, provider=None) -> dict | None:
@@ -347,26 +370,25 @@ def finish_oidc(request, provider):
     kept = _started(request, provider)
     request.session.pop(SSO_KEY, None)
     if kept is None:
-        return _done(NOT_HERE)
+        return _done("not_here")
     if request.GET.get("error"):
-        return _done("The identity provider didn't confirm it.")
+        return _failed(request, "refused")
     try:
         claims = exchange_code(provider, request.GET.get("code") or "",
                                _callback_uri(request, provider.slug),
                                kept["nonce"], kept["verifier"])
     except SsoError as exc:
-        return _done(str(exc))
+        log.warning("prove it's you: %s: %s", provider.slug, exc)
+        return _failed(request, "refused")
     problem = _same_person(request.user, provider, _subject(claims))
     if not problem:
         at = claims.get("auth_time")
         if isinstance(at, bool) or not isinstance(at, int | float):
-            problem = ("The identity provider doesn't say when you signed in, so this can't be "
-                       "confirmed. Ask an administrator to add the auth_time claim.")
+            problem = "no_auth_time"
         elif not kept["at"] - SKEW <= at <= time.time() + SKEW:
-            problem = "The identity provider didn't ask you to sign in again."
+            problem = "not_fresh"
     if problem:
-        request.session[SAID_KEY] = problem
-        return _done(problem)
+        return _failed(request, problem)
     mark(request.session, request.user)
     return _done()
 
@@ -375,7 +397,7 @@ def _same_person(user, provider, subject: str) -> str:
     profile = user.profile
     if (not subject or not profile.sso_subject or profile.sso_provider_id != provider.pk
             or not constant_time_compare(profile.sso_subject, subject)):
-        return "You signed in there as somebody else."
+        return "somebody_else"
     return ""
 
 
@@ -389,7 +411,7 @@ def finish_saml(row, provider, claims: dict, authn_at):
     problem = _same_person(row.proof_user, provider, _subject(claims))
     if not problem and (authn_at is None or not (
             row.created_at.timestamp() - SKEW <= authn_at.timestamp() <= time.time() + SKEW)):
-        problem = "The identity provider didn't ask you to sign in again."
+        problem = "not_fresh"
     if problem:
         return _done(problem)
     ticket = secrets.token_urlsafe(32)

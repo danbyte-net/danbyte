@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api"
+import { setProofHandler, wantsProof } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 
 // Prove it's you (auth_api/prove.py): the server refuses to show a stored
@@ -7,14 +7,10 @@ import { apiErrorToast } from "@/lib/api-toast"
 // reason asks once and runs it again.
 
 /** The person closed the question: nothing failed. */
-export class ProofCancelled extends Error {}
-
-function needsProof(err: unknown): boolean {
-  return (
-    err instanceof ApiError &&
-    err.status === 403 &&
-    (err.body as { code?: unknown } | null)?.code === "proof_required"
-  )
+export class ProofCancelled extends Error {
+  constructor() {
+    super("Cancelled")
+  }
 }
 
 export interface ProofQuestion {
@@ -30,6 +26,8 @@ let waiting: Promise<void> | null = null
 /** The one dialog (ProveDialogHost) registers itself. */
 export function setProofAsker(fn: ((q: ProofQuestion) => void) | null) {
   ask = fn
+  // Every write through lib/api.ts asks by itself; `proven` is for reads.
+  setProofHandler(fn ? askForProof : null)
 }
 
 export function askForProof(hint?: string): Promise<void> {
@@ -48,7 +46,7 @@ export async function proven<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (err) {
-    if (!needsProof(err)) throw err
+    if (!wantsProof(err)) throw err
   }
   await askForProof()
   return run()

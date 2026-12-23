@@ -203,6 +203,31 @@ def needed_sections(conn, sensors: list[dict]) -> list[str]:
     return out
 
 
+# ── who may have them sent ──────────────────────────────────────────────────
+
+
+def places_any(row) -> bool:
+    """Whether a profile or policy sets a login on a group or device."""
+    return any((e or {}).get("mode", INHERIT) != INHERIT
+               for e in (row.credential_placement or {}).values())
+
+
+def hands_out_logins(conn) -> bool:
+    """Whether anything Danbyte keeps is sent through ``conn``."""
+    return conn.send_credentials or any(
+        places_any(row) for rows in (conn.sensor_profiles.all(), conn.policies.all())
+        for row in rows)
+
+
+def held_logins() -> tuple:
+    """The models whose secrets PRTG is given."""
+    from monitoring.models import DeviceCredential, SnmpProfile
+
+    from .models import PrtgCredential
+
+    return DeviceCredential, SnmpProfile, PrtgCredential
+
+
 # ── values ──────────────────────────────────────────────────────────────────
 
 

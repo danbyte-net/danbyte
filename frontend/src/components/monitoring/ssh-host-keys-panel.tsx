@@ -51,9 +51,14 @@ interface RawAlert {
   detail: MismatchDetail | null
 }
 
+/** A device, a VM, or an address that belongs to neither. */
+type HostField = "device" | "virtual_machine" | "ip_address"
+
 /** What the panel calls its host. */
-function hostNoun(hostField: "device" | "virtual_machine"): string {
-  return hostField === "virtual_machine" ? "VM" : "device"
+function hostNoun(hostField: HostField): string {
+  return { device: "device", virtual_machine: "VM", ip_address: "address" }[
+    hostField
+  ]
 }
 
 /**
@@ -69,7 +74,7 @@ export function SSHHostKeysPanel({
 }: {
   /** The host's id: a device's, or a VM's with `hostField="virtual_machine"`. */
   deviceId: string
-  hostField?: "device" | "virtual_machine"
+  hostField?: HostField
 }) {
   const qc = useQueryClient()
   const { canDo } = useMe()
@@ -278,7 +283,7 @@ function UploadSSHHostKeyDialog({
   onDone,
 }: {
   deviceId: string
-  hostField: "device" | "virtual_machine"
+  hostField: HostField
   open: boolean
   onOpenChange: (open: boolean) => void
   onDone: () => void

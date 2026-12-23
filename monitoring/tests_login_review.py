@@ -142,8 +142,8 @@ class AcceptedForAnAddressTests(_Review):
     _real_key = __import__(
         "monitoring.tests_terminal_login", fromlist=["x"]).HostKeyTests._real_key
 
-    def test_a_first_key_takes_add_and_the_proof(self):
-        self.grant(self.ann, ["sshhostkey"], ["view", "add"])
+    def test_a_first_key_takes_the_proof(self):
+        self.grant(self.ann, ["sshhostkey"], ["view", "add", "change"])
 
         async def scene(m):
             await self.apart(self.proof)

@@ -63,6 +63,10 @@ CAPABILITY_VERBS: dict[str, list[str]] = {
     # in the SSH terminal, on the machines its scope covers, without reading it.
     # Discovery uses them without; no built-in role carries it.
     "sharedcredential": ["reveal", "use"],
+    # Nothing shows these two. reveal: have them sent to another server, which
+    # is as good as reading them (core.secret_routes).
+    "snmpprofile": ["reveal"],
+    "prtgcredential": ["reveal"],
     # Start a discovery run (#451): Danbyte logs in to the profile's hosts
     # with their stored credentials. Never implied by change, and no
     # built-in role carries it.

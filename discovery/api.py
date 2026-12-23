@@ -59,12 +59,13 @@ from api.viewsets import StandardPagination, TenantScopedViewSet
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin, can_manage_deployment
-from auth_api.prove import require_reader
+from core.secret_routes import decides, decides_outpost
 from danbyte_checks import nmap as danbyte_nmap
 from danbyte_checks import service_scan
 from monitoring.host_key_trust import Accepters
 from monitoring.models import MonitoringEngine, MonitoringPolicy, SharedCredential
 from monitoring.policy_scopes import BY_VALUE as POLICY_SCOPES
+from monitoring.serializers import shared_credential_site_limit
 
 from . import follow, gate, outposts, runner, scope, services, shared_scope
 from . import nmap as nmap_engine
@@ -734,6 +735,31 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             profile.save(update_fields=fields)
         self._ask_to_start(profile, was_on, signed=bool(given and text))
 
+    def _ask_where(self, profile, before) -> None:
+        """What says which hosts a kept login is sent to asks as Set login
+        does: choosing one for the profile, its hosts while it has one, and the
+        Outpost that is handed the logins (``core.secret_routes``). ``before``:
+        ``(credential, scope, where it runs)`` as they were."""
+        if profile.kind != "inventory":
+            return  # a service scan signs in nowhere
+        pinned, runs = profile.shared_credential, (profile.runs_on, profile.outpost_id)
+        login, scope_was, ran = before
+        if runs != ran and profile.runs_on != "server":
+            decides_outpost(self.request, profile.tenant)
+        if pinned is None:
+            beyond = False
+        elif (pinned.pk, _scope_ids(profile)) != (login, scope_was):
+            decides(self.request)
+            user = self.request.user
+            beyond = user.is_superuser or (
+                rbac.can_act_on(user, profile.tenant, "sharedcredential", "change", pinned)
+                and shared_credential_site_limit(user, profile.tenant, "change") is None)
+        else:
+            return
+        if beyond != profile.login_beyond_scope:
+            profile.login_beyond_scope = beyond
+            profile.save(update_fields=["login_beyond_scope"])
+
     @action(detail=False, methods=["post"], url_path="bulk-update")
     def bulk_update(self, request):
         ids = bulk_ids(request)
@@ -748,6 +774,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         try:
             with transaction.atomic():
                 super().perform_create(serializer)
+                self._ask_where(serializer.instance, (None, None, ("server", None)))
                 self._stamp(serializer.instance, self.request.data, None)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
@@ -757,9 +784,12 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
         followed = serializer.instance.follow_neighbours
         was_on = self._on_schedule(serializer.instance)
+        where = (serializer.instance.shared_credential_id, before,
+                 (serializer.instance.runs_on, serializer.instance.outpost_id))
         try:
             with transaction.atomic():
                 super().perform_update(serializer)
+                self._ask_where(serializer.instance, where)
                 self._stamp(serializer.instance, self.request.data, before, nmap, followed,
                             was_on)
         except IntegrityError:
@@ -793,7 +823,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                     request.user, tenant, "sshhostkey", "change"):
                 raise PermissionDenied("sshhostkey.change required to accept host keys.")
             # It says yes to every new host at once, and logs in to each.
-            require_reader(request)
+            decides(request)
         try:
             r = runner.start(profile, user=request.user, accept_new_host_keys=first_use)
         except runner.RunRefused as exc:
@@ -850,7 +880,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         user = None if request.user.is_superuser else request.user
         devices, vms = scope._host_querysets(profile, user)
         rows = pending_host_keys(request, profile.tenant, devices.values("pk"),
-                                 vms.values("pk"))
+                                 vms.values("pk"),
+                                 profile)
         return Response({"results": rows, "count": len(rows)})
 
 
@@ -1114,7 +1145,7 @@ class InventoryRunViewSet(viewsets.ViewSet):
         rows = pending_host_keys(
             request, r.tenant,
             hosts.filter(device__isnull=False).values("device_id"),
-            hosts.filter(virtual_machine__isnull=False).values("virtual_machine_id"))
+            hosts.filter(virtual_machine__isnull=False).values("virtual_machine_id"), r.profile)
         return Response({"results": rows, "count": len(rows)})
 
 
@@ -1192,7 +1223,7 @@ def discovery_follow(request):
 ACCEPT_MAX = 500
 
 
-def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
+def pending_host_keys(request, tenant, dev_ids, vm_ids, profile=None) -> list[dict]:
     """Observed host keys not yet accepted for where their host is reached now,
     on the given hosts, that the caller may view (``sshhostkey`` view, site scope included). ``mismatch``:
     the host already has an accepted key of the same type - this one
@@ -1222,7 +1253,8 @@ def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
     accepted |= set(SSHHostKey.objects.filter(tenant=tenant, uploaded=True).filter(
         host_q).values_list("device_id", "virtual_machine_id", "key_type"))
     out = []
-    reach = Reach(tenant)
+    reach = Reach(tenant, also=(profile.shared_credential.port,) if (
+        profile and profile.login_beyond_scope and profile.shared_credential_id) else ())
     for k in keys:
         # One accepted for another address or port waits for a person again.
         moved = k.uploaded and not reach.counts_here(k)

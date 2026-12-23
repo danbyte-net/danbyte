@@ -488,6 +488,10 @@ def _scan_value(row: dict) -> str:
 # ── credentials ─────────────────────────────────────────────────────────────
 
 
+HELD = ("Logins aren't sent: the address or key of this connection changed. Somebody who may "
+        "reveal them can turn it on again.")
+
+
 def snmp_section(profile) -> dict:
     """An SNMP profile as PRTG's ``snmpversiongroup``, inheritance off."""
     params = profile.params or {}
@@ -661,10 +665,12 @@ def apply_create_device(w: Writer) -> str:
         link.sent_tags = extra
         link.host_source = str(d.get("host_source") or "")[:16]
     link.save(update_fields=["created_here", "tagged", "sent_tags", "host_source"])
-    if w.conn.send_credentials and not w.result.get("credentials"):
+    if w.conn.logins_held and (w.conn.send_credentials or d.get("placement")):
+        w.step(HELD)
+    elif w.conn.send_credentials and not w.result.get("credentials"):
         names = send_credentials(w, objid, link)
         w.keep(credentials=names or ["none"])
-    if d.get("placement") and not w.result.get("placed"):
+    if d.get("placement") and not w.conn.logins_held and not w.result.get("placed"):
         names = place_on_device(w, objid, d)
         w.keep(placed=names or ["none"])
     failures = []
@@ -924,6 +930,8 @@ def apply_group_credentials(w: Writer) -> str:
     from .credentials import values_for
     from .models import PrtgGroupLink
 
+    if w.conn.logins_held:
+        raise Refused(HELD)
     _need_groups(w)
     d = w.detail
     group = layout_target(w, d.get("group") or {})

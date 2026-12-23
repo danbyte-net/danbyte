@@ -15,6 +15,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { Badge } from "@/components/ui/badge"
+import { loginsHeldRow } from "@/components/settings/logins-held"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -328,6 +329,11 @@ function ConnectionCard({
         dash
       ),
     },
+    ...loginsHeldRow(
+      conn.logins_held,
+      `/api/zabbix/connections/${conn.id}/`,
+      "zabbix-connections"
+    ),
     ...(conn.last_error
       ? [
           {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { createFileRoute } from "@tanstack/react-router"
+import { Link, createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ChevronDown, ChevronRight, Download } from "lucide-react"
@@ -1019,6 +1019,17 @@ function UpgradeNoteRow({
         <ByHand parts={note.parts} />
       )}
       {note.id === "0.22.0-changelog-detail" && <SyncEntries />}
+      {note.page && (
+        <Link
+          to={note.page.split("?")[0]}
+          search={Object.fromEntries(
+            new URLSearchParams(note.page.split("?")[1])
+          )}
+          className="link mr-3 text-xs"
+        >
+          {note.page_label || "Open"}
+        </Link>
+      )}
       {note.docs && (
         <a
           className="link text-xs"

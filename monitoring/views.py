@@ -35,6 +35,7 @@ from api.models import (
 )
 from api.views import _get_active_tenant
 from auth_api import rbac, working_site
+from core.secret_routes import decides_outpost
 from core.stored_secret import require_again
 
 from django.db.models import BooleanField, Count, F, Func, Q
@@ -1073,6 +1074,8 @@ def settings_view(request):
         return Response(
             {"default_engine": "Not in the active tenant."}, status=400
         )
+    if engine is not None and engine.kind == "remote" and engine.pk != obj.default_engine_id:
+        decides_outpost(request, tenant)
     for arp_src in ser.validated_data.get("arp_source_devices") or []:
         if arp_src.tenant_id != tenant.id:
             return Response(
@@ -1232,6 +1235,13 @@ def engine_binding_view(request, scope, object_id):
         engine = MonitoringEngine.objects.filter(id=eid, tenant=tenant).first()
         if engine is None:
             return Response({"engine_id": "Not found."}, status=400)
+    # An Outpost is handed the logins of what it is put in front of. Clearing
+    # a binding counts: the next one up may be an Outpost.
+    if str(engine.id if engine else "") != (binding_engine_id(tenant, scope, object_id) or "") \
+            and (engine.kind == MonitoringEngine.REMOTE if engine else
+                 MonitoringEngine.objects.filter(
+                     tenant=tenant, kind=MonitoringEngine.REMOTE).exists()):
+        decides_outpost(request, tenant)
     set_binding(tenant, scope, object_id, engine)
     return Response({"engine_id": str(engine.id) if engine else None})
 
@@ -2256,6 +2266,11 @@ def checks_list_view(request):
         excluded = (p.get("excluded") or "").strip()
         if excluded in ("1", "0"):
             qs = qs.filter(target_ip__monitoring_excluded=excluded == "1")
+        if (p.get("sign_in") or "").strip() == "waiting":
+            # SSH checks that keep their login to themselves.
+            from .host_key_trust import waiting_checks
+
+            qs = qs.filter(pk__in=waiting_checks(tenant_id=tenant.id))
         return qs
 
     qs = apply(base, params)
