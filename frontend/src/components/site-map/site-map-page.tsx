@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { toast } from "sonner"
+import { apiErrorToast } from "@/lib/api-toast"
 import {
   Expand,
   MapPin,
@@ -817,7 +818,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       }),
     // Arcs and cable ends are drawn at the site's point, so they move too.
     onSuccess: (_, v) => invalidateSiteViews(qc, [v.id]),
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const moveDevice = useMutation({
     mutationFn: ({
@@ -840,7 +841,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidate()
       qc.invalidateQueries({ queryKey: ["devices"] })
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const createMarker = useMutation({
     mutationFn: ({
@@ -858,7 +859,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidate()
       setLinkPrompt({ id: created.id, typeName: v.typeName, roleId: v.roleId })
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const moveMarker = useMutation({
     mutationFn: ({ id, lat, lng }: { id: string; lat: number; lng: number }) =>
@@ -870,7 +871,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         }),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const deleteMarker = useMutation({
     mutationFn: (id: string) =>
@@ -879,7 +880,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidate()
       setSelected(null)
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const updateMarker = useMutation({
     mutationFn: ({
@@ -894,7 +895,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(patch),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const linkMarkerDevice = useMutation({
     mutationFn: ({ id, deviceId }: { id: string; deviceId: string | null }) =>
@@ -903,7 +904,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify({ device_id: deviceId }),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const invalidateRoutes = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["cable-routes"] })
@@ -920,7 +921,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       setSelectedRouteId(r.id)
       toast.success(`Added ${r.name}`)
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const patchRoute = useMutation({
     mutationFn: ({
@@ -935,7 +936,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(patch),
       }),
     onSuccess: invalidateRoutes,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const deleteRoute = useMutation({
     mutationFn: (id: string) =>
@@ -944,7 +945,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidateRoutes()
       setSelectedRouteId(null)
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
 
   const fovBody = (fov: SiteMapFov | null) => ({
@@ -960,7 +961,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(fovBody(fov)),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const saveMarkerFov = useMutation({
     mutationFn: ({ id, fov }: { id: string; fov: SiteMapFov | null }) =>
@@ -969,7 +970,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(fovBody(fov)),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const moveSiteRef = useRef(moveSite)
   const moveDeviceRef = useRef(moveDevice)

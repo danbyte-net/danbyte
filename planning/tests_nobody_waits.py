@@ -11,12 +11,24 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.db import OperationalError, connection, transaction
 from django.test import TransactionTestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from api.models import Device, DeviceRole, DeviceType, Manufacturer, NumIdSequence, Site
+from api.models import (
+    Device,
+    DeviceRole,
+    DeviceType,
+    IPAddress,
+    Manufacturer,
+    NumIdSequence,
+    Prefix,
+    SearchEntry,
+    Site,
+)
 from auth_api.models import UserProfile
 from blueprints.models import Blueprint
 from core import numbers, trial
+from core.db_session import limit_waiting
 from core.models import Organization, Tenant
 
 from . import change_sets as engine
@@ -336,31 +348,138 @@ class OthersTests(_Two):
         self.assertEqual((mine, self.counter()), (self.last + 1, self.last + 1))
 
 
+class LongSavesTests(_Two):
+    """Real saves of many: their numbers are taken beforehand."""
+
+    def meets(self, module, name, start):
+        """Create a device while ``start()`` runs with ``module.name`` slowed."""
+        real, under_way, out = getattr(module, name), threading.Event(), {}
+
+        def slowly(*args, **kwargs):
+            got = real(*args, **kwargs)
+            under_way.set()
+            time.sleep(SLOW)
+            return got
+
+        def go():
+            out["r"] = start()
+            connection.close()
+
+        t = threading.Thread(target=go)
+        with mock.patch.object(module, name, slowly):
+            t.start()
+            self.assertTrue(under_way.wait(20), out)
+            time.sleep(3 * SLOW)
+            mine = self.add("one")
+            still = t.is_alive()
+            t.join()
+        self.assertEqual(out["r"].status_code, 201, out["r"].content[:500])
+        self.assertTrue(still)
+        got = list(Device.objects.filter(tenant=self.tenant).values_list("numid", flat=True))
+        self.assertEqual((len(got), sorted(got)), (len(set(got)), list(range(1, len(got) + 1))))
+        self.assertEqual(mine, max(got))
+
+    def test_devices_from_a_range(self):
+        from api.viewsets import DeviceViewSet
+
+        self.meets(DeviceViewSet, "perform_create", lambda: self.client_of().post(
+            "/api/devices/bulk-create/", {
+                "name": "sw-[1-15]", "site_id": str(self.site.pk),
+                "device_type_id": str(self.type.pk), "role_id": str(self.role.pk)},
+            format="json"))
+
+    def test_a_blueprint(self):
+        from blueprints import engine as blueprints
+
+        bp = Blueprint.objects.create(tenant=self.tenant, name="B", slug="b", body=(
+            "objects:\n" + "".join(
+                f"  - device: {{name: bp-{i}, device_type: X, role: r}}\n" for i in range(15))))
+        ask = {"site_id": str(self.site.pk), "values": {}}
+        plan = self.client_of().post(f"/api/blueprints/{bp.pk}/plan/", ask, format="json").json()
+        self.assertTrue(plan["ok"], plan)
+        self.meets(blueprints, "make_step", lambda: self.client_of().post(
+            f"/api/blueprints/{bp.pk}/deploy/", {**ask, "token": plan["token"]}, format="json"))
+
+
+class PollingTests(_Two):
+    def test_a_round_of_checks_steps_around_a_long_save(self):
+        from monitoring.worker import _stamp_seen
+
+        prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/24")
+        ips = [IPAddress.objects.create(tenant=self.tenant, prefix=prefix,
+                                        ip_address=f"10.0.0.{n}") for n in (5, 6)]
+        now = timezone.now()
+        with PlainWordsTests.held(self, IPAddress.objects.filter(pk=ips[0].pk)):
+            self.timed(lambda: _stamp_seen([ip.pk for ip in ips], now))
+        self.assertEqual([IPAddress.objects.get(pk=ip.pk).last_seen for ip in ips],
+                         [None, now])
+        _stamp_seen([ip.pk for ip in ips], now)
+        self.assertEqual(IPAddress.objects.filter(last_seen=now).count(), 2)
+
+
 class PlainWordsTests(_Two):
-    def test_a_long_wait_is_a_message(self):
-        """What a web request gets instead of hanging (settings.DATABASES)."""
-        end = threading.Event()
-        held = threading.Event()
+    """What a web request gets instead of hanging (core.db_session)."""
+
+    def setUp(self):
+        super().setUp()
+        limit_waiting(connection, 0.4)
+        self.addCleanup(limit_waiting, connection, 0)
+
+    @contextmanager
+    def held(self, rows):
+        end, held = threading.Event(), threading.Event()
 
         def hold():
             with transaction.atomic():
-                Device.objects.select_for_update().get(pk=self.here[0].pk)
+                list(rows.select_for_update())
                 held.set()
                 end.wait(20)
             connection.close()
 
         t = threading.Thread(target=hold)
         t.start()
-        held.wait(10)
+        self.assertTrue(held.wait(10))
         try:
-            with connection.cursor() as cur:
-                cur.execute("SET lock_timeout = '300ms'")
-            r = self.client_of().patch(f"/api/devices/{self.here[0].pk}/",
-                                       {"description": "x"}, format="json")
+            yield
         finally:
             end.set()
             t.join()
-            with connection.cursor() as cur:
-                cur.execute("RESET lock_timeout")
-        self.assertEqual((r.status_code, r.json()["code"]), (409, "busy"))
-        self.assertNotIn(str(OperationalError.__name__), r.content.decode())
+
+    def save(self):
+        return self.client_of().patch(f"/api/devices/{self.here[0].pk}/",
+                                      {"description": "x"}, format="json")
+
+    def said(self, r):
+        self.here[0].refresh_from_db()
+        self.assertEqual((r.status_code, r.json()["code"], self.here[0].description),
+                         (409, "busy", ""))
+
+    def test_a_long_wait_is_a_message(self):
+        with self.held(Device.objects.filter(pk=self.here[0].pk)):
+            self.said(self.save())
+        self.assertEqual(self.save().status_code, 200)
+
+    def test_nothing_is_left_out_of_a_save_without_a_word(self):
+        """The search index catches every error of its own. A wait that ran out
+        there refuses the save, and once: not one limit after the other."""
+        entry = SearchEntry.objects.filter(object_id=self.here[0].pk)
+        self.assertTrue(entry.exists())
+        with self.held(entry):
+            start = time.monotonic()
+            self.said(self.save())
+            self.assertLess(time.monotonic() - start, 1)
+        self.assertEqual(self.save().status_code, 200)
+
+    def test_a_limit_of_its_own_stays_the_codes_business(self):
+        with self.held(Device.objects.filter(pk=self.here[0].pk)), transaction.atomic():
+            with self.assertRaises(OperationalError), transaction.atomic():
+                with connection.cursor() as cur:
+                    cur.execute("SET LOCAL lock_timeout = '50ms'")
+                Device.objects.filter(pk=self.here[0].pk).update(comments="x")
+            self.assertEqual(Device.objects.filter(pk=self.here[1].pk).update(comments="y"), 1)
+        self.here[1].refresh_from_db()
+        self.assertEqual(self.here[1].comments, "y")
+
+    def test_what_takes_long_itself_is_not_cut_off(self):
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_sleep(1)")

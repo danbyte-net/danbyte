@@ -35,6 +35,7 @@ from audit.bulk import apply_and_log_bulk_tags, log_bulk_delete, log_bulk_update
 from auth_api import working_site
 from auth_api.drf import RBACViewSetMixin, restrict_for_view
 from auth_api.people_scope import current as people_now
+from core import numbers
 from core.body_fields import NamesUnknownFieldsMixin
 from core.errors import NETWORK_ERRORS, public_error
 from core.models import Organization, Tag, Tenant, TenantGroup
@@ -5723,51 +5724,54 @@ class DeviceViewSet(
 
         failed: list[dict] = []
         created: list[Device] = []
-        with transaction.atomic():
-            for n in names:
-                ser = self.get_serializer(data={**body, "name": n})
-                if not ser.is_valid():
-                    failed.append({"name": n, "errors": ser.errors})
-                    continue
-                try:
-                    with transaction.atomic():
-                        self.perform_create(ser)
-                        device = ser.instance
-                        self._assert_write_in_site_scope(
-                            Response({"id": device.pk}), "add")
-                        if groups:
-                            before = set(InstalledSoftware.objects.filter(device=device)
-                                         .values_list("pk", flat=True))
-                            out = app_sync.set_host_groups(groups, device=device)
-                            _require_in_scope(
-                                request, ApplicationGroupAssignment,
-                                ApplicationGroupAssignment.objects.filter(
-                                    device=device, group_id__in=out["assigned"],
-                                ).values_list("pk", flat=True),
-                                "applicationgroupassignment", "add")
-                            made = set(InstalledSoftware.objects.filter(device=device)
-                                       .values_list("pk", flat=True))
-                            _require_in_scope(request, InstalledSoftware, made - before,
-                                              "installedsoftware", "add")
-                        if profiles:
-                            for p in profiles:
-                                profile_engine.check_applies(p, device)
-                                needs = [("device", "view"), *profile_engine
-                                         .required_permissions(p, device, "assign")]
-                                missing = profile_engine.missing_permissions(
-                                    request.user, tenant, needs, device)
-                                if missing:
-                                    raise PermissionDenied(profile_engine.missing_text(missing))
-                            profile_engine.set_host_profiles(profiles, device, user=request.user)
-                except profile_engine.ProfileError as exc:
-                    failed.append({"name": n, "errors": {"profile_ids": [str(exc)]}})
-                    continue
-                except ValidationError as exc:
-                    failed.append({"name": n, "errors": exc.detail})
-                    continue
-                created.append(device)
-            if failed:
-                transaction.set_rollback(True)
+        # The numbers beforehand: others go on creating devices meanwhile.
+        with numbers.reserved(tenant.pk, {"api.device": len(names)}) as block:
+            with transaction.atomic():
+                for n in names:
+                    ser = self.get_serializer(data={**body, "name": n})
+                    if not ser.is_valid():
+                        failed.append({"name": n, "errors": ser.errors})
+                        continue
+                    try:
+                        with transaction.atomic():
+                            self.perform_create(ser)
+                            device = ser.instance
+                            self._assert_write_in_site_scope(
+                                Response({"id": device.pk}), "add")
+                            if groups:
+                                before = set(InstalledSoftware.objects.filter(device=device)
+                                             .values_list("pk", flat=True))
+                                out = app_sync.set_host_groups(groups, device=device)
+                                _require_in_scope(
+                                    request, ApplicationGroupAssignment,
+                                    ApplicationGroupAssignment.objects.filter(
+                                        device=device, group_id__in=out["assigned"],
+                                    ).values_list("pk", flat=True),
+                                    "applicationgroupassignment", "add")
+                                made = set(InstalledSoftware.objects.filter(device=device)
+                                           .values_list("pk", flat=True))
+                                _require_in_scope(request, InstalledSoftware, made - before,
+                                                  "installedsoftware", "add")
+                            if profiles:
+                                for p in profiles:
+                                    profile_engine.check_applies(p, device)
+                                    needs = [("device", "view"), *profile_engine
+                                             .required_permissions(p, device, "assign")]
+                                    missing = profile_engine.missing_permissions(
+                                        request.user, tenant, needs, device)
+                                    if missing:
+                                        raise PermissionDenied(profile_engine.missing_text(missing))
+                                profile_engine.set_host_profiles(profiles, device, user=request.user)
+                    except profile_engine.ProfileError as exc:
+                        failed.append({"name": n, "errors": {"profile_ids": [str(exc)]}})
+                        continue
+                    except ValidationError as exc:
+                        failed.append({"name": n, "errors": exc.detail})
+                        continue
+                    created.append(device)
+                if failed:
+                    transaction.set_rollback(True)
+            block.saved = not failed
         if failed:
             first = failed[0]
             errs = first["errors"] if isinstance(first["errors"], dict) else {

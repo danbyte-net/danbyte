@@ -22,6 +22,7 @@ import socket
 from datetime import timedelta
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from .checkers import CheckOutcome, get_checker
@@ -452,6 +453,17 @@ STATE_FIELDS = [
 ]
 
 
+def _stamp_seen(ids, now) -> None:
+    """Around a row somebody is saving, not after it: one long save would hold up
+    the checks of everything else. The next round stamps that one."""
+    from api.models import IPAddress
+
+    with transaction.atomic():
+        free = (IPAddress.objects.filter(id__in=ids).order_by()
+                .select_for_update(skip_locked=True, no_key=True, of=("self",)).values("id"))
+        IPAddress.objects.filter(id__in=free).update(last_seen=now)
+
+
 def _persist(
     results: list[CheckResult],
     transitions: list[StateTransition],
@@ -499,9 +511,7 @@ def _persist(
     # Stamp last_seen on every IP that was reachable this run.
     seen_ids = {s.target_ip_id for s in states if s.status in ("up", "degraded")}
     if seen_ids:
-        from api.models import IPAddress
-
-        IPAddress.objects.filter(id__in=seen_ids).update(last_seen=now)
+        _stamp_seen(seen_ids, now)
 
     # Excluded between the read above and the write: park it again, and
     # leave what it said out of alerts and the live push (the re-park

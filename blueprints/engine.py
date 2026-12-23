@@ -16,6 +16,7 @@ answers 409 with a fresh review when it differs, or when anything fails.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import uuid
@@ -26,7 +27,8 @@ from django.db import IntegrityError, transaction
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from core import trial
+from api.models import NumIdMixin
+from core import numbers, trial
 
 from . import adopt as adopting
 from . import allocate, schema
@@ -846,6 +848,21 @@ def run(*args, commit=False, **kwargs) -> PlanResult:
     return trial.again(lambda: _run(*args, **kwargs), seconds=PATIENCE)
 
 
+def numbered(tenant, steps, commit, *, deployment=True):
+    """Around a run: the numbers of what a real one makes, taken beforehand.
+    Taken one by one, nobody could create a device until the last is there
+    (:mod:`core.numbers`)."""
+    if not commit:
+        return contextlib.nullcontext(None)
+    wanted: dict = {"blueprints.blueprintdeployment": 1} if deployment else {}
+    for step in steps:
+        model = _viewset_for(step.kind).queryset.model
+        if issubclass(model, NumIdMixin):
+            label = model._meta.label_lower
+            wanted[label] = wanted.get(label, 0) + 1
+    return numbers.reserved(tenant.pk, wanted)
+
+
 def _run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, commit=False,
         token: str | None = None, overrides=None, adopt=None,
         deployment: BlueprintDeployment | None = None, includes=None) -> PlanResult:
@@ -880,25 +897,28 @@ def _run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, c
     result = PlanResult(ok=True, summary=schema.summarise(steps),
                         includes=including.record(lookup.includes, steps))
     moved = False
-    try:
-        with trying(commit):
-            if commit:
-                from api.models import Site
+    with numbered(tenant, steps, commit) as block:
+        try:
+            with trying(commit):
+                if commit:
+                    from api.models import Site
 
-                Site.objects.select_for_update().filter(pk=site.pk).first()
-            state = _Run(request, overrides, adopt)
-            _execute(request, tenant, blueprint, site, location, values, steps, result,
-                     lookup, state, deployment if commit else None)
-            if result.ok:
-                # Before the rollback: the figures of the racks it fills.
-                result.checks = partlist.rack_checks(request, tenant, result.made,
-                                                  show_new_ids=commit)
-                result.token = fresh + _outcome(state)
-                moved = commit and result.token != token
-            if not result.ok or not commit or moved:
-                raise _Rollback
-    except _Rollback:
-        pass
+                    Site.objects.select_for_update().filter(pk=site.pk).first()
+                state = _Run(request, overrides, adopt)
+                _execute(request, tenant, blueprint, site, location, values, steps, result,
+                         lookup, state, deployment if commit else None)
+                if result.ok:
+                    # Before the rollback: the figures of the racks it fills.
+                    result.checks = partlist.rack_checks(request, tenant, result.made,
+                                                      show_new_ids=commit)
+                    result.token = fresh + _outcome(state)
+                    moved = commit and result.token != token
+                if not result.ok or not commit or moved:
+                    raise _Rollback
+        except _Rollback:
+            pass
+        if block is not None:
+            block.saved = result.ok and not moved
     if moved:
         # Picked under the lock, something else came out than in the review.
         raise Conflict("A value picked for you, or an object to adopt, changed since the "

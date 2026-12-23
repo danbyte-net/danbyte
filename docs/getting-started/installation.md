@@ -536,7 +536,8 @@ The nginx site's TLS settings and what else narrows the attack surface:
 | `REDIS_PASSWORD` / `REDIS_USERNAME` | - | Redis credentials, sent by every consumer |
 | `DB_NAME` / `DB_USER` / `DB_PASSWORD` | `danbyte` | Database name / role / password |
 | `DB_CONN_MAX_AGE` | `60` | Seconds a gunicorn worker keeps its database connection ([sizing](../reference/settings.md#persistent-connections)); `0` opens one per request |
-| `DB_JIT` | `off` | `off` turns PostgreSQL JIT off for Danbyte's sessions; `on` keeps the server's setting ([why](../reference/settings.md#database-postgres-only)). The same parameter makes a web request wait at most 10 seconds for a row somebody else is saving, and answer `409` then; with `on` it waits as long as it takes |
+| `DB_JIT` | `off` | `off` turns PostgreSQL JIT off for Danbyte's sessions; `on` keeps the server's setting ([why](../reference/settings.md#database-postgres-only)) |
+| `DB_LOCK_TIMEOUT` | `10` | Seconds a web request waits for a row somebody else is saving, before it says so ([why](../reference/settings.md#waiting-for-a-row)); `0` waits as long as it takes |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated; set on a server |
 | `DJANGO_SECRET_KEY` | `dev-key-change-in-prod` | **Required when `DEBUG=False`** |
 | `DEBUG` | `True` | Disable in prod |

@@ -547,34 +547,38 @@ def _run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, ra
 
     result.includes = including.record(lookup.includes, steps)
     moved = False
-    try:
-        with engine.trying(commit):
-            if commit:
-                from api.models import Site
+    new = [step for i, step in enumerate(steps) if i not in pairs]
+    with engine.numbered(tenant, new, commit, deployment=False) as block:
+        try:
+            with engine.trying(commit):
+                if commit:
+                    from api.models import Site
 
-                Site.objects.select_for_update().filter(pk=site.pk).first()
-                # Read again under the lock: a second submit, an upgrade or a
-                # removal that finished meanwhile is refused, not repeated.
-                locked = BlueprintDeployment.objects.select_for_update().filter(
-                    pk=deployment.pk).first()
-                if locked is None or _held(locked, locked.items.all()) != held:
-                    raise _Stale
-            state = engine._Run(request, overrides, adopt)
-            _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
-                     old_lookup, state, result, overwrite, remove, values, commit)
-            if result.ok:
-                result.token = fresh + _outcome(state, result.rows)
-                moved = commit and result.token != token
-            if not result.ok or not commit or moved:
-                raise _Rollback
-    except _Rollback:
-        pass
-    except _Stale:
-        if not BlueprintDeployment.objects.filter(pk=deployment.pk).exists():
-            raise ValidationError({"detail": "This deployment was deleted."}) from None
-        deployment.refresh_from_db()
-        raise Conflict("The deployment changed since the review: check the fresh review.",
-                       again()) from None
+                    Site.objects.select_for_update().filter(pk=site.pk).first()
+                    # Read again under the lock: a second submit, an upgrade or a
+                    # removal that finished meanwhile is refused, not repeated.
+                    locked = BlueprintDeployment.objects.select_for_update().filter(
+                        pk=deployment.pk).first()
+                    if locked is None or _held(locked, locked.items.all()) != held:
+                        raise _Stale
+                state = engine._Run(request, overrides, adopt)
+                _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
+                         old_lookup, state, result, overwrite, remove, values, commit)
+                if result.ok:
+                    result.token = fresh + _outcome(state, result.rows)
+                    moved = commit and result.token != token
+                if not result.ok or not commit or moved:
+                    raise _Rollback
+        except _Rollback:
+            pass
+        except _Stale:
+            if not BlueprintDeployment.objects.filter(pk=deployment.pk).exists():
+                raise ValidationError({"detail": "This deployment was deleted."}) from None
+            deployment.refresh_from_db()
+            raise Conflict("The deployment changed since the review: check the fresh review.",
+                           again()) from None
+        if block is not None:
+            block.saved = result.ok and not moved
     if moved:
         raise Conflict("A value picked for you, or an object to adopt, change or remove, "
                        "changed since the review. Check the fresh review and apply again.",
