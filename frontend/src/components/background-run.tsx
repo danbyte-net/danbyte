@@ -49,6 +49,7 @@ const KIND: Partial<Record<string, string>> = {
   delete: "Delete",
   merge: "Merge",
   review: "Review",
+  renumber: "Renumber",
 }
 
 type Outcomes = BackgroundRun["counts"]
@@ -62,6 +63,7 @@ export function tally(counts: Outcomes, dryRun = false): string {
     ["deleted", "deleted"],
     ["exported", "rows"],
     ["merged", "merged"],
+    ["renumbered", "renumbered"],
     ["skipped", "kept"],
     ["needs_choice", "need a choice"],
     ["failed", dryRun ? "with errors" : "failed"],
@@ -231,7 +233,9 @@ export function RunPanel({
                   : run.state === "failed"
                     ? run.stopped_at || run.detail
                     : run.state === "cancelled"
-                      ? `${progressText(run)} done${said ? `: ${said}` : ""}`
+                      ? run.done
+                        ? `${progressText(run)} done${said ? `: ${said}` : ""}`
+                        : "Nothing was changed"
                       : said || "Nothing done"}
           </span>
           {active ? (

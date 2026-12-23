@@ -589,8 +589,10 @@ def _close(run, state, detail="") -> None:
     run.files_until = now + timedelta(days=FILE_DAYS)
     run.holder = None
     run.cancel_requested = False
-    run.save()
     handler = HANDLERS.get(run.kind)
+    if state != BackgroundRun.DONE and handler is not None and handler.one_transaction:
+        run.done = 0  # it was all undone
+    run.save()
     if handler is not None:
         handler.ended(run)
 
@@ -621,9 +623,11 @@ def _end(run_id, holder, state, detail="") -> None:
 def stopped_at(run) -> str:
     """ "Stopped at row 3,398" - the first unit that was not done. Empty when
     all of them were looked at: ``detail`` then says what came of it."""
-    if run.total is not None and run.done >= run.total:
+    handler = HANDLERS.get(run.kind)
+    if (run.total is not None and run.done >= run.total) or (
+            handler is not None and handler.one_transaction):
         return ""
-    unit = HANDLERS[run.kind].unit if run.kind in HANDLERS else "row"
+    unit = handler.unit if handler is not None else "row"
     return f"Stopped at {unit} {run.done + 1:,}"
 
 

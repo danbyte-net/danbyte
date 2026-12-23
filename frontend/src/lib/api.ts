@@ -14987,6 +14987,8 @@ export interface BackgroundRun {
   kind: string
   title: string
   object_type: string
+  /** The one object it works on, when it is about one. */
+  object_id?: string
   dry_run: boolean
   /** It wants every row to be fine, and is looking at them now. */
   checking: boolean

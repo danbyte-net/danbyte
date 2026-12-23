@@ -36,6 +36,7 @@ from rest_framework.response import Response
 from core import numbers
 
 from . import prefix_space as fs
+from . import renumber_runs
 from .models import Prefix
 
 _TRUE = ("1", "true", "yes", "on")
@@ -53,6 +54,7 @@ def lock_holders(tenant_id, vrf_id, *cidrs) -> None:
     nets = sorted({str(c) for c in cidrs})
     if not nets:
         return
+    renumber_runs.keep_out(tenant_id, vrf_id, *nets)
     holds = " OR ".join(['"api_prefix"."cidr"::inet >>= %s::inet'] * len(nets))
     list(
         Prefix.objects.select_for_update()

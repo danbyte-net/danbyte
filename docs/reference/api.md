@@ -664,7 +664,16 @@ and the references to it to the new network (see
 defaults to `true`; `false` applies it in one transaction. It needs change on
 the prefix.
 
-Both answer:
+`"background": true` hands a renumber of more than 500 prefixes and addresses to
+a [background run](../features/import-export.md): the answer is
+`202` with a `run`, and `503` when there is no job queue and it is too large
+without one. A smaller one is answered directly. Without `background`, more than
+5,000 answer `400`: that takes longer than a request may.
+
+While a run works, a write to a prefix, address or range in the old or the new
+network answers `409` with the code `renumbering`.
+
+Otherwise both answer:
 
 ```json
 {
