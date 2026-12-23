@@ -24,7 +24,7 @@ from django.db import models
 from django.db.models.functions import Now
 
 from api.models import NumIdMixin
-from core.models import TimestampedModel
+from core.models import SettingsRow, TimestampedModel
 from monitoring.secrets import EncryptedJSONField
 
 UPDATE_SOURCES = [
@@ -73,7 +73,7 @@ def _default_notify_on() -> list[str]:
     return ["fix_first", "critical", "kev"]
 
 
-class VulnerabilitySettings(TimestampedModel):
+class VulnerabilitySettings(SettingsRow):
     """Deployment-wide vulnerability data settings (singleton, ``pk=1``).
     Off by default; nothing is fetched until a deployment admin turns it on
     and picks an update source (decision 2: ``upload`` until then)."""

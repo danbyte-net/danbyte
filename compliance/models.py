@@ -17,7 +17,7 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 
-from core.models import Tenant, TimestampedModel
+from core.models import SettingsRow, Tenant, TimestampedModel
 
 from .eol_sources import CUSTOM
 
@@ -324,7 +324,7 @@ class CompliancePack(TimestampedModel):
 # nothing maps a platform until someone picks the product and cycle for it.
 
 
-class EolSettings(TimestampedModel):
+class EolSettings(SettingsRow):
     """Deployment-wide end-of-life settings (singleton, ``pk=1``)."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)

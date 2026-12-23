@@ -16,6 +16,7 @@ from core.models import (
     CustomFieldsMixin,
     TaggableMixin,
     Tenant,
+    SettingsRow,
     TimestampedModel,
 )
 from core.reserved_ids import stamp
@@ -6411,7 +6412,7 @@ class PortReservation(TimestampedModel):
         return f"reservation: {self.point}"
 
 
-class FiberSettings(TimestampedModel):
+class FiberSettings(SettingsRow):
     """Per-tenant fibre-strand colour palette. One row per tenant, created on
     demand with the TIA-598-C default (see ``api/fiber_colors.py``). Editable on
     the Fibre settings page - a tenant can reorder / recolour the 12 entries."""

@@ -13,7 +13,7 @@ from django.db import models
 
 from api.models import NumIdMixin
 from api.vrf_placement import PINNED, VRF_MODE_CHOICES
-from core.models import TimestampedModel
+from core.models import SettingsRow, TimestampedModel
 from monitoring.secrets import EncryptedJSONField
 
 
@@ -600,7 +600,7 @@ class NetBoxImportRun(TimestampedModel):
 # ─── External system connections (Windows DHCP/DNS + virtualization) ─────────
 
 
-class IntegrationSettings(TimestampedModel):
+class IntegrationSettings(SettingsRow):
     """Per-tenant master toggles for the external-sync integrations.
 
     Everything ships OFF: no nav, no endpoints, no scheduled jobs until the

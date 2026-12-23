@@ -22,7 +22,7 @@ from django.conf import settings
 from django.db import models
 
 from api.models import NumIdMixin
-from core.models import TimestampedModel
+from core.models import SettingsRow, TimestampedModel
 
 RUN_STATUSES = [
     ("queued", "Queued"),
@@ -96,7 +96,7 @@ PACKAGE_TYPES = [("deb", "deb"), ("rpm", "rpm"), ("apk", "apk"), ("generic", "ge
 MATCHED_TYPES = ("deb", "rpm", "apk")
 
 
-class DiscoverySettings(TimestampedModel):
+class DiscoverySettings(SettingsRow):
     """A tenant's discovery settings beyond the on/off switch, which is the
     Discovery integration toggle (``IntegrationSettings.discovery_enabled``).
     Created on first read with the column defaults. Audited."""

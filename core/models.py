@@ -1,9 +1,10 @@
+import copy
 import re
 import uuid
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from taggit.managers import TaggableManager
 from taggit.models import GenericUUIDTaggedItemBase, TagBase
 
@@ -132,6 +133,72 @@ class TimestampedModel(models.Model):
 
     class Meta:
         abstract = True
+
+
+class SettingsRow(TimestampedModel):
+    """A row of settings that several forms save, each its own part of it.
+
+    A form reads the row, changes a few fields and saves. Written whole, it
+    would put back what somebody else changed in between, silently. So a save
+    writes the fields that are different from what was read, and takes the others
+    as they are now."""
+
+    #: Fields no save changes unless it names them (``update_fields``).
+    ONLY_BY_NAME: tuple[str, ...] = ()
+
+    class Meta:
+        abstract = True
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        row = super().from_db(db, field_names, values)
+        row._remember()
+        return row
+
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
+        self._remember(fields)
+
+    def _remember(self, names=None) -> None:
+        """What the row holds, all of it or only the fields in ``names``: a
+        change to another field is still to be saved."""
+        self._read = (self.__dict__.get("_read") or {} if names is not None else {}) | {
+            f.attname: _as_read(self.__dict__[f.attname])
+            for f in self._meta.concrete_fields if f.attname in self.__dict__
+            and (names is None or f.name in names or f.attname in names)}
+
+    def save(self, *args, **kwargs):
+        read, names = self.__dict__.get("_read"), kwargs.get("update_fields")
+        if names is not None and read is not None:
+            super().save(*args, **kwargs)
+            self._remember(names)
+            return
+        if args or read is None or self._state.adding or kwargs.get("force_insert"):
+            super().save(*args, **kwargs)
+        else:
+            with transaction.atomic(using=kwargs.get("using") or self._state.db):
+                now = type(self)._base_manager.select_for_update().filter(pk=self.pk).first()
+                for name, was in read.items() if now is not None else ():
+                    mine, theirs = getattr(self, name), getattr(now, name)
+                    if (name in self.ONLY_BY_NAME or _as_read(mine) == was) \
+                            and _as_read(mine) != _as_read(theirs):
+                        setattr(self, name, _plain(theirs))
+                super().save(**kwargs)
+        self._remember()
+
+
+def _plain(value):
+    """The database hands out bytes as a view, which can't be copied."""
+    return bytes(value) if isinstance(value, memoryview) else value
+
+
+def _as_read(value):
+    """A value to compare with later: a list or a dict changes in place, and a
+    file is its name."""
+    value = _plain(value)
+    if isinstance(value, models.fields.files.FieldFile):
+        return value.name
+    return copy.deepcopy(value) if isinstance(value, (dict, list)) else value
 
 
 class CustomFieldsMixin(models.Model):
@@ -267,7 +334,7 @@ class SiteCertificate(TimestampedModel):
         return obj
 
 
-class DeploymentSettings(TimestampedModel):
+class DeploymentSettings(SettingsRow):
     """Deployment-wide notification + outbound-delivery settings (singleton).
 
     Self-hosted installs configure a single SMTP server and outbound-delivery
@@ -276,6 +343,10 @@ class DeploymentSettings(TimestampedModel):
     tenant-scoped - so there is exactly one row (``pk=1``). The SMTP password
     lives in ``secrets`` (Fernet-encrypted), never returned in clear text.
     """
+
+    #: Changed by a superuser with a proof (auth_api.prove_setting), and by no form
+    #: that happens to save this row.
+    ONLY_BY_NAME = ("prove_ask", "prove_minutes")
 
     SECURITY_CHOICES = [
         ("none", "None"),
@@ -1310,7 +1381,7 @@ class Tenant(TimestampedModel):
 WRITE_MODES = [("full", "Write live"), ("propose", "Propose only"), ("read", "Read only")]
 
 
-class TenantSettings(TimestampedModel):
+class TenantSettings(SettingsRow):
     """Per-tenant overrides of selected :class:`DeploymentSettings` groups.
 
     Each group carries an ``override_*`` toggle - off (the default, and the
@@ -1632,7 +1703,7 @@ class TenantSettings(TimestampedModel):
         return obj
 
 
-class SiteSettings(TimestampedModel):
+class SiteSettings(SettingsRow):
     """Per-SITE settings overrides - the third layer (site → tenant →
     deployment), for orgs whose sites run their own IT.
 
