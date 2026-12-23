@@ -100,9 +100,16 @@ it("finds it again when it is opened anew", async () => {
   expect(await screen.findByText("1,200 of 6,600")).toBeTruthy()
   // Cancelled: it is no longer among those going on, and still said.
   going = []
-  now = { ...run, state: "cancelled", done: 0 }
+  now = {
+    ...run,
+    state: "cancelled",
+    done: 0,
+    can_continue: true,
+    starts_over: true,
+  }
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
   expect(await screen.findByText("Nothing was changed")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy()
 })
 
 it("keeps on the page what is in the way", async () => {
