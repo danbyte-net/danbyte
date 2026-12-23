@@ -415,6 +415,20 @@ def _build(model, tenant, row, fields, user=None):
     return obj
 
 
+def _check_local(obj, tenant, user) -> None:
+    """A new row names no entry local to another site (api.local_use)."""
+    from . import local_use
+
+    uses = local_use.uses_of(type(obj))
+    if uses is None:
+        return
+    errors = local_use.check_row(
+        type(obj), {f.name: getattr(obj, f.name) for f in obj._meta.concrete_fields},
+        None, user, tenant)
+    if errors:
+        raise ValidationError(list(errors.values()))
+
+
 def import_rows(model, tenant, rows, *, dry_run=False, user=None) -> dict:
     fields = {f.name: f for f in _importable_fields(model)}
     created, errors = 0, []
@@ -425,6 +439,7 @@ def import_rows(model, tenant, rows, *, dry_run=False, user=None) -> dict:
                 # The tenant is set, so uniqueness that includes it is checked
                 # here rather than surfacing as a database error (#353).
                 obj.full_clean()
+                _check_local(obj, tenant, user)
                 if not dry_run:
                     obj.save()
                 created += 1

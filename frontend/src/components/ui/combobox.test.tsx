@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
-import { Combobox } from "@/components/ui/combobox"
+import { Combobox, valueNote } from "@/components/ui/combobox"
+import { noteHeldEntries } from "@/lib/held-entries"
 
 class ResizeObserverStub {
   observe() {}
@@ -89,5 +90,25 @@ describe("Combobox tabs", () => {
     expect(screen.getByText("Acme NOC")).toBeTruthy()
     expect(screen.getByText("Ada")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "People" })).toBeNull()
+  })
+})
+
+describe("Combobox with a value local to another site", () => {
+  it("reads by its name and stays pickable", () => {
+    noteHeldEntries({
+      local_elsewhere: {
+        role_id: { id: "r-b", name: "Core-b", site: "site-02" },
+      },
+    })
+    const props = { onChange: vi.fn(), options: OPTIONS, "aria-label": "Role" }
+    const { rerender } = render(<Combobox {...props} value="r-b" />)
+    const trigger = screen.getByRole("combobox", { name: "Role" })
+    expect(trigger.textContent).toContain("Core-b")
+    expect(valueNote(OPTIONS, "r-b")).toBe("Local to site-02")
+    // Swapped for another by mistake, it can be put back.
+    rerender(<Combobox {...props} value="c1" />)
+    fireEvent.click(trigger)
+    expect(screen.getByText("Core-b")).toBeTruthy()
+    expect(screen.getByText("Local to site-02")).toBeTruthy()
   })
 })

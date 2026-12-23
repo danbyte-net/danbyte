@@ -4,6 +4,7 @@
 
 // The two runtime imports, themselves without imports; the rest are types,
 // erased at compile time.
+import { noteHeldEntries } from "@/lib/held-entries"
 import { ACTIVE_HEADER, isActive } from "./activity"
 import {
   CHANGE_SET_HEADER,
@@ -187,6 +188,7 @@ export async function apiStatus<T>(
   if (res.status === 204) return { data: undefined as T, status: res.status }
   const data = (await res.json()) as T
   keepVersion(res, data, !!isMutation)
+  noteHeldEntries(data)
   noteAnswer(res.status, data)
   const said = isMutation ? (data as Record<string, unknown> | null) : null
   if (typeof said?.notice === "string" && said.notice)

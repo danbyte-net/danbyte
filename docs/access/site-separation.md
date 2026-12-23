@@ -232,9 +232,28 @@ With separation **on**, they gain a locality dimension so a site can't "fix"
 - Anything they **create** becomes local to their site automatically -
   including device types imported from YAML (and any manufacturers the
   import mints along the way).
+- **A local entry stays at its site.** A row at another site, a row of no
+  site and a global catalog entry can't name one: the server refuses it on
+  create, edit, bulk edit, import, in a change set and through the API, for
+  every catalog here, tags and custom fields included ("Core is local to
+  site-02."). Moving a device to another site with a local role, platform or
+  type on it asks for a replacement. Rows that belong to no site by nature,
+  such as circuits and rack types, may name any entry.
+- **Rows from before that rule** keep what they have: saving one with the
+  value unchanged works, for a site editor too, and the form shows the
+  entry's name with **Local to site-02**. The site is left out for a reader
+  who may not view it. In the API, the detail answer of such a row carries
+  `local_elsewhere`: `{"role_id": {"id", "name", "site"}}`.
 - **Promote / re-home**: tenant-wide editors (HQ, admins) can promote a good
-  local entry to global, or assign a global one to a site, from the entry's
-  detail page. The entry must belong to the active tenant and the site to
+  local entry to global, or make a global one local to a site with **Make
+  local**, from the entry's detail page. While other sites use the entry it
+  stays global: the dialog lists those sites with how many objects each has,
+  and offers **Make a local copy** where the catalog has one. In the API,
+  `POST /api/<catalog>/{id}/assign-site/ {site_id}` then answers 400 with
+  the list under `used_elsewhere`, and
+  `GET /api/<catalog>/{id}/used-elsewhere/?site=<site id>` gives it
+  beforehand. An entry that itself names a local one, such as a platform of
+  a local manufacturer, goes only where that one is usable. The entry must belong to the active tenant and the site to
   the entry's tenant. A legacy tag with no tenant (shared by every tenant)
   is a superuser's to promote, and is never tied to one tenant's site.
 - **Local copies**: to change a global device or module type, a site copies

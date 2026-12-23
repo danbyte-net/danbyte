@@ -666,6 +666,34 @@ class TenantScopedViewSet(EditVersionMixin, RBACViewSetMixin, viewsets.ModelView
         kwargs.update(self._site_default_kwargs(serializer))
         serializer.save(**kwargs)
 
+    def retrieve(self, request, *args, **kwargs):
+        """With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use)."""
+        response = super().retrieve(request, *args, **kwargs)
+        self._add_local_elsewhere(request, response)
+        return response
+
+    def _add_local_elsewhere(self, request, response) -> None:
+        from . import local_use
+
+        model = self.queryset.model
+        pk = response.data.get("id") if isinstance(response.data, dict) else None
+        tenant = _get_active_tenant(request)
+        if pk is None or local_use.uses_of(model) is None or not local_use.applies(tenant):
+            return
+        fks = [f for f, _cat in local_use.uses_of(model).fks]
+        obj = model._default_manager.select_related(*fks).filter(pk=pk).first()
+        found = local_use.held(obj, request.user, tenant) if obj is not None else {}
+        if found:
+            response.data["local_elsewhere"] = found
+
+    def _check_bulk_local(self, rows, updates, add_tag_ids=()) -> None:
+        """A bulk edit keeps each row to entries its site may use, as the
+        single edit does. ``rows`` as they are before the write."""
+        from .local_use import check_bulk
+
+        check_bulk(rows, updates, self.request, add_tag_ids=add_tag_ids)
+
     def _site_default_kwargs(self, serializer, field_name="site") -> dict:
         """Under enhanced site separation, default a *missing* direct ``site``
         (or a catalog's ``owning_site``) to a single-site user's own site - so
@@ -846,10 +874,51 @@ class CatalogLocalityMixin:
         self._require_unscoped_change(request)
         obj = self.get_object()
         self._guard_locality_change(obj)
+        self._refuse_wrong_names(obj, None)
         self.check_locality_change(obj, None)
         obj.owning_site = None
         obj.save()
         return Response(self.get_serializer(obj).data)
+
+    def _refuse_wrong_names(self, obj, site) -> None:
+        """An entry goes where what it names itself is usable: a platform
+        made global can't keep a manufacturer local to one site."""
+        from . import local_use
+
+        if local_use.applies(_get_active_tenant(self.request)):
+            said = local_use.names_elsewhere(obj, site)
+            if said:
+                raise ValidationError({"site_id": said})
+
+    @extend_schema(
+        parameters=[OpenApiParameter("site", OpenApiTypes.UUID, required=True)],
+        responses=OpenApiTypes.OBJECT,
+        summary="Who uses this entry at other sites than one",
+    )
+    @action(detail=True, methods=["get"], url_path="used-elsewhere")
+    def used_elsewhere(self, request, pk=None):
+        """What stands in the way of making this entry local to ``site``:
+        ``{total, hidden, sites: [{id, name, uses: [{type, count}]}]}``. Counts
+        only what the reader may view; ``hidden`` says there is more."""
+        from . import local_use
+
+        obj = self.get_object()
+        site = self._site_of_entry(obj, request.query_params.get("site"), "site")
+        return Response(local_use.used_elsewhere(
+            obj, site, request.user, _get_active_tenant(request)))
+
+    def _site_of_entry(self, obj, site_id, key):
+        """A site of the entry's own tenant, or a field error."""
+        tenant = _get_active_tenant(self.request)
+        try:
+            site = Site.objects.filter(
+                pk=site_id, tenant=tenant, tenant_id=getattr(obj, "tenant_id", None)
+            ).first()
+        except (ValueError, DjangoValidationError):
+            site = None
+        if site is None:
+            raise ValidationError({key: "Not a site of this entry's tenant."})
+        return site
 
     def check_locality_change(self, obj, site) -> None:
         """Hook run before promote (``site`` None) or assign-site moves
@@ -859,23 +928,23 @@ class CatalogLocalityMixin:
     @action(detail=True, methods=["post"], url_path="assign-site")
     def assign_site(self, request, pk=None):
         """Re-home a catalog entry to a site (global → local, or move). The
-        site must be one of the entry's own tenant."""
+        site must be one of the entry's own tenant, and nothing at another
+        site may be using it: a 400 then says who does (``used_elsewhere``)."""
+        from . import local_use
+
         self._require_unscoped_change(request)
         obj = self.get_object()
         self._guard_locality_change(obj)
         site_id = (request.data or {}).get("site_id")
-        site = None
-        if site_id:
-            tenant = _get_active_tenant(request)
-            owner = getattr(obj, "tenant_id", None)
-            try:
-                site = Site.objects.filter(
-                    pk=site_id, tenant=tenant, tenant_id=owner
-                ).first()
-            except (ValueError, DjangoValidationError):
-                site = None
-            if site is None:
-                raise ValidationError({"site_id": "Not a site of this entry's tenant."})
+        site = self._site_of_entry(obj, site_id, "site_id") if site_id else None
+        tenant = _get_active_tenant(request)
+        if site is not None and local_use.applies(tenant):
+            used = local_use.used_elsewhere(obj, site, request.user, tenant)
+            said = local_use.elsewhere_message(obj, used)
+            if said:
+                return Response({"site_id": [said], "used_elsewhere": used},
+                                status=drf_status.HTTP_400_BAD_REQUEST)
+        self._refuse_wrong_names(obj, site)
         self.check_locality_change(obj, site)
         obj.owning_site = site
         obj.save()
@@ -2120,6 +2189,7 @@ class PrefixViewSet(
                 lock_holders(getattr(tenant, "pk", None), updates["vrf_id"],
                              *qs.values_list("cidr", flat=True))
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             updated_count = qs.update(**updates) if updates else qs.count()
             if "vrf_id" in updates:
                 # The addresses and ranges denormalise the VRF and only
@@ -2380,6 +2450,7 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
 
         with transaction.atomic():
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             updated_count = qs.update(**updates) if updates else qs.count()
             if updates:
                 log_bulk_update(_rows, updates)
@@ -2679,6 +2750,7 @@ class SiteViewSet(SiteEquipmentMixin, ImageAttachmentMixin, TenantScopedViewSet)
 
         with transaction.atomic():
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             updated_count = qs.update(**updates) if updates else qs.count()
             if updates:
                 log_bulk_update(_rows, updates)
@@ -2790,6 +2862,7 @@ class VLANViewSet(TableListMixin, FieldWriteAllowList, CloneableMixin, TenantSco
 
         with transaction.atomic():
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             # The edit form's group range and VID namespace rules (#176).
             check_vlan_moves(_rows, updates, group, tenant)
             updated_count = qs.update(**updates) if updates else qs.count()
@@ -11613,6 +11686,7 @@ class VirtualChassisViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         qs = self.get_queryset().filter(pk__in=ids)
         with transaction.atomic():
             rows = list(qs)
+            self._check_bulk_local(rows, updates, fields.get("add_tag_ids"))
             updated = qs.update(**updates) if updates else qs.count()
             if updates:
                 log_bulk_update(rows, updates)
@@ -12088,6 +12162,7 @@ class LocationViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         qs = self.get_queryset().filter(pk__in=ids)
         with transaction.atomic():
             rows = list(qs)
+            self._check_bulk_local(rows, updates, fields.get("add_tag_ids"))
             updated = qs.update(**updates)
             log_bulk_update(rows, updates)
             self._assert_bulk_write_in_site_scope(rows)

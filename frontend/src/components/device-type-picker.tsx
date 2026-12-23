@@ -17,6 +17,8 @@ export interface DeviceTypePickerProps extends Omit<
   /** Only types that mount on a DIN rail of this profile - a station's
    * "Add module" offers what its rail takes (#570). */
   dinProfile?: string | null
+  /** Only types a device at this site may use: global ones and its own. */
+  siteId?: string | null
 }
 
 /** The device-type preset of ObjectPicker.
@@ -32,9 +34,15 @@ export interface DeviceTypePickerProps extends Omit<
 export function DeviceTypePicker({
   label = "Device type",
   dinProfile,
+  siteId,
   ...rest
 }: DeviceTypePickerProps) {
-  const din = dinProfile ? `din_profile=${encodeURIComponent(dinProfile)}` : ""
+  const din = [
+    dinProfile && `din_profile=${encodeURIComponent(dinProfile)}`,
+    siteId && `usable_at=${siteId}`,
+  ]
+    .filter(Boolean)
+    .join("&")
   const spec = useMemo<ObjectPickerSpec<DeviceType>>(
     () => ({
       noun: "device type",
@@ -42,6 +50,7 @@ export function DeviceTypePicker({
       pickerQueryKey: [
         "device-types-picker",
         ...(dinProfile ? ["din", dinProfile] : []),
+        ...(siteId ? ["site", siteId] : []),
       ],
       optionLabel: (t) =>
         // Two vendors ship a "2960"; the manufacturer is what tells them apart.
@@ -139,7 +148,7 @@ export function DeviceTypePicker({
         },
       ],
     }),
-    [din, dinProfile]
+    [din, dinProfile, siteId]
   )
   return <ObjectPicker<DeviceType> spec={spec} label={label} {...rest} />
 }

@@ -18,6 +18,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { heldEntry, localTo } from "@/lib/held-entries"
+import type { HeldEntry } from "@/lib/held-entries"
 import { cn } from "@/lib/utils"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -49,6 +51,9 @@ export interface ComboboxOption {
   /** A label chip after the name, here and on the trigger - e.g. `Custom`
    * on a tenant's own end-of-life product among the fetched ones. */
   chip?: string
+  /** Says why the value is unusual ("Local to site-02"): a chip in the list,
+   * and the field's hint while it is the value. */
+  note?: string
   /** Shown before the label, here and on the trigger - a person's avatar. */
   leading?: ReactNode
   /** The tab this row is listed under, when the list has `tabs`. */
@@ -84,13 +89,24 @@ export interface ComboboxProps {
   tabs?: { value: string; label: string; emptyText?: string }[]
 }
 
+/** The note of the current value, for the field around the combobox. */
+export function valueNote(
+  options: readonly Pick<ComboboxOption, "value" | "note">[],
+  value: string | null
+): string | undefined {
+  const option = options.find((o) => o.value === value)
+  if (option) return option.note
+  const held = heldEntry(value)
+  return held && localTo(held.site)
+}
+
 // Searchable single-select (shadcn Combobox pattern: Button + Popover +
 // Command). Drop-in for a Select when the option list is long enough to want
 // type-to-filter - used for the device pickers.
 export function Combobox({
   value,
   onChange,
-  options,
+  options: offered,
   placeholder = "Select…",
   searchPlaceholder = "Search…",
   emptyText = "No results.",
@@ -106,6 +122,23 @@ export function Combobox({
 }: ComboboxProps) {
   const [open, setOpenState] = useState(false)
   const [search, setSearch] = useState("")
+  // A value local to another site is not among the options, and may stay:
+  // it reads by its name, and can be put back while the form is open.
+  const [kept, setKept] = useState<HeldEntry | undefined>()
+  const now = offered.some((o) => o.value === value)
+    ? undefined
+    : heldEntry(value)
+  if (now && now.id !== kept?.id) setKept(now)
+  const options = useMemo(
+    () =>
+      kept && !offered.some((o) => o.value === kept.id)
+        ? [
+            ...offered,
+            { value: kept.id, label: kept.name, note: localTo(kept.site) },
+          ]
+        : offered,
+    [offered, kept]
+  )
   const selected = options.find((o) => o.value === value)
   const [tabState, setTab] = useState<string | undefined>(undefined)
   const tab = tabs?.length
@@ -300,7 +333,9 @@ export function Combobox({
                         <span className="whitespace-normal">{o.label}</span>
                       </>
                     )}
-                    {o.chip && <Badge variant="secondary">{o.chip}</Badge>}
+                    {(o.chip ?? o.note) && (
+                      <Badge variant="secondary">{o.chip ?? o.note}</Badge>
+                    )}
                     {o.hint && (
                       <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
                         {o.hint}

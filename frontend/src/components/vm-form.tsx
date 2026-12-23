@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
 import { useDefaultSite } from "@/lib/use-working-site"
 import { useMe } from "@/lib/use-me"
-import { quickAddScope, scopedOptions } from "@/lib/locality"
+import { quickAddScope, localConflict, scopedOptions } from "@/lib/locality"
 import { toast } from "sonner"
 
 import {
@@ -207,6 +207,26 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
     queryFn: () => apiAll<PlatformOption>("/api/platforms/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // A site's own entries stay at that site: say so where another is needed.
+  const atSite = {
+    id: siteId,
+    name: sites.options.find((s) => s.id === siteId)?.name,
+    was: vm?.site?.id ?? null,
+  }
+  const roleConflict = localConflict(
+    roles.data?.results ?? [],
+    roleId,
+    atSite,
+    siteSeparation,
+    vm?.role?.id
+  )
+  const platformConflict = localConflict(
+    platforms.data?.results ?? [],
+    platformId,
+    atSite,
+    siteSeparation,
+    vm?.platform?.id
+  )
   const statuses = useQuery({
     queryKey: ["statuses", "virtualmachine"],
     queryFn: () =>
@@ -392,13 +412,14 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                   roles.data?.results ?? [],
                   siteId,
                   siteSeparation,
-                  (r) => ({ color: r.color })
+                  (r) => ({ color: r.color }),
+                  roleId
                 )}
                 noneLabel="No role"
                 placeholder="Select a role…"
                 searchPlaceholder="Search roles…"
                 emptyText="No device roles."
-                error={fieldErrors.role_id}
+                error={roleConflict ?? fieldErrors.role_id}
                 quickAdd={
                   <QuickAddDialog
                     title="New device role"
@@ -430,13 +451,15 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                 options={scopedOptions(
                   platforms.data?.results ?? [],
                   siteId,
-                  siteSeparation
+                  siteSeparation,
+                  undefined,
+                  platformId
                 )}
                 noneLabel="No platform"
                 placeholder="Select a platform…"
                 searchPlaceholder="Search platforms…"
                 emptyText="No platforms."
-                error={fieldErrors.platform_id}
+                error={platformConflict ?? fieldErrors.platform_id}
                 quickAdd={
                   <QuickAddDialog
                     title="New platform"

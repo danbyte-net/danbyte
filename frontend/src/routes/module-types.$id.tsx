@@ -1,3 +1,4 @@
+import { AssignToSiteButton, useCatalogScope } from "@/components/local-catalog"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -112,6 +113,7 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
   // editor under site separation (#559); the row's flags say so.
   const canChange = objCan(m, "change", canDo("moduletype", "change"))
   const canRemove = objCan(m, "delete", canDo("moduletype", "delete"))
+  const { canAssign } = useCatalogScope(m, "moduletype")
   const canPromote =
     !!m.owning_site && editableSites === "all" && canDo("moduletype", "change")
   const goBack = useCallback(() => nav({ to: "/module-types" }), [nav])
@@ -178,6 +180,14 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
                   url={`/api/module-types/${m.id}/promote/`}
                   name={m.name}
                   invalidate={[["module-types"], ["module-type", m.id]]}
+                />
+              )}
+              {canAssign && (
+                <AssignToSiteButton
+                  endpoint="/api/module-types/"
+                  entry={m}
+                  invalidate={[["module-types"], ["module-type", m.id]]}
+                  copy={{ detailTo: "/module-types/$id" }}
                 />
               )}
             </>
