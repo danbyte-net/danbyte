@@ -4,13 +4,12 @@ model over the old many-to-many table, effective resolution, the
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from api.models import Device, DeviceType, ExportTemplate, Interface, Manufacturer, Site
 from auth_api.models import ObjectPermission, UserProfile
+from core.migration_testing import OldTables
 from core.models import Organization, Tenant
 
 from .models import EthernetSegment, EthernetSegmentMember
@@ -169,49 +168,30 @@ class RenderTests(_Base):
         self.assertTrue(EthernetSegment.objects.filter(id=sid).exists())
 
 
-class MigrationTests(TransactionTestCase):
+class MigrationTests(TestCase):
     """0016 adopts the existing many-to-many rows in place: the rows are
     kept, with no DF preference of their own."""
 
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        # The closing flush empties migration-seeded rows a kept test DB
-        # still needs.
-        from auth_api.builtin_groups import ensure_builtin_groups
-
-        ensure_builtin_groups()
-
     def test_existing_memberships_survive(self):
-        executor = MigrationExecutor(connection)
-        before = [("routing", "0015_policy_rules_route_table")]
-        after = [("routing", "0016_ethernetsegmentmember")]
-        executor.migrate(before)
-        old = executor.loader.project_state(before).apps
-        org = old.get_model("core", "Organization").objects.create(name="M", slug="m")
-        tenant = old.get_model("core", "Tenant").objects.create(org=org, name="M", slug="m")
-        site = old.get_model("api", "Site").objects.create(tenant=tenant, name="S")
-        mfr = old.get_model("api", "Manufacturer").objects.create(tenant=tenant, name="X",
-                                                                 slug="x")
-        dt = old.get_model("api", "DeviceType").objects.create(tenant=tenant, manufacturer=mfr,
-                                                              model="X")
-        dev = old.get_model("api", "Device").objects.create(tenant=tenant, name="l1",
-                                                           device_type=dt, site=site)
-        iface = old.get_model("api", "Interface").objects.create(device=dev, name="bond1")
-        seg = old.get_model("routing", "EthernetSegment").objects.create(
-            tenant=tenant, name="s1", es_id=1, sys_mac="44:38:39:ff:00:01", df_preference=5,
-        )
-        seg.interfaces.add(iface)
+        org = Organization.objects.create(name="M", slug="m")
+        tenant = Tenant.objects.create(org=org, name="M", slug="m")
+        iface = Interface.objects.create(
+            device=Device.objects.create(tenant=tenant, name="l1"), name="bond1")
+        old = OldTables(("routing", "0016_ethernetsegmentmember"),
+                        models=[("routing", "EthernetSegment")])
+        seg = old.apps.get_model("routing", "EthernetSegment").objects.create(
+            tenant_id=tenant.pk, name="s1", es_id=1, sys_mac="44:38:39:ff:00:01",
+            df_preference=5)
+        seg.interfaces.add(iface.pk)
 
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(after)
-        new = executor.loader.project_state(after).apps
-        rows = list(new.get_model("routing", "EthernetSegmentMember").objects.all())
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0].interface_id, iface.id)
-        self.assertIsNone(rows[0].df_preference)
+        new = old.migrate(("routing", "0016_ethernetsegmentmember"))
+        Member = new.get_model("routing", "EthernetSegmentMember")
+        row = Member.objects.get()
+        self.assertEqual((row.segment_id, row.interface_id, row.df_preference),
+                         (seg.pk, iface.pk, None))
+        Member.objects.update(df_preference=7)
 
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
+        # And back: the plain many-to-many still has it.
+        back = old.migrate(("routing", "0015_policy_rules_route_table"))
+        seg = back.get_model("routing", "EthernetSegment").objects.get()
+        self.assertEqual([i.pk for i in seg.interfaces.all()], [iface.pk])

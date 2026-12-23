@@ -255,7 +255,13 @@ export function RunPanel({
                 disabled={act.isPending}
                 onClick={() => act.mutate("continue")}
               >
-                {act.isPending ? "Continuing…" : "Continue"}
+                {run.starts_over
+                  ? act.isPending
+                    ? "Starting…"
+                    : "Start again"
+                  : act.isPending
+                    ? "Continuing…"
+                    : "Continue"}
               </Button>
             )
           )}

@@ -15042,6 +15042,8 @@ export interface BackgroundRun {
   can_download: boolean
   can_download_failed: boolean
   can_continue: boolean
+  /** Continuing it begins at the beginning. */
+  starts_over?: boolean
 }
 
 export interface BackgroundRunDetail extends BackgroundRun {

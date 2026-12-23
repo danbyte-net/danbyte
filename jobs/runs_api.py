@@ -106,6 +106,7 @@ def run_json(run, request=None) -> dict:
         "can_download": bool(run.state == BackgroundRun.DONE and run.output_name and files),
         "can_download_failed": bool(failed and files and not run.active),
         "can_continue": mine and runs.can_continue(run),
+        "starts_over": runs.starts_over(run),
     }
 
 
