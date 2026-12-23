@@ -428,7 +428,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
         <RoutingPanel owner={{ kind: "vm", id: vm.id, name: vm.name }} />
       </DetailTab>
       <DetailTab value="access">
-        <DeviceCredentialsCard deviceId={vm.id} hostField="virtual_machine" />
+        <DeviceCredentialsCard host={{ ...vmConnectHost(vm), sshPort }} />
       </DetailTab>
       <DetailTab value="config">
         <div className="space-y-6">

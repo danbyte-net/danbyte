@@ -5,21 +5,25 @@ import { toast } from "sonner"
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
-import { MY_LOGINS_KEY, MY_LOGINS_URL } from "@/lib/logins"
-import type { MyLogin, MyLoginKind } from "@/lib/logins"
+import type { ConnectHost } from "@/lib/connect-host"
+import { MY_LOGINS_URL, refreshLogins } from "@/lib/logins"
+import type { MyLogin, MyLoginKind, Named } from "@/lib/logins"
 import { ProofCancelled, proven } from "@/lib/prove"
 import { KeptBy } from "@/components/kept-by"
 import {
   Field,
   FormFooter,
   FormRow,
+  FormSection,
   FormSelect,
   FormText,
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
-import { IdMultiSelect } from "@/components/cells/id-multi-select"
-import type { IdOption } from "@/components/cells/id-multi-select"
+import { PickedChip } from "@/components/cells/id-multi-select"
+import { DevicePicker } from "@/components/device-picker"
+import { VMPicker } from "@/components/vm-picker"
+import { MultiCombobox } from "@/components/ui/multi-combobox"
 import { SecretField } from "@/components/logins/secret-field"
 import {
   Dialog,
@@ -33,20 +37,22 @@ const KINDS = [
   { value: "ssh_key", label: "SSH key" },
 ]
 
-const ids = (rows: { id: string }[] | undefined) =>
-  (rows ?? []).map((r) => r.id)
+const ids = (rows: Named[]) => rows.map((r) => r.id)
 
 /** Add a login of your own, or change one. Needs a name, a user name and the
  * password or key; the rest can wait. */
 export function MyLoginDialog({
   login,
   keysOnly = false,
+  machine,
   onClose,
   onDone,
 }: {
   /** Null to add one. */
   login: MyLogin | null
   keysOnly?: boolean
+  /** A new one is picked for this machine to begin with. */
+  machine?: ConnectHost
   onClose: () => void
   onDone?: (login: MyLogin) => void
 }) {
@@ -61,9 +67,19 @@ export function MyLoginDialog({
   const [password, setPassword] = useState("")
   const [privateKey, setPrivateKey] = useState("")
   const [passphrase, setPassphrase] = useState("")
-  const [sites, setSites] = useState(ids(login?.default_sites))
-  const [roles, setRoles] = useState(ids(login?.default_roles))
-  const [tags, setTags] = useState(ids(login?.default_tags))
+  const [sites, setSites] = useState(login?.default_sites ?? [])
+  const [roles, setRoles] = useState(login?.default_roles ?? [])
+  const [tags, setTags] = useState(login?.default_tags ?? [])
+  const here = machine
+    ? [{ id: machine.id, name: machine.name, color: "" }]
+    : []
+  const [devices, setDevices] = useState(
+    login?.default_devices ?? (machine?.kind === "device" ? here : [])
+  )
+  const [vms, setVms] = useState(
+    login?.default_virtual_machines ??
+      (machine?.kind === "virtualmachine" ? here : [])
+  )
   useEffect(() => reset(), [reset])
 
   const save = useMutation({
@@ -73,9 +89,11 @@ export function MyLoginDialog({
         kind,
         username: username.trim(),
         port: port.trim() === "" ? null : Number(port),
-        default_site_ids: sites,
-        default_role_ids: roles,
-        default_tag_ids: tags,
+        default_site_ids: ids(sites),
+        default_role_ids: ids(roles),
+        default_tag_ids: ids(tags),
+        default_device_ids: ids(devices),
+        default_virtual_machine_ids: ids(vms),
       }
       if (kind === "ssh_password" && password) body.password = password
       if (kind === "ssh_key" && privateKey) {
@@ -91,8 +109,7 @@ export function MyLoginDialog({
     },
     gcTime: 0,
     onSuccess: (saved) => {
-      void qc.invalidateQueries({ queryKey: MY_LOGINS_KEY })
-      void qc.invalidateQueries({ queryKey: ["login-choices"] })
+      refreshLogins(qc)
       toast.success(`Saved ${saved.name}`)
       onDone?.(saved)
       onClose()
@@ -107,7 +124,7 @@ export function MyLoginDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {login ? `Edit ${login.name}` : "Add login"}
@@ -189,22 +206,47 @@ export function MyLoginDialog({
             </>
           )}
           <KeptBy />
-          <Field
-            label="Offer first on machines"
-            info="Connect picks this login first there. You can always pick another."
-            group
-            error={
-              fieldErrors.default_site_ids ||
-              fieldErrors.default_role_ids ||
-              fieldErrors.default_tag_ids
-            }
+          <FormSection
+            title="Offer first on"
+            info="Connect picks this login first there. If several match: picked for the machine, then by tag, role, site."
           >
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Picker what="sites" value={sites} onChange={setSites} />
-              <Picker what="device-roles" value={roles} onChange={setRoles} />
-              <Picker what="tags" value={tags} onChange={setTags} />
-            </div>
-          </Field>
+            <FormRow>
+              <Machines
+                kind="device"
+                value={devices}
+                onChange={setDevices}
+                error={fieldErrors.default_device_ids}
+              />
+              <Machines
+                kind="virtualmachine"
+                value={vms}
+                onChange={setVms}
+                error={fieldErrors.default_virtual_machine_ids}
+              />
+            </FormRow>
+            <FormRow>
+              <Group
+                what="tags"
+                value={tags}
+                onChange={setTags}
+                error={fieldErrors.default_tag_ids}
+              />
+              <Group
+                what="device-roles"
+                value={roles}
+                onChange={setRoles}
+                error={fieldErrors.default_role_ids}
+              />
+            </FormRow>
+            <FormRow>
+              <Group
+                what="sites"
+                value={sites}
+                onChange={setSites}
+                error={fieldErrors.default_site_ids}
+              />
+            </FormRow>
+          </FormSection>
           <FormFooter
             onCancel={onClose}
             submitting={save.isPending}
@@ -222,39 +264,115 @@ const WHAT = {
   tags: "Tags",
 } as const
 
-function Picker({
+const without = (rows: Named[], id: string) => rows.filter((r) => r.id !== id)
+
+/** What was picked, under its picker. */
+function Chosen({
+  value,
+  onChange,
+  colored = false,
+}: {
+  value: Named[]
+  onChange: (v: Named[]) => void
+  colored?: boolean
+}) {
+  if (!value.length) return null
+  return (
+    <div className="flex flex-wrap gap-1">
+      {value.map((o) => (
+        <PickedChip
+          key={o.id}
+          option={{
+            id: o.id,
+            name: o.name,
+            ...(colored ? { color: o.color || null } : {}),
+          }}
+          onRemove={() => onChange(without(value, o.id))}
+        />
+      ))}
+    </div>
+  )
+}
+
+function Machines({
+  kind,
+  value,
+  onChange,
+  error,
+}: {
+  kind: "device" | "virtualmachine"
+  value: Named[]
+  onChange: (v: Named[]) => void
+  error?: string
+}) {
+  const Picker = kind === "device" ? DevicePicker : VMPicker
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Picker
+        label={kind === "device" ? "Devices" : "Virtual machines"}
+        value={null}
+        onChange={() => {}}
+        excludeIds={value.map((o) => o.id)}
+        onPickMany={(items) =>
+          onChange([
+            ...value,
+            ...items.map((o) => ({ id: o.id, name: o.label, color: "" })),
+          ])
+        }
+        error={error}
+      />
+      <Chosen value={value} onChange={onChange} />
+    </div>
+  )
+}
+
+function Group({
   what,
   value,
   onChange,
+  error,
 }: {
   what: keyof typeof WHAT
-  value: string[]
-  onChange: (v: string[]) => void
+  value: Named[]
+  onChange: (v: Named[]) => void
+  error?: string
 }) {
   const label = WHAT[what]
+  const colored = what !== "sites"
   const q = useQuery({
     queryKey: [what, "picker"],
     queryFn: () =>
-      apiAll<{ id: string; name: string; color?: string }>(
+      apiAll<{ id: string | number; name: string; color?: string }>(
         `/api/${what}/${what === "tags" ? "" : "?picker=1"}`
       ),
-    select: (d): IdOption[] =>
-      d.results.map((o) => ({
-        id: o.id,
-        name: o.name,
-        ...(what === "sites" ? {} : { color: o.color || null }),
-      })),
   })
+  const all = (q.data?.results ?? []).map((o) => ({
+    id: String(o.id),
+    name: o.name,
+    color: o.color ?? "",
+  }))
   return (
-    <div className="space-y-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <IdMultiSelect
-        options={q.data ?? []}
-        value={value}
-        onChange={onChange}
-        placeholder="None"
-        searchPlaceholder={`Search ${label.toLowerCase()}…`}
-      />
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Field label={label} error={error}>
+        <MultiCombobox
+          options={all
+            .filter((o) => !value.some((v) => v.id === o.id))
+            .map((o) => ({
+              value: o.id,
+              label: o.name,
+              ...(colored ? { color: o.color || null } : {}),
+            }))}
+          onAdd={(picked) => {
+            const chosen = new Set(picked.map((p) => p.value))
+            onChange([...value, ...all.filter((o) => chosen.has(o.id))])
+          }}
+          placeholder={`Pick ${label.toLowerCase()}`}
+          searchPlaceholder={`Search ${label.toLowerCase()}…`}
+          emptyText={`No ${label.toLowerCase()}.`}
+          loading={q.isLoading}
+        />
+      </Field>
+      <Chosen value={value} onChange={onChange} colored={colored} />
     </div>
   )
 }

@@ -662,16 +662,21 @@ def _opened(pick: Pick, address: str, client: _Client) -> None:
 # ─── what to offer ───────────────────────────────────────────────────────────
 
 
-def offer(user, tenant, host_kind: str, host) -> dict:
-    """The logins to pick from on ``host``, and the obvious one: the last one
-    used here, else one's own that is offered first here, else the only one."""
+def offer(user, tenant, host_kind: str, host, own_only=False) -> dict:
+    """The logins to pick from on ``host``, and the obvious one: the one picked
+    for it, else the last one used here, else one's own that is offered first
+    here, else the only one. ``why``: ``picked``, ``last``, a rule of
+    :func:`first_here`, ``only`` or "". ``own_only``: for who may see the
+    machine and not connect to it."""
     from auth_api import rbac
 
     from .models import LoginChoice
 
     # Connecting with a login takes its name; its user name is for who may see it.
     slugs = {"device": "devicecredential", "shared": "sharedcredential"}
-    rows = available(user, tenant, host_kind, host)
+    rows = [(pick, row) for pick, row in available(user, tenant, host_kind, host)
+            if pick.source == "personal" or not own_only]
+    rules = first_here(user, tenant, host_kind, host)
     out = []
     for pick, row in rows:
         named = pick.source == "personal" or rbac.can_act_on(
@@ -679,25 +684,49 @@ def offer(user, tenant, host_kind: str, host) -> dict:
         out.append({
             "choice": pick.choice, "source": pick.source, "name": pick.name,
             "username": pick.username if named else "", "kind": pick.kind, "port": pick.port,
-            "problem": problem_with(pick.source, row)})
+            "problem": problem_with(pick.source, row),
+            "rule": rules.get(row.pk, "") if pick.source == "personal" else ""})
     usable = [o["choice"] for o in out if not o["problem"]]
-    last = LoginChoice.objects.filter(
+    # By rule, the narrowest first; two by the same one, by name.
+    ruled = sorted((o for o in out if o["rule"] and not o["problem"]),
+                   key=lambda o: RULES.index(o["rule"]))
+    last = "" if own_only else LoginChoice.objects.filter(
         owner=user, **_host_q(host_kind, host.pk)).values_list("choice", flat=True).first()
-    best = ""
-    if last in usable or last == "typed":
-        best = last
-    if not best:
-        best = next((p.choice for p, row in rows
-                     if p.source == "personal" and p.choice in usable
-                     and _first_here(row, host)), "")
-    if not best and len(usable) == 1:
-        best = usable[0]
-    return {"logins": out, "best": best}
+    best, why = "", ""
+    if ruled and ruled[0]["rule"] == "picked":
+        best, why = ruled[0]["choice"], "picked"
+    elif last in usable or last == "typed":
+        best, why = last, "last"
+    elif ruled:
+        best, why = ruled[0]["choice"], ruled[0]["rule"]
+    elif len(usable) == 1 and not own_only:
+        best, why = usable[0], "only"
+    return {"logins": out, "best": best, "why": why}
 
 
-def _first_here(login, host) -> bool:
-    if host.site_id and login.default_sites.filter(pk=host.site_id).exists():
-        return True
-    if host.role_id and login.default_roles.filter(pk=host.role_id).exists():
-        return True
-    return login.default_tags.filter(pk__in=host.tags.values("pk")).exists()
+#: Why a login of one's own is offered first on a machine, the narrowest first.
+RULES = ("picked", "tag", "role", "site")
+
+
+def first_here(user, tenant, host_kind: str, host) -> dict:
+    """``{login id: rule}`` for the logins of ``user`` offered first on
+    ``host``: picked for it, or by one of its tags, its role or its site."""
+    from . import personal_logins
+    from .models import LoginPick
+
+    mine = personal_logins.mine(user, tenant)
+    found = {
+        "picked": LoginPick.objects.filter(
+            owner=user, login__in=mine, **_host_q(host_kind, host.pk)).values_list(
+                "login_id", flat=True),
+        "tag": mine.filter(default_tags__in=host.tags.values("pk")).values_list("pk", flat=True),
+        "role": mine.filter(default_roles=host.role_id).values_list("pk", flat=True)
+        if host.role_id else (),
+        "site": mine.filter(default_sites=host.site_id).values_list("pk", flat=True)
+        if host.site_id else (),
+    }
+    out: dict = {}
+    for rule in RULES:
+        for pk in found[rule]:
+            out.setdefault(pk, rule)
+    return out

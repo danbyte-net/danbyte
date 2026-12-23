@@ -26,6 +26,7 @@ from audit.models import ChangeAction
 from auth_api.prove import require_browser, require_proof
 
 from . import personal_logins as own
+from .models import LoginPick as Pick
 from .models import PersonalLogin as Login
 from .secret_store import secret_store_enabled
 
@@ -34,6 +35,14 @@ from .secret_store import secret_store_enabled
 DEFAULTS = (("default_site_ids", "default_sites", "site"),
             ("default_role_ids", "default_roles", "devicerole"),
             ("default_tag_ids", "default_tags", "tag"))
+#: And the machines it is picked for (``LoginPick``): the write field, the
+#: relation there, what an answer calls them, and the permission.
+PICKS = (("default_device_ids", "device", "default_devices", "device"),
+         ("default_virtual_machine_ids", "virtual_machine", "default_virtual_machines",
+          "virtualmachine"))
+
+
+MAX_PICKS = 1000
 
 
 def is_uuid(value: str) -> bool:
@@ -66,16 +75,22 @@ class LoginIn(serializers.Serializer):
                                              max_length=200)
     default_role_ids = serializers.ListField(child=serializers.UUIDField(), required=False,
                                              max_length=200)
-    default_tag_ids = serializers.ListField(child=serializers.UUIDField(), required=False,
+    default_tag_ids = serializers.ListField(child=serializers.IntegerField(), required=False,
                                             max_length=200)
+    default_device_ids = serializers.ListField(child=serializers.UUIDField(), required=False,
+                                               max_length=MAX_PICKS)
+    default_virtual_machine_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, max_length=MAX_PICKS)
 
     def validate(self, attrs):
         user, tenant = self.context["user"], self.context["tenant"]
-        for field, relation, slug in DEFAULTS:
+        models = [(f, Login._meta.get_field(rel).related_model, slug) for f, rel, slug in DEFAULTS]
+        models += [(f, Pick._meta.get_field(rel).related_model, slug)
+                   for f, rel, _out_as, slug in PICKS]
+        for field, model, slug in models:
             if field not in attrs:
                 continue
             asked = set(attrs[field])
-            model = Login._meta.get_field(relation).related_model
             rows = list(_viewable(model, user, tenant, slug).filter(pk__in=asked))
             if len(rows) != len(asked):
                 raise ValidationError({field: "Not found in this tenant."})
@@ -97,7 +112,27 @@ def _out(login, user, tenant, settings) -> dict:
             {"id": str(o.pk), "name": o.name, "color": getattr(o, "color", "") or ""}
             for o in _viewable(rows.model, user, tenant, slug).filter(
                 pk__in=rows.values("pk")).order_by("name")]
+    for _field, relation, out_as, _slug in PICKS:
+        out[out_as] = [{"id": str(o.pk), "name": str(o), "color": ""}
+                       for o in _picked(login, relation, user, tenant).order_by("name")]
     return out
+
+
+def _picked(login, relation, user, tenant):
+    """The machines ``login`` is picked for that its owner sees now. One that
+    went out of their sight or the tenant is not told of."""
+    model = Pick._meta.get_field(relation).related_model
+    slug = next(s for _f, rel, _o, s in PICKS if rel == relation)
+    ids = Pick.objects.filter(owner=user, login=login).values(f"{relation}_id")
+    return _viewable(model, user, tenant, slug).filter(pk__in=ids)
+
+
+def _pick(user, login, relation, machine_id) -> None:
+    """``login`` is offered first on this machine, instead of another."""
+    other = next(rel for _f, rel, _o, _s in PICKS if rel != relation)
+    Pick.objects.update_or_create(
+        owner=user, **{f"{relation}_id": machine_id, f"{other}_id": None},
+        defaults={"login": login})
 
 
 class _Own(APIView):
@@ -160,6 +195,20 @@ def _set_defaults(login, given) -> None:
             getattr(login, relation).set(given[field])
 
 
+def _set_picks(login, given, user, tenant) -> None:
+    """The machines from the form. Those the person can't see now were not in
+    it, and stay as they are."""
+    for field, relation, _out_as, _slug in PICKS:
+        if field not in given:
+            continue
+        ids = {o.pk for o in given[field]}
+        seen = _picked(login, relation, user, tenant).exclude(pk__in=ids)
+        Pick.objects.filter(owner=user, login=login, **{
+            f"{relation}__in": list(seen.values_list("pk", flat=True))}).delete()
+        for pk in ids:
+            _pick(user, login, relation, pk)
+
+
 class MyLogins(_Own):
     @extend_schema(tags=["me"], request=None, responses=OpenApiTypes.OBJECT,
                    summary="Your own logins in this tenant, and what is allowed here")
@@ -189,6 +238,7 @@ class MyLogins(_Own):
                     kind=given["kind"], username=given["username"], port=given.get("port"),
                     note=given.get("note") or "")
                 _set_defaults(login, given)
+                _set_picks(login, given, request.user, self.tenant)
                 self.keep(login, value)
                 own.record(login, {"personal_login": {"old": None, "new": own.describe(login)}})
         except IntegrityError:
@@ -232,6 +282,7 @@ class MyLogin(_Own):
                 raise ValidationError(
                     {"name": "You already have a login with this name."}) from None
             _set_defaults(login, given)
+            _set_picks(login, given, request.user, self.tenant)
             if value is not None:
                 self.keep(login, value)
                 own.record(login, {"personal_login": login.name, "login_secret": "Replaced"})
@@ -300,6 +351,79 @@ class TerminalLogins(_Own):
             **terminal_login.offer(request.user, self.tenant, kind, host),
             "may_save": self.rules.personal_logins != "off" and secret_store_enabled(),
             "keys_only": self.rules.personal_logins == "keys"})
+
+
+class LoginsHere(_Own):
+    """``?device=<id>`` or ``?virtual_machine=<id>``, a machine the caller may
+    view. For the *Logins* tab: what Connect offers them there, their own
+    included, and which one of their own is picked for it."""
+
+    def machine(self):
+        from auth_api import rbac
+
+        from .ssh_terminal_consumer import _HOSTS
+
+        params = self.request.query_params
+        kind, relation, pk = ("device", "device", params["device"]) if params.get("device") else (
+            "virtualmachine", "virtual_machine", params.get("virtual_machine", ""))
+        spec = _HOSTS[kind]
+        host = spec["model"]().objects.filter(
+            pk=pk, tenant=self.tenant).first() if is_uuid(pk) else None
+        if host is None or not rbac.can_act_on(self.request.user, self.tenant, kind, "view", host):
+            raise NotFound("No such machine.")
+        return kind, relation, host, bool(spec["address"](host))
+
+    def answer(self, kind, host, reachable):
+        from . import terminal_login
+        from .ssh_terminal_consumer import may_connect
+
+        user, on = self.request.user, self.rules.ssh_terminal_enabled and reachable
+        own_on = on and self.rules.personal_logins != "off"
+        connects = on and not may_connect(user, self.tenant.pk, kind, str(host.pk))[1]
+        got = {"logins": [], "best": "", "why": ""}
+        if on:
+            got = terminal_login.offer(user, self.tenant, kind, host, own_only=not connects)
+        used = dict(own.mine(user, self.tenant).values_list("pk", "last_used_at"))
+        logins = []
+        for one in got["logins"]:
+            if one["source"] == "personal":
+                if not own_on:
+                    continue
+                one["last_used_at"] = used.get(uuid.UUID(one["choice"].partition(":")[2]))
+            logins.append(one)
+        return Response({
+            "own": own_on, "may_connect": connects,
+            "may_save": own_on and secret_store_enabled(),
+            "keys_only": self.rules.personal_logins == "keys",
+            "logins": logins, "best": got["best"], "why": got["why"]})
+
+    @extend_schema(tags=["me"], request=None, responses=OpenApiTypes.OBJECT,
+                   summary="The logins Connect offers you on one machine, and which one is yours")
+    def get(self, request):
+        kind, _relation, host, reachable = self.machine()
+        return self.answer(kind, host, reachable)
+
+    @extend_schema(tags=["me"], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+                   summary="Have a login of your own offered first on one machine")
+    def put(self, request):
+        """``{login: <id>}``. Sends nothing and grants nothing: the first use on
+        the machine still asks (``terminal_login``)."""
+        kind, relation, host, reachable = self.machine()
+        if self.rules.personal_logins == "off":
+            raise PermissionDenied("Personal logins are switched off here.")
+        asked = request.data.get("login") if isinstance(request.data, dict) else None
+        login = self.the_login(asked) if is_uuid(str(asked)) else None
+        if login is None:
+            raise NotFound("No such login.")
+        _pick(request.user, login, relation, host.pk)
+        return self.answer(kind, host, reachable)
+
+    @extend_schema(tags=["me"], request=None, responses=OpenApiTypes.OBJECT,
+                   summary="No longer have a login of your own picked for one machine")
+    def delete(self, request):
+        kind, relation, host, reachable = self.machine()
+        Pick.objects.filter(owner=request.user, **{relation: host}).delete()
+        return self.answer(kind, host, reachable)
 
 
 # ─── for administrators ──────────────────────────────────────────────────────

@@ -807,7 +807,7 @@ function Body({ device: d }: { device: Device }) {
       </DetailTab>
       <DetailTab value="access">
         <div className="space-y-6">
-          <DeviceCredentialsCard deviceId={d.id} />
+          <DeviceCredentialsCard host={deviceConnectHost(d)} />
         </div>
       </DetailTab>
       <DetailTab value="config">

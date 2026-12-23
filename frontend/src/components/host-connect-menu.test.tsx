@@ -85,6 +85,18 @@ vi.mock("@xterm/addon-fit", () => ({
 }))
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}))
 
+// Radix measures its checkbox; jsdom has nothing to measure with.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+)
+
+const RealSocket = globalThis.WebSocket
+
 const VM = {
   id: "vm1",
   name: "web1",
@@ -321,7 +333,34 @@ describe("HostTerminalDialog on a VM", () => {
       expect(asked).toHaveLength(1)
     } finally {
       setProofAsker(null)
-      vi.unstubAllGlobals()
+      vi.stubGlobal("WebSocket", RealSocket)
+    }
+  })
+
+  it("offers to use a login of your own here from now on", async () => {
+    const mine = {
+      choice: "personal:p1",
+      source: "personal",
+      name: "AD admin",
+      username: "adm",
+      problem: "",
+      rule: "site",
+    }
+    offer.logins = [mine]
+    offer.best = "personal:p1"
+    open()
+    const box = await screen.findByLabelText("Use this login here from now on")
+    expect(box.getAttribute("aria-checked")).toBe("false")
+    cleanup()
+    // Not when it is that one already, nor for somebody else's.
+    for (const over of [{ rule: "picked" }, { source: "shared", rule: "" }]) {
+      offer.logins = [{ ...mine, ...over }]
+      open()
+      expect(screen.getByText("Connect as")).toBeTruthy()
+      expect(
+        screen.queryByLabelText("Use this login here from now on")
+      ).toBeNull()
+      cleanup()
     }
   })
 })

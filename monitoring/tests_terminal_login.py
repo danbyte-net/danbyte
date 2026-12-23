@@ -18,8 +18,8 @@ from audit import events
 from audit.models import ChangeLogEntry
 from auth_api.models import ApiToken, ObjectPermission, generate_api_key, hash_api_key
 
-from . import personal_logins as own
 from . import host_key_trust, ssh_sessions, terminal_login
+from . import personal_logins as own
 from .models import (
     DeviceCredential,
     LoginChoice,
@@ -714,6 +714,20 @@ class SharedTests(_Logins):
         ObjectPermission.objects.all().delete()
         r = self.client.get(f"/api/monitoring/terminal-logins/?device={self.device.pk}")
         self.assertEqual(r.status_code, 404)
+
+    def test_a_login_picked_for_the_machine_still_asks_there(self):
+        """A pick is no yes: a new machine, address or key asks as ever."""
+        from .models import LoginPick
+
+        me = self.personal()
+        LoginPick.objects.create(owner=self.ann, login=me, device=self.device)
+        self.assertEqual(self.offered()["why"], "picked")
+
+        async def scene(m):
+            got = await self.answer(f"personal:{me.pk}")
+            self.assertEqual((got["code"], m.secrets), ("hostkey_confirm", []))
+
+        self.run_(scene)
 
     def test_a_token_is_offered_nothing(self):
         key = generate_api_key()
