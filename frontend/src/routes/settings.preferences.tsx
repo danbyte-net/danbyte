@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Lock } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { TABLES, type TableMeta } from "@/lib/tables"
 import { api, type ColumnPrefSummary } from "@/lib/api"
 import { setFilterPanel } from "@/lib/filter-panel"
+import { previewMenuSpacing, toSpacing } from "@/lib/menu-spacing"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { useTheme } from "@/components/theme-provider"
 import { useLinkPrefs } from "@/components/link-prefs-provider"
@@ -254,10 +255,18 @@ function DatesCard() {
 
 function NavigationCard() {
   const d = usePrefDraft()
+  const picked = d.get("menu_spacing")
+  const spacing = toSpacing(picked)
+  // The menu is beside the setting: it follows the pick, and goes back when
+  // the page is left without saving.
+  useEffect(() => {
+    previewMenuSpacing(picked === undefined ? null : toSpacing(picked))
+    return () => previewMenuSpacing(null)
+  }, [picked])
   return (
     <SettingsCard
       title="Navigation"
-      description="Where you land and how the menu folds."
+      description="Where you land and how the menu looks."
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}
@@ -274,6 +283,15 @@ function NavigationCard() {
           { value: "/devices", label: "Devices" },
           { value: "/monitoring", label: "Monitoring" },
           { value: "/alerts", label: "Alerts" },
+        ]}
+      />
+      <FormSelect
+        label="Menu spacing"
+        value={spacing}
+        onChange={(v) => v && d.set("menu_spacing", v)}
+        options={[
+          { value: "comfortable", label: "Comfortable" },
+          { value: "compact", label: "Compact" },
         ]}
       />
       <FormCheckbox

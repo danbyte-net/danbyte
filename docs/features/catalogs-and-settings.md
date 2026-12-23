@@ -185,6 +185,7 @@ tenant default.
 | **Clock** | 24-hour (`14:30`) or 12-hour (`2:30 PM`). Chart axes, time pickers and service hours follow it too, whatever the browser's language. |
 | **Time zone** | Left alone, times are shown in the zone of your own computer, also when you travel. Pick a zone (e.g. `Europe/Copenhagen`) to see them in that one instead. The list comes from the server's own time zone database; renamed zones (`Europe/Kiev` → `Europe/Kyiv`) are converted on save. |
 | **Landing page** | Where Danbyte opens right after you log in. |
+| **Menu spacing** | *Comfortable*, or *Compact* to bring the entries of the menu closer together, so more of a long section fits. The menu follows the pick at once; **Save** keeps it. The text stays the same size, and the menu folded to icons is the same in both. |
 | **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
 | **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |

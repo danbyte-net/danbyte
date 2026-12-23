@@ -150,6 +150,21 @@ class SidebarPrefEndpointTests(APITestCase):
         r = self.client.get("/api/me/prefs/")
         self.assertEqual(r.json()["values"]["sidebar"], layout)
 
+    def test_menu_spacing_is_saved_over_the_tenant_default(self):
+        from auth_api.user_prefs import set_tenant
+
+        self._login(self._member("m"))
+        spacing = lambda r: r.json()["values"]["menu_spacing"]  # noqa: E731
+        self.assertEqual(spacing(self.client.get("/api/me/prefs/")), "comfortable")
+        set_tenant(self.t, "menu_spacing", "compact")
+        self.assertEqual(spacing(self.client.get("/api/me/prefs/")), "compact")
+        for bad in ("tight", "", True, ["compact"]):
+            with self.subTest(value=bad):
+                r = self.client.put("/api/me/prefs/", {"menu_spacing": bad}, format="json")
+                self.assertEqual(r.status_code, 400)
+        r = self.client.put("/api/me/prefs/", {"menu_spacing": "comfortable"}, format="json")
+        self.assertEqual(spacing(r), "comfortable")
+
     def test_show_filters_is_on_or_off(self):
         user = self._member("m")
         self._login(user)

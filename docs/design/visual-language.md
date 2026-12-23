@@ -530,6 +530,13 @@ layout on top. Anything that draws the menu starts from `useSidebarModel()` and
 plugins are settled there. A new section belongs at the bottom only when it is
 set up once and seldom opened.
 
+*Menu spacing: Compact* (`lib/menu-spacing.ts`) changes heights and gaps only,
+through the `menu-compact:` variant beside the class it replaces: section rows
+26 px, page rows 24 px, no gap between pages. Type size, icons and indents stay,
+and no row goes under 24 px. A new row in the sidebar gets its `menu-compact:`
+height too. A preference that changes the first paint, like this one, is listed
+in `lib/first-paint-prefs.ts`, so no page opens one way and turns into the other.
+
 ## The action ribbon
 
 A page header's buttons follow one order everywhere (#507) - source of truth

@@ -56,7 +56,7 @@ export function SiteSwitcher() {
           <SidebarMenuButton asChild tooltip={label}>
             <div
               aria-label={`Site: ${label}`}
-              className="cursor-default hover:bg-transparent active:bg-transparent"
+              className="cursor-default hover:bg-transparent active:bg-transparent menu-compact:h-7"
             >
               <MapPin />
               <span className="truncate">{label}</span>
@@ -74,7 +74,7 @@ export function SiteSwitcher() {
           <SidebarMenuButton
             isActive={!!site}
             aria-label={`Site: ${label}`}
-            className="data-[state=open]:bg-sidebar-accent"
+            className="data-[state=open]:bg-sidebar-accent menu-compact:h-7"
           >
             <MapPin />
             <span className="truncate">{label}</span>

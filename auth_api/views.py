@@ -377,6 +377,10 @@ def me_prefs(request):
             return JsonResponse(
                 {"error": "show_filters must be true or false."}, status=400
             )
+        if body.get("menu_spacing") not in (None, "comfortable", "compact"):
+            return JsonResponse(
+                {"error": "menu_spacing must be comfortable or compact."}, status=400
+            )
         # The sidebar layout is a structured value - store only its cleaned
         # form (#285). None resets it to the tenant default.
         if body.get("sidebar") is not None:

@@ -842,13 +842,15 @@
     {
       "key": "prefs.navigation",
       "label": "Navigation",
-      "description": "Landing page, the sidebar's folding and delete confirmations",
+      "description": "Landing page, the menu's spacing and folding, and delete confirmations",
       "page": "preferences",
       "keywords": [
         "landing page",
         "sidebar",
         "menu",
         "one open",
+        "menu spacing",
+        "compact menu",
         "confirm",
         "delete"
       ]

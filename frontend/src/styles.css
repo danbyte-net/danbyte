@@ -4,6 +4,9 @@
 @import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
+/* Preferences > Navigation > Menu spacing: Compact (#589). Not for the menu
+   folded to icons, whose buttons are square. */
+@custom-variant menu-compact (&:is([data-menu-spacing="compact"] *):not([data-collapsible="icon"] *));
 
 @theme inline {
   --font-heading: var(--font-sans);

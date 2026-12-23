@@ -102,9 +102,10 @@ describe("the filter panel (#589)", () => {
   })
 
   it("does not show a panel to take it away while the preference loads", () => {
-    prefs.values = { show_filters: false }
-    render(<List />).unmount()
-    prefs.values = {}
+    localStorage.setItem(
+      "danbyte-first-paint",
+      JSON.stringify({ id: 1, show_filters: false })
+    )
     render(<List />)
     expect(isShown()).toBe(false)
   })

@@ -18,6 +18,7 @@ import {
 import { ThemeProvider } from "@/components/theme-provider"
 import { LinkPrefsProvider } from "@/components/link-prefs-provider"
 import { AppSidebar } from "@/components/app-sidebar"
+import { useFirstPaintPrefs } from "@/lib/first-paint-prefs"
 import { ChatDock } from "@/components/chat/chat-dock-panel"
 import { ChatDockProvider } from "@/components/chat/chat-dock"
 import {
@@ -166,6 +167,9 @@ function AppLayout() {
   // One fetch for the tenant's own names for the six check states, warm before
   // any list paints its Monitoring column (see status-palette.ts).
   useLoadStatusLabels(me.is_authenticated)
+  const drawable = useFirstPaintPrefs(
+    me.is_authenticated ? (me.id ?? null) : null
+  )
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   // Routes reachable without a session - rendered bare, no sidebar, and the
@@ -239,7 +243,9 @@ function AppLayout() {
   // no sidebar, no route Outlet, no data. This prevents any flash of real
   // content to a signed-out visitor. The API enforces auth independently;
   // this just keeps the UI from ever leaking a page it shouldn't.
-  if (isLoading || !me.is_authenticated) return <AuthSplash />
+  // The splash also stays for preferences that change the first paint, where
+  // this browser has not seen them yet.
+  if (isLoading || !me.is_authenticated || !drawable) return <AuthSplash />
 
   return (
     // `h-svh` on SidebarProvider is load-bearing. Default shadcn ships

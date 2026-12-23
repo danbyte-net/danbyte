@@ -176,6 +176,7 @@ import { useMe } from "@/lib/use-me"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
 import { usePluginUi } from "@/lib/plugins"
+import { useMenuSpacing } from "@/lib/menu-spacing"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { LazyDynamicIcon } from "@/components/dynamic-icon-lazy"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -1684,7 +1685,7 @@ function SidebarBottom({ children }: { children: React.ReactNode }) {
     <div
       data-sidebar="bottom"
       className={cn(
-        "no-scrollbar flex max-h-1/2 shrink-0 flex-col gap-1 overflow-y-auto border-t border-sidebar-border py-1",
+        "no-scrollbar flex max-h-1/2 shrink-0 flex-col gap-1 overflow-y-auto border-t border-sidebar-border py-1 menu-compact:gap-0.5",
         ONE_LIST_PART
       )}
     >
@@ -1703,7 +1704,7 @@ function PageRow({ entry, active }: { entry: SidebarEntry; active: boolean }) {
       <SidebarGroupLabel
         asChild
         className={cn(
-          "h-8 rounded-md px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent",
+          "h-8 rounded-md px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent menu-compact:h-6.5",
           active && "bg-sidebar-band hover:bg-sidebar-band"
         )}
       >
@@ -1795,7 +1796,7 @@ function NavGroup({
       <SidebarGroupLabel
         asChild
         className={cn(
-          "group/band sticky top-0 z-10 h-8 rounded-md bg-sidebar px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent",
+          "group/band sticky top-0 z-10 h-8 rounded-md bg-sidebar px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent menu-compact:h-6.5",
           // Folded over the current page: the only trace of where you are.
           hasActive && !shown && "bg-sidebar-band hover:bg-sidebar-band"
         )}
@@ -1875,7 +1876,7 @@ function NavGroup({
       {/* The pages hang on a quiet line under the category's icon. The
           current one turns its own piece of it primary (NavItem). */}
       {shown && (
-        <SidebarGroupContent className="mb-1.5 ml-[17px] w-auto border-l border-sidebar-border pl-2 group-data-[collapsible=icon]:m-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:pl-0">
+        <SidebarGroupContent className="mb-1.5 ml-[17px] w-auto border-l border-sidebar-border pl-2 group-data-[collapsible=icon]:m-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:pl-0 menu-compact:mb-0.5">
           {children}
         </SidebarGroupContent>
       )}
@@ -1928,6 +1929,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // one of its pages - closes every other group.
   const { values: prefs } = useUserPrefs()
   const oneOpen = prefs.nav_one_open === true
+  const spacing = useMenuSpacing()
   const pathname = navPath(
     useRouterState({ select: (s) => s.location.pathname })
   )
@@ -2003,14 +2005,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           {cluster.label && (
             <div
               className={cn(
-                "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden",
-                i === 0 ? "pt-1" : "pt-3"
+                "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden menu-compact:pb-0.5",
+                i === 0 ? "pt-1 menu-compact:pt-0" : "pt-3 menu-compact:pt-1.5"
               )}
             >
               {cluster.label}
             </div>
           )}
-          <SidebarMenu className="gap-0.5">
+          <SidebarMenu className="gap-0.5 menu-compact:gap-0">
             {cluster.items.map((item) => (
               <SidebarMenuItem
                 key={item.id}
@@ -2022,7 +2024,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <SidebarMenuButton
                   asChild
                   size="sm"
-                  className="h-6.5 text-[13px]"
+                  className="h-6.5 text-[13px] menu-compact:h-6"
                   tooltip={item.title}
                   isActive={isPage(item.url)}
                 >
@@ -2045,96 +2047,100 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   )
   return (
     <Sidebar collapsible="icon" {...props}>
-      {/* Header: tenant switcher.
+      <div className="contents" data-menu-spacing={spacing}>
+        {/* Header: tenant switcher.
           Currently a static "Danbyte / Acme Networks" item - when we wire
           /api/tenants/, swap the body of TenantSwitcher to fetch + map. */}
-      <SidebarHeader>
-        <TenantSwitcher />
-        <SiteSwitcher />
-      </SidebarHeader>
+        <SidebarHeader className="menu-compact:gap-0.5 menu-compact:py-1">
+          <TenantSwitcher />
+          <SiteSwitcher />
+        </SidebarHeader>
 
-      {/* Two parts: the list that scrolls, and what stays at the bottom
+        {/* Two parts: the list that scrolls, and what stays at the bottom
           (#589). The bottom takes the rows it needs, up to half of the height,
           and scrolls by itself past that. On a low window, and as icons, the
           two are one scrolling list. */}
-      <div className={cn("flex min-h-0 flex-1 flex-col", ONE_LIST_FRAME)}>
-        <SidebarContent className={cn("gap-1", ONE_LIST_PART)}>
-          {/* Collapse/expand every category at once (#43). One state-aware
+        <div className={cn("flex min-h-0 flex-1 flex-col", ONE_LIST_FRAME)}>
+          <SidebarContent
+            className={cn("gap-1 menu-compact:gap-0.5", ONE_LIST_PART)}
+          >
+            {/* Collapse/expand every category at once (#43). One state-aware
             button: the label names the action that is available. Hidden in
             the icon rail, where groups are always shown. */}
-          {(() => {
-            const anyOpen = visibleSections.some(
-              (s) => openGroups[s.label] ?? inGroup(sectionUrls(s))
-            )
-            // Styled exactly like a NavGroup label row, so it reads as part
-            // of the list rather than a stray floating link.
-            return (
-              <SidebarGroup className="py-0.5 group-data-[collapsible=icon]:hidden">
-                <SidebarGroupLabel asChild>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setGroupsOpen(
-                        Object.fromEntries(
-                          groupLabels.map((l) => [l, !anyOpen])
+            {(() => {
+              const anyOpen = visibleSections.some(
+                (s) => openGroups[s.label] ?? inGroup(sectionUrls(s))
+              )
+              // Styled exactly like a NavGroup label row, so it reads as part
+              // of the list rather than a stray floating link.
+              return (
+                <SidebarGroup className="py-0.5 group-data-[collapsible=icon]:hidden menu-compact:py-0">
+                  <SidebarGroupLabel asChild className="menu-compact:h-6">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGroupsOpen(
+                          Object.fromEntries(
+                            groupLabels.map((l) => [l, !anyOpen])
+                          )
                         )
-                      )
-                    }
-                    className="flex w-full items-center gap-2 text-[13px] hover:text-foreground"
-                    title={anyOpen ? "Collapse all" : "Expand all"}
-                  >
-                    {anyOpen ? (
-                      <ChevronsDownUp className="size-4 shrink-0 opacity-60" />
-                    ) : (
-                      <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
-                    )}
-                    <span>{anyOpen ? "Collapse all" : "Expand all"}</span>
-                  </button>
-                </SidebarGroupLabel>
-              </SidebarGroup>
-            )
-          })()}
-          <FavoritesSection />
+                      }
+                      className="flex w-full items-center gap-2 text-[13px] hover:text-foreground"
+                      title={anyOpen ? "Collapse all" : "Expand all"}
+                    >
+                      {anyOpen ? (
+                        <ChevronsDownUp className="size-4 shrink-0 opacity-60" />
+                      ) : (
+                        <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
+                      )}
+                      <span>{anyOpen ? "Collapse all" : "Expand all"}</span>
+                    </button>
+                  </SidebarGroupLabel>
+                </SidebarGroup>
+              )
+            })()}
+            <FavoritesSection />
 
-          {/* Dashboard sits above the grouped sections. It is a single page,
+            {/* Dashboard sits above the grouped sections. It is a single page,
             not a category, but it looks like the category headers (#166) -
             same height and weight - without a chevron, since there is
             nothing to fold. The icon rail keeps an ordinary icon button, as
             headers hide there. */}
-          <PageRow entry={DASHBOARD} active={pathname === "/"} />
+            <PageRow entry={DASHBOARD} active={pathname === "/"} />
 
-          {/* Core, plugin-contributed (server-driven) and Admin sections, all
+            {/* Core, plugin-contributed (server-driven) and Admin sections, all
             RBAC-gated in useSidebarModel and laid out by the user. */}
-          {placed.main.map((section) => group(section, false))}
-        </SidebarContent>
-        {placed.bottom.length > 0 && (
-          <SidebarBottom>
-            {placed.bottom.map((r) =>
-              r.kind === "section" ? (
-                group(r.section, true)
-              ) : (
-                <PageRow
-                  key={r.id}
-                  entry={r.item}
-                  active={isPage(r.item.url)}
-                />
-              )
-            )}
-          </SidebarBottom>
-        )}
-      </div>
+            {placed.main.map((section) => group(section, false))}
+          </SidebarContent>
+          {placed.bottom.length > 0 && (
+            <SidebarBottom>
+              {placed.bottom.map((r) =>
+                r.kind === "section" ? (
+                  group(r.section, true)
+                ) : (
+                  <PageRow
+                    key={r.id}
+                    entry={r.item}
+                    active={isPage(r.item.url)}
+                  />
+                )
+              )}
+            </SidebarBottom>
+          )}
+        </div>
 
-      {/* Footer: just the signed-in user - Preferences / Settings / Docs all
+        {/* Footer: just the signed-in user - Preferences / Settings / Docs all
           live in its popover now, so the nav stays focused on data pages. */}
-      <SidebarFooter>
-        <SidebarMenu className="gap-0.5">
-          <SidebarMenuItem>
-            <UserMenu />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
+        <SidebarFooter className="menu-compact:py-1">
+          <SidebarMenu className="gap-0.5 menu-compact:gap-0">
+            <SidebarMenuItem>
+              <UserMenu />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
 
-      <SidebarRail />
+        <SidebarRail />
+      </div>
     </Sidebar>
   )
 }
@@ -2201,7 +2207,7 @@ function FavoritesSection() {
   const hasFavorites = rootFolders.length > 0 || rootBookmarks.length > 0
   return (
     <SidebarGroup className="py-0">
-      <SidebarGroupLabel className="flex items-center gap-2">
+      <SidebarGroupLabel className="flex items-center gap-2 menu-compact:h-6">
         <Bookmark className="size-4 shrink-0 opacity-60" />
         <span>Favorites</span>
         <button
@@ -2214,7 +2220,7 @@ function FavoritesSection() {
         </button>
       </SidebarGroupLabel>
       <SidebarGroupContent>
-        <SidebarMenu className="gap-0.5">
+        <SidebarMenu className="gap-0.5 menu-compact:gap-0">
           {hasFavorites ? (
             <>
               {rootBookmarks.map((b) => (
@@ -2473,7 +2479,7 @@ function FavoriteFolder({
         <SidebarMenuSub>
           {bookmarks.map((bookmark) => (
             <SidebarMenuSubItem key={bookmark.id}>
-              <SidebarMenuSubButton asChild>
+              <SidebarMenuSubButton asChild className="menu-compact:h-6">
                 <FavoriteLink bookmark={bookmark} />
               </SidebarMenuSubButton>
             </SidebarMenuSubItem>
@@ -2532,13 +2538,13 @@ function TenantSwitcher() {
   const initial = activeTenant?.name.slice(0, 1).toUpperCase() ?? "·"
 
   return (
-    <SidebarMenu className="gap-0.5">
+    <SidebarMenu className="gap-0.5 menu-compact:gap-0">
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground menu-compact:h-10 menu-compact:py-1"
             >
               <div
                 className="flex aspect-square size-8 items-center justify-center rounded-lg text-sidebar-primary-foreground"
@@ -2656,7 +2662,7 @@ function UserMenu() {
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton
           size="lg"
-          className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+          className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground menu-compact:h-10 menu-compact:py-1"
         >
           <UserAvatar
             name={me.display_name || name}
