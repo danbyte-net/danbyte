@@ -14,6 +14,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from api.models import DeviceRole, Location, Region, Site
+from auth_api.proof_testing import ProvedClient
 from core.models import Organization, Tenant
 from integrations.models import IntegrationSettings
 from prtg import writer
@@ -514,6 +515,12 @@ class CredentialApiTests(_ApiCase):
         self.assertEqual(r.status_code, 400)
 
     def test_placement_is_checked(self):
+        # Placing a login asks who is there, so this one signs in for real.
+        self.client = ProvedClient()
+        self.client.force_login(self.user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.pk)
+        s.save()
         prof = PrtgSensorProfile.objects.create(tenant=self.tenant, connection=self.conn,
                                                 name="p")
         other = PrtgCredential.objects.create(tenant=self.other, connection=self.foreign,

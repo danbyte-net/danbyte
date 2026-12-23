@@ -160,6 +160,16 @@ FIELDS: dict[str, str] = {
 }
 
 
+#: The types whose create or edit may ask (:func:`decides`). An import of
+#: one asks before its first row (:func:`auth_api.prove.keep_for_this`); planned
+#: changes and change sets take none of them.
+ASKING_TYPES = frozenset({
+    "monitoring.devicecredential", "monitoring.sharedcredential", "monitoring.outpostrelease",
+    "discovery.inventoryprofile", "prtg.prtgconnection",
+    "prtg.prtgpolicy", "prtg.prtgsensorprofile", "zabbix.zabbixconnection",
+})
+
+
 def may_reveal_all(user, tenant, models) -> bool:
     """Whether ``user`` holds *reveal* on every row of ``models`` in ``tenant``:
     a way out carries whichever of them comes along."""
@@ -208,11 +218,13 @@ def may_send_on(request, tenant, reveals, to: str) -> bool:
     """Whether what ``request`` does to a connection may leave it sending logins:
     asks a person who could to prove it's them, and answers False for who can't,
     so the change is saved and the sending waits."""
-    from auth_api.prove import in_browser, require_proof
+    from auth_api.prove import asked_already, in_browser, require_proof
     from auth_api.token_auth import ApiTokenAuthentication
 
     if not may_reveal_all(request.user, tenant, reveals):
         return False
+    if asked_already(request):
+        return True
     if in_browser(request):
         require_proof(request, to)
         return True

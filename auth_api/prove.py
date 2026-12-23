@@ -88,6 +88,25 @@ def in_browser(request) -> bool:
     )
 
 
+def keep_for_this(request) -> None:
+    """Whoever sent ``request`` passed :func:`require_reader` for all of what it
+    is about to do: the rest of it doesn't ask again. For work made of many
+    writes (an import), and in a background run for what was asked when it was
+    started. Never set from anything a client sends."""
+    request._request.asked_already = True
+
+
+def asked_already(request) -> bool:
+    return getattr(getattr(request, "_request", request), "asked_already", False) is True
+
+
+def wants_proof(exc) -> bool:
+    """Whether ``exc`` is the refusal a person can answer. What reports errors
+    row by row has to let it through, or nobody ever asks."""
+    return isinstance(exc, PermissionDenied) and isinstance(exc.detail, dict) \
+        and exc.detail.get("code") == "proof_required"
+
+
 def require_browser(request) -> None:
     if not in_browser(request):
         raise PermissionDenied({"detail": BROWSER_ONLY, "code": "browser_only"})
@@ -145,6 +164,8 @@ def require_reader(request, to: str = "see a stored secret") -> None:
     secrets. For the secrets a push tool has to place - a login, a pre-shared
     key, a keychain - and never for a personal login. The endpoint still asks
     whether the token's user may reveal this one."""
+    if asked_already(request):
+        return
     if isinstance(getattr(request, "successful_authenticator", None), ApiTokenAuthentication):
         if not token_reads_secrets(request.auth):
             raise PermissionDenied({"detail": TOKEN_MAY_NOT, "code": "token_no_secrets"})

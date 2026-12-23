@@ -51,6 +51,13 @@ It counts for **five minutes**, in that browser session only: not in another
 browser, and not after signing out. Using it does not make it last longer. The
 question names what it is for.
 
+An **import** asks once, before the first row is saved, when a row would do one of
+the things above; its preview asks as well. An import in the background asks when you
+start it, and goes on by itself however long it waits: for logins, PRTG and Zabbix
+connections, PRTG policies and profiles, and discovery profiles.
+None of this can be a planned change or wait in a change set, so applying or merging
+one never comes to the question.
+
 One exception, for adding machines: a proof you accepted a host key with counts
 **30 minutes** for accepting further host keys, and for nothing else.
 
