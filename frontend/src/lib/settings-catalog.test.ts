@@ -11,6 +11,7 @@ import {
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
   movedTo,
+  opensAt,
   pageOf,
   scoreOf,
   searchSettings,
@@ -176,6 +177,16 @@ describe("settings search", () => {
     ).toContain("tags")
   })
 
+  it("offers a list only to an administrator who may view it", () => {
+    const hits = (held: HeldScopes, type: string) =>
+      searchSettings(held, "snmp community", (t) => t === type).map(
+        (h) => h.key
+      )
+    expect(hits(TENANT, "snmpprofile")).toContain("devices.snmp-profiles")
+    expect(hits(TENANT, "tag")).not.toContain("devices.snmp-profiles")
+    expect(hits(PERSON, "snmpprofile")).not.toContain("devices.snmp-profiles")
+  })
+
   it("links a card by its page and name", () => {
     expect(
       searchSettings(ALL, "drift").find((h) => h.key === "monitoring.drift")
@@ -228,9 +239,21 @@ describe("what was there before", () => {
       const left = SETTINGS_ELSEWHERE.find((e) => e.key === key)
       const right = card
         ? now === `${pageOf(card)?.to}#${cardAnchor(card.label)}`
-        : left?.to === now || !!left?.opens
+        : left?.opens
+          ? opensAt(now.split("#")[0], now.split("#").at(1) ?? "") ===
+            left.opens
+          : left?.to === now
       if (!right) wrong.push(`${address} → ${now} (${key})`)
     }
+    expect(wrong).toEqual([])
+  })
+
+  it("is forwarded by the browser, which alone knows the #card", () => {
+    const dir = join(process.cwd(), "src/routes")
+    const wrong = readdirSync(dir).filter((f) => {
+      const text = readFileSync(join(dir, f), "utf8")
+      return text.includes("beforeLoad: forward(") && !/ssr: false/.test(text)
+    })
     expect(wrong).toEqual([])
   })
 

@@ -293,14 +293,15 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
             </div>
           ) : protocols.length === 0 ? (
             <div className="px-2 py-1.5 text-xs text-muted-foreground">
-              No connect protocols -{" "}
+              No connect protocols yet. Add them under{" "}
               <Link
                 to="/device-access"
                 search={{ tab: "protocols" }}
                 className="link"
               >
-                configure them in Settings
+                Device access
               </Link>
+              .
             </div>
           ) : (
             protocols.map((proto) => {

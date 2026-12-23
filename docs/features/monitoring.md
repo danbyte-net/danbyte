@@ -847,7 +847,8 @@ Each entry shows only to those who could use the page: Status, Checks, SLAs,
 Performance and Policies with the monitoring permissions (check templates,
 check assignments or silences), Alerts with alert rules, channels or
 silences, Discovery while the integration is on and you may view profiles,
-Settings and Engines with `users.manage`. A list on any page but Status
+Settings and Engines with `users.manage`, SNMP with that and the permission
+to view SNMP profiles or sensors. A list on any page but Status
 leads its title with **Monitoring ›**, back to the Overview.
 
 The page used to be one page with eleven tabs (`/monitoring?view=…`). Those

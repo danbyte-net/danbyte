@@ -112,7 +112,7 @@ export interface SettingsElsewhere {
   keywords: string[]
   /** "admin", "nobody" in particular, or the object type one must be allowed
    * to view. */
-  needs: string
+  needs: string | string[]
   /** Addresses it had as a settings card. */
   was?: string[]
 }
@@ -404,9 +404,9 @@ export function searchSettings(
       })
   }
   for (const e of SETTINGS_ELSEWHERE) {
-    const may =
-      e.needs === "nobody" ||
-      (e.needs === "admin" ? held.tenant : views(e.needs))
+    const may = [e.needs]
+      .flat()
+      .every((n) => n === "nobody" || (n === "admin" ? held.tenant : views(n)))
     if (!may) continue
     const score = scoreOf(e, query)
     if (score)

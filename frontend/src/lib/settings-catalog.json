@@ -52,7 +52,7 @@
     {
       "key": "email",
       "label": "Email",
-      "description": "Mail server, test sends and templates",
+      "description": "Mail server, summary email and a preview of each email",
       "to": "/settings/email",
       "group": "general",
       "scopes": ["deployment", "tenant", "site"],
@@ -1559,15 +1559,7 @@
       "label": "Browser sync",
       "description": "Fetching vulnerability data through your own browser",
       "page": "lifecycle",
-      "keywords": [
-        "browser",
-        "offline",
-        "airgapped",
-        "vulnerability",
-        "cve",
-        "import",
-        "sync"
-      ],
+      "keywords": ["browser", "offline", "airgapped", "cve", "import", "sync"],
       "to": "/settings/vulnerabilities/sync",
       "scopes": ["deployment"],
       "was": ["/settings/admin#browser-sync"]
@@ -2458,7 +2450,7 @@
         "profiles",
         "snmp profiles"
       ],
-      "needs": "admin",
+      "needs": ["admin", "snmpprofile"],
       "was": ["/settings/snmp#profiles"]
     },
     {
@@ -2478,7 +2470,7 @@
         "sensors",
         "snmp sensors"
       ],
-      "needs": "admin",
+      "needs": ["admin", "snmpsensor"],
       "was": ["/settings/snmp-sensors#sensors"]
     },
     {
@@ -2582,7 +2574,11 @@
         "guide"
       ],
       "needs": "nobody",
-      "was": ["/preferences#guides", "/settings/tenant#first-time-setup"]
+      "was": [
+        "/preferences#guides",
+        "/settings/tenant#first-time-setup",
+        "/settings/general#first-time-setup"
+      ]
     }
   ]
 }
