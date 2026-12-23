@@ -38,6 +38,7 @@ from core.models import (
     CustomFieldsMixin,
     TaggableMixin,
     Tenant,
+    SettingsRow,
     TimestampedModel,
 )
 
@@ -796,7 +797,7 @@ class CheckState(TimestampedModel):
         return f"{self.target_ip_id} {self.kind} = {self.status}"
 
 
-class MonitoringSettings(TimestampedModel):
+class MonitoringSettings(SettingsRow):
     """Per-tenant monitoring defaults and policy.
 
     One row per tenant (``for_tenant`` get-or-creates it). Holds the global

@@ -13,13 +13,13 @@ import uuid
 from django.conf import settings
 from django.db import models
 
-from core.models import TimestampedModel
+from core.models import SettingsRow, TimestampedModel
 
 DEFAULT_MAX_ROWS = 50
 MAX_ROWS_CEILING = 500
 
 
-class AgentSettings(TimestampedModel):
+class AgentSettings(SettingsRow):
     """Per-tenant narrowing for agent access."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

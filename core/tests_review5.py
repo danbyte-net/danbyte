@@ -1,23 +1,30 @@
 """The fifth review (December 2026): what is compiled or read before it is
-checked, and a worker for everybody."""
+checked, a worker for everybody, and settings that several people save."""
 from __future__ import annotations
 
+import copy
 import os
 import resource
 import time
 from unittest import mock
 
 import yaml
+from django.apps import apps
 from django.contrib.auth.models import User
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from rest_framework.test import APITestCase
 
 from api.label_templates import label_env
 from api.models import ExportTemplate, LabelTemplate
+from auth_api import prove_setting
 from auth_api.models import UserProfile
 from core.models import (
+    DeploymentSettings,
     Organization,
+    SettingsRow,
+    SiteSettings,
     Tenant,
+    TenantSettings,
 )
 
 from . import expressions, render_slots, safe_yaml
@@ -154,3 +161,85 @@ class SlotTests(TestCase):
                     for fd in state.held:
                         os.close(fd)
         self.assertEqual(len(got), 7)
+
+
+class SettingsTests(TestCase):
+    """26."""
+
+    def test_two_forms_at_once_keep_both(self):
+        DeploymentSettings.load()
+        mine, theirs = DeploymentSettings.load(), DeploymentSettings.load()
+        theirs.ssh_terminal_per_person = 9
+        theirs.upgrade_notes_done.append("x")  # in place
+        theirs.save()
+        mine.session_idle_timeout_minutes = 30
+        mine.save()
+        now = DeploymentSettings.load()
+        self.assertEqual((now.ssh_terminal_per_person, now.session_idle_timeout_minutes,
+                          "x" in now.upgrade_notes_done), (9, 30, True))
+        # And the one that saved second shows what is there.
+        self.assertEqual(mine.ssh_terminal_per_person, 9)
+
+    def test_a_change_waits_for_the_save_that_takes_it(self):
+        """A save of one field does not make the others look saved."""
+        row = DeploymentSettings.load()
+        row.ssh_terminal_per_person, row.deployment_name = 9, "x"
+        row.save(update_fields=["deployment_name"])
+        row.session_idle_timeout_minutes = 30
+        row.refresh_from_db(fields=["deployment_name"])
+        row.save()
+        now = DeploymentSettings.load()
+        self.assertEqual((now.ssh_terminal_per_person, now.session_idle_timeout_minutes,
+                          now.deployment_name), (9, 30, "x"))
+
+    def test_a_picture_kept_in_the_row(self):
+        """Bytes come back from the database as a view, which can't be copied."""
+        tenant = Tenant.objects.create(
+            org=Organization.objects.create(name="O", slug="o"), name="T", slug="t")
+        TenantSettings.for_tenant(tenant)
+        mine, theirs = TenantSettings.for_tenant(tenant), TenantSettings.for_tenant(tenant)
+        theirs.report_cover_image = b"picture"
+        theirs.save()
+        mine.smtp_host = "mail"
+        mine.save()
+        self.assertEqual(copy.deepcopy(mine).report_cover_image, b"picture")
+        now = TenantSettings.for_tenant(tenant)
+        self.assertEqual((bytes(now.report_cover_image), now.smtp_host), (b"picture", "mail"))
+
+    def test_no_other_save_touches_the_proof(self):
+        DeploymentSettings.load()
+        prove_setting.change("off", 60)
+        stale = DeploymentSettings.load()
+        prove_setting.change("always", 5)
+        stale.deployment_name = "x"
+        stale.save()
+        now = DeploymentSettings.load()
+        self.assertEqual((now.prove_ask, now.prove_minutes), ("always", 5))
+        now.prove_ask = "off"  # by a form that should not have it
+        now.save()
+        self.assertEqual(DeploymentSettings.load().prove_ask, "always")
+
+    def test_every_row_of_settings(self):
+        rows = [m for m in apps.get_models() if m.__name__.endswith("Settings")
+                and m._meta.app_label != "auth"]
+        self.assertGreater(len(rows), 8)
+        self.assertEqual([m.__name__ for m in rows if not issubclass(m, SettingsRow)], [])
+
+    def test_a_tenants_and_a_sites(self):
+        from api.models import Site
+
+        tenant = Tenant.objects.create(
+            org=Organization.objects.create(name="O", slug="o"), name="T", slug="t")
+        site = Site.objects.create(tenant=tenant, name="S")
+        for load in (lambda: TenantSettings.for_tenant(tenant),
+                     lambda: SiteSettings.for_site(site)):
+            load()
+            a, b = load(), load()
+            a.smtp_host = "mail"
+            a.save()
+            b.smtp_port = 2525
+            b.secrets = {"password": "p"}
+            b.save()
+            now = load()
+            self.assertEqual((now.smtp_host, now.smtp_port, now.secrets),
+                             ("mail", 2525, {"password": "p"}))
