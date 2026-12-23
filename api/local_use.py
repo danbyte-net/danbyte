@@ -459,9 +459,10 @@ def elsewhere_message(entry, used: dict) -> str | None:
     return f"{name} is used elsewhere: {', '.join(said)}."
 
 
-def names_elsewhere(entry, site) -> str | None:
+def names_elsewhere(entry, site, user, tenant) -> str | None:
     """Why ``entry`` can't live at ``site`` (None: be global) because of what
-    it names itself: a platform's manufacturer, a type's tags."""
+    it names itself: a platform's manufacturer, a type's tags. A site ``user``
+    may not view is "another site"."""
     uses = uses_of(type(entry))
     if uses is None:
         return None
@@ -472,5 +473,7 @@ def names_elsewhere(entry, site) -> str | None:
     wrong = [e for e in entries if getattr(e, "owning_site_id", None) not in (None, target)]
     if not wrong:
         return None
-    named = ", ".join(f"{e.name} (local to {e.owning_site.name})" for e in wrong[:NAMED])
+    sites = site_names(user, tenant, {e.owning_site_id for e in wrong})
+    named = ", ".join(f"{e.name} (local to {sites.get(e.owning_site_id, 'another site')})"
+                      for e in wrong[:NAMED])
     return f"{entry.name} uses {named}."

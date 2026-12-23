@@ -885,8 +885,9 @@ class CatalogLocalityMixin:
         made global can't keep a manufacturer local to one site."""
         from . import local_use
 
-        if local_use.applies(_get_active_tenant(self.request)):
-            said = local_use.names_elsewhere(obj, site)
+        tenant = _get_active_tenant(self.request)
+        if local_use.applies(tenant):
+            said = local_use.names_elsewhere(obj, site, self.request.user, tenant)
             if said:
                 raise ValidationError({"site_id": said})
 
@@ -12753,9 +12754,9 @@ class LabelTemplateViewSet(
 
     def check_environment(self):
         # The environment LabelTemplateSerializer checks a body with.
-        from jinja2.sandbox import SandboxedEnvironment
+        from .label_templates import label_env
 
-        return SandboxedEnvironment(autoescape=True)
+        return label_env()
 
     def get_queryset(self):
         qs = super().get_queryset()

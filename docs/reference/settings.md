@@ -467,6 +467,9 @@ gunicorn timeout or grow it by gigabytes.
 | `DANBYTE_TEMPLATE_RENDER_MAX_CHARS` | `33554432` (32 MiB) | Characters one render may write, and the longest string any one step may build (`*`, `+`, `~`, `%`, padding, `join`, `replace`). |
 | `DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS` | `10000000` | Loop steps one render may run, all loops together. |
 
+A template text may be one million characters long and have 10,000 placeholders
+and tags. It is checked under the same limits when it is saved, labels included.
+
 Lists built in one step are capped at one million items. The limits are
 checked from the sandbox's own hooks (lookups, calls, operators, filters,
 loop steps, output joins); no thread or signal is used.
@@ -486,8 +489,8 @@ same.
 | `DANBYTE_RENDER_CONCURRENCY` | `2` | Per person, all of their tokens together. |
 | `DANBYTE_RENDER_TENANT_CONCURRENCY` | `3` | Per tenant. |
 
-Neither is ever more than one fewer than there are web workers
-(`WEB_CONCURRENCY`), so one always stays free. The count is kept in a lock file
+All of them together, whoever asks, are never more than one fewer than there are
+web workers (`WEB_CONCURRENCY`), so one always stays free. The count is kept in a lock file
 in the temporary directory, per server: it needs no Redis, and a worker that is
 killed gives its place back at once. Background jobs are not counted.
 

@@ -44,6 +44,10 @@ MESSAGE = ("You already have this many documents being made. Wait for one to fin
            "then try again.")
 TENANT_MESSAGE = ("Your tenant already has this many documents being made. Wait for one to "
                   "finish, then try again.")
+ALL_MESSAGE = ("Danbyte is making as many documents as it can right now. Try again in a "
+               "moment.")
+#: The bytes of the file each key has for itself: the most it can count.
+SPAN = 1024
 
 
 class Busy(APIException):
@@ -94,8 +98,9 @@ def take() -> None:
     each, together = limits()
     who, tenant = _who(state.request)
     held: list[int] = []
-    for key, most, message in ((who, each, MESSAGE), (tenant, together, TENANT_MESSAGE)):
-        if key is None:
+    for key, most, message in ((who, each, MESSAGE), (tenant, together, TENANT_MESSAGE),
+                               ("everybody", in_all(), ALL_MESSAGE)):
+        if key is None or most is None:
             continue
         try:
             fd = _lock(key, most)
@@ -112,15 +117,23 @@ def take() -> None:
     state.held = held
 
 
+def in_all() -> int | None:
+    """The most in the whole install: one fewer than there are web workers, so
+    that one is left whoever asks (``WEB_CONCURRENCY``, which
+    deploy/gunicorn.conf.py passes on). None where nobody says how many there
+    are, as in development."""
+    try:
+        return min(max(1, int(os.environ.get("WEB_CONCURRENCY") or "") - 1), SPAN)
+    except ValueError:
+        return None
+
+
 def limits() -> tuple[int, int]:
-    """``(per person, per tenant)``: as set, and one fewer than there are web
-    workers, so that one is always left (``WEB_CONCURRENCY``, which
-    deploy/gunicorn.conf.py passes on)."""
+    """``(per person, per tenant)``: as set, and never more than in all."""
     from django.conf import settings
 
     each, together = settings.RENDER_CONCURRENCY, settings.RENDER_TENANT_CONCURRENCY
-    with contextlib.suppress(ValueError):
-        together = min(together, max(1, int(os.environ.get("WEB_CONCURRENCY") or "") - 1))
+    together = min(together, in_all() or together)
     return min(each, together), together
 
 
@@ -141,8 +154,8 @@ def _lock(key: str, most: int) -> int | None:
         raise OSError("this system has no locks that belong to an open file")
     fd = os.open(_file(), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
     # Every key has a stretch of its own in a file that stays empty.
-    start = int.from_bytes(hashlib.blake2b(key.encode(), digest_size=6).digest()) * 64
-    for n in range(min(most, 64)):
+    start = int.from_bytes(hashlib.blake2b(key.encode(), digest_size=6).digest()) * SPAN
+    for n in range(min(most, SPAN)):
         try:
             fcntl.fcntl(fd, _SETLK, struct.pack(
                 "hhqqi4x", fcntl.F_WRLCK, os.SEEK_SET, start + n, 1, 0))

@@ -37,6 +37,8 @@ MAX_DEPTH = 4
 MAX_LEAVES = 50
 MAX_VALUES = 200
 MAX_STRING = 255
+#: Powers of ten a number may have, either way.
+MAX_EXPONENT = 40
 MAX_JSON = 16 * 1024
 
 SCALAR_CMPS = ("=", "!=", "~", "!~", ">", "<", ">=", "<=")
@@ -129,8 +131,9 @@ def _typed(kind: str, raw) -> tuple[str | None, str | None]:
             n = Decimal(raw.strip())
         except InvalidOperation:
             return None, "Must be a number."
-        if not n.is_finite():
+        if not n.is_finite() or (n and abs(n.adjusted()) > MAX_EXPONENT):
             return None, "Must be a number."
+        n = n or Decimal(0)
         return str(n), None
     if kind == "date":
         try:
@@ -298,6 +301,12 @@ def regex_error(pattern: str) -> str | None:
 
 def _number(v: str):
     n = Decimal(v)
+    if not n:
+        return 0
+    if abs(n.adjusted()) > MAX_EXPONENT:
+        # Saved before it was refused: ``1e9999999`` written out holds a worker
+        # for minutes. No column comes near this one, so it compares the same.
+        return Decimal(0) if n.adjusted() < 0 else (Decimal(10) ** MAX_EXPONENT).copy_sign(n)
     return int(n) if n == n.to_integral_value() else n
 
 

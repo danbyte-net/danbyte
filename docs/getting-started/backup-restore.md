@@ -234,6 +234,10 @@ Then, in the worker, in order:
 7. Flush the RQ queues, queue the search reindex on the `low` queue (the
    **search-index** step), clear the flag, release the lock.
 
+Settings are those of the day of the backup, how often Danbyte asks people to
+[prove it's them](../access/prove-its-you.md#how-often) among them. Check
+**Settings → Security** after a restore.
+
 Nothing restarts. Django holds no schema state between requests, so the
 site is live again the moment the flag drops; the dialog offers **Reload**.
 

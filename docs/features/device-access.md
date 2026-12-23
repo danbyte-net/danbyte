@@ -278,7 +278,8 @@ terminal. The machine's change log has the end, the reason and who did it.
   ends only those of their own tenant, on the Access tab.
 - Somebody's own login is listed as **Personal login**, one typed on the spot as
   **Typed login**, without the name in it.
-- A machine you may not view is listed without its name.
+- A machine you may not view is listed without its name, and a login you may not
+  view without its name and account.
 
 `GET /api/terminal-sessions/` (`?user=<id>`) returns the list;
 `POST /api/terminal-sessions/<ref>/end/` with an optional `reason` ends one. Both

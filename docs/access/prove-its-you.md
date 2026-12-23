@@ -109,6 +109,9 @@ Only a superuser changes it, in the browser: not a token, a script, the assistan
 or a change set. Asking less, or a longer time, asks for a proof one last time. The
 other superusers get a notification, and it is in the access log. An installation that had the question for personal logins turned off starts at *Only before showing or sending a password or key*.
 
+**Restoring a backup** brings back the setting of the day the backup was made, with
+everything else in it. Look at it after a restore.
+
 If no superuser can confirm any more, because the identity provider doesn't say
 [when someone signed in](#identity-providers), set it on the server:
 
