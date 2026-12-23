@@ -559,7 +559,8 @@ the alert clears a few minutes after the outage ends.
 Both rules are on for every agreement. Change the windows and thresholds, or
 switch a rule off, under **Burn-rate alerts** on the form. Each rule sends one
 message when it starts firing and one when it stops. PagerDuty gets a trigger
-and a matching resolve. A rule that starts firing again within an hour of its
+and a matching resolve. It doesn't stop while a member is down for long, or while
+nobody can look. A rule that starts firing again within an hour of its
 last message stays quiet.
 
 The Overview shows **Burn now** beside the target for the current period:

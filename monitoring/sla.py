@@ -36,6 +36,7 @@ from django.utils import timezone
 
 from . import sla_stale
 from . import sla_time as st
+from .gaps import AWAY
 from .timeline import segments_for_pairs
 
 log = logging.getLogger("monitoring.sla")
@@ -733,7 +734,7 @@ def compute(agreement, start: datetime, end: datetime, *, rules: dict | None = N
     }
     if until <= start:
         return {"figures": {**base, "state": "not_started"}, "units": [], "incidents": [],
-                "days": [], "stale": False}
+                "days": [], "stale": False, "away": False}
 
     service = st.service_windows(start, until, tz, weekly, holidays)
     time_rules = _time_rules(rules)
@@ -917,6 +918,8 @@ def compute(agreement, start: datetime, end: datetime, *, rules: dict | None = N
         "figures": figures,
         # Whether any of its checks was down for long (monitoring.sla_stale).
         "stale": any(seg["status"] == "stale" for segs in segments.values() for seg in segs),
+        # Whether nobody could look for a while (monitoring.gaps).
+        "away": any(seg.get("note") == AWAY for segs in segments.values() for seg in segs),
         "units": units + [{"member": True, **r} for r in member_rows],
         "incidents": _incidents(unit_tls, units, member_rows, timelines),
         "days": _days(unit_tls, service, tz, rules.get("aggregation", "mean")),

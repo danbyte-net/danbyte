@@ -136,6 +136,9 @@ It doesn't end by itself, because "it stopped" and "it is fine" are two differen
 
 `alerts.py` runs after each batch. A change to a bad status opens one alert for the address and check. Rules are tried by weight and the first that matches is used. Without rules a built-in one applies, so that alerts work from the start.
 
+Down and stale are one outage (`state.goes_on`). The alert takes the new status, and only a channel that asked for stale and not for down hears of it. The end goes to both. The same holds for status messages and for flapping. A burn-rate alert doesn't
+end while a member is down for long or nobody can look.
+
 Sending never stops a check: a channel that fails is logged. PagerDuty gets one event for each alert, tried three times within 30 seconds. Instant status messages are at least 60 seconds apart for each channel.
 
 ### Root causes
