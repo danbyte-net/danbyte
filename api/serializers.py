@@ -9819,6 +9819,21 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
     # Ports actually scheduled right now - 0 with monitored=True means no target
     # IP yet (set the service's IP or the parent's primary IP).
     check_count = serializers.SerializerMethodField()
+    # What its checks found: the worst status, and each port. Null while it is
+    # not monitored or nothing has been scheduled for it.
+    check_state = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_check_state(self, obj):
+        from monitoring.service_checks import service_states
+
+        rows = getattr(self.parent, "instance", None) if self.parent else None
+        if not isinstance(rows, (list, tuple)):
+            return service_states([obj]).get(obj.id)
+        # A list: asked once for the page.
+        if getattr(self, "_states", None) is None:
+            self._states = service_states(rows)
+        return self._states.get(obj.id)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_device(self, obj):
@@ -9845,7 +9860,7 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
                   "protocol_ports",
                   "device", "device_id", "virtual_machine", "virtual_machine_id",
                   "ip_address", "ip_address_id", "monitored", "check_count",
-                  "description",
+                  "check_state", "description",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "check_count", "created_at", "updated_at"]
 
