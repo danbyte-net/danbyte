@@ -30,6 +30,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { asksHosts } from "@/lib/filter-expr"
 import { useMe } from "@/lib/use-me"
 import {
   ObjectLink,
@@ -96,6 +97,9 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   const violations = useRuleViolations(r.id)
   // A connection check is read from its last background run.
   const connected = CONNECTION_CHECKS.has(r.check_type)
+  const hosts =
+    r.check_type === "expression" &&
+    (asksHosts(r.condition) || asksHosts(r.scope))
   const judgedAt = connected
     ? violations.data?.result?.checked_at
     : violations.data?.evaluated_at
@@ -176,9 +180,10 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
             <Markdown source={r.remediation} />
           </div>
         )}
-        {connected ? (
+        {connected || hosts ? (
           <ConnectionResults
             rule={r}
+            hosts={hosts}
             notChecked={violations.data?.result?.not_checked}
           />
         ) : (

@@ -11765,12 +11765,33 @@ export interface ComplianceRef {
   hidden?: boolean
 }
 
+/** One thing a condition on what a host has can say: its name, its version. */
+export interface HasPart {
+  key: string
+  label: string
+  kind:
+    "names" | "text" | "version" | "days" | "ports" | "choice" | "bool" | "ref"
+  ref: ComplianceField["ref"]
+  choices: { value: string; label: string }[]
+}
+
 /** One field of GET /api/compliance/fields/. */
 export interface ComplianceField {
   key: string
   label: string
   kind:
-    "string" | "number" | "date" | "bool" | "choice" | "ref" | "tags" | "type"
+    | "string"
+    | "number"
+    | "date"
+    | "bool"
+    | "choice"
+    | "ref"
+    | "tags"
+    | "type"
+    | "has"
+  /** What a `has` field can ask for, and how its two operators read. */
+  parts?: HasPart[]
+  op_labels?: Partial<Record<BuilderOp, string>>
   /** The chosen object types that have it. */
   types: string[]
   ops: BuilderOp[]
@@ -11792,7 +11813,13 @@ export interface CompliancePreview {
       failing: number
       /** Connection checks: objects too little is documented about. */
       unknown?: number
-      sample: { id: string; repr: string; site_name: string }[]
+      sample: {
+        id: string
+        repr: string
+        site_name: string
+        /** What was found on it, for a rule on software or services. */
+        detail?: string
+      }[]
     }
   >
   error: string | null
@@ -11941,6 +11968,8 @@ export interface ComplianceRuleResult {
   judged?: number | null
   /** Connection checks: objects too little is documented about - neither
    * failed nor passed. */
+  /** A rule on what hosts have: `unknown` counts the hosts nobody read. */
+  asks_hosts?: boolean
   unknown?: number
   /** When a connection check last ran. */
   checked_at?: string | null

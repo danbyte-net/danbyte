@@ -40,6 +40,21 @@ export type Expr =
   | { kind: "cmp"; field: string; cmp: ScalarCmp; value: string }
   | { kind: "cmp"; field: string; cmp: ListCmp; values: string[] }
   | { kind: "empty"; field: string; negated: boolean }
+  | { kind: "has"; field: string; negated: boolean; match: HasMatch }
+
+/** How a version is compared, and with what. */
+export interface VersionCond {
+  cmp: string
+  value?: string
+  /** The second version of "between". */
+  to?: string
+}
+/** What a `has` condition looks for on a host: a program by name and version, a
+ * port. The keys are the parts of the field. */
+export type HasMatch = Record<
+  string,
+  string | number | boolean | string[] | number[] | VersionCond
+>
 
 export const CMP_LABELS: Record<Cmp, string> = {
   "=": "is",
@@ -53,7 +68,8 @@ export const CMP_LABELS: Record<Cmp, string> = {
 }
 
 /** Every operator the builder offers, by its id. */
-export type BuilderOp = Cmp | RegexCmp | ListCmp | "empty" | "not_empty"
+export type BuilderOp =
+  Cmp | RegexCmp | ListCmp | "empty" | "not_empty" | "has" | "has_none"
 
 export const OP_LABELS: Record<BuilderOp, string> = {
   ...CMP_LABELS,
@@ -63,6 +79,8 @@ export const OP_LABELS: Record<BuilderOp, string> = {
   not_matches: "doesn't match",
   empty: "is empty",
   not_empty: "is not empty",
+  has: "has",
+  has_none: "has no",
 }
 
 export type ListExpr = Extract<Expr, { cmp: ListCmp }>
@@ -74,6 +92,13 @@ export const isListExpr = (e: Expr): e is ListExpr =>
 
 export const isListOp = (op: string): op is ListCmp =>
   op === "in" || op === "not_in"
+export const isHasOp = (op: string) => op === "has" || op === "has_none"
+/** Whether an expression asks what a host has: it can't be told of a host nobody
+ * read. */
+export const asksHosts = (e: Expr | null | undefined): boolean =>
+  !!e &&
+  (e.kind === "has" ||
+    (e.kind === "group" && e.terms.some((t) => asksHosts(t))))
 export const isEmptyOp = (op: string) => op === "empty" || op === "not_empty"
 
 // ─── Tokenizer ──────────────────────────────────────────────────────────
@@ -312,6 +337,52 @@ function quoteIfNeeded(v: string): string {
   return /^[A-Za-z0-9_.@+/:-]+$/.test(v) && v !== "" ? v : `"${v}"`
 }
 
+const VERSION_TEXT: Record<string, (v: string, to: string) => string> = {
+  is: (v) => v,
+  is_not: (v) => `is not ${v}`,
+  lt: (v) => `older than ${v}`,
+  lte: (v) => `${v} or older`,
+  gt: (v) => `newer than ${v}`,
+  gte: (v) => `${v} or newer`,
+  between: (v, to) => `between ${v} and ${to}`,
+  unknown: () => "with an unknown version",
+}
+
+/** "11 or older". */
+export const versionText = (v: VersionCond): string =>
+  v.cmp in VERSION_TEXT ? VERSION_TEXT[v.cmp](v.value ?? "", v.to ?? "") : ""
+
+/** What a `has` condition looks for, in words: "TeamViewer* 11 or older". Rows it
+ * names read by their name in `refs`. */
+export function matchText(
+  match: HasMatch,
+  refs: Record<string, { name?: string | null } | undefined> = {}
+): string {
+  const list = (key: string) =>
+    (Array.isArray(match[key]) ? (match[key] as (string | number)[]) : []).map(
+      (v) => refs[v]?.name ?? String(v)
+    )
+  const out = [
+    [
+      ...list("names"),
+      ...list("products"),
+      ...list("applications"),
+      ...list("groups"),
+    ].join(" or "),
+  ]
+  if (list("ports").length) out.push(`port ${list("ports").join(", ")}`)
+  if (match.protocol) out.push(String(match.protocol).toUpperCase())
+  if (match.version) out.push(versionText(match.version as VersionCond))
+  if (match.publisher) out.push(`from ${match.publisher as string}`)
+  if (match.seen_within)
+    out.push(`first seen in the last ${match.seen_within as number} days`)
+  if (match.monitored !== undefined)
+    out.push(match.monitored ? "monitored" : "not monitored")
+  if (match.accepted !== undefined)
+    out.push(match.accepted ? "with a service" : "without a service")
+  return out.filter(Boolean).join(" ")
+}
+
 export function format(expr: Expr | null, parent?: "and" | "or"): string {
   if (!expr) return ""
   if (isListExpr(expr))
@@ -324,6 +395,9 @@ export function format(expr: Expr | null, parent?: "and" | "or"): string {
       return `${e.field} ${e.cmp === "matches" ? "matches" : "not matches"} ${quoteIfNeeded(e.value)}`
     return `${e.field} ${e.cmp} ${quoteIfNeeded(e.value)}`
   }
+  // Only governance and tag rules have these, and they have no text form.
+  if (expr.kind === "has")
+    return `${expr.negated ? "no " : ""}${expr.field} ${matchText(expr.match)}`
   if (expr.kind === "empty")
     return `${expr.field} is ${expr.negated ? "not " : ""}empty`
   const inner = expr.terms.map((t) => format(t, expr.op)).join(` ${expr.op} `)
@@ -415,6 +489,8 @@ export function evaluate(expr: Expr, row: unknown): boolean {
       ? expr.terms.every((t) => evaluate(t, row))
       : expr.terms.some((t) => evaluate(t, row))
   }
+  // A list has no such fields.
+  if (expr.kind === "has") return false
   const values = valuesAt(row, expr.field)
   if (expr.kind === "empty") {
     const has = values.some(
@@ -536,9 +612,18 @@ export interface BuilderRule {
   value: string
   /** The values of an `in` / `not in` rule. */
   values?: string[]
+  /** What a `has` rule looks for. */
+  match?: HasMatch
 }
 
 function ruleOfExpr(e: Expr): BuilderRule | null {
+  if (e.kind === "has")
+    return {
+      field: e.field,
+      cmp: e.negated ? "has_none" : "has",
+      value: "",
+      match: e.match,
+    }
   if (e.kind === "empty")
     return { field: e.field, cmp: e.negated ? "not_empty" : "empty", value: "" }
   if (e.kind !== "cmp") return null
@@ -549,6 +634,13 @@ function ruleOfExpr(e: Expr): BuilderRule | null {
 }
 
 function exprOfRule(r: BuilderRule): Expr {
+  if (r.cmp === "has" || r.cmp === "has_none")
+    return {
+      kind: "has",
+      field: r.field,
+      negated: r.cmp === "has_none",
+      match: r.match ?? {},
+    }
   if (r.cmp === "empty" || r.cmp === "not_empty")
     return { kind: "empty", field: r.field, negated: r.cmp === "not_empty" }
   if (r.cmp === "in" || r.cmp === "not_in")

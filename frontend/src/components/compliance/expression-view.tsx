@@ -4,7 +4,7 @@ import type {
   ComplianceRef,
   StatusMini,
 } from "@/lib/api"
-import { OP_LABELS, isListExpr } from "@/lib/filter-expr"
+import { OP_LABELS, isListExpr, matchText } from "@/lib/filter-expr"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { StatusBadge } from "@/components/status-badge"
 import { typeName } from "@/components/compliance/compliance-shared"
@@ -57,6 +57,18 @@ function Node({
     )
   const field = fields.find((f) => f.key === expr.field)
   const label = field?.label ?? expr.field
+  if (expr.kind === "has") {
+    const op = expr.negated ? "has_none" : "has"
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
+        <span>{label}</span>
+        <span className="font-medium">{matchText(expr.match, refs)}</span>
+        <span className="text-muted-foreground">
+          {field?.op_labels?.[op] ?? OP_LABELS[op]}
+        </span>
+      </div>
+    )
+  }
   if (expr.kind === "empty")
     return (
       <div className="flex flex-wrap items-center gap-1.5 text-[13px]">

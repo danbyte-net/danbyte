@@ -24,17 +24,20 @@ from danbyte_checks import patterns
 from .connections import sentences
 from .engine import (
     _link,
+    asks_hosts,
     connection_details,
     connection_results_for,
     detail_for,
     evaluate,
     evaluate_for_object,
     not_checked_for,
+    not_read_for,
     preview_rule,
     type_label,
     valid_pk,
 )
-from .fields import REF_MODELS, ref_model
+from .fields import REF_MODELS, ref_model, refs_of
+from .installed import SUBJECTS, not_seen, there
 from .models import (
     CONNECTION_CHECKS,
     CONNECTION_OBJECT_TYPE,
@@ -125,10 +128,9 @@ def _ast_refs(ast, field_for) -> list[tuple[str, str, str]]:
     out = []
     for path, node in leaves(ast):
         field = field_for(node.get("field"))
-        if field is None or not field.ref or node.get("cmp") not in ("in", "not_in"):
-            continue
-        for i, v in enumerate(node.get("values") or ()):
-            out.append((f"{path}.values.{i}" if path else f"values.{i}", field.ref, v))
+        if field is not None:
+            out += [(f"{path}.{sub}" if path else sub, ref, v)
+                    for ref, v, sub in refs_of(node, field)]
     return out
 
 
@@ -152,7 +154,8 @@ def _ref_errors(ast, field_for, tenant, user) -> list[dict]:
         by_ref.setdefault(ref, []).append((path, value))
     errors = []
     for ref, items in by_ref.items():
-        qs = _tenant_rows(ref, tenant, {v for _p, v in items})
+        qs = _tenant_rows(ref, tenant, {
+            v for _p, v in items if valid_pk(ref_model(ref), v)})
         slug = qs.model._meta.model_name
         if user is not None and site_path_for(slug, tenant) is not None:
             qs = rbac.restrict_queryset(qs, user, tenant, slug, "view")
@@ -490,6 +493,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             # refused over a site the editor cannot see.
             problems = (
                 _ref_errors(clean, field_for, tenant, user) + _regex_errors(clean)
+                + not_seen(clean, lambda slug: user is None or rbac.has_action(
+                    user, tenant, slug, "view"))
                 if key in attrs or self.instance is None else []
             )
             if problems:
@@ -587,6 +592,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         from .models import ComplianceResult
 
         rule = self.get_object()
+        if asks_hosts(rule):
+            return self._host_results(rule, request)
         if rule.check_type not in CONNECTION_CHECKS:
             raise serializers.ValidationError({"detail": "This rule keeps no results."})
         states = list(ComplianceResult.State.values)
@@ -629,6 +636,57 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         response = self.get_paginated_response(out)
         response.data["counts"] = counts
         response.data["checked_at"] = rule.checked_at
+        return response
+
+    def _host_results(self, rule, request):
+        """``results`` of a rule on software or services, worked out now: also the
+        hosts nobody read, which are neither failed nor passed."""
+        from django.db import DatabaseError
+
+        from .engine import Plan, _models, _query_error, _site_of, found_details, statement_timeout
+        from .installed import TooBroad
+
+        p = request.query_params
+        state = p.get("state") or "failed"
+        if state not in ("failed", "unknown", "passed"):
+            raise serializers.ValidationError({"state": "One of failed, unknown, passed."})
+        t = p.get("object_type") or rule.types[0]
+        if t not in rule.types:
+            raise serializers.ValidationError({"object_type": "Not one of the rule's types."})
+        scope = _view_scope(request, rule.tenant)
+        plan = Plan(rule.tenant, [rule])
+        base = _models()[t].objects.filter(tenant=rule.tenant)
+        shown = scope(t, base)
+        shown = base if shown is None else base.filter(pk__in=shown.order_by().values("pk"))
+        q = (p.get("search") or "").strip()
+        if q:
+            shown = shown.filter(name__icontains=q)
+        error = plan.error(rule)
+        try:
+            with statement_timeout():
+                rows = {s: shown.none() for s in ("failed", "unknown", "passed")}
+                if not error:
+                    inside, _outside = plan.both(rule.scope, t)
+                    passes, _fails = plan.both(rule.condition, t)
+                    failing, unsure = plan.split(rule, t, shown)
+                    rows = {"failed": failing, "unknown": unsure,
+                            "passed": shown.filter(inside).filter(passes)}
+                counts = {s: found.count() for s, found in rows.items()}
+                page = self.paginate_queryset(
+                    rows[state].select_related("site").order_by("name", "pk"))
+        except (DatabaseError, TooBroad) as exc:
+            raise serializers.ValidationError({"detail": _query_error(exc)}) from exc
+        text = found_details(rule.tenant, [(rule, t, o.pk) for o in page], scope.may_view)
+        out = []
+        for o in page:
+            site_id, site_name = _site_of(t, o)
+            out.append({
+                "object_type": t, "object_id": str(o.pk), "object_repr": str(o)[:120],
+                "site_id": site_id, "site_name": site_name, "state": state,
+                "detail": text.get((rule.id, str(o.pk)), "") if state != "unknown" else NOT_READ,
+                "link": _link(rule, t, o)})
+        response = self.get_paginated_response(out)
+        response.data |= {"counts": counts, "checked_at": None, "error": error}
         return response
 
     @extend_schema(
@@ -769,6 +827,7 @@ def _view_scope(request, tenant):
             return None
         return rbac.restrict_queryset(qs, request.user, tenant, slug, "view")
 
+    scope.may_view = lambda slug: rbac.has_action(request.user, tenant, slug, "view")
     return scope
 
 
@@ -928,7 +987,8 @@ def compliance_device_status(request, device_id):
             "description": rule.description,
             "remediation": rule.remediation,
             **_check_fields(rule, refs),
-            "detail": connected.get((rule.id, str(device.pk))) or detail_for(rule, device),
+            "detail": connected.get((rule.id, str(device.pk))) or detail_for(
+                rule, device, may_view=scope.may_view),
             "link": _link(rule, "device", device),
         }
         for rule in failed
@@ -966,9 +1026,16 @@ def compliance_device_status(request, device_id):
                 {"rule_id": str(rule.id), "rule_name": rule.name,
                  "detail": undecided_text[rule.id, str(device.pk)]}
                 for rule, _facts in undecided
+            ] + [
+                {"rule_id": str(rule.id), "rule_name": rule.name, "detail": NOT_READ}
+                for rule in not_read_for(tenant, "device", device)
             ],
         }
     )
+
+
+#: Why a rule on software or services can't tell of a host.
+NOT_READ = "Danbyte has not read this host, or its version can't be compared."
 
 
 def _check_fields(rule, refs: dict) -> dict:
@@ -1151,7 +1218,47 @@ def compliance_fields(request):
         return Response({"object_types": f"Pick from: {', '.join(OBJECT_TYPES)}."}, status=400)
     if not types:
         types = list(OBJECT_TYPES)
-    return Response({"fields": payload(Registry(tenant), types)})
+    # What a host has is offered to who may see it there.
+    return Response({"fields": [
+        f for f in payload(Registry(tenant), types)
+        if f["kind"] != "has" or rbac.has_action(
+            request.user, tenant, SUBJECTS[f["key"]].slug, "view")]})
+
+
+@extend_schema(
+    summary="What is on the hosts now, for a condition on a name or a version",
+    tags=["compliance"], request=OpenApiTypes.OBJECT,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description="results: [{value, hosts}], most first, over the hosts you may view."),
+)
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def compliance_installed(request):
+    """``{object_types, field, match, search?}``: the names that contain ``search``, or
+    without it the versions of what ``match`` names. ``field`` is ``package``,
+    ``software``, ``service`` or ``port``."""
+    from .engine import _models
+
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return Response({"detail": "No active tenant selected."}, status=403)
+    data = request.data if isinstance(request.data, dict) else {}
+    subject = SUBJECTS.get(str(data.get("field")))
+    if subject is None or not rbac.has_action(request.user, tenant, subject.slug, "view"):
+        return Response({"results": []})
+    search, given = data.get("search"), data.get("match")
+    given = {k: v for k, v in given.items() if k != "version"} if isinstance(given, dict) else {}
+    match, problem = subject.clean(given)
+    if search is not None:
+        search, match = str(search)[:128], match or {}
+    elif problem or subject.key == "service":
+        return Response({"results": []})
+    hosts = {t: rbac.restrict_queryset(_models()[t].objects.filter(tenant=tenant),
+                                       request.user, tenant, t, "view")
+             for t in ("device", "virtualmachine") if t in (data.get("object_types") or ())}
+    return Response({"results": there(tenant, hosts, subject.key, match, search)})
+
 
 
 # ─── Summary (the Overview tab) ──────────────────────────────────────────────

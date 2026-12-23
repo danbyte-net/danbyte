@@ -123,6 +123,7 @@ nav = [
     { "Device access (Connect & terminal)" = "features/device-access.md" },
     { "My logins" = "features/personal-logins.md" },
     { "Compliance"        = "features/compliance.md" },
+    { "Rules on software" = "features/software-rules.md" },
     { "End-of-life data"  = "features/end-of-life-data.md" },
     { "Known vulnerabilities" = "features/vulnerabilities.md" },
   ] },
@@ -223,6 +224,7 @@ nav = [
   ] },
   { "Reference" = [
     { "REST API & OpenAPI" = "reference/api.md" },
+    { "Tags and rules API" = "reference/api/tags-and-rules.md" },
     { "Script SDK"        = "reference/scripts-sdk.md" },
     { "URL routes"        = "reference/url-routes.md" },
     { "Settings"          = "reference/settings.md" },

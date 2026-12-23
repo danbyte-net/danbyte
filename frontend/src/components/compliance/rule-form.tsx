@@ -19,13 +19,15 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import {
+  asksHosts,
   blankRule,
   fromTreeWithPaths,
   nodeForPath,
   toTree,
   treeId,
 } from "@/lib/filter-expr"
-import type { TreeGroup, TreeRule } from "@/lib/filter-expr"
+import { useDebounced } from "@/lib/use-debounced"
+import type { Expr, TreeGroup, TreeRule } from "@/lib/filter-expr"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -209,15 +211,6 @@ function errorMap(tree: TreeGroup, errors: ExprError[] | undefined) {
     out.set(id, out.has(id) ? `${out.get(id)} ${e.detail}` : e.detail)
   }
   return out
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
 }
 
 export function ComplianceRuleForm({
@@ -884,7 +877,10 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
             </span>
             {byType.some(([, r]) => r.unknown) && (
               <span className="whitespace-nowrap text-muted-foreground">
-                unknown{" "}
+                {asksHosts(body.condition as Expr | null) ||
+                asksHosts(body.scope as Expr | null)
+                  ? "not checked"
+                  : "unknown"}{" "}
                 {byType
                   .map(([, r]) => (r.unknown ?? 0).toLocaleString())
                   .join(" · ")}
@@ -919,6 +915,11 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
                   {r.sample.map((s) => (
                     <li key={s.id} className="flex gap-2">
                       <span className="truncate">{s.repr}</span>
+                      {s.detail && (
+                        <span className="truncate text-muted-foreground">
+                          {s.detail}
+                        </span>
+                      )}
                       {s.site_name && (
                         <span className="text-muted-foreground">
                           {s.site_name}

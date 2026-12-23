@@ -189,6 +189,9 @@ site*; empty when the VLAN or the prefix has none). Prefixes, IP addresses, VLAN
 lists (an IP address's role is **IP role**, a different catalog from a
 device's role). Layout data and other internal fields are never offered.
 
+A device or VM also has **Package or program**, **Software**, **Service** and
+**Open port**, with the version. See [Rules on software](software-rules.md).
+
 | Operator | Applies to | Matches when |
 |---|---|---|
 | **is any of** / **is none of** | Catalog rows (status, role, site, tag, profile, …), choices, object type | The value is one of the picked rows - or, for tags and profiles, the object has any of them / none of them |

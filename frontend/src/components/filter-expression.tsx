@@ -10,6 +10,7 @@ import {
   format,
   fromTree,
   isEmptyOp,
+  isHasOp,
   isListOp,
   parse,
   toTree,
@@ -22,9 +23,10 @@ import type {
   TreeRule,
 } from "@/lib/filter-expr"
 import { apiAll } from "@/lib/api-all"
-import type { StatusMini } from "@/lib/api"
+import type { HasPart, StatusMini } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { FacetHeading } from "@/components/filter-rail"
+import { HasMatchFields } from "@/components/compliance/has-match"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { StatusBadge } from "@/components/status-badge"
@@ -302,6 +304,10 @@ export interface FieldSpec {
     | "ref"
     | "tags"
     | "type"
+    | "has"
+  /** What a `has` field can ask for, and how its operators read. */
+  parts?: HasPart[]
+  op_labels?: Partial<Record<BuilderOp, string>>
   /** The operators offered, in order; every scalar one by default. */
   ops?: BuilderOp[]
   /** Values seen in the rows, offered as the value's suggestions. */
@@ -584,6 +590,7 @@ function RuleRow({
       cmp,
       value: sameKind ? rule.value : "",
       values: sameKind ? rule.values : [],
+      match: next?.kind === "has" ? {} : undefined,
     })
   }
 
@@ -595,7 +602,12 @@ function RuleRow({
       {/* Below sm (a phone) the row stacks: the field and remove on the
           first line, the operator under the field, then the value full
           width - a field beside the operator was too narrow to read (#505). */}
-      <div className="grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[10rem_8.5rem_minmax(0,1fr)_auto_2rem]">
+      <div
+        className={cn(
+          "grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[10rem_8.5rem_minmax(0,1fr)_auto_2rem]",
+          isHasOp(rule.cmp) && "items-start"
+        )}
+      >
         {ctx.fields.length === 0 ? (
           <Input
             value={rule.field}
@@ -622,7 +634,9 @@ function RuleRow({
         )}
         <Select
           value={rule.cmp}
-          onValueChange={(v) => onChange({ ...rule, cmp: v as BuilderOp })}
+          // Its native select says "" while the operators of another field
+          // come in.
+          onValueChange={(v) => v && onChange({ ...rule, cmp: v as BuilderOp })}
         >
           <SelectTrigger
             className="h-8 w-full text-[12px] max-sm:col-start-1 max-sm:row-start-2"
@@ -633,12 +647,25 @@ function RuleRow({
           <SelectContent>
             {(ops.includes(rule.cmp) ? ops : [rule.cmp, ...ops]).map((o) => (
               <SelectItem key={o} value={o}>
-                {OP_LABELS[o]}
+                {spec?.op_labels?.[o] ?? OP_LABELS[o]}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {isEmptyOp(rule.cmp) ? (
+        {isHasOp(rule.cmp) ? (
+          <div
+            className="min-w-0 max-sm:col-span-2 max-sm:row-start-3"
+            data-testid="expr-value"
+          >
+            <HasMatchFields
+              spec={spec}
+              match={rule.match ?? {}}
+              types={ctx.types}
+              refs={ctx.refs}
+              onChange={(match) => onChange({ ...rule, match })}
+            />
+          </div>
+        ) : isEmptyOp(rule.cmp) ? (
           <div className="max-sm:hidden" />
         ) : (
           <div
