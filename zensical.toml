@@ -47,10 +47,11 @@ nav = [
   { "IPAM" = [
     "ipam/index.md",
     { "Prefixes" = "features/prefix-crud.md" },
-    { "The prefix tree" = "features/tree-and-sections.md" },
+    { "IP addresses" = "ipam/ip-addresses.md" },
+    { "Free space" = "ipam/free-space.md" },
     { "Space map" = "features/space-map.md" },
-    { "Gateway address" = "features/gateway-autospawn.md" },
-    { "IP addresses" = "models/ip-address.md" },
+    { "Address plan of a site" = "ipam/address-plan.md" },
+    { "Renumber a prefix" = "ipam/renumber.md" },
     { "VLANs, VRFs & numbering" = "features/ipam-objects.md" },
     { "Zones" = "models/zone.md" },
     { "MAC addresses & search" = "features/search-and-macs.md" },
@@ -226,6 +227,7 @@ nav = [
       { "Discovery" = "features/discovery-api.md" },
       { "Floor plans" = "reference/api/floor-plans.md" },
       { "Monitoring" = "reference/api/monitoring.md" },
+      { "Prefixes and addresses" = "reference/api/prefixes.md" },
     ] },
     { "Settings in Danbyte" = "reference/app-settings.md" },
     { "Settings on the server" = "reference/settings.md" },
@@ -245,14 +247,12 @@ nav = [
       { "Monitoring a service" = "architecture/service-monitoring.md" },
       { "External monitors" = "architecture/external-monitors.md" },
       { "Synced objects" = "architecture/synced-objects.md" },
+      { "Prefixes and addresses" = "architecture/addresses.md" },
       { "Tenants and VRFs" = "architecture/tenant-vrf.md" },
       { "Tenant settings" = "architecture/tenant-settings.md" },
     ] },
     { "Data model" = [
       { "Data model" = "architecture/data-model.md" },
-      { "Prefix" = "models/prefix.md" },
-      { "VLAN" = "models/vlan.md" },
-      { "VRF" = "models/vrf.md" },
       { "Interface" = "models/interface.md" },
       { "Device dependency" = "models/device-dependency.md" },
       { "Port reservation" = "models/port-reservation.md" },
@@ -353,4 +353,4 @@ custom_checkbox = true
 # page and keeps its #anchor. A single section that moved goes in
 # docs/javascripts/moved.js.
 [project.plugins.redirects]
-redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md" }
+redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md", "features/tree-and-sections.md" = "features/prefix-crud.md#the-list", "features/gateway-autospawn.md" = "features/prefix-crud.md#gateway", "models/prefix.md" = "architecture/addresses.md", "models/ip-address.md" = "ipam/ip-addresses.md", "models/vrf.md" = "architecture/addresses.md", "models/vlan.md" = "architecture/addresses.md" }

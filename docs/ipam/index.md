@@ -1,31 +1,20 @@
 # IPAM
 
-IP Address Management - your **address space**: the subnets you own, the
-individual addresses in them, and the VLANs, VRFs, and route targets that
-organize them. If DCIM tracks the physical gear, IPAM tracks the addresses that
-live on it.
+IPAM is where your address space is: networks, addresses, and the VLANs and VRFs they are in.
 
-## In this section
-
-| Page | What it's for |
+| To | See |
 |---|---|
-| [Prefixes](../features/prefix-crud.md) | Create and manage subnets (CIDR blocks). |
-| **IP addresses** | Every address across the tenant in one list, filtered by status, role, or scope (public / private / CGNAT / special), or by a prefix picked in the rail's [Tree](../features/prefix-crud.md#browse-by-tree). |
-| [The prefix tree](../features/tree-and-sections.md) | See your subnets nested by containment, grouped per VRF. |
-| [Space map](../features/space-map.md) | A visual grid of what's used, reserved, and free in a subnet. |
-| [Gateway autospawn](../features/gateway-autospawn.md) | Automatically reserve the gateway IP when a subnet is created. |
-| [VLANs, VRFs & route targets](../features/ipam-objects.md) | The objects that segment and scope your address space. |
-| [IP statuses & roles](../features/catalogs-and-settings.md) | Define your own status and role vocabularies for addresses. |
-| [Search & MAC tracking](../features/search-and-macs.md) | Find anything fast, and trace a MAC across the network. |
-| [PDF reports](../features/reports.md) | Print a prefix or address, or a list of them, with the columns and sections you pick. |
+| Add a network | [Prefixes](../features/prefix-crud.md) |
+| Find an address, or add one | [IP addresses](ip-addresses.md) |
+| Find room for a new network | [Free space](free-space.md) |
+| See a network as a map | [Space map](../features/space-map.md) |
+| Split the space of a site | [Address plan of a site](address-plan.md) |
+| Move a network to new numbers | [Renumber a prefix](renumber.md) |
+| Set up VLANs, VRFs and ranges | [VLANs, VRFs & numbering](../features/ipam-objects.md) |
+| Find where a MAC address is connected | [MAC addresses & search](../features/search-and-macs.md) |
 
-!!! tip "New to IPAM here?"
-    Start with **Prefixes** to create a subnet, then open it to add addresses.
-    The [space map](../features/space-map.md) is the quickest way to see what's
-    free.
+## Start here
 
-!!! note "Prefixes vs. IP addresses"
-    The **Prefixes** page is the list of subnets. Individual addresses live on
-    their own **IP addresses** page (nav → IP addresses) and inside each
-    prefix's detail page, where the space map also lives. Dashboard cards like
-    *IPs by status* deep-link straight into the IP list with that filter applied.
+1. Add a [prefix](../features/prefix-crud.md#add-a-prefix) for each network you have, or [import a list](../features/import-export.md).
+2. Open one and [add its addresses](ip-addresses.md#add-an-address), or let [address discovery](../monitoring/address-discovery.md) find them.
+3. Look at the **Map** tab to see where there is room.
