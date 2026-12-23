@@ -46,9 +46,13 @@ class ScriptTests(SimpleTestCase):
         for needle in ("CurrentVersion", "UBR", "Win32_QuickFixEngineering",
                        "WOW6432Node", "Win32_ServerFeature", "ConvertTo-Json"):
             self.assertIn(needle, win.SCRIPT)
-        for forbidden in ("Invoke-Expression", "iex ", "Start-Process", "Set-", "New-Item",
-                          "Remove-"):
+        for forbidden in ("Invoke-", "iex ", "Start-Process", "Set-", "New-", "Remove-",
+                          "SetValue", "CreateSubKey", "Delete", "$true)", "Add-", "Out-File"):
             self.assertNotIn(forbidden, win.SCRIPT)
+        # We have no Windows to parse it with: at least what opens closes.
+        for a, b in ("{}", "()", "[]"):
+            self.assertEqual(win.SCRIPT.count(a), win.SCRIPT.count(b))
+        self.assertEqual(win.SCRIPT.count("'") % 2, 0)
 
     def test_ver(self):
         self.assertEqual(win.parse_ver(text("windows2022-ver.txt")), "10.0.20348.2849")
@@ -135,7 +139,7 @@ class ParserTests(SimpleTestCase):
         self.assertEqual(f.hotfixes[0]["id"], "KB1234567")
 
     def test_refuses_what_is_not_the_document(self):
-        for bad in ("", "not json", "[]", json.dumps({"schema": 2, "current_build": "1"}),
+        for bad in ("", "not json", "[]", json.dumps({"schema": 3, "current_build": "1"}),
                     json.dumps({"schema": 1, "current_build": "20348; rm"})):
             with self.subTest(bad=bad), self.assertRaises(win.WindowsParseError):
                 win.parse_inventory(bad)
@@ -147,6 +151,201 @@ class ParserTests(SimpleTestCase):
             f = win.parse_inventory(json.dumps(doc))
         self.assertEqual(len(f.programs), 10)
         self.assertTrue(f.truncated)
+
+
+#: Out of a standard account's session over SSH: WMI's own words for it.
+DENIED = ("HRESULT 0x80041003,Microsoft.Management.Infrastructure.CimCmdlets."
+          "GetCimInstanceCommand|PermissionDenied")
+
+
+def standard_account(**over):
+    """What the first real host gave (Windows 11, a standard account, a key), with
+    the parts said."""
+    return {
+        "schema": 2, "product_name": "Windows 10 Pro", "edition_id": "Professional",
+        "display_version": "26H2", "release_id": "2009", "current_build": "26300",
+        "ubr": 10251, "installation_type": "Client", "caption": "", "version": "",
+        "architecture": "", "environment_architecture": "AMD64",
+        "parts": {"os": DENIED, "environment": "ok", "hotfixes": DENIED, "packages": "ok",
+                  "programs": "ok"},
+        "hotfixes": [], "programs": [], "features": [],
+        "packages": [
+            {"name": "Package_for_RollupFix~31bf3856ad364e35~amd64~~26300.10251.1.4",
+             "high": 31220000, "low": -1500000000},
+            {"name": "Package_for_KB5072653~31bf3856ad364e35~amd64~~26100.1.2",
+             "high": 0, "low": 0},
+            {"name": "Package_for_KB5072653~31bf3856ad364e35~x86~~26100.1.2"},
+            {"name": "Microsoft-Windows-Foundation-Package~31bf"}, "x", None],
+        **over}
+
+
+def parsed(**over):
+    return win.parse_inventory(json.dumps(standard_account(**over)))
+
+
+class PartsTests(SimpleTestCase):
+    def test_a_standard_account(self):
+        f = parsed()
+        self.assertEqual(win.os_facts(f)["pretty_name"], "Windows 11 Pro 26H2")
+        self.assertEqual(f.architecture, "AMD64")
+        self.assertEqual(f.parts, {
+            "hotfixes": {"state": "read", "source": "registry", "error": "0x80041003"},
+            "architecture": {"state": "read", "source": "registry", "error": "0x80041003"},
+            "programs": {"state": "read", "source": "registry", "error": ""},
+            "features": {"state": "not_applicable", "source": "", "error": ""}})
+        rollup, kb = f.hotfixes
+        self.assertEqual((rollup["id"], rollup["build"], rollup["description"]),
+                         ("", "26300.10251", "Cumulative update"))
+        self.assertRegex(rollup["installed_on"], r"^20\d\d-\d\d-\d\d$")
+        # One update for two architectures, and a time that is none.
+        self.assertEqual(kb, {"id": "KB5072653", "description": "", "installed_on": ""})
+
+    def test_refused_is_never_none(self):
+        """Every way a part can end, told from an empty answer."""
+        def state(name, **parts):
+            said = standard_account()["parts"] | parts
+            p = parsed(parts=said, packages=[], environment_architecture="",
+                       installation_type="Server").parts[name]
+            return p["state"], p["source"], p["error"]
+
+        no = "SecurityException|NotSpecified"
+        self.assertEqual(state("hotfixes", packages=no), ("refused", "", "0x80041003"))
+        self.assertEqual(state("hotfixes", hotfixes="ok"), ("read", "cim", ""))
+        self.assertEqual(state("hotfixes"), ("read", "registry", "0x80041003"))
+        gone = "HRESULT 0x80041010,X|MetadataError"
+        self.assertEqual(state("hotfixes", hotfixes=gone, packages="NoPackagesKey|OperationStopped"),
+                         ("failed", "", "0x80041010"))
+        self.assertEqual(state("features", features=DENIED), ("refused", "", "0x80041003"))
+        self.assertEqual(state("features", features="ok"), ("read", "cim", ""))
+        self.assertEqual(state("architecture", environment=no), ("refused", "", "0x80041003"))
+        self.assertEqual(state("programs", programs="|PermissionDenied"),
+                         ("refused", "registry", "PermissionDenied"))
+        for odd in (None, 5, {}, "\x00", "|"):
+            with self.subTest(odd=odd):
+                self.assertEqual(state("features", features=odd)[:2], ("failed", ""))
+        self.assertEqual(parsed(parts="x").parts["hotfixes"]["state"], "failed")
+
+    def test_cim_goes_first(self):
+        f = parsed(caption="Microsoft Windows 11 Pro", architecture="ARM 64-bit Processor",
+                   parts={"os": "ok", "environment": "ok", "hotfixes": "ok", "programs": "ok"},
+                   hotfixes=[{"id": "KB5044024", "installed_on": "12/09/2026 00:00:00"}],
+                   packages=[])
+        self.assertEqual(f.architecture, "ARM 64-bit Processor")
+        self.assertEqual((f.parts["architecture"]["source"], f.parts["hotfixes"]["source"]),
+                         ("cim", "cim"))
+        self.assertEqual([h["id"] for h in f.hotfixes], ["KB5044024"])
+
+    def test_the_old_document_says_nothing_of_it(self):
+        self.assertEqual(win.parse_inventory(text("windows2022-inventory.json")).parts, {})
+
+    def test_install_times_that_are_none(self):
+        self.assertEqual(win._filetime(30000000, 0), "2009-04-22")
+        for high, low in ((None, 1), (True, 1), ("1", 1), (0, 0), (2**31 - 1, 0), (-1, -1)):
+            self.assertEqual(win._filetime(high, low), "", (high, low))
+
+    def test_names(self):
+        def name(said, build, release="", kind="Client", edition=""):
+            got = win.product_label(said, build=build, display_version=release,
+                                    installation_type=kind, edition=edition)
+            again = win.product_label(got, build=build, display_version=release,
+                                      installation_type=kind, edition=edition)
+            self.assertEqual(got, again)
+            return got
+
+        self.assertEqual(name("Windows 10 Pro", "26300", "26H2"), "Windows 11 Pro 26H2")
+        self.assertEqual(name("Microsoft Windows 11 Famille", "26100", "24H2"),
+                         "Windows 11 Famille 24H2")
+        self.assertEqual(name("Windows 10 Pro", "99999"), "Windows 11 Pro")
+        self.assertEqual(name("Windows 10 Pro", "22000", "21H2"), "Windows 11 Pro 21H2")
+        self.assertEqual(name("Windows 10 Pro", "21999"), "Windows 10 Pro")
+        self.assertEqual(name("Windows 10 Enterprise LTSC 2021", "19044", "21H2"),
+                         "Windows 10 Enterprise LTSC 2021 21H2")
+        self.assertEqual(name("", "26100", "24H2", edition="Core"), "Windows 11 Home 24H2")
+        for said, build, kind in (
+                ("Windows Server 2025 Datacenter", "26100", "Server"),
+                ("Microsoft Windows Server 2022 Standard", "20348", "Server Core"),
+                ("Windows Server 2025 Standard", "26100", ""), ("Windows 8.1 Pro", "9600", "Client"),
+                ("Something else", "26100", "Client"), ("Windows 10 Pro", "", "Client")):
+            self.assertEqual(name(said, build, "24H2", kind), said)
+
+    def test_every_client_release_is_still_placed(self):
+        from vulnerabilities.msrc_products import FAMILIES, resolve
+
+        for f in FAMILIES.values():
+            if f.server:
+                continue
+            build = f.line.rsplit(".", 1)[1]
+            label = win.product_label("Windows 10 Pro", build=build, display_version=f.release,
+                                      installation_type="Client")
+            self.assertTrue(label.startswith(f.label.split(" Version")[0]), label)
+            got = resolve(os_id="windows", version_id=f"{f.line}.1", build=build, ubr=1,
+                          caption=label, display_version=f.release,
+                          installation_type="Client", architecture="AMD64")
+            self.assertEqual((got.family, got.flag), (f.key, ""), label)
+
+    def test_it_crosses_from_an_outpost(self):
+        sent = json.loads(json.dumps(inv.result_as_dict(
+            inv.windows_result(json.dumps(standard_account())))))
+        got = inv.result_from_dict(sent).os["windows"]
+        self.assertEqual((got["parts"], got["hotfixes"]), (parsed().parts, parsed().hotfixes))
+        old = json.loads(json.dumps(sent))
+        del old["os"]["windows"]["parts"]
+        self.assertEqual(inv.result_from_dict(old).os["windows"]["parts"], {})
+        for bad in ("x", {"hotfixes": "x"}, {"hotfixes": {"state": "maybe", "source": ""}},
+                    {"hotfixes": {"state": "read", "source": "x"}}):
+            sent["os"]["windows"]["parts"] = bad
+            with self.subTest(bad=bad), self.assertRaises(inv.WireError):
+                inv.result_from_dict(sent)
+
+
+class StoredPartsTests(ApiBase):
+    def test_the_page_gets_the_name_and_what_was_refused(self):
+        a = self.host("pc", "10.0.0.9", site=self.site)
+        result = inv.windows_result(json.dumps(standard_account()))
+        # As an Outpost from before it names the host.
+        result.os["pretty_name"] = "Windows 10 Pro"
+        packages.store(self.tenant, a, None, result)
+        fact = HostOsFact.objects.get(device=a)
+        self.assertEqual((fact.pretty_name, fact.architecture, fact.edition),
+                         ("Windows 11 Pro 26H2", "x64", "Professional"))
+        got = packages_page(self, a)["os"]
+        self.assertEqual(got["windows_parts"]["features"]["state"], "not_applicable")
+        self.assertEqual(got["hotfixes"][0]["build"], "26300.10251")
+
+    def test_what_is_stored_gets_its_name(self):
+        from importlib import import_module
+
+        from django.apps import apps
+        from django.utils import timezone
+
+        def fact(n, name, build, release, kind="Client"):
+            host = self.host(f"h{n}", f"10.0.1.{n}", site=self.site)
+            return HostOsFact.objects.create(
+                tenant=self.tenant, device=host, os_id="windows", pretty_name=name, build=build,
+                display_version=release, installation_type=kind, collected_at=timezone.now())
+
+        rows = [fact(1, "Windows 10 Pro", "26300", "26H2"),
+                fact(2, "Microsoft Windows 11 Pro", "26100", "24H2"),
+                fact(3, "Windows Server 2025 Standard", "26100", "24H2", "Server"),
+                fact(4, "Windows 10 Pro", "19045", "22H2")]
+        rename = import_module("discovery.migrations.0016_windows_parts").rename
+        for _ in range(2):
+            rename(apps, None)
+            names = [HostOsFact.objects.get(pk=r.pk).pretty_name for r in rows]
+            self.assertEqual(names, ["Windows 11 Pro 26H2", "Windows 11 Pro 24H2",
+                                     "Windows Server 2025 Standard", "Windows 10 Pro 22H2"])
+        for r in rows:  # and it is what the next read gives
+            r.refresh_from_db()
+            self.assertEqual(r.pretty_name, win.product_label(
+                r.pretty_name, build=r.build, display_version=r.display_version,
+                installation_type=r.installation_type))
+
+
+def packages_page(case, device):
+    case.login(case.su)
+    r = case.client.get(f"/api/devices/{device.pk}/packages/")
+    case.assertEqual(r.status_code, 200, r.content)
+    return r.json()
 
 
 class SshDetectionTests(SimpleTestCase):

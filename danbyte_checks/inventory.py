@@ -784,6 +784,28 @@ def verify_host_key(value) -> dict | None:
     return out
 
 
+def _parts_from(value) -> dict:
+    """What became of each part of a Windows read. An Outpost from before that
+    was said sends none."""
+    from . import inventory_windows as win
+
+    if value in (None, {}):
+        return {}
+    if not isinstance(value, dict):
+        raise WireError("os.windows.parts is an object.")
+    out = {}
+    for name in win.PARTS:
+        part = value.get(name)
+        if part is None:
+            continue
+        if not isinstance(part, dict) or part.get("state") not in win.PART_STATES \
+                or part.get("source") not in ("", win.CIM, win.REGISTRY):
+            raise WireError("os.windows.parts does not parse.")
+        out[name] = {"state": part["state"], "source": part["source"],
+                     "error": _s(part.get("error"), 64)}
+    return out
+
+
 def _os_from(value) -> dict:
     if value in (None, {}):
         return {}
@@ -825,8 +847,11 @@ def _os_from(value) -> dict:
             "installation_type": _s(win.get("installation_type"), 32),
             "architecture": _s(win.get("architecture"), 32),
             "hotfixes": [{"id": _s(h.get("id"), 16), "description": _s(h.get("description"), 64),
-                          "installed_on": _s(h.get("installed_on"), 32)} for h in hotfixes],
+                          "installed_on": _s(h.get("installed_on"), 32),
+                          **({"build": _s(h.get("build"), 16)} if h.get("build") else {})}
+                         for h in hotfixes],
             "features": [_s(f, 64) for f in features],
+            "parts": _parts_from(win.get("parts")),
         }
     return out
 
