@@ -63,6 +63,13 @@ const INVENTORY_KINDS = new Set<FindingKind>([
   "link",
 ])
 
+const HOST_KIND_LABELS = {
+  device: "Device",
+  virtual_machine: "VM",
+  ip_address: "Address without device or VM",
+  several: "Several hosts",
+}
+
 function labelOf<T extends string>(labels: Record<T, string>, v: string) {
   return Object.hasOwn(labels, v) ? labels[v as T] : v
 }
@@ -347,7 +354,15 @@ export function buildFindingColumns(
         const first = f.evidence.at(0)
         return (
           <span className="flex max-w-[8rem] flex-col text-xs leading-tight whitespace-nowrap">
-            {f.host ? (
+            {f.host?.kind === "ip_address" ? (
+              <Link
+                to="/ips/$id"
+                params={{ id: f.host.id }}
+                className="link font-mono"
+              >
+                {f.host.name}
+              </Link>
+            ) : f.host ? (
               <TruncatedText title={f.host.name}>
                 <Host
                   device={f.host.kind === "device" ? f.host : null}
@@ -362,15 +377,28 @@ export function buildFindingColumns(
             ) : f.evidence.length > 1 ? (
               <span className="num">{f.evidence.length} hosts</span>
             ) : null}
-            {first && (f.host || f.evidence.length === 1) && (
-              <span className="font-mono text-muted-foreground">
-                {first.address}
-              </span>
+            {f.host?.kind === "ip_address" ? (
+              <span className="text-muted-foreground">No device or VM</span>
+            ) : (
+              first &&
+              (f.host || f.evidence.length === 1) && (
+                <span className="font-mono text-muted-foreground">
+                  {first.address}
+                </span>
+              )
             )}
           </span>
         )
       },
-      meta: { label: "Host" },
+      meta: {
+        label: "Host",
+        facet: {
+          kind: "enum",
+          label: "Found on",
+          get: (f: DiscoveryFinding) => f.host?.kind ?? "several",
+          formatValue: (v) => ({ label: labelOf(HOST_KIND_LABELS, v) }),
+        },
+      },
     },
     {
       id: "port",

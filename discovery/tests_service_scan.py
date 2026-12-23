@@ -673,14 +673,14 @@ class ApiTests(ApiBase):
                                device=self.a)
         r = self.client.get("/api/discovery/findings/?kind=service")
         self.assertEqual([f["host"]["name"] for f in r.data["results"]], ["b"])
-        # An address without a host proposes nothing.
+        # An address without a host has it on the address.
         loose = IPAddress.objects.create(tenant=self.tenant, ip_address="10.0.0.50",
                                          prefix=self.prefix)
         ObservedService.objects.create(tenant=self.tenant, ip_address=loose,
                                        address="10.0.0.50", port=8443, service_name="https",
                                        first_seen=timezone.now(), last_seen=timezone.now())
         r = self.client.get("/api/discovery/findings/?kind=service")
-        self.assertEqual(len(r.data["results"]), 1)
+        self.assertEqual([f["host"]["name"] for f in r.data["results"]], ["b", "10.0.0.50"])
 
     def test_cpe_finding_once_the_application_exists(self):
         VulnerabilitySettings.objects.update_or_create(pk=1, defaults={"enabled": True})

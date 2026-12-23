@@ -21,8 +21,9 @@ address) may propose, for a person to accept or ignore:
               data's own bulk create (``POST /api/vulnerabilities/mappings/
               bulk-create/``), with *change* on the application.
 
-An observation on an address with no device or VM, and an open port nothing
-recognised, propose nothing; they are listed as observed services only.
+On an address with no device or VM only ``service`` is proposed, on the address
+itself: software needs a device or VM to be installed on. An open port nothing
+recognised proposes nothing; it is listed as an observed service only.
 
 Ignore is remembered per observation and kind (``FindingDecision``) until
 the observation's evidence changes (product, version, CPE or service name).
@@ -60,7 +61,17 @@ def _host(o):
         return "device", o.device
     if o.virtual_machine_id:
         return "virtual_machine", o.virtual_machine
-    return "", None
+    return "ip_address", o.ip_address
+
+
+def _loose(o) -> bool:
+    """On an address with no device or VM."""
+    return not (o.device_id or o.virtual_machine_id)
+
+
+def _place(o):
+    """What a service of ``o`` stands on: the host, else the address."""
+    return (o.device_id, o.virtual_machine_id) if not _loose(o) else ("", o.ip_address_id)
 
 
 def _ref(obj, label="name"):
@@ -136,15 +147,18 @@ def build(tenant, observations, *, vulnerabilities_on: bool, include_ignored=Fal
 
     dev_ids = {o.device_id for o in obs if o.device_id}
     vm_ids = {o.virtual_machine_id for o in obs if o.virtual_machine_id}
+    ip_ids = {o.ip_address_id for o in obs if _loose(o)}
     have_ports: dict = {}
-    for pk, name, dev, vm, pm, proto, ports in Service.objects.filter(tenant=tenant).filter(
-            Q(device_id__in=dev_ids) | Q(virtual_machine_id__in=vm_ids)).values_list(
-            "pk", "name", "device_id", "virtual_machine_id", "protocol_ports", "protocol",
-            "ports"):
+    for pk, name, dev, vm, ip, pm, proto, ports in Service.objects.filter(tenant=tenant).filter(
+            Q(device_id__in=dev_ids) | Q(virtual_machine_id__in=vm_ids)
+            | Q(ip_address_id__in=ip_ids)).values_list(
+            "pk", "name", "device_id", "virtual_machine_id", "ip_address_id", "protocol_ports",
+            "protocol", "ports"):
         port_map = {k: v for k, v in (pm or {}).items() if v} or {proto: ports or []}
         for p_, ps in port_map.items():
             for port in ps or []:
-                have_ports.setdefault((dev, vm, p_, int(port)), []).append((pk, name))
+                for place in ((dev, vm), ("", ip)):
+                    have_ports.setdefault((*place, p_, int(port)), []).append((pk, name))
     names = {o.product.strip().lower() for o in obs if o.product}
     apps = {}
     for a in Application.objects.filter(tenant=tenant).filter(
@@ -170,12 +184,10 @@ def build(tenant, observations, *, vulnerabilities_on: bool, include_ignored=Fal
     cpe_rows: dict = {}
     for o in obs:
         kind, host = _host(o)
-        if host is None:
-            continue
         ev = evidence(o)
-        hostref = {"kind": kind, **_ref(host)}
+        hostref = {"kind": kind, **_ref(host, "ip_address" if _loose(o) else "name")}
         known = bool(o.service_name or o.product)
-        if known and (o.device_id, o.virtual_machine_id, o.protocol, o.port) not in have_ports:
+        if known and (*_place(o), o.protocol, o.port) not in have_ports:
             ign = is_ignored(o, "service")
             if include_ignored or not ign:
                 out.append({"id": f"service:{o.pk}", "kind": "service", "host": hostref,
@@ -183,7 +195,7 @@ def build(tenant, observations, *, vulnerabilities_on: bool, include_ignored=Fal
                             "proposal": {"name": service_name(o), "protocol": o.protocol,
                                          "port": o.port, "ip_address": str(o.ip_address_id)},
                             "confidence": o.confidence, "ignored": ign, "evidence": [ev]})
-        if not o.product:
+        if not o.product or _loose(o):
             continue
         app = apps.get(o.product.strip().lower()) or apps.get(slugify(o.product))
         if app is None or (app.pk, o.device_id, o.virtual_machine_id) not in installs:
@@ -252,10 +264,10 @@ class Already(Refused):
 
 
 def row_host(tenant, row):
-    """The device or VM of a finding, or None."""
-    from api.models import Device, VirtualMachine
+    """The device, VM or address of a finding, or None."""
+    from api.models import Device, IPAddress, VirtualMachine
 
-    model = Device if row["host"]["kind"] == "device" else VirtualMachine
+    model = {"device": Device, "ip_address": IPAddress}.get(row["host"]["kind"], VirtualMachine)
     return model.objects.filter(tenant=tenant, pk=row["host"]["id"]).first()
 
 
@@ -273,15 +285,13 @@ def accept_service(request, tenant, o) -> dict:
     from api.models import Service
 
     kind, host = _host(o)
-    if host is None:
-        raise Refused("The address has no device or VM.")
     if _on_port(tenant, o, kind, host).exists():
-        raise Already("The host already has a service on this port.")
+        raise Already("There already is a service on this port.")
     svc = Service(tenant=tenant, name=service_name(o), protocol=o.protocol, ports=[o.port],
-                  ip_address=o.ip_address, **{kind: host})
+                  **{"ip_address": o.ip_address, kind: host})
     svc.save()
     _check_created(request.user, tenant, "service", svc, "services")
-    linked = _join(request.user, tenant, o, kind, host, svc)
+    linked = None if _loose(o) else _join(request.user, tenant, o, kind, host, svc)
     return {"kind": "service", "id": str(svc.pk), "name": str(svc), "made": [svc],
             "was": {"linked": True} if linked is not None else {}}
 
@@ -312,7 +322,7 @@ def _join(user, tenant, o, kind, host, svc):
 def accept_join(request, tenant, o) -> dict:
     """Link the install and the service that are both on the port of ``o``."""
     kind, host = _host(o)
-    svcs = [] if host is None else list(_on_port(tenant, o, kind, host)[:2])
+    svcs = [] if _loose(o) else list(_on_port(tenant, o, kind, host)[:2])
     if len(svcs) != 1:
         raise Refused("There is no longer exactly one service on this port.")
     inst = _join(request.user, tenant, o, kind, host, svcs[0])
@@ -327,7 +337,9 @@ def accept_software(request, tenant, o) -> dict:
     from auth_api import rbac
 
     kind, host = _host(o)
-    if host is None or not o.product:
+    if _loose(o):
+        raise Refused("The address has no device or VM.")
+    if not o.product:
         raise Refused("Nothing to add.")
     user = request.user
     app = _application(tenant, o.product)

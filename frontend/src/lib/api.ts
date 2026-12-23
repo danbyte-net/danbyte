@@ -1525,6 +1525,8 @@ export interface IPAddress {
   is_oob_for_device?: boolean
   /** Certificate assignments on the address - detail responses only. */
   certificate_count?: number
+  /** Services on the address - detail responses only. */
+  service_count?: number
   description: string
   reservation_note: string
   custom_fields: Record<string, unknown>
@@ -22619,7 +22621,12 @@ export interface FindingEvidence {
 export interface DiscoveryFinding {
   id: string
   kind: FindingKind
-  host: { kind: "device" | "virtual_machine"; id: string; name: string } | null
+  /** `ip_address`: an address without a device or VM. */
+  host: {
+    kind: "device" | "virtual_machine" | "ip_address"
+    id: string
+    name: string
+  } | null
   title: string
   proposal: {
     name?: string
@@ -22673,6 +22680,17 @@ export interface FindingsAccepted {
 
 export interface FindingsPage extends Paginated<DiscoveryFinding> {
   totals: Record<FindingKind, number>
+  /** Open ports on addresses that no device or VM has. */
+  without_host: { ports: number; addresses: number }
+}
+
+/** What a new device or VM for an address starts from. */
+export interface AddressHostStart {
+  id: string
+  ip_address: string
+  name: string
+  name_from: "dns" | "certificate" | ""
+  site_id: string | null
 }
 
 /** A host as a profile's scope resolves now (`.../hosts/`). */

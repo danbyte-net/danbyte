@@ -16,6 +16,7 @@ import {
   progressText,
   useBackgroundRun,
 } from "@/components/background-run"
+import { AddHostMenu } from "@/components/discovery/add-host"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -230,14 +231,21 @@ function RowAction({
 export function FindingRowActions({
   finding: f,
   actions: { accept, ignore, busy },
+  addHost = false,
 }: {
   finding: DiscoveryFinding
   actions: FindingActions
+  /** Offer the device or VM of an address without one; its own page has that
+   * among its buttons. */
+  addHost?: boolean
 }) {
-  if (!f.can_accept) return null
+  // An address without a device: that can be added from here.
+  const address = addHost && f.host?.kind === "ip_address" ? f.host.id : null
+  if (!f.can_accept && !address) return null
   return (
     <span className="flex justify-end gap-0.5">
-      {!f.ignored && (
+      {address && !f.ignored && <AddHostMenu ipId={address} />}
+      {f.can_accept && !f.ignored && (
         <RowAction
           writes="POST /api/discovery/findings/accept/"
           label="Accept"
@@ -247,14 +255,20 @@ export function FindingRowActions({
           <Check className="size-4" />
         </RowAction>
       )}
-      <RowAction
-        writes="POST /api/discovery/findings/ignore/"
-        label={f.ignored ? "Show again" : "Ignore"}
-        disabled={busy}
-        onClick={() => ignore.mutate({ rows: [f], on: !f.ignored })}
-      >
-        {f.ignored ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-      </RowAction>
+      {f.can_accept && (
+        <RowAction
+          writes="POST /api/discovery/findings/ignore/"
+          label={f.ignored ? "Show again" : "Ignore"}
+          disabled={busy}
+          onClick={() => ignore.mutate({ rows: [f], on: !f.ignored })}
+        >
+          {f.ignored ? (
+            <Eye className="size-4" />
+          ) : (
+            <EyeOff className="size-4" />
+          )}
+        </RowAction>
+      )}
     </span>
   )
 }

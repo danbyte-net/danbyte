@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import uuid
 
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -27,9 +28,10 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.models import IPAddress
 from auth_api import rbac
 
-from . import accepting, findings, findings_runs, gate, inventory_findings
+from . import accepting, address_host, findings, findings_runs, gate, inventory_findings
 from .api import _paginate, _ref, _visible_hosts_q, _visible_profiles
 from .models import (
     AcceptedFinding,
@@ -68,6 +70,9 @@ def _inventory_hosts_q(request, tenant):
     (the hosts it read), ``profile`` (hosts it read last), ``device``,
     ``virtual_machine``."""
     q = _visible_hosts_q(request, tenant)
+    if _uuid_param(request, "ip_address") is not None:
+        # The inventory reads hosts, not addresses.
+        return Q(pk__in=[])
     run_id = _uuid_param(request, "run")
     if run_id is not None:
         run = InventoryRun.objects.filter(
@@ -228,7 +233,51 @@ def discovery_findings(request):
         rows = [r for r in rows if r["kind"] in kinds]
     resp = _paginate(request, [_public(r) for r in rows], list)
     resp.data["totals"] = totals
+    resp.data["without_host"] = _without_host(request, tenant)
     return resp
+
+
+def _without_host(request, tenant) -> dict:
+    """Open ports on addresses that no device or VM has."""
+    services, _inventory = _may(request, tenant)
+    if not services:
+        return {"ports": 0, "addresses": 0}
+    return observations(request, tenant).filter(
+        device__isnull=True, virtual_machine__isnull=True).order_by().aggregate(
+        ports=Count("pk"), addresses=Count("ip_address", distinct=True))
+
+
+@extend_schema(summary="Add the device or VM of an address", tags=["discovery"],
+               request=OpenApiTypes.OBJECT,
+               responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def discovery_address_host(request, pk, kind):
+    """For an address without a device or VM. GET: what the form starts from
+    (``name`` from DNS or a certificate, ``name_from``, ``site_id``). POST: the
+    create payload of a device (``kind`` ``device``) or VM
+    (``virtual-machine``); it gets the address as its primary one, and the
+    services on the address move to it. All or nothing. Needs *add* on the
+    device or VM and *change* on the address."""
+    tenant = gate.require(request)
+    _need_ip_view(request, tenant)
+    kind = "device" if kind == "device" else "virtual_machine"
+    with transaction.atomic():
+        qs = IPAddress.objects.filter(tenant=tenant, pk=pk)
+        if not request.user.is_superuser:
+            qs = rbac.restrict_queryset(qs, request.user, tenant, "ipaddress", "view")
+        if request.method == "POST":
+            # Locked by id: the visible set may join.
+            qs = IPAddress.objects.select_for_update().filter(pk__in=list(
+                qs.values_list("pk", flat=True)))
+        ip = qs.first()
+        if ip is None:
+            raise NotFound("Not found.")
+        if request.method == "POST":
+            return Response(address_host.add(request, tenant, ip, kind), status=201)
+        if address_host.has_host(ip):
+            raise ValidationError({"detail": address_host.HAS_HOST})
+        return Response(address_host.prefill(tenant, ip))
 
 
 def _ids(request, most=MAX_IDS) -> list[str]:
@@ -289,6 +338,10 @@ def accepted_rows(request, tenant):
     hosts = _visible_hosts_q(request, tenant)
     if hosts:  # empty: every host
         qs = qs.filter(Q(device__isnull=True, virtual_machine__isnull=True) | hosts)
+    if services and not request.user.is_superuser:
+        ips = rbac.restrict_queryset(IPAddress.objects.filter(tenant=tenant), request.user,
+                                     tenant, "ipaddress", "view")
+        qs = qs.filter(Q(ip_address__isnull=True) | Q(ip_address__in=ips.values("pk")))
     return qs.select_related("device", "virtual_machine")
 
 

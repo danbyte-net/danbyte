@@ -208,7 +208,7 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
 
 | Proposal | When | **Accept** creates | Needs |
 |---|---|---|---|
-| **Add service** | the address's device or VM has no service on that port, and the scan recognised the service or the product | a service on the host, on that address and port | *add* on services, on that host |
+| **Add service** | nothing records a service on that port, and the scan recognised the service or the product | a service on the device or VM, on that address and port; on the address alone when it has [no device or VM](#an-address-without-a-device-or-vm) | *add* on services, on that host or address |
 | **Add software** | a fingerprint named a product and the host has no install of an application of that name | an [installed software](applications.md) row, source *Discovery*, at the banner's version - and the application when the tenant has none of that name | *add* on installed software; *add* on applications, not limited to sites, for a new one |
 | **Link to service** | the host has that software and a service on that port, and the software names no service | the link between the two | *change* on installed software |
 | **Map to CPE** | vulnerability data is on, the product has a CPE guess, and the tenant's application of that name has no product mapping and no CPE or package URL template | a [product mapping](vulnerabilities.md#map-your-products) | *change* on the application |
@@ -239,8 +239,7 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
 - **Ignore** hides a finding until the observation changes (its service
   name, product, version or CPE); **Show ignored** lists them again, and
   **Show again** on a row brings it back. Ignoring needs what accepting needs.
-- An open port on an address with no device or VM, or a port nothing
-  recognised, proposes nothing; it shows under **Open ports** only.
+- A port nothing recognised proposes nothing; it shows under **Open ports** only.
 
 *Nothing to review* means there is no open proposal you may see.
 
@@ -256,6 +255,24 @@ accept it:
 - the **Overview** has one line, *5 findings to review*, that leads there
 
 Users who may not accept a finding see none of this.
+
+### An address without a device or VM
+
+The findings list says how many ports were found on addresses that no device or VM
+has. *Found on* in the filters shows them alone. Their services can be accepted on
+the address itself; software needs a device or VM. The page of the address has a
+**Services** tab with both.
+
+**Add as device** and **Add as VM**, on the page of the address and on the finding,
+open the form with what is known: the name from DNS or a certificate, and the site
+of the address or its prefix. The new device or VM gets the address as its primary
+address.
+
+When the address gets a device or VM, there or in any other way, the services on it
+move along. The change log says *Moved along with 192.0.2.10*. A scan never creates
+a device or VM.
+
+### A platform that brings a login
 
 A platform can decide which [shared login](device-access.md) a host gets. When
 accepting **Set platform** makes a shared login cover the host, the row names that

@@ -19,7 +19,10 @@ import { useDiscoveryStatus } from "@/components/discovery/status"
 // page of that host: a count on the tab where it belongs, and the findings
 // there. Only for users who may accept them; nobody else learns of them.
 
-export type FindingHost = { kind: "device" | "virtual_machine"; id: string }
+export type FindingHost = {
+  kind: "device" | "virtual_machine" | "ip_address"
+  id: string
+}
 
 /** The tab a finding is shown on, by where its result would appear. */
 const TAB: Record<FindingPlace, "services" | "software"> = {
@@ -45,9 +48,12 @@ export function useHostFindings(host: FindingHost) {
   const rows = q.data?.results
   return useMemo(() => {
     const all = rows ?? []
+    // An address has one tab for all of it.
+    if (host.kind === "ip_address")
+      return { rows: all, services: all, software: [] }
     const on = (tab: string) => all.filter((f) => TAB[f.place] === tab)
     return { rows: all, services: on("services"), software: on("software") }
-  }, [rows])
+  }, [rows, host.kind])
 }
 
 /** "Found, not accepted yet": the findings, each with Accept and Ignore, and
@@ -149,7 +155,9 @@ export function FoundLink({
     className: plain ? className : "link text-foreground",
     ...props,
   }
-  return host.kind === "device" ? (
+  return host.kind === "ip_address" ? (
+    <Link to="/ips/$id" {...to} />
+  ) : host.kind === "device" ? (
     <Link to="/devices/$id" {...to} />
   ) : (
     <Link to="/virtual-machines/$id" {...to} />

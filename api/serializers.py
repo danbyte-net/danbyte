@@ -2293,7 +2293,7 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
     # address only - it reads 0 on a list.
     list_columns_exclude = (
         "is_primary_for_device", "is_primary_for_vm", "is_secondary_for_device",
-        "is_oob_for_device", "certificate_count",
+        "is_oob_for_device", "certificate_count", "service_count",
     )
     status = StatusMiniSerializer(read_only=True)
     role = IPRoleMiniSerializer(read_only=True)
@@ -2393,6 +2393,14 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
         return CertificateAssignment.objects.filter(
             object_type="api.ipaddress", object_id=str(obj.id)
         ).count()
+
+    #: For the Services tab; 0 on a list, like the certificates.
+    service_count = serializers.SerializerMethodField()
+
+    def get_service_count(self, obj) -> int:
+        if not isinstance(self.instance, IPAddress):
+            return 0
+        return obj.services.count()
 
     # Write-side ids - same pattern as PrefixSerializer.
     status_id = TenantScopedPrimaryKeyRelatedField(
@@ -2638,7 +2646,7 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
             "is_secondary_for_device",
             "is_oob_for_device",
             "scope",
-            "certificate_count",
+            "certificate_count", "service_count",
             "description", "reservation_note",
             "custom_fields",
             "tags", "tag_ids",

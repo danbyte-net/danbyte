@@ -64,7 +64,9 @@ export function FindingsPanel({
     () =>
       buildFindingColumns({
         reasons,
-        actions: (f) => <FindingRowActions finding={f} actions={actions} />,
+        actions: (f) => (
+          <FindingRowActions finding={f} actions={actions} addHost />
+        ),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [busy, reasons]
@@ -77,6 +79,7 @@ export function FindingsPanel({
   } = useUrlTableFilters(columns, rows)
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
+  const loose = q.data?.without_host
   const open = selected.filter((f) => !f.ignored)
   const mine = open.filter((f) => f.can_accept)
   const ignorable = selected.filter((f) => f.can_accept && !f.ignored)
@@ -134,6 +137,15 @@ export function FindingsPanel({
               Show ignored
             </label>
           </div>
+          {!!loose?.ports && (
+            <p className="text-xs text-muted-foreground">
+              {loose.ports.toLocaleString()}{" "}
+              {loose.ports === 1 ? "port is" : "ports are"} on{" "}
+              {loose.addresses.toLocaleString()}{" "}
+              {loose.addresses === 1 ? "address" : "addresses"} without a device
+              or VM.
+            </p>
+          )}
           {rows.length === 0 ? (
             <EmptyState title="Nothing to review">
               Findings show here after a service scan or a package inventory.

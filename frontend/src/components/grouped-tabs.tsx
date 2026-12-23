@@ -16,6 +16,7 @@ import {
   overflowing,
 } from "@/lib/tab-groups"
 import type { BarEntry, GroupableTab, Point } from "@/lib/tab-groups"
+import { countText } from "@/lib/tab-count"
 import { useMe } from "@/lib/use-me"
 import { useTabPins } from "@/lib/use-tab-pins"
 import { usePagePattern } from "@/lib/use-url-tab"
@@ -60,16 +61,6 @@ const entryClass = (active: boolean) =>
       ? "bg-muted text-foreground"
       : "text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[state=open]:bg-muted/60 data-[state=open]:text-foreground"
   )
-
-/** "2", "2 · 5 found" or "5 found"; empty when there is nothing to say. */
-export function countText({
-  count,
-  found,
-}: Pick<GroupedTab, "count" | "found">) {
-  if (!found) return count == null ? "" : String(count)
-  const text = `${found.toLocaleString()} found`
-  return count ? `${count} · ${text}` : text
-}
 
 function Count(of: Pick<GroupedTab, "count" | "found">) {
   const text = countText(of)

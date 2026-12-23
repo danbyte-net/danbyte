@@ -1,3 +1,4 @@
+import { countText } from "@/lib/tab-count"
 import { cn } from "@/lib/utils"
 
 export interface SegmentedTab<V extends string = string> {
@@ -5,6 +6,8 @@ export interface SegmentedTab<V extends string = string> {
   label: React.ReactNode
   /** Optional trailing count, rendered muted (e.g. row counts on a tab). */
   count?: number | string | null
+  /** What a scan found here and nobody accepted yet: "2 · 5 found". */
+  found?: number
   /** A small mark after the label (a drift dot). */
   marker?: React.ReactNode
 }
@@ -68,9 +71,9 @@ export function SegmentedTabs<V extends string = string>({
           >
             {it.label}
             {it.marker}
-            {it.count != null && it.count !== "" && (
+            {countText(it) && (
               <span className="text-[11px] text-muted-foreground/70 tabular-nums">
-                {it.count}
+                {countText(it)}
               </span>
             )}
           </button>

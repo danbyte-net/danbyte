@@ -129,7 +129,7 @@ def mark_logins(user, tenant, rows) -> None:
 def mark_acceptable(user, tenant, rows) -> None:
     """Set ``can_accept`` on each row: whether ``user`` may accept it. The
     object itself is checked again when it is accepted."""
-    from api.models import Device, VirtualMachine
+    from api.models import Device, IPAddress, VirtualMachine
 
     for r in rows:
         r["place"] = PLACE.get(r["kind"], "software")
@@ -138,7 +138,7 @@ def mark_acceptable(user, tenant, rows) -> None:
         for r in rows:
             r["can_accept"] = True
         return
-    hosts: dict = {"device": set(), "virtual_machine": set()}
+    hosts: dict = {"device": set(), "virtual_machine": set(), "ip_address": set()}
     for r in rows:
         if r["host"] and r["host"]["kind"] in hosts:
             hosts[r["host"]["kind"]].add(r["host"]["id"])
@@ -146,10 +146,13 @@ def mark_acceptable(user, tenant, rows) -> None:
     for kind, model, slug in (("device", Device, "device"),
                               ("virtual_machine", VirtualMachine, "virtualmachine")):
         qs = model.objects.filter(tenant=tenant, pk__in=hosts[kind])
-        sites.update({str(pk): s for pk, s in qs.values_list("pk", "site_id")})
+        sites.update({str(pk): {s} for pk, s in qs.values_list("pk", "site_id")})
         if any(r["kind"] == "platform" for r in rows):
             change[kind] = {str(pk) for pk in rbac.restrict_queryset(
                 qs, user, tenant, slug, "change").values_list("pk", flat=True)}
+    sites.update({str(pk): {own, prefix} for pk, own, prefix in IPAddress.objects.filter(
+        tenant=tenant, pk__in=hosts["ip_address"]).values_list(
+        "pk", "site_id", "prefix__site_id")})
     scopes: dict = {}
     for r in rows:
         if r["kind"] == "platform":
@@ -163,8 +166,8 @@ def mark_acceptable(user, tenant, rows) -> None:
         if r["kind"] == "application":
             r["can_accept"] = has and scope is None
         else:
-            r["can_accept"] = has and (
-                scope is None or r["host"] is None or sites.get(r["host"]["id"]) in scope)
+            r["can_accept"] = has and bool(
+                scope is None or r["host"] is None or sites.get(r["host"]["id"], set()) & set(scope))
 
 
 # ─── accept ──────────────────────────────────────────────────────────────────
@@ -268,6 +271,7 @@ def _write_down(request, tenant, row, made):
         confidence=row["confidence"] or "",
         device_id=host["id"] if host.get("kind") == "device" else None,
         virtual_machine_id=host["id"] if host.get("kind") == "virtual_machine" else None,
+        ip_address_id=host["id"] if host.get("kind") == "ip_address" else None,
         made=[_stamp(obj) for obj in made["made"]], was=made.get("was") or {},
         accepted_by=request.user, accepted_by_name=request.user.get_username()[:150],
         accepted_at=timezone.now())

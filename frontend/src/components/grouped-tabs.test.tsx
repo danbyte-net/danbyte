@@ -12,7 +12,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useState } from "react"
 
-import { countText, groupCount, GroupedTabs } from "./grouped-tabs"
+import { countText } from "@/lib/tab-count"
+import { groupCount, GroupedTabs } from "./grouped-tabs"
 import type { GroupedTab } from "./grouped-tabs"
 
 class ResizeObserverStub {

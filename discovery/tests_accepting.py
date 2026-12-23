@@ -8,8 +8,18 @@ from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils import timezone
 
-from api.models import Application, InstalledSoftware, Platform, Service
+from api.models import (
+    Application,
+    Cluster,
+    ClusterType,
+    Device,
+    InstalledSoftware,
+    IPAddress,
+    Platform,
+    Service,
+)
 from auth_api.models import ObjectPermission
+from core.models import Tenant
 from jobs import runs
 from jobs.models import BackgroundRun
 from monitoring.models import SharedCredential
@@ -224,6 +234,107 @@ class HostPageTests(AcceptBase):
         self.member("chg", {"device": ["view", "change"], "installedsoftware": ["view"]})
         [row] = self.found(kind="platform").values()
         self.assertEqual(row["logins"], [""])
+
+
+class AddressTests(AcceptBase):
+    """Open ports on an address no device or VM has."""
+
+    def setUp(self):
+        super().setUp()
+        self.ip = self.a.primary_ip
+        self.loose = IPAddress.objects.create(
+            tenant=self.tenant, ip_address="10.0.0.77", prefix=self.ip.prefix, site=self.site,
+            dns_name="files.example.net")
+        now = timezone.now()
+        for port, name in ((22, "ssh"), (445, "microsoft-ds"), (9999, "")):
+            ObservedService.objects.create(
+                tenant=self.tenant, ip_address=self.loose, address="10.0.0.77", port=port,
+                service_name=name, product="OpenSSH" if port == 22 else "", version="10",
+                source="danbyte", confidence="high", first_seen=now, last_seen=now)
+
+    def url(self, kind="device"):
+        return f"/api/discovery/addresses/{self.loose.pk}/{kind}/"
+
+    def test_services_are_proposed_and_accepted_on_the_address(self):
+        r = self.client.get(f"{LIST}?ip_address={self.loose.pk}").data
+        rows = {f["id"]: f for f in r["results"]}
+        self.assertEqual({f["kind"] for f in rows.values()}, {"service"})
+        self.assertEqual({f["host"]["kind"] for f in rows.values()}, {"ip_address"})
+        self.assertEqual(r["without_host"], {"ports": 3, "addresses": 1})
+        self.assertEqual(len(self.post(ACCEPT, list(rows))["created"]), 2)
+        svc = Service.objects.get(name="ssh")
+        self.assertEqual((svc.device, svc.virtual_machine, svc.ip_address),
+                         (None, None, self.loose))
+        self.assertEqual(self.found(ip_address=self.loose.pk), {})
+        # The same port elsewhere is still open.
+        self.assertIn(f"service:{self.ssh.pk}", self.found())
+        self.assertEqual(self.client.get(f"/api/ips/{self.loose.pk}/").data["service_count"], 2)
+        r = self.client.get(f"/api/services/?ip_address={self.loose.pk}")
+        self.assertEqual(r.data["count"], 2)
+
+    def test_the_site_of_the_address_counts(self):
+        self.member("ed", {"ipaddress": ["view"], "service": ["view", "add"]},
+                    sites=[self.branch])
+        self.assertEqual(self.found(ip_address=self.loose.pk, acceptable="true"), {})
+        oid = ObservedService.objects.get(address="10.0.0.77", port=22).pk
+        self.assertEqual(self.post(ACCEPT, [f"service:{oid}"])["created"], [])
+        self.assertFalse(Service.objects.exists())
+
+    def test_the_form_starts_from_what_the_scan_knows(self):
+        r = self.client.get(self.url())
+        self.assertEqual((r.data["name"], r.data["name_from"], r.data["site_id"]),
+                         ("files", "dns", str(self.site.pk)))
+        IPAddress.objects.filter(pk=self.loose.pk).update(dns_name="")
+        ObservedService.objects.filter(address="10.0.0.77", port=445).update(
+            tls={"subject_cn": "nas.example.net"})
+        self.assertEqual(self.client.get(self.url()).data["name_from"], "certificate")
+
+    def test_add_as_device_brings_the_services(self):
+        made = self.post(ACCEPT, list(self.found(ip_address=self.loose.pk)))["created"]
+        svc = Service.objects.get(name="ssh")
+        r = self.client.post(self.url(), {
+            "name": "files", "site_id": str(self.site.pk)}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        dev = Device.objects.get(name="files")
+        self.assertEqual(dev.primary_ip, self.loose)
+        svc.refresh_from_db()
+        self.assertEqual((svc.device, svc.ip_address), (dev, self.loose))
+        # Now that there is a device, its software can be added too.
+        self.assertEqual({f["kind"] for f in self.found(device=dev.pk).values()}, {"software"})
+        # The move is no change by a person: it can still be taken back.
+        r = self.post(BACK, [c["accepted"] for c in made])
+        self.assertEqual(r["refused"], [])
+        # Only once.
+        self.assertEqual(self.client.get(self.url()).status_code, 400)
+        self.assertEqual(self.client.post(self.url(), {"name": "x"}, format="json").status_code,
+                         400)
+
+    def test_add_as_vm(self):
+        self.post(ACCEPT, list(self.found(ip_address=self.loose.pk)))
+        kind = ClusterType.objects.create(tenant=self.tenant, name="k", slug="k")
+        cluster = Cluster.objects.create(tenant=self.tenant, name="c", type=kind)
+        r = self.client.post(self.url("virtual-machine"), {
+            "name": "files", "cluster_id": str(cluster.pk), "primary_ip_id": str(self.loose.pk)},
+            format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Service.objects.get(name="ssh").virtual_machine.name, "files")
+        self.assertEqual(self.client.get(f"/api/virtual-machines/{r.data['id']}/")
+                         .data["primary_ip"]["id"], str(self.loose.pk))
+
+    def test_adding_needs_both_rights_and_leaves_nothing(self):
+        self.member("dev", {"ipaddress": ["view"], "device": ["view", "add"]})
+        body = {"name": "files"}
+        self.assertEqual(self.client.post(self.url(), body, format="json").status_code, 403)
+        self.member("adr", {"ipaddress": ["view", "change"], "device": ["view"]})
+        self.assertEqual(self.client.post(self.url(), body, format="json").status_code, 403)
+        self.assertFalse(Device.objects.filter(name="files").exists())
+        self.member("no", {"device": ["view", "add"]})
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+
+    def test_another_tenants_address_is_not_found(self):
+        other = Tenant.objects.create(name="Elsewhere", slug="elsewhere", org=self.tenant.org)
+        IPAddress.objects.filter(pk=self.loose.pk).update(tenant=other)
+        self.assertEqual(self.client.get(self.url()).status_code, 404)
 
 
 class TakeBackTests(AcceptBase):

@@ -669,6 +669,9 @@ class AcceptedFinding(models.Model):
                                related_name="+")
     virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.SET_NULL,
                                         null=True, blank=True, related_name="+")
+    #: For a service on an address without a device or VM.
+    ip_address = models.ForeignKey("api.IPAddress", on_delete=models.SET_NULL, null=True,
+                                   blank=True, related_name="+")
     #: ``[{type, id, name, at}]`` in the order they were made; ``at`` is their
     #: ``updated_at`` then, which tells whether someone changed them since.
     made = models.JSONField(default=list, blank=True, db_default=[])
