@@ -70,6 +70,12 @@ function Count({ value }: { value: GroupedTab["count"] }) {
   )
 }
 
+/** What is in a group's tabs together; nothing when none has a count. */
+export function groupCount(tabs: GroupedTab[]): number | undefined {
+  const sum = tabs.reduce((n, t) => n + (Number(t.count) || 0), 0)
+  return sum || undefined
+}
+
 /** The tab last open in each group, per page type and person: what a click on
  * the group's name opens. */
 function useLastTabs(page: string | null) {
@@ -311,7 +317,15 @@ export function GroupedTabs({
                   </>
                 )}
                 {marker}
-                <Count value={(other ?? main)?.count} />
+                {/* The open tab's own beside its name, else the group's. A tab
+                    the group is named after counts what is in the others. */}
+                <Count
+                  value={
+                    other
+                      ? other.count
+                      : (main?.count ?? groupCount(entry.tabs))
+                  }
+                />
               </>
             }
           >

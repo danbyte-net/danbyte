@@ -18,7 +18,8 @@ one row.
   Click it to see its menu.
 - On a touch screen, the first tap opens the menu.
 
-Counts show beside the tabs in the menu, and on the group for the open tab. An
+Counts show beside the tabs in the menu. A group shows the sum of its tabs, and
+while one of them is open, the name and count of that tab. An
 amber dot on a group means a tab in it has drift. A group with a single tab on
 this object shows as that tab.
 
