@@ -11,9 +11,9 @@ Anything internal (bad params already validated, unexpected error) → ``unknown
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 
+from . import patterns
 from .base import CheckConfigError, CheckOutcome, register, require_port
 
 
@@ -25,10 +25,8 @@ class TcpChecker:
         require_port(params)
         expect = params.get("expect")
         if expect is not None:
-            try:
-                re.compile(expect)
-            except re.error as e:
-                raise CheckConfigError(f"'expect' is not a valid regex: {e}") from None
+            if problem := patterns.check(expect):
+                raise CheckConfigError(f"'expect': {problem}")
 
     async def run(
         self, target: str, params: dict, secret_params: dict, timeout_ms: int
@@ -54,7 +52,7 @@ class TcpChecker:
                 remaining = max(timeout_s - (time.monotonic() - started), 0.05)
                 raw = await asyncio.wait_for(reader.read(512), timeout=remaining)
                 banner = raw.decode("utf-8", "replace")
-                if not re.search(expect, banner):
+                if not patterns.compile(expect).search(banner):
                     return CheckOutcome(
                         "degraded",
                         latency,

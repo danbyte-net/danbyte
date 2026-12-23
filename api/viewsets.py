@@ -40,6 +40,7 @@ from core.errors import NETWORK_ERRORS, public_error
 from core.models import Organization, Tag, Tenant, TenantGroup
 from core.tags import TAGS, tags_of
 from customization.models import CustomField, CustomFieldGroup
+from danbyte_checks import patterns
 from routing.models import RoutingKeychain
 from .catalog_slug import check_name_and_slug
 from .catalog_copies import COPY_ACTIONS, LocalCopyMixin
@@ -383,7 +384,6 @@ def _marker_updates(fields: dict, keys: tuple[str, ...]) -> dict:
 
 # Bulk rename patterns: longest accepted, and the per-name match deadline.
 _RENAME_PATTERN_MAX = 256
-_RENAME_MATCH_TIMEOUT = 0.2
 
 
 _count_of = detail_counts.count_of
@@ -926,12 +926,8 @@ class ComponentBulkMixin(BulkUpdateMixin):
     def _rename_fn(self, request):
         """Build a name→name transform from {find, replace, use_regex}.
 
-        A user pattern runs under a deadline: ``(a+)+$`` against one
-        thirty-character name held a worker for twenty seconds, so the
-        pattern is bounded in length and every match is cut off after a
-        fraction of a second (#202)."""
-        import regex
-
+        A user pattern is bounded in length and runs under a deadline
+        (:mod:`danbyte_checks.patterns`, #202)."""
         find = request.data.get("find") or ""
         replace = request.data.get("replace")
         replace = "" if replace is None else str(replace)
@@ -942,17 +938,17 @@ class ComponentBulkMixin(BulkUpdateMixin):
             if len(find) > _RENAME_PATTERN_MAX:
                 raise ValidationError({"find": f"Pattern longer than {_RENAME_PATTERN_MAX} characters."})
             try:
-                pat = regex.compile(find)
-            except regex.error as e:
+                pat = patterns.compile(find)
+            except patterns.PatternError as e:
                 raise ValidationError({"find": f"Invalid regex: {e}"})
 
             def sub(s: str) -> str:
                 try:
-                    return pat.sub(replace, s, timeout=_RENAME_MATCH_TIMEOUT)
-                except TimeoutError:
-                    raise ValidationError(
-                        {"find": "This pattern takes too long to match; simplify it."}
-                    ) from None
+                    return pat.sub(replace, s)
+                except patterns.SlowPattern as e:
+                    raise ValidationError({"find": str(e)}) from None
+                except patterns.PatternError as e:
+                    raise ValidationError({"replace": f"Invalid replacement: {e}"}) from None
 
             return sub, replace, use_regex
         return (lambda s: s.replace(find, replace)), replace, use_regex

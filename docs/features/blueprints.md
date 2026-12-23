@@ -87,7 +87,7 @@ object, or a setting not filled in yet, shows `…`.
 
 | Type | Takes | Extra keys |
 |---|---|---|
-| `text` | any text | `min_length`, `max_length`, `pattern` (the whole value must match) |
+| `text` | any text | `min_length`, `max_length`, `pattern` (the whole value must match; a [slow one](../reference/settings.md#pattern-deadline) is refused) |
 | `integer` | a whole number | `min`, `max` |
 | `boolean` | yes or no (default no) | |
 | `choice` | one of a list | `choices` |
@@ -165,7 +165,9 @@ one placeholder keeps the value's type, so `position: "{{ index }}"` is a
 number. Nothing else is evaluated: there are no expressions, filters or
 loops, and an unknown name is an error.
 
-The YAML is read safely: anchors, aliases and tagged values are refused.
+The YAML is read safely: anchors, aliases and tagged values are refused,
+and so are numbers such as `.nan` and `.inf` and characters no text can hold. The
+message names the line.
 
 ### Picking free values
 

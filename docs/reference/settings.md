@@ -835,10 +835,11 @@ field, and the form asks for it again, when an edit
 
 - changes the host, the port or the scheme;
 - turns certificate checks off;
+- changes or clears the SSH host key that was confirmed;
 - turns encryption off (WinRM *Use TLS*, mail *Security*, LDAP *StartTLS*).
 
 The path of a URL may change freely. This covers Windows servers,
-virtualization sources, ServiceNow, Zabbix, PRTG, Oxidized, webhook headers,
+virtualization sources, ServiceNow, Catalyst Center, Zabbix, PRTG, Oxidized, webhook headers,
 automation targets, SSH Outposts with a password, BMC endpoints, the mail
 servers and directories of the deployment, a tenant and a site, single sign-on
 providers, the secret stores, the assistant's model, the NVD mirror and SFTP
@@ -848,6 +849,18 @@ moved and no longer has a login.
 
 Secrets that only sign are not sent and need no retyping: a webhook's signing
 secret, S3 keys and SSH private keys.
+
+### Patterns have a deadline {#pattern-deadline}
+
+A regular expression can be written so that it takes hours on a short text.
+Every one that somebody types is stopped after a fifth of a second, and all of
+them in one request after two seconds together. A field then says *This pattern
+takes too long to match; simplify it.* That covers bulk rename, blueprint
+settings, a platform's version pattern, compliance rules, `regex:` in placement
+and adoption rules, and what a check expects in an answer. Where a stored
+pattern runs in the background, one that is too slow matches nothing and is
+named in the log; a check with one is **unknown** and says why. After five times
+in a minute, a job leaves such a pattern alone for the next minute.
 
 ### Rotating the monitoring key
 

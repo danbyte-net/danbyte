@@ -22,11 +22,14 @@ with references between them checked. :mod:`blueprints.engine` makes them.
 from __future__ import annotations
 
 import ipaddress
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
 
 import yaml
+
+from danbyte_checks import patterns
 
 #: The longest body accepted, in characters.
 MAX_BODY = 64 * 1024
@@ -189,8 +192,39 @@ class Child:
 
 # ── Reading YAML safely ──────────────────────────────────────────────────
 
+def unusable(value) -> str:
+    """Why one value can't be kept or shown, or "": a number that isn't one, or
+    a character that is half of one or that a database can't hold."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"{value} is not a number a blueprint can hold."
+    if isinstance(value, str):
+        for c in value:
+            if c == "\0" or "\ud800" <= c <= "\udfff":
+                return f"the character {ascii(c)[1:-1]} can't be used in text."
+    return ""
+
+
+def first_unusable(value) -> str:
+    """:func:`unusable` for anything inside ``value``, keys included."""
+    stack = [value]
+    while stack:
+        one = stack.pop()
+        if isinstance(one, dict):
+            stack += [*one, *one.values()]
+        elif isinstance(one, (list, tuple)):
+            stack += one
+        elif problem := unusable(one):
+            return problem
+    return ""
+
+
+#: Tags whose text PyYAML turns into something else, and may fail to.
+_READ = frozenset(f"tag:yaml.org,2002:{t}" for t in ("float", "int", "bool", "timestamp"))
+
+
 class _Loader(yaml.SafeLoader):
-    """SafeLoader without anchors and aliases."""
+    """SafeLoader without anchors and aliases, and without values that no
+    answer could carry (#605)."""
 
     def compose_node(self, parent, index):
         event = self.peek_event()
@@ -199,7 +233,18 @@ class _Loader(yaml.SafeLoader):
                 f"Line {event.start_mark.line + 1}: anchors and aliases (& and *) "
                 "are not allowed."
             )
-        return super().compose_node(parent, index)
+        node = super().compose_node(parent, index)
+        if isinstance(node, yaml.ScalarNode):
+            problem = unusable(node.value)
+            if not problem and node.tag in _READ:
+                try:
+                    problem = unusable(self.yaml_constructors[node.tag](self, node))
+                except (ValueError, KeyError, AttributeError, OverflowError):
+                    # A date that is none, a number with thousands of digits.
+                    problem = f"{node.value[:40]} can't be read; put it in quotes."
+            if problem:
+                raise BlueprintError(f"Line {node.start_mark.line + 1}: {problem}")
+        return node
 
 
 def _plain(value, where="body"):
@@ -209,11 +254,15 @@ def _plain(value, where="body"):
         for k, v in value.items():
             if not isinstance(k, str):
                 raise BlueprintError(f"{where}: keys must be text, not {k!r}.")
+            if problem := unusable(k):
+                raise BlueprintError(f"{where}: {problem}")
             out[k] = _plain(v, f"{where}.{k}")
         return out
     if isinstance(value, list):
         return [_plain(v, f"{where}[{i}]") for i, v in enumerate(value)]
     if value is None or isinstance(value, (str, bool, int, float)):
+        if problem := unusable(value):
+            raise BlueprintError(f"{where}: {problem}")
         return value
     # Dates and the like: write them as text.
     raise BlueprintError(f"{where}: put {value!r} in quotes.")
@@ -235,7 +284,13 @@ def load(text: str) -> dict:
         mark = getattr(exc, "problem_mark", None)
         line = f"Line {mark.line + 1}: " if mark is not None else ""
         problem = getattr(exc, "problem", None) or "not valid YAML"
+        if isinstance(exc, yaml.reader.ReaderError):
+            at = exc.position if isinstance(exc.position, int) else 0
+            line = f"Line {text.count(chr(10), 0, at) + 1}: "
+            problem = f"the character {ascii(text[at:at + 1])[1:-1]} can't be used here"
         raise BlueprintError(f"{line}{problem}.") from None
+    except RecursionError:
+        raise BlueprintError("The body is nested too deep.") from None
     data = _plain(data)
     if data is None:
         data = {}
@@ -328,8 +383,8 @@ def normalise_parameters(raw: dict) -> tuple[list[dict], list[dict]]:
                     bad = True
                 else:
                     try:
-                        re.compile(pattern)
-                    except re.error as exc:
+                        patterns.compile(pattern)
+                    except patterns.PatternError as exc:
                         err(f"pattern is not a valid regular expression: {exc}.")
                         bad = True
             p["pattern"] = pattern
@@ -386,14 +441,21 @@ def coerce_value(p: dict, raw):
         if not isinstance(raw, (str, int, float)) or isinstance(raw, bool):
             return None, "Enter text."
         v = str(raw).strip()
+        if problem := unusable(raw) or unusable(v):
+            return None, problem[:1].upper() + problem[1:]
         if p.get("min_length") is not None and len(v) < p["min_length"]:
             return None, f"At least {p['min_length']} characters."
         if p.get("max_length") is not None and len(v) > p["max_length"]:
             return None, f"At most {p['max_length']} characters."
         if len(v) > 255:
             return None, "At most 255 characters."
-        if p.get("pattern") and not re.fullmatch(p["pattern"], v):
-            return None, f"Doesn't match {p['pattern']}."
+        if p.get("pattern"):
+            try:
+                fits = patterns.compile(p["pattern"]).fullmatch(v)
+            except patterns.PatternError as exc:
+                return None, str(exc)
+            if not fits:
+                return None, f"Doesn't match {p['pattern']}."
         return v, None
     if t == "integer":
         if isinstance(raw, bool):
@@ -1137,7 +1199,7 @@ def line_of(text: str, error: dict) -> int | None:
         return None
     try:
         root = yaml.compose(text or "", Loader=_Loader)
-    except (yaml.YAMLError, BlueprintError):
+    except (yaml.YAMLError, BlueprintError, ValueError, RecursionError):
         return None
     if not isinstance(root, yaml.MappingNode):
         return None

@@ -321,7 +321,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         # repository says; these two go to the address beside them.
         require_again(
             "vault_token", self.instance, attrs, given=attrs.get("vault_token"),
-            stored=stored.get("vault_token"), urls=("vault_addr",),
+            stored=stored.get("vault_token"), urls=("vault_addr",), checks=("vault_verify_tls",),
         )
         require_again(
             "azure_client_secret", self.instance, attrs,

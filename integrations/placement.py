@@ -29,8 +29,13 @@ import difflib
 import fnmatch
 import glob
 import ipaddress
+import logging
 import re
 from dataclasses import dataclass, field
+
+from danbyte_checks import patterns
+
+log = logging.getLogger(__name__)
 
 # Outermost → innermost. Index is specificity: a host rule beats a folder rule
 # beats a cluster rule beats a datacenter rule, whatever their weights.
@@ -158,9 +163,11 @@ def _matches(pattern: str, value: str, *, scope: str = "") -> bool:
         return False
     if pattern.startswith("regex:"):
         try:
-            return re.search(pattern[6:], value, re.IGNORECASE) is not None
-        except re.error:
-            return False  # a broken rule matches nothing rather than exploding
+            return patterns.compile(pattern[6:], patterns.IGNORECASE).search(value) is not None
+        except patterns.PatternError as exc:
+            # A broken or slow rule matches nothing rather than exploding.
+            log.warning("placement rule %r: %s", pattern, exc)
+            return False
     if scope == "ip" and "/" in pattern:
         # A glob only reaches octet boundaries - no glob expresses a /22, or
         # any mask that splits an octet. A CIDR says the actual subnet.

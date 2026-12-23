@@ -15,7 +15,7 @@ from rest_framework import serializers
 
 from api.models import Device, DeviceRole, DeviceType, IPAddress, Platform, Prefix, Site, Status, VRF
 from core.models import Tag
-from core.stored_secret import require_again
+from core.stored_secret import KEY_CHANGED, require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 
 from auth_api.people_scope import (
@@ -1789,7 +1789,7 @@ class MonitoringEngineSerializer(serializers.ModelSerializer):
                       address=("ssh_host", "ssh_port"))
         if repinned and stored and not given:
             raise serializers.ValidationError(
-                {"ssh_credential": "Enter it again: the host key changed."}
+                {"ssh_credential": KEY_CHANGED}
             )
 
     def get_check_count(self, obj) -> int:

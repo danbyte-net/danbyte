@@ -384,7 +384,7 @@ function ParameterRow({
   const extra = kinds.parameter_keys[type] ?? []
   return (
     <div className="grid gap-2 rounded-md border p-3">
-      <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(6rem,8rem)_minmax(7rem,2fr)_minmax(5rem,1fr)_auto_auto] items-end gap-2">
+      <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(6rem,8rem)_minmax(7rem,2fr)_minmax(5rem,1fr)_auto_auto] items-end gap-2 max-md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <FormText
           label="Name"
           mono
@@ -580,7 +580,10 @@ function EntryCard({
         set(key, Object.keys(next).length ? next : undefined)
       }
       return (
-        <div key={key} className="col-span-full grid grid-cols-3 gap-2">
+        <div
+          key={key}
+          className="col-span-full grid grid-cols-3 gap-2 max-md:grid-cols-[minmax(0,1fr)]"
+        >
           <FormText
             label={`${label(key)} device`}
             mono
