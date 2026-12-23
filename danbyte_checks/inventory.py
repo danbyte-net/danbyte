@@ -393,9 +393,19 @@ def connect_options(*, username: str, password: str | None = None,
     return opts
 
 
+#: What is kept of a failed command's own words, for the run's page.
+MAX_SAID = 170
+
+
 async def _run(conn, command: str, timeout: float) -> tuple[int | None, bytes]:
-    """Run one constant command; stdin closed, stderr discarded, stdout
-    capped at :data:`MAX_OUTPUT`."""
+    """Run one constant command; stdin closed, stdout capped at
+    :data:`MAX_OUTPUT`."""
+    status, out, _ = await _run_all(conn, command, timeout)
+    return status, out
+
+
+async def _run_all(conn, command: str, timeout: float) -> tuple[int | None, bytes, bytes]:
+    """As :func:`_run`, with the start of stderr."""
     import asyncssh
 
     from .inventory_windows import COMMANDS as WINDOWS_COMMANDS
@@ -403,8 +413,8 @@ async def _run(conn, command: str, timeout: float) -> tuple[int | None, bytes]:
     if command not in COMMANDS.values() and command not in WINDOWS_COMMANDS.values():
         raise InventoryError(FAILED, "Not an inventory command.")
     proc = await conn.create_process(command, encoding=None, stdin=asyncssh.DEVNULL,
-                                     stderr=asyncssh.DEVNULL)
-    chunks, total = [], 0
+                                     stderr=asyncssh.PIPE)
+    chunks, total, errors = [], 0, b""
 
     async def read():
         nonlocal total
@@ -419,9 +429,29 @@ async def _run(conn, command: str, timeout: float) -> tuple[int | None, bytes]:
                                              f"{MAX_OUTPUT // (1024 * 1024)} MB.")
             chunks.append(data)
 
-    await asyncio.wait_for(read(), timeout)
+    async def read_errors():
+        # Read to the end, or a talkative command would wait for it.
+        nonlocal errors
+        while data := await proc.stderr.read(65536):
+            errors = (errors + data)[:4096]
+
+    await asyncio.wait_for(asyncio.gather(read(), read_errors()), timeout)
     await asyncio.wait_for(proc.wait_closed(), max(1.0, timeout))
-    return proc.exit_status, b"".join(chunks)
+    return proc.exit_status, b"".join(chunks), errors
+
+
+def _said(status: int | None, out: bytes, errors: bytes) -> str:
+    """How a command ended and the start of what it wrote, on one line."""
+    ended = "It gave no exit code" if status is None else f"It ended with {status}"
+    text = _text(errors or out)
+    if text.startswith("#< CLIXML"):
+        # PowerShell's errors over SSH: XML, with the progress bar among them.
+        text = "".join(re.findall(r'<S S="Error">([^<]*)</S>', text)).replace("_x000D__x000A_",
+                                                                              " ")
+    words = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
+    if not words:
+        return f"{ended} and wrote nothing."
+    return f"{ended}: {words[:MAX_SAID]}"
 
 
 def _text(data: bytes) -> str:
@@ -432,9 +462,10 @@ async def read_windows(conn, timeout: float) -> InventoryResult:
     """The fixed PowerShell inventory (``inventory_windows``) over ``conn``."""
     from . import inventory_windows as win
 
-    status, out = await _run(conn, win.COMMANDS["powershell"], timeout)
+    status, out, errors = await _run_all(conn, win.COMMANDS["powershell"], timeout)
     if status != 0 or not out.strip():
-        return InventoryResult(FAILED, "PowerShell could not read the inventory.",
+        return InventoryResult(FAILED, "PowerShell could not read the inventory. "
+                                       + _said(status, out, errors),
                                os={"id": "windows"}, manager="windows")
     return windows_result(_text(out))
 
@@ -456,18 +487,24 @@ def windows_result(text: str) -> InventoryResult:
 
 async def read_host(conn, timeout: float) -> InventoryResult:
     """os-release, then the package list of the host's package manager. A
-    host with no os-release that answers ``cmd /c ver`` as Windows is read
-    with the Windows script instead."""
+    host whose SSH server is OpenSSH for Windows, or that has no os-release and
+    answers ``cmd /c ver`` as Windows, is read with the Windows script instead."""
     from . import inventory_windows as win
 
+    # First: it is the same in every language, and a Windows host whose shell is
+    # Git Bash or WSL has an os-release that isn't the host's.
+    if win.is_windows_ssh(conn.get_extra_info("server_version")):
+        return await read_windows(conn, timeout)
     status, out = await _run(conn, COMMANDS["os_release"], timeout)
     if status != 0 or not out.strip():
         status, out = await _run(conn, COMMANDS["os_release_fallback"], timeout)
     if status != 0 or not out.strip():
-        status, out = await _run(conn, win.COMMANDS["ver"], timeout)
-        if status == 0 and win.parse_ver(_text(out)):
+        status, out, errors = await _run_all(conn, win.COMMANDS["ver"], timeout)
+        if win.parse_ver(_text(out)):
             return await read_windows(conn, timeout)
-        raise InventoryError(UNSUPPORTED, "The host has no readable os-release.")
+        raise InventoryError(UNSUPPORTED, "Neither a Linux host with an os-release nor "
+                                          "Windows. Asked for its Windows version: "
+                                          + _said(status, out, errors))
     os_facts = parse_os_release(_text(out))
     manager = package_manager(os_facts)
     if manager is None:

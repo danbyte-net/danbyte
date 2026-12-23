@@ -54,6 +54,20 @@ class ScriptTests(SimpleTestCase):
         self.assertEqual(win.parse_ver(text("windows2022-ver.txt")), "10.0.20348.2849")
         self.assertIsNone(win.parse_ver("bash: cmd: command not found"))
         self.assertIsNone(win.parse_ver(""))
+        for said in (b"Microsoft Windows [version 10.0.26200.7462]",
+                     "Microsoft Windows [Versi\u00f3n 10.0.26200.7462]".encode("cp850"),
+                     b"Microsoft Windows [Version 10.0.26200.7462]\r\n"):
+            with self.subTest(said=said):
+                self.assertEqual(win.parse_ver(said.decode("utf-8", errors="replace")),
+                                 "10.0.26200.7462")
+        self.assertIsNone(win.parse_ver("Microsoft Windows [Version x]"))
+
+    def test_the_ssh_server_says_that_it_is_windows(self):
+        for said in ("SSH-2.0-OpenSSH_for_Windows_9.5", b"SSH-2.0-OpenSSH_for_Windows_8.1"):
+            self.assertTrue(win.is_windows_ssh(said))
+        for said in ("SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.8", "SSH-2.0-Cisco-1.25", "",
+                     None, "x SSH-2.0-OpenSSH_for_Windows_9.5"):
+            self.assertFalse(win.is_windows_ssh(said))
 
 
 class ParserTests(SimpleTestCase):
@@ -150,6 +164,16 @@ class SshDetectionTests(SimpleTestCase):
                                     inv.COMMANDS["os_release_fallback"],
                                     win.COMMANDS["ver"], win.COMMANDS["powershell"]])
 
+    def test_windows_by_its_ssh_server(self):
+        # Git Bash as the shell: it has an os-release of its own.
+        conn = _Conn({inv.COMMANDS["os_release"]: (b"ID=msys2\n", 0),
+                      win.COMMANDS["powershell"]: (text("windows2022-inventory.json").encode(),
+                                                   0)},
+                     banner="SSH-2.0-OpenSSH_for_Windows_9.5")
+        r = asyncio.run(inv.read_host(conn, 10))
+        self.assertEqual((r.status, r.manager), (inv.OK, "windows"))
+        self.assertEqual(conn.ran, [win.COMMANDS["powershell"]])
+
     def test_linux_never_gets_the_windows_probe(self):
         conn = _Conn({inv.COMMANDS["os_release"]: (text("debian12-os-release.txt").encode(), 0),
                       inv.COMMANDS["dpkg"]: (text("debian12-dpkg.txt").encode(), 0)})
@@ -157,10 +181,32 @@ class SshDetectionTests(SimpleTestCase):
         self.assertNotIn(win.COMMANDS["ver"], conn.ran)
 
     def test_an_answer_that_is_not_windows_runs_no_powershell(self):
-        conn = _Conn({win.COMMANDS["ver"]: (b"something else\n", 0)})
-        with self.assertRaises(inv.InventoryError):
+        conn = _Conn({win.COMMANDS["ver"]: (b"something\x1b else\n", 0)})
+        with self.assertRaises(inv.InventoryError) as caught:
             asyncio.run(inv.read_host(conn, 10))
         self.assertNotIn(win.COMMANDS["powershell"], conn.ran)
+        self.assertIn("It ended with 0: something else", str(caught.exception))
+
+    def test_the_answer_counts_not_the_exit_code(self):
+        for status in (None, 1):
+            conn = _Conn({win.COMMANDS["ver"]: (text("windows2022-ver.txt").encode(), status),
+                          win.COMMANDS["powershell"]: (
+                              text("windows2022-inventory.json").encode(), 0)})
+            self.assertEqual(asyncio.run(inv.read_host(conn, 10)).status, inv.OK)
+
+    def test_a_failed_script_says_why(self):
+        xml = (b'#< CLIXML\r\n<Objs><S S="progress">Preparing</S>'
+               b'<S S="Error">Access is denied._x000D__x000A_</S></Objs>')
+        for errors, said in ((b"", "It ended with 1 and wrote nothing."),
+                             (b"not recognized\r\n", "It ended with 1: not recognized"),
+                             (xml, "It ended with 1: Access is denied."),
+                             (b"x" * 9000, "It ended with 1: " + "x" * inv.MAX_SAID)):
+            conn = _Conn({win.COMMANDS["powershell"]: (b"", 1, errors)},
+                         banner="SSH-2.0-OpenSSH_for_Windows_9.5")
+            r = asyncio.run(inv.read_host(conn, 10))
+            self.assertEqual(r.status, inv.FAILED)
+            self.assertTrue(r.message.endswith(said), r.message)
+            self.assertLessEqual(len(r.message), 300)
 
 
 class TryNextTests(SimpleTestCase):

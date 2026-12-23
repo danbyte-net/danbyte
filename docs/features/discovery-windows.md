@@ -46,11 +46,12 @@ server certificate is verified instead.
 
 ### Over SSH
 
-Danbyte does not know in advance that a host runs Windows. It sends the Linux
-commands first: `cat /etc/os-release` and `cat /usr/lib/os-release` fail on
-Windows, so it sends `cmd /c ver`. Only an answer of the form
-`Microsoft Windows [Version 10.0.20348.2849]` runs the PowerShell script
-below; anything else is *Unsupported*. The same host keys, credentials and
+A host whose SSH server is Microsoft's (it says `OpenSSH_for_Windows` before
+the login) gets the PowerShell script below at once. With another SSH server
+Danbyte sends the Linux commands first. When `cat /etc/os-release` and
+`cat /usr/lib/os-release` fail, it sends `cmd /c ver`. An answer like
+`Microsoft Windows [Version 10.0.20348.2849]`, in any language, runs the
+script; anything else is *Unsupported*. The same host keys, credentials and
 first-use rules apply as for Linux.
 
 What must be true on the host:

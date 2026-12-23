@@ -31,7 +31,7 @@ that is not in the list is refused before it is sent.
 | Debian, Ubuntu | `dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\t${Architecture}\t${db:Status-Abbrev}\n'` |
 | RPM distributions | `rpm -qa --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\n'` |
 | Alpine | `cat /lib/apk/db/installed` |
-| No os-release at all | `cmd /c ver`; only an answer of the exact form `Microsoft Windows [Version 10.0.20348.2849]` goes on to the [Windows script](discovery-windows.md#what-is-read) |
+| No os-release at all | `cmd /c ver`; an answer like `Microsoft Windows [Version 10.0.20348.2849]`, in any language, goes on to the [Windows script](discovery-windows.md#what-is-read) |
 
 The package reader follows `ID`, then each word of `ID_LIKE`, in os-release:
 

@@ -140,11 +140,16 @@ class ApkTests(SimpleTestCase):
 
 
 class _Proc:
-    def __init__(self, out: bytes, status=0):
+    def __init__(self, out: bytes, status=0, errors: bytes = b""):
         self._chunks = [out[i:i + 65536] for i in range(0, len(out), 65536)] + [b""]
         self.stdout = self
+        self.stderr = _Proc(errors) if errors else self._Nothing()
         self.exit_status = status
         self.closed = False
+
+    class _Nothing:
+        async def read(self, n):
+            return b""
 
     async def read(self, n):
         return self._chunks.pop(0)
@@ -157,15 +162,19 @@ class _Proc:
 
 
 class _Conn:
-    def __init__(self, outputs: dict):
+    def __init__(self, outputs: dict, banner: str = "SSH-2.0-OpenSSH_9.2p1 Debian-2"):
         self.outputs = outputs
+        self.banner = banner
         self.ran = []
+
+    def get_extra_info(self, name, default=None):
+        return self.banner if name == "server_version" else default
 
     async def create_process(self, command, **kw):
         self.ran.append(command)
         assert kw.get("stdin") is not None and kw.get("stderr") is not None
-        out, status = self.outputs.get(command, (b"", 1))
-        return _Proc(out, status)
+        out, status, *errors = self.outputs.get(command, (b"", 1))
+        return _Proc(out, status, *errors)
 
 
 class ReadHostTests(SimpleTestCase):
