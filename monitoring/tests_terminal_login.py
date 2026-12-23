@@ -353,7 +353,7 @@ class PickTests(_Logins):
 
         ready, tries = self.run_(scene)
         self.assertEqual([r.get("login") for r in ready],
-                         ["AD admin (yours)", "ops (this device)", "ops (shared)"])
+                         ["AD admin, yours", "ops, this device", "ops, shared"])
         self.assertEqual([w for k, w in tries if k == "user"], ["adm-ann", "netadmin", "ops"])
         log = ChangeLogEntry.objects.filter(action="connect").order_by("timestamp")
         self.assertEqual([(e.changes["login"], e.changes["connected_as"]) for e in log], [

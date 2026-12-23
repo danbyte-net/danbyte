@@ -197,7 +197,7 @@ class LifeTests(_Sessions):
         self.assertEqual(code, "ended")
         self.assertEqual((ready["login"], ready["username"], ready["tenant"]["name"],
                           ready["site"], ready["host"]["name"]),
-                         ("ops (this device)", "netadmin", "One", "HQ", "sw1"))
+                         ("ops, this device", "netadmin", "One", "HQ", "sw1"))
         log = list(ChangeLogEntry.objects.filter(
             object_id=str(self.device.pk), user=self.ann,
             action__in=["connect", "disconnect"]).order_by("timestamp"))
@@ -356,7 +356,7 @@ class LoggedLoginTests(_Sessions):
         real = ssh_terminal_consumer.SshTerminalConsumer._open_ssh
 
         async def named(consumer, ctx, *args):
-            ctx.update(login="AD admin (yours)", login_logged="personal login AD admin")
+            ctx.update(login="AD admin, yours", login_logged="personal login AD admin")
             return await real(consumer, ctx, *args)
 
         async def scene(_host):
@@ -366,7 +366,7 @@ class LoggedLoginTests(_Sessions):
             await page.get("end")
             return page.ready["login"]
 
-        self.assertEqual(self.run_(scene), "AD admin (yours)")
+        self.assertEqual(self.run_(scene), "AD admin, yours")
         self.assertEqual(
             {e.changes["login"] for e in ChangeLogEntry.objects.filter(
                 action__in=["connect", "disconnect"])}, {"personal login AD admin"})

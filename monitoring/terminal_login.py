@@ -89,8 +89,8 @@ class Pick:
     @property
     def label(self) -> str:
         """For the person who uses it."""
-        return {"personal": f"{self.name} (yours)", "device": f"{self.name} (this {self.noun})",
-                "shared": f"{self.name} (shared)"}.get(self.source, "Typed login")
+        return {"personal": f"{self.name}, yours", "device": f"{self.name}, this {self.noun}",
+                "shared": f"{self.name}, shared"}.get(self.source, "Typed login")
 
     @property
     def logged(self) -> str:

@@ -237,7 +237,7 @@ function TerminalOpener({
         options={[
           ...logins.map((l) => ({
             value: l.choice,
-            label: `${l.name} (${l.username})`,
+            label: l.name === l.username ? l.name : `${l.name} (${l.username})`,
             group: whose(l, host),
           })),
           { value: TYPED, label: "Type a login", group: "Not kept" },

@@ -138,6 +138,11 @@ export function ApiTokensSection() {
             <span className="font-mono text-[11px] font-normal text-muted-foreground">
               {t.prefix}…
             </span>
+            <span className="text-[11px] font-normal text-muted-foreground">
+              {t.last_used_at
+                ? `used ${timeAgo(t.last_used_at)}`
+                : "never used"}
+            </span>
           </span>
           {t.is_expired && (
             <Badge variant="secondary" className="text-[10px]">
@@ -197,15 +202,6 @@ export function ApiTokensSection() {
           box
         )
       },
-    },
-    {
-      id: "last_used",
-      header: "Last used",
-      cell: (t) => (
-        <span className="text-xs text-muted-foreground">
-          {t.last_used_at ? timeAgo(t.last_used_at) : "never"}
-        </span>
-      ),
     },
     {
       id: "actions",

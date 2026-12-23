@@ -116,7 +116,7 @@ export function RevealSecret({
                 <Link
                   to="/audit-log"
                   search={{ action: "reveal", type: objectType }}
-                  className="link"
+                  className="link underline underline-offset-2"
                 >
                   change log
                 </Link>

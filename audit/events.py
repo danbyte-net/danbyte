@@ -13,22 +13,25 @@ from .context import current_cause, current_request_id, current_user, current_vi
 #: What a fact is called. Anything else reads as its key, in words.
 LABELS = {
     "connected": "Session",
-    "connected_as": "Connected as",
     "host": "Host",
-    "revealed": "Shown",
+    "connected_as": "Connected as",
     "login": "Login",
     "login_secret": "Password or key",
-    "host_key": "Host key accepted",
-    "event": "Event",
-    "lasted": "Lasted",
-    "ended": "Ended",
-    "token": "API token",
     "personal_login": "Personal login",
     "personal_logins_locked": "Personal logins locked",
+    "changed": "Changed",
+    "revealed": "Shown",
+    "token": "API token",
+    "lasted": "Lasted",
+    "ended": "Ended",
     "picked_up_again": "Picked up again",
-    "retry_of": "Retry of",
-    "run": "Run",
+    "machines_added": "Given to machines",
+    "machines_removed": "Taken from machines",
+    "machines": "Machines",
+    "event": "Event",
     "target": "Target",
+    "run": "Run",
+    "retry_of": "Retry of",
 }
 
 #: Codes stored as a value, in words.
@@ -66,11 +69,14 @@ def _text(key, value) -> str:
 
 
 def facts(changes: dict | None) -> list[dict]:
-    """``[{"key", "label", "value"}]`` for every plain value in ``changes``."""
+    """``[{"key", "label", "value"}]`` for every plain value in ``changes``, in
+    the order of :data:`LABELS`: the database keeps none."""
+    order = {key: i for i, key in enumerate(LABELS)}
     return [
         {"key": key, "label": LABELS.get(key) or key.replace("_", " ").capitalize(),
          "value": _text(key, value)}
-        for key, value in (changes or {}).items()
+        for key, value in sorted((changes or {}).items(),
+                                 key=lambda kv: (order.get(kv[0], len(order)), kv[0]))
         if not is_pair(value) and value not in (None, "")
     ]
 

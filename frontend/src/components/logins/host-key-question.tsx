@@ -33,7 +33,7 @@ export function HostKeyQuestion({
     ? "This key was accepted for the machine."
     : q.seen
       ? "Danbyte has seen this key here before, but nobody has accepted it."
-      : "Compare it with the one the machine shows on its console."
+      : "Compare its host key with the one the machine shows on its console."
   return (
     <div className="space-y-4">
       <div className="space-y-1 text-sm">
