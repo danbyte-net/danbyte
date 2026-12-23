@@ -83,10 +83,12 @@ def sp_metadata_xml(provider, base_url: str, acs_url: str) -> bytes:
     return etree.tostring(md, xml_declaration=True, encoding="UTF-8")
 
 
-def build_authn_request_redirect(provider, acs_url, base_url, relay_state) -> tuple[str, str]:
+def build_authn_request_redirect(provider, acs_url, base_url, relay_state, *,
+                                 force: bool = False) -> tuple[str, str]:
     """Return ``(redirect_url, request_id)``. The AuthnRequest is deflated,
     base64'd, and query-encoded per the HTTP-Redirect binding; ``request_id`` is
-    stashed in the session so the response's InResponseTo can be checked."""
+    stashed in the session so the response's InResponseTo can be checked.
+    ``force`` asks for a sign-in although the IdP knows the browser."""
     if not provider.saml_idp_sso_url:
         raise SamlError("This SAML provider has no IdP SSO URL configured.")
     request_id = "_" + pysecrets.token_hex(20)
@@ -98,6 +100,8 @@ def build_authn_request_redirect(provider, acs_url, base_url, relay_state) -> tu
         AssertionConsumerServiceURL=acs_url,
         ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
     )
+    if force:
+        req.set("ForceAuthn", "true")
     issuer = etree.SubElement(req, "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer")
     issuer.text = sp_entity_id(base_url, provider.slug)
     xml = etree.tostring(req)
@@ -113,7 +117,7 @@ def build_authn_request_redirect(provider, acs_url, base_url, relay_state) -> tu
 # ── Response validation ──────────────────────────────────────────────────────
 
 def parse_and_validate(provider, saml_response_b64, acs_url, base_url, *,
-                       consume_request_id):
+                       consume_request_id, details: dict | None = None):
     """Verify the signed SAML Response and return a claims dict, or raise
     :class:`SamlError`. Reads only the signxml-verified subtree.
 
@@ -121,7 +125,10 @@ def parse_and_validate(provider, saml_response_b64, acs_url, base_url, *,
     must raise :class:`SamlError` unless the value names an AuthnRequest we
     issued and have not already consumed. This is what makes the response
     *solicited* and *single-use* (replay protection); it also means unsolicited
-    IdP-initiated responses (no ``InResponseTo``) are rejected."""
+    IdP-initiated responses (no ``InResponseTo``) are rejected.
+
+    ``details``, when given, receives ``in_response_to`` and ``authn_at``: when
+    the person last signed in at the IdP, None when it doesn't say."""
     from signxml import XMLVerifier
 
     certs = _trusted_certs(provider)
@@ -159,6 +166,11 @@ def parse_and_validate(provider, saml_response_b64, acs_url, base_url, *,
     _check_conditions(assertion, provider, base_url)
     in_response_to = _check_subject(assertion, acs_url)
     consume_request_id(in_response_to)
+    if details is not None:
+        statement = assertion.find("saml:AuthnStatement", NS)
+        at = _parse_dt(statement.get("AuthnInstant")) if statement is not None else None
+        details.update(in_response_to=in_response_to,
+                       authn_at=at if at is not None and at.tzinfo else None)
     return _claims_from_assertion(assertion)
 
 

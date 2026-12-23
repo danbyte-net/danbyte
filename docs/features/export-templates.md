@@ -597,7 +597,9 @@ A render never contains a key. Where a template needs one it prints
 [contract](routing-templates.md#nx-os-style) a push tool can rely on: replace
 every match of `<keychain:([^<>\s]+)>` with the key from
 `POST /api/routing/keychains/<id>/reveal-psk/` (an audited read behind the
-`reveal` permission) or from its own store.
+`reveal` permission, for a token that
+[may read stored secrets](../access/prove-its-you.md#api-tokens)) or from its own
+store.
 
 An FHRP group's authentication key follows the same contract by group id:
 `<fhrp-key:ID>` (a `by_interface` row's `fhrp[].key_placeholder`), resolved

@@ -7,13 +7,14 @@ every referenced IP/prefix belongs to the active tenant.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import timedelta
 from secrets import token_urlsafe
 
 from django.core.exceptions import FieldError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -23,6 +24,7 @@ from rest_framework.response import Response
 from api.bulk_delete import SafeBulkDeleteMixin
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.edit_version import EditVersionMixin
+from api.models import Device, VirtualMachine
 from api.parsers import ObjectJSONParser
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedReadViewSet, TenantScopedViewSet
@@ -623,6 +625,11 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
                 "Only a deployment administrator can point a credential at an "
                 "external secret path."
             )
+        if inst is not None and inst.secret_managed:
+            # From here on somebody else's store path answers for this login.
+            from auth_api.prove import require_proof
+
+            require_proof(self.request)
 
     def _pop_secret(self, serializer):
         """Pull the write-only secret material out of validated_data (it is not
@@ -675,6 +682,7 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
     def perform_update(self, serializer):
         from django.db import transaction
 
+        from . import login_log
         from .secret_refs import discard_secret
 
         self._validate_device(serializer)
@@ -687,34 +695,27 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         with transaction.atomic():
             super().perform_update(serializer)
             self._store_secret(serializer.instance, value)
+            if value and serializer.instance.secret_managed:
+                login_log.secret_replaced(serializer.instance)
             if was_managed and not serializer.instance.secret_managed:
                 # Turned external: the secret Danbyte filed is no longer used.
                 discard_secret(inst.tenant_id, inst.managed_secret_ref(), old_provider)
 
     def _audit_reveal(self, cred):
-        """Record who revealed which credential's secret, when - revealing a
-        secret writes no model change, so nothing else logs it (mirrors the
-        certificate-request key-reveal trail)."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        """Record who was shown which credential's secret: on the credential,
+        and on its device or VM. Showing a secret writes no model change, so
+        nothing else logs it."""
+        from audit import events
+        from audit.models import ChangeAction
+        from auth_api.prove import reader
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(cred, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=cred._meta.label_lower,
-            object_label=str(cred._meta.verbose_name).capitalize(),
-            object_id=str(cred.pk),
-            object_repr=str(cred),
-            object_site_id=entry_site_id(cred),
-            changes={"revealed": "secret"},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        from . import login_log
+
+        by = reader(self.request)
+        events.record(cred, ChangeAction.REVEAL, {"revealed": "secret", **by},
+                      user=self.request.user, label=str(cred._meta.verbose_name).capitalize())
+        if isinstance(cred, DeviceCredential):
+            login_log.shown(cred, self.request.user, by)
 
     @action(detail=True, methods=["post"], url_path="reveal")
     def reveal(self, request, pk=None):
@@ -722,8 +723,11 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         (enforced by ``rbac_action_map`` at both the type and row gates) plus
         view access to the credential's device; audited; fail-closed when no
         secret store is enabled."""
+        from auth_api.prove import require_reader
+
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_reader(request)
         cred = self.get_object()  # tenant- + reveal-row-scoped already
         tenant = self._tenant_or_403()
         if cred.virtual_machine_id:
@@ -758,29 +762,43 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
       the same body as a create - nothing is written;
     * ``matches`` (GET): the hosts a saved set matches now.
 
-    Filters: ``?kind=``, ``?enabled=``, ``?search=``."""
+    Filters: ``?kind=``, ``?enabled=``, ``?search=``, and ``?device=`` or
+    ``?virtual_machine=`` for the ones that cover a machine."""
 
     query_param_aliases = {}
     queryset = SharedCredential.objects.prefetch_related(
-        "roles", "device_types", "platforms", "sites", "tags")
+        "roles", "device_types", "platforms", "sites", "tags",
+        Prefetch("devices", Device.objects.only("pk")),
+        Prefetch("virtual_machines", VirtualMachine.objects.only("pk")))
     serializer_class = SharedCredentialSerializer
-    rbac_action_map = {"reveal": "reveal", "preview": "view", "matches": "view"}
+    rbac_action_map = {"reveal": "reveal", "preview": "view", "matches": "view",
+                       "hosts": "change"}
 
     def get_queryset(self):
         from .serializers import shared_credential_site_limit
 
         qs = TenantScopedViewSet.get_queryset(self)
         verb = {"reveal": "reveal", "destroy": "delete", "update": "change",
-                "partial_update": "change"}.get(getattr(self, "action", ""), "view")
+                "partial_update": "change", "hosts": "change"}.get(getattr(self, "action", ""), "view")
         limit = shared_credential_site_limit(self.request.user, self._tenant_or_403(), verb)
         if limit is not None:
             from api.models import Site
 
             qs = qs.filter(all_hosts=False, sites__isnull=False).exclude(
                 sites__in=Site.objects.exclude(pk__in=limit)).distinct()
+            # Nor one that was given to a machine elsewhere.
+            for model, relation in ((Device, "devices"), (VirtualMachine, "virtual_machines")):
+                elsewhere = model.objects.filter(tenant=self._tenant_or_403()).exclude(
+                    site__in=limit)
+                qs = qs.exclude(pk__in=SharedCredential.objects.filter(
+                    **{f"{relation}__in": elsewhere}).values("pk"))
         p = self.request.query_params
         if p.get("kind"):
             qs = qs.filter(kind=p["kind"])
+        for param, model, slug in (("device", Device, "device"),
+                                   ("virtual_machine", VirtualMachine, "virtualmachine")):
+            if p.get(param):
+                qs = qs.filter(pk__in=self._covering(param, p[param], model, slug))
         enabled = (p.get("enabled") or "").lower()
         if enabled in ("1", "true"):
             qs = qs.filter(enabled=True)
@@ -791,6 +809,22 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
             qs = qs.filter(Q(name__icontains=q) | Q(username__icontains=q)
                            | Q(description__icontains=q))
         return qs.order_by("weight", "name", "pk")
+
+    def _covering(self, param, host_id, model, slug) -> list:
+        """The enabled logins that cover one machine the caller may view."""
+        from .credentials import CredentialResolver
+
+        tenant = self._tenant_or_403()
+        try:
+            host = rbac.restrict_queryset(
+                model.objects.filter(tenant=tenant, pk=uuid.UUID(host_id)),
+                self.request.user, tenant, slug, "view").first()
+        except ValueError:
+            raise ValidationError({param: "Not an id."}) from None
+        if host is None:
+            return []
+        kinds = [k for k, _label in SharedCredential._meta.get_field("kind").flatchoices]
+        return [c.pk for c in CredentialResolver(tenant, kinds=kinds).shared_for(host)]
 
     def _validate_device(self, serializer):
         """No host on a shared credential; the scope ids are tenant-checked
@@ -841,11 +875,81 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         devices, vms = matching_hosts(self.get_object())
         return Response(self._hosts_payload(devices, vms))
 
+    @action(detail=True, methods=["get", "post"], url_path="hosts")
+    def hosts(self, request, pk=None):
+        """The machines this login was given one by one, besides its scope.
+
+        ``GET`` lists those the caller may view. ``POST {"device_ids": [],
+        "virtual_machine_ids": [], "remove": false}`` gives it to more, or
+        takes it from some. Needs ``change`` on the login and on each machine:
+        its password is sent there from now on."""
+        from audit import events
+        from audit.models import ChangeAction
+
+        from .login_log import describe
+        from .serializers import shared_credential_site_limit
+
+        cred = self.get_object()
+        user, tenant = request.user, self._tenant_or_403()
+        kinds = (("device_ids", Device, "device", cred.devices),
+                 ("virtual_machine_ids", VirtualMachine, "virtualmachine",
+                  cred.virtual_machines))
+        if request.method == "GET":
+            out = []
+            for _field, _model, slug, relation in kinds:
+                rows = rbac.restrict_queryset(relation.all(), user, tenant, slug, "view")
+                out += [{"kind": slug, "id": str(o.pk), "name": o.name}
+                        for o in rows.order_by("name")[:1000]]
+            return Response({"hosts": out})
+
+        remove = request.data.get("remove") is True
+        limit = None if user.is_superuser else shared_credential_site_limit(user, tenant, "change")
+        chosen = []
+        for field, model, slug, relation in kinds:
+            ids = request.data.get(field) or []
+            if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+                raise ValidationError({field: "A list of ids."})
+            try:
+                ids = {uuid.UUID(i) for i in ids}
+            except ValueError:
+                raise ValidationError({field: "A list of ids."}) from None
+            if len(ids) > 1000:
+                raise ValidationError({field: "1000 at a time at most."})
+            rows = list(rbac.restrict_queryset(
+                model.objects.filter(tenant=tenant, pk__in=ids), user, tenant, slug, "change"))
+            if len(rows) != len(ids) or (limit is not None and any(
+                    r.site_id not in limit for r in rows)):
+                raise ValidationError({field: "Some of these machines aren't yours to change."})
+            chosen.append((relation, rows))
+        if not any(rows for _rel, rows in chosen):
+            raise ValidationError({"detail": "Pick a machine first."})
+        text = f"{describe(cred)}, shared"
+        changed = 0
+        with transaction.atomic():
+            for relation, rows in chosen:
+                have = set(relation.filter(pk__in=[r.pk for r in rows]).values_list(
+                    "pk", flat=True))
+                moving = [r for r in rows if (r.pk in have) == remove]
+                (relation.remove if remove else relation.add)(*moving)
+                changed += len(moving)
+                for row in moving:
+                    events.record(row, ChangeAction.UPDATE, {"login": {
+                        "old": text if remove else None, "new": None if remove else text}})
+            if changed:
+                names = sorted(r.name or str(r) for _rel, rows in chosen for r in rows)
+                events.record(cred, ChangeAction.UPDATE, {
+                    "machines_removed" if remove else "machines_added": changed,
+                    "machines": ", ".join(names[:20]) + ("…" if len(names) > 20 else "")})
+        return Response({"changed": changed})
+
     def reveal(self, request, pk=None):
         """As a device credential's, without the host check: a shared
         credential has no host. Needs ``reveal`` on it; audited."""
+        from auth_api.prove import require_reader
+
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_reader(request)
         cred = self.get_object()
         try:
             secret = cred.resolve_secret()
@@ -1187,29 +1291,12 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
         return qs
 
     def _audit_key_reveal(self, req):
-        """Leave a trail whenever stored private-key material is handed out -
-        who, which request, when (revealing a secret writes no model change, so
-        nothing else logs it)."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        """Leave a trail whenever stored private-key material is handed out."""
+        from audit import events
+        from audit.models import ChangeAction
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(req, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=req._meta.label_lower,
-            object_label="Certificate request",
-            object_id=str(req.pk),
-            object_repr=str(req),
-            object_site_id=entry_site_id(req),
-            changes={"revealed": "private_key"},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        events.record(req, ChangeAction.REVEAL, {"revealed": "private_key"},
+                      user=self.request.user, label="Certificate request")
 
     def create(self, request, *args, **kwargs):
         from .csr import CsrError, generate
@@ -1254,9 +1341,13 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
 
     @action(detail=True, methods=["get"], url_path="private-key")
     def private_key(self, request, pk=None):
+        """The stored key, to a person who just proved it's them (audited)."""
+        from auth_api.prove import require_proof
+
         from .csr import get_private_key
         from .secret_store import SecretStoreDisabled
 
+        require_proof(request)
         req = self.get_object()
         try:
             key = get_private_key(req)

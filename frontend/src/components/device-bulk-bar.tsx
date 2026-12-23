@@ -7,6 +7,7 @@ import { api } from "@/lib/api"
 import { DeployDialog as SharedDeployDialog } from "@/components/deploy-dialog"
 import type { DeployResult } from "@/components/deploy-dialog"
 import type { Device } from "@/lib/api"
+import { SetLoginButton } from "@/components/logins/set-login"
 import { Button } from "@/components/ui/button"
 import { PrintLabelButton } from "@/components/print-label-button"
 import { SafeBulkDeleteDialog } from "@/components/safe-bulk-delete-bar"
@@ -100,6 +101,11 @@ export function DeviceBulkBar({
           <AddToSlaButton
             objectType="api.device"
             ids={selected.map((d) => d.id)}
+          />
+          <SetLoginButton
+            kind="device"
+            ids={selected.map((r) => r.id)}
+            onDone={onCleared}
           />
           {canDelete && (
             <Button

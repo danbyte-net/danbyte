@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { Eye, KeyRound, Pencil, Plus, Trash2 } from "lucide-react"
+import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react"
 
 import { api } from "@/lib/api"
+import type { SharedCredential } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import { ProofCancelled, proven } from "@/lib/prove"
 import { useMe } from "@/lib/use-me"
 import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { IconTip } from "@/components/icon-tip"
+import { RevealSecret, secretParts } from "@/components/reveal-secret"
 import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
@@ -101,8 +105,18 @@ export function DeviceCredentialsCard({
     enabled: canView,
   })
 
+  const sharedQ = useQuery({
+    queryKey: ["shared-credentials", "covering", deviceId],
+    queryFn: () =>
+      apiAll<SharedCredential>(
+        `/api/monitoring/shared-credentials/?${hostField}=${deviceId}`
+      ),
+    enabled: canDo("sharedcredential", "view"),
+  })
+
   if (!canView) return null
   const rows = q.data?.results ?? []
+  const shared = sharedQ.data?.results ?? []
 
   return (
     <div className="rounded-lg border border-border">
@@ -152,7 +166,23 @@ export function DeviceCredentialsCard({
                 </div>
               </div>
               <div className="ml-auto flex items-center gap-1">
-                {canReveal && c.secret_set && <RevealButton id={c.id} />}
+                {canReveal && c.secret_set && (
+                  <RevealSecret
+                    title={c.name}
+                    objectType="monitoring.devicecredential"
+                    writes="POST /api/monitoring/device-credentials/{}/reveal/"
+                    load={async () =>
+                      secretParts(
+                        (
+                          await api<{ secret: Record<string, unknown> }>(
+                            `/api/monitoring/device-credentials/${c.id}/reveal/`,
+                            { method: "POST" }
+                          )
+                        ).secret
+                      )
+                    }
+                  />
+                )}
                 {canChange && (
                   <IconTip label="Edit">
                     <OutsideGate type="monitoring.devicecredential">
@@ -186,6 +216,28 @@ export function DeviceCredentialsCard({
           ))}
         </ul>
       )}
+      {shared.length > 0 && (
+        <div className="border-t border-border px-4 py-2.5">
+          <div className="mb-1.5 text-xs text-muted-foreground">
+            Shared logins that cover it
+          </div>
+          <ul className="grid gap-1.5">
+            {shared.map((c) => (
+              <li key={c.id} className="flex items-center gap-2 text-sm">
+                <Link to="/settings/credentials" className="link">
+                  {c.name}
+                </Link>
+                <Badge variant="outline" className="text-[10px]">
+                  {KIND_LABEL[c.kind] ?? c.kind}
+                </Badge>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {c.username}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {(adding || editing) && (
         <CredentialForm
@@ -200,57 +252,6 @@ export function DeviceCredentialsCard({
       )}
       <DeleteDialog credential={deleting} onClose={() => setDeleting(null)} />
     </div>
-  )
-}
-
-function RevealButton({ id }: { id: string }) {
-  const [value, setValue] = useState<Record<string, unknown> | null>(null)
-  const reveal = useMutation({
-    mutationFn: () =>
-      api<{ secret: Record<string, unknown> }>(
-        `/api/monitoring/device-credentials/${id}/reveal/`,
-        { method: "POST" }
-      ),
-    onSuccess: (r) => setValue(r.secret),
-    onError: (e) => apiErrorToast(e, "Couldn't reveal the secret"),
-  })
-  return (
-    <>
-      <Button
-        writes="POST /api/monitoring/device-credentials/{}/reveal/"
-        size="icon"
-        variant="ghost"
-        className="h-8 w-8"
-        title="Reveal secret"
-        onClick={() => reveal.mutate()}
-      >
-        <Eye className="h-3.5 w-3.5" />
-      </Button>
-      <AlertDialog
-        open={value != null}
-        onOpenChange={(o) => !o && setValue(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Revealed secret</AlertDialogTitle>
-            <AlertDialogDescription>
-              This disclosure is recorded in the change log.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <pre
-            tabIndex={0}
-            className="max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs"
-          >
-            {value ? JSON.stringify(value, null, 2) : ""}
-          </pre>
-          <AlertDialogFooter>
-            <AlertDialogAction onClick={() => setValue(null)}>
-              Close
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
   )
 }
 
@@ -329,10 +330,13 @@ function CredentialForm({
       }
       const base = "/api/monitoring/device-credentials/"
       return isEdit
-        ? api(`${base}${credential.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          })
+        ? // Turning a kept secret external asks who is there.
+          proven(() =>
+            api(`${base}${credential.id}/`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
+            })
+          )
         : api(base, { method: "POST", body: JSON.stringify(payload) })
     },
     onSuccess: () => {
@@ -341,6 +345,7 @@ function CredentialForm({
       onClose()
     },
     onError: (err) => {
+      if (err instanceof ProofCancelled) return
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },

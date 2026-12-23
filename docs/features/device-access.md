@@ -60,7 +60,7 @@ inside Danbyte's own managed namespace of **any** tenant - on Vault that is
 `subkeys`, …), on Azure Key Vault a `danbyte-<tenant id>-…` name, and on the
 local store a `device-credentials/`, `wireless-lans/`, `ipsec-profiles/`,
 `ipsec-ppks/`, `routing-keychains/`, `routing-rpki-caches/`, `fhrp-groups/`,
-`shared-credentials/`, `csr/` or `issuer/` ref. Paths are compared after
+`shared-credentials/`, `personal-logins/`, `csr/` or `issuer/` ref. Paths are compared after
 percent-decoding. A credential saved before these rules whose path breaks them
 is refused at reveal and connect time with the reason; one that follows them
 keeps working.
@@ -69,7 +69,10 @@ Either way the value is never returned in the API.
 
 - The value is returned only by the **reveal** action, which is gated on its own
   **reveal** permission (independent of *change* - being able to edit a
-  credential does not let you read its secret) and is written to the change log.
+  credential does not let you read its secret) and is written to the change log
+  of the credential and of its device or VM. The dialog says so, and links to
+  the log, before anything is shown, and you
+  [prove it's you](../access/prove-its-you.md) first.
 - SSH credentials (password or key) are what the in-browser terminal
   authenticates with; the secret is fetched at connect time and never sent to
   the browser.
@@ -105,13 +108,24 @@ own device credentials, then a shared credential a consumer pinned, then the
 enabled shared credentials whose scope matches, lowest **Weight** first. At
 most three are tried, and a refused password is followed by another only when
 its shared credential has **Try the next if refused** on. Today [Discovery](discovery-credentials.md#which-login-a-host-gets)
-uses this rule, and documents it in full; Connect and the terminal still use
-the device's own credentials.
+uses this rule, and documents it in full. In the SSH terminal a person picks one
+instead, among those that cover the machine.
+
+### Machines given one by one
+
+Select devices or virtual machines in their list and press **Set login** to give
+them a shared login, besides its scope. It takes *change* on the login and on
+each machine. The login's dialog lists them under **Also given to**, where you
+can take it away again, and the machine's **Logins** tab shows which shared
+logins cover it. In the API: `POST …/shared-credentials/<id>/hosts/` with
+`device_ids`, `virtual_machine_ids` and `remove`.
 
 ### Permissions
 
 Shared credentials are their own permission type (**Shared credentials**),
-with the **reveal** verb like device credentials. A person whose grant is
+with the **reveal** verb like device credentials, and **use**: sign in with it in
+the SSH terminal, on the machines it covers, without reading it. A *use* grant
+limited to sites counts on machines at those sites. No built-in role has either. A person whose grant is
 limited to sites sees and changes only shared credentials scoped to those
 sites, must name at least one of them, and cannot set **All hosts**.
 
@@ -163,50 +177,125 @@ the browser. It is **off by default** - a deployment admin enables it under
 a device shell is a high-trust capability.
 
 When enabled, an **Open web terminal** entry appears in the **Connect** menu for
-users who hold the *connect* permission on that type. Choose how to
-authenticate:
+users who hold the *connect* permission on that type. **Connect as** lists the
+logins you may use there:
 
-- **Stored credential** - use one of the host's own saved SSH credentials (a
-  device's **Logins** tab, a VM's **Credentials** card on its **Checks**
-  tab). [Shared credentials](#shared-credentials) are not offered here.
-- **My login** - type your own username (defaulting to your Danbyte account) and
-  password. They are sent once over the (TLS) WebSocket, used only for that
-  session, and never stored - for environments where each operator has their own
-  device account (e.g. an LDAP/AD-backed switch).
+- **Yours** - a [login of your own](personal-logins.md), saved once under your
+  preferences. Only you can use it.
+- **This device** or **This virtual machine** - one of the SSH credentials on
+  the machine's **Logins** tab, for everybody who may connect to it.
+- **Shared** - a [shared credential](#shared-credentials) that covers the
+  machine, for who holds *use* on it.
+- **Type a login** - a user name and password for this session only. They are
+  sent once over the WebSocket and never stored.
+
+Danbyte remembers what you used on each machine. When one login is the obvious
+one, **Connect** offers it as **Terminal as …** and one press is enough. The
+obvious one is what you used there last, else a login of your own set to be
+offered first there, else the only one there is.
 
 Security properties, enforced server-side on every session:
 
 - **Authorized at connect time** - the session re-checks your login, active
   tenant, the *connect* permission and view access on that specific device or
   VM (a grant limited to sites must cover its site).
-- **Credential stays server-side** - the secret is fetched through the
-  tenant-scoped, audited credential store and used only to authenticate the
-  outbound SSH; it never reaches the browser.
+- **The password stays on the server** - it is read from the secret store only
+  after the machine showed a host key that is trusted for this login, used to
+  sign in, and forgotten. It never reaches the browser, and it is tried once, so
+  a wrong one doesn't lock the account.
 - **Connects only to the host's own recorded address** - a device's primary IP,
   else its OOB IP; a VM's primary IP. Never a caller-supplied host, so the
   terminal can't be turned into a way to reach arbitrary hosts. Management
   addresses are usually private, so the outbound address policy that guards
   webhooks and integrations is not applied here; the recorded-address rule is
   the guard, the same for devices and VMs.
-- **Host key verified** - the host's recorded [SSH host
-  keys](../monitoring/ssh-host-keys.md) pin the connection, so a changed or
-  wrong key aborts the session *before* the credential is sent. A host with no
-  recorded key requires you to explicitly **accept the new host** first
-  (trust-on-first-use), exactly like a normal SSH client; the error links to
-  the host's **Certificates** tab, where its keys are listed.
-- **Audited** - opening a session is recorded in the change log against the
-  device or VM (who connected, to which address, and when).
+- **Host key verified** - see [which machine a login goes to](#which-machine-a-login-goes-to).
+- **Audited** - opening and ending a session are recorded in the change log of
+  the device or VM: who, to which address, with which login, how long, and why
+  it ended. What was typed or shown is never recorded.
+- **Checked while it is open** - see [below](#terminal-limits).
 
-Idle and maximum-duration limits close forgotten sessions automatically. A
-session already open is not closed when a permission, the setting or the host
-is removed; the next connect is refused.
+### Several at once {#terminal-sessions}
+
+A terminal stays open while you work on. **Minimise** puts it in the top bar as
+a button with the number of open terminals; it shows only while there are any.
+Its list has each host, the login, the tenant and site it belongs to, and since
+when. **New output** marks one that printed something while it was away. Choose
+one to bring it back, end it with the cross, or **End all**. One terminal is on
+the screen at a time.
+
+Clicking beside a terminal minimises it; only **End session** ends it. Escape
+goes to the program in the terminal.
+
+- Terminals belong to the browser tab. Another tab has its own list.
+- Switching tenant or site changes nothing about them: each keeps the tenant it
+  was opened in, and the list says which.
+- The browser asks before it closes a tab with open sessions.
+- **After a reload**, or a connection that broke, the page picks its sessions up
+  again with what they last showed. A session waits for that for two minutes,
+  then ends; a tab that was closed leaves its sessions running for as long.
+- A restart or upgrade of Danbyte ends every session. The terminal says so.
+
+### Limits {#terminal-limits}
+
+Set beside the switch, under **Settings → Security → In-browser SSH terminal**.
+A change also applies to open sessions, except the number of sessions, which
+counts when one is opened.
+
+| Setting | Default | |
+| --- | --- | --- |
+| Open sessions per person | 5 | |
+| Open sessions in all | 50 | |
+| End without input after (minutes) | 30 | Warned of a minute before; **Stay connected** starts it again. Output is not input |
+| Longest session (minutes) | 480 | Warned of five minutes before |
+| Keep after a reload (minutes) | 2 | At most 10. 0 ends a session with its page |
+
+Every ten seconds an open session is checked again, and ended when you signed
+out or changed your password, your account was deactivated, you may no longer
+connect to or view the host, its login was removed, or the terminal was switched
+off.
+
+A program that prints without end is slowed down to what the browser can show.
+
+### Which machine a login goes to
+
+A machine that isn't what it says it is could collect the password sent to it.
+Danbyte looks at the [SSH host key](../monitoring/ssh-host-keys.md) first, and
+sends nothing until that is settled:
+
+| Login | The key is accepted | Nobody accepted a key | Another key than the accepted one |
+|---|---|---|---|
+| On the machine, or shared | Connects | Somebody who may change SSH host keys can accept it on the spot, for everybody. Others are refused, and told who can | Refused |
+| Your own | Asks you once | Asks you once | Refused |
+| Typed | Connects | Asks you once | Refused |
+
+The question shows the address, the key type and the fingerprint. Your answer is
+yours alone and holds for that login, that address and that key: when the
+machine's address or key is another one, you are asked again. So nobody who may
+edit the machine decides where your password goes.
+
+A refused machine that really was reinstalled gets its new key accepted on its
+**Certificates** tab, where the key it showed is listed as observed.
+
+!!! warning "Upgrading to 0.22"
+    Until 0.21 a key that was only *observed* was good enough, and anybody who
+    could connect could accept a new one. A stored login now needs an
+    **accepted** key. Accept the keys you know in one go from
+    [Discovery](discovery-credentials.md#reviewing-host-keys), or on each
+    machine's **Certificates** tab.
 
 Sessions run from the Danbyte server. The terminal is not relayed through an
 [Outpost](../monitoring/outposts.md), for devices or VMs, so the server needs
 SSH reach to the host.
 
 The WebSocket is `/ws/ssh/<device id>/` for a device and
-`/ws/ssh/vm/<vm id>/` for a VM.
+`/ws/ssh/vm/<vm id>/` for a VM, with `login=` one of `personal:<id>`,
+`device:<id>`, `shared:<id>` or `typed`, and `accept=` the fingerprint you
+agreed to. `GET /api/monitoring/terminal-logins/?device=<id>` (or
+`virtual_machine=`) lists the logins you may use there, without secrets, for a
+signed-in browser only.
+`/ws/ssh/resume/` picks a session up again. Sessions live in the memory of the
+`daphne` process, so run one of it, as the standard install does.
 
 !!! note "WebSockets must be reachable"
     The terminal uses a WebSocket to the `daphne` ASGI process. In a standard

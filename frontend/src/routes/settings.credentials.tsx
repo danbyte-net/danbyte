@@ -13,6 +13,8 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import { NamedHosts } from "@/components/logins/set-login"
+import { RevealSecret, secretParts } from "@/components/reveal-secret"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import {
@@ -71,6 +73,7 @@ function CredentialsSettingsPage() {
   const canAdd = canDo("sharedcredential", "add")
   const canEdit = canDo("sharedcredential", "change")
   const canDelete = canDo("sharedcredential", "delete")
+  const canReveal = canDo("sharedcredential", "reveal")
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<SharedCredential | null>(null)
   const [deleting, setDeleting] = useState<SharedCredential | null>(null)
@@ -86,8 +89,27 @@ function CredentialsSettingsPage() {
       buildSharedCredentialColumns({
         onEdit: canEdit ? setEditing : undefined,
         onDelete: canDelete ? setDeleting : undefined,
+        reveal: canReveal
+          ? (c) => (
+              <RevealSecret
+                title={c.name}
+                objectType="monitoring.sharedcredential"
+                writes="POST /api/monitoring/shared-credentials/{}/reveal/"
+                load={async () =>
+                  secretParts(
+                    (
+                      await api<{ secret: Record<string, unknown> }>(
+                        `${URL}${c.id}/reveal/`,
+                        { method: "POST" }
+                      )
+                    ).secret
+                  )
+                }
+              />
+            )
+          : undefined,
       }),
-    [canEdit, canDelete]
+    [canEdit, canDelete, canReveal]
   )
 
   if (meLoading) return null
@@ -497,6 +519,9 @@ function CredentialDialog({
               </div>
             </Field>
           </FormRow>
+          {isEdit && credential.named_hosts > 0 && (
+            <NamedHosts credentialId={credential.id} />
+          )}
           <FormTextarea
             label="Description"
             value={description}

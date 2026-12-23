@@ -20,6 +20,7 @@ from rest_framework.test import APITestCase
 
 from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import FHRPGroup
@@ -72,6 +73,8 @@ class _Base(APITestCase):
 
 
 class StoreTests(_Base):
+    client_class = ProvedClient
+
     def test_key_is_stored_under_its_own_folder_and_never_read_back(self):
         r = self.create(auth_key=KEY)
         self.assertEqual(r.status_code, 201, r.content)
@@ -145,6 +148,8 @@ class StoreTests(_Base):
 
 
 class RevealTests(_Base):
+    client_class = ProvedClient
+
     def setUp(self):
         super().setUp()
         self.gid = self.create(auth_key=KEY).json()["id"]
@@ -186,6 +191,8 @@ class RevealTests(_Base):
 
 
 class ExportImportTests(_Base):
+    client_class = ProvedClient
+
     def test_export_carries_neither_the_key_nor_its_reference(self):
         self.create(auth_key=KEY)
         r = self.client.get("/api/io/fhrpgroup/export/?fmt=csv")

@@ -22,6 +22,7 @@ from api.models import (
 from api.status_registry import seed_builtin_statuses
 from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import (
@@ -240,6 +241,8 @@ class SiteScopeTests(APITestCase):
 
 
 class KeychainRevealTests(APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         self.t = _tenant("t")
         admin = User.objects.create_superuser("admin", "a@example.com", "x")

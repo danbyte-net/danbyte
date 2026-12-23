@@ -19,7 +19,7 @@ right, and every number on it is the length of a list you may read yourself.
 | **Change sets** | The sets they made, submitted or approved, with status, risk, sites, planned time, and whether one was sent back or merged without approval. The filters are those of the [Change sets](change-sets.md) list, plus risk, site and approval. |
 | **Work** | Everything open for them, late first, as on [Planned](planning.md#planned) but with undated tasks too, and the [blueprints](blueprints.md) they deployed. |
 | **Activity** | The [change log](change-log.md) for this person. |
-| **Access** | Administrators only: groups, rights, API tokens by name, and how and when they sign in. |
+| **Access** | Administrators only: groups, rights, API tokens (and which read stored secrets) and [personal logins](personal-logins.md) by name, and how and when they sign in. |
 
 ## Who sees what
 

@@ -1,3 +1,4 @@
+import { reloadsWithTerminals } from "@/lib/terminal-sessions"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
@@ -57,6 +58,7 @@ function TenantsPage() {
       // each refetch resolves - a cross-tenant flash. (Same as the sidebar.)
       toast.success(`Switched to ${t.name}`)
       qc.clear()
+      reloadsWithTerminals()
       window.location.assign("/")
     },
     onError: (err) => apiErrorToast(err),

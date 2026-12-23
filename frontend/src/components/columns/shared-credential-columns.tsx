@@ -42,6 +42,12 @@ export function scopeSummary(c: SharedCredential): React.ReactNode {
       )
     ),
   ]
+  if (c.named_hosts)
+    parts.push(
+      <Badge key="named" variant="outline">
+        {c.named_hosts} machine{c.named_hosts === 1 ? "" : "s"}
+      </Badge>
+    )
   if (!parts.length)
     return (
       <span className="text-sm text-muted-foreground">Matches nothing</span>
@@ -52,9 +58,12 @@ export function scopeSummary(c: SharedCredential): React.ReactNode {
 export function buildSharedCredentialColumns({
   onEdit,
   onDelete,
+  reveal,
 }: {
   onEdit?: (c: SharedCredential) => void
   onDelete?: (c: SharedCredential) => void
+  /** The button that shows its secret, for who may. */
+  reveal?: (c: SharedCredential) => React.ReactNode
 }): ColumnDef<SharedCredential, unknown>[] {
   return [
     {
@@ -122,10 +131,13 @@ export function buildSharedCredentialColumns({
       id: "actions",
       enableHiding: false,
       cell: ({ row }) => (
-        <RowActions
-          onEdit={onEdit ? () => onEdit(row.original) : undefined}
-          onDelete={onDelete ? () => onDelete(row.original) : undefined}
-        />
+        <div className="flex items-center justify-end">
+          {row.original.secret_set && reveal?.(row.original)}
+          <RowActions
+            onEdit={onEdit ? () => onEdit(row.original) : undefined}
+            onDelete={onDelete ? () => onDelete(row.original) : undefined}
+          />
+        </div>
       ),
     },
   ]

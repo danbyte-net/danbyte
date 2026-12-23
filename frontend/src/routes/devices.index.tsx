@@ -27,6 +27,7 @@ import {
 import { ListPageShell } from "@/components/list-page-shell"
 import { DeviceDeleteDialog } from "@/components/device-delete-dialog"
 import { DeviceBulkBar } from "@/components/device-bulk-bar"
+import { useCanSetLogin } from "@/components/logins/set-login"
 import { useCanApplyProfiles } from "@/components/device-profile-bulk"
 import { useMe, objCan } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -128,6 +129,7 @@ function DevicesPage() {
   // see targets (the backend re-checks on the target itself).
   const canDeploy = canDo("automationtarget", "view")
   const canProfiles = useCanApplyProfiles()
+  const canSetLogin = useCanSetLogin("device")
   const canSend = canDo("delivery", "add")
   const { enabled: eolOn } = useEolSettings()
   const { enabled: vulnsOn } = useVulnSettings()
@@ -315,7 +317,7 @@ function DevicesPage() {
         device={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
       />
-      {(canDeploy || canDelete || canProfiles || canSend) && (
+      {(canDeploy || canDelete || canProfiles || canSend || canSetLogin) && (
         <DeviceBulkBar
           selected={selected}
           onCleared={() => setSelected([])}

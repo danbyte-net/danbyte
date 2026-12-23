@@ -1,3 +1,4 @@
+import { reloadsWithTerminals } from "@/lib/terminal-sessions"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -66,6 +67,7 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
       // (invalidateQueries alone leaves mounted observers on stale rows).
       toast.success(`Switched to ${saved.name}`)
       qc.clear()
+      reloadsWithTerminals()
       window.location.assign("/")
     },
     onError: (err) => apiErrorToast(err),

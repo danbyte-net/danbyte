@@ -24,6 +24,8 @@ import {
   ChangeSetGuard,
   ChangeSetLine,
 } from "@/components/change-sets/change-set-line"
+import { closeAllTerminals } from "@/lib/terminal-sessions"
+import { Terminals } from "@/components/terminal-sessions"
 import { SiteHeader } from "@/components/site-header"
 import { SetupWizard } from "@/components/setup/setup-wizard"
 import { GettingStartedDialog } from "@/components/setup/checklist"
@@ -44,6 +46,7 @@ import { pageTitle, setTitleSuffix } from "@/lib/page-title"
 import { setUnauthorizedHandler } from "@/lib/api"
 import { PlanDetailsHost } from "@/components/planning/plan-details"
 import { EditConflictHost } from "@/components/edit-conflict-dialog"
+import { ProveDialogHost } from "@/components/prove-dialog"
 import { setObjectReloader } from "@/lib/edit-conflict"
 import { mayRefetch } from "@/lib/edit-hold"
 import { isAbout } from "@/lib/save-object"
@@ -149,6 +152,8 @@ const PUBLIC_ROUTES = new Set([
   "/set-password",
   "/forgot-password",
   "/reset-password",
+  // The identity provider's window after "Sign in again".
+  "/confirmed",
 ])
 
 // AppLayout - every page hangs off this. Sidebar + header + outlet.
@@ -214,6 +219,8 @@ function AppLayout() {
   // page (remembering where they were headed). Public routes render bare,
   // outside this sidebar chrome.
   useEffect(() => {
+    // Signed out, here or elsewhere: what the terminals showed goes too.
+    if (!isLoading && !me.is_authenticated) closeAllTerminals()
     if (!isLoading && !me.is_authenticated && !isPublic) {
       navigate({
         to: "/login",
@@ -290,6 +297,8 @@ function AppLayout() {
             <WhatsNew me={me} />
             {/* Incoming deliveries: one card, until opened or closed. */}
             <IncomingDeliveriesCard />
+            {/* Browser terminals stay open from page to page. */}
+            <Terminals />
           </SidebarInset>
           {/* Docked beside the app rather than over it, so the page stays
             usable while the assistant is open. */}
@@ -328,6 +337,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                 <Toaster richColors closeButton />
                 <PlanDetailsHost />
                 <EditConflictHost />
+                <ProveDialogHost />
                 <UpdatePrompt />
               </TooltipProvider>
             </QueryClientProvider>

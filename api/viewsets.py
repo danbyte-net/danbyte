@@ -10121,8 +10121,10 @@ class SecretPSKViewSetMixin:
         return self._reveal_key("psk", self.psk_field)
 
     def _reveal_key(self, name, field):
+        from auth_api.prove import require_reader
         from monitoring.secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_reader(self.request)
         obj = self.get_object()
         try:
             value = getattr(obj, f"resolve_{name}")()
@@ -10134,26 +10136,13 @@ class SecretPSKViewSetMixin:
     def _audit_reveal(self, obj, field=None):
         """Revealing writes no model change, so nothing else would log it -
         same trail the device-credential reveal leaves."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        from audit import events
+        from audit.models import ChangeAction
+        from auth_api.prove import reader
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(obj, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=obj._meta.label_lower,
-            object_label=self.psk_object_label or obj._meta.verbose_name.title(),
-            object_id=str(obj.pk),
-            object_repr=str(obj),
-            object_site_id=entry_site_id(obj),
-            changes={"revealed": field or self.psk_field},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        events.record(obj, ChangeAction.REVEAL,
+                      {"revealed": field or self.psk_field, **reader(self.request)},
+                      user=self.request.user, label=self.psk_object_label)
 
 
 # ─── FHRP groups ─────────────────────────────────────────────────────────────

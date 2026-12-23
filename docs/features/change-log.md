@@ -95,6 +95,20 @@ it - the top-level parts that changed and the size before and after - rather
 than copying the whole layout. Its name still diffs as usual. See
 [saved views](topology.md#saved-views).
 
+### Events and a machine's logins
+
+Some entries record something that happened rather than a changed field: a
+stored secret was shown, a terminal was opened, a build was asked for. They
+read as facts: *Host 10.0.0.5, Connected as admin*. In the API these are the
+`facts` list (`key`, `label`, `value`); `changes` keeps the raw values. The
+**Secrets shown** and **Connected** tabs of the change log list them.
+
+A device's or virtual machine's own log also says what happens to its logins:
+one was added, changed or removed, its password or key was replaced or shown,
+or a terminal was opened with it. Names and user names only, never a value. Who
+may view the machine but not its credentials sees that something happened, not
+which login or user name.
+
 ### Cause
 
 A change Danbyte derives from another one says why. The flows an

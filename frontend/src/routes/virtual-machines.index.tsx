@@ -25,6 +25,7 @@ import { ListPageShell } from "@/components/list-page-shell"
 import { wireFacetColumns } from "@/components/table-filters"
 import { VmDeleteDialog } from "@/components/vm-delete-dialog"
 import { VmBulkBar } from "@/components/vm-bulk-bar"
+import { useCanSetLogin } from "@/components/logins/set-login"
 import { useCanApplyProfiles } from "@/components/device-profile-bulk"
 import { useMe } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -87,6 +88,7 @@ function VirtualMachinesPage() {
   const [deleting, setDeleting] = useState<VirtualMachine | null>(null)
   const [selected, setSelected] = useState<VirtualMachine[]>([])
   const canProfiles = useCanApplyProfiles()
+  const canSetLogin = useCanSetLogin("virtualmachine")
   const { device } = Route.useSearch()
   const { enabled: eolOn } = useEolSettings()
   const { enabled: vulnsOn } = useVulnSettings()
@@ -214,7 +216,7 @@ function VirtualMachinesPage() {
         vm={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
       />
-      {(canEdit || canDelete || canProfiles) && (
+      {(canEdit || canDelete || canProfiles || canSetLogin) && (
         <VmBulkBar
           selected={selected}
           onCleared={() => setSelected([])}

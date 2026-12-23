@@ -32,3 +32,13 @@ class MonitoringConfig(AppConfig):
         from . import secret_refs
 
         secret_refs.connect()
+
+        # What happens to a machine's logins reads on the machine's own log.
+        from . import login_log
+
+        login_log.connect()
+
+        # A sign-in changed by somebody else locks a person's own logins.
+        from . import personal_logins
+
+        personal_logins.connect()

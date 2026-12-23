@@ -693,6 +693,7 @@ export type RBACAction =
   | "delete"
   | "connect"
   | "reveal"
+  | "use"
   | "subscribe"
   | "grant_superuser"
   | "run"
@@ -804,6 +805,7 @@ export interface PersonAccess {
     id: string
     name: string
     mode: WriteMode
+    secrets_now: boolean
     last_used_at: string | null
     expires_at: string | null
     is_expired: boolean
@@ -11886,7 +11888,21 @@ export interface JournalEntry {
   can_edit: boolean
 }
 
-export type ChangeAction = "create" | "update" | "delete"
+export type ChangeAction =
+  | "create"
+  | "update"
+  | "delete"
+  | "reveal"
+  | "connect"
+  | "disconnect"
+  | "provision"
+/** Something an entry says that is no before and after: the host of a
+ * terminal session, which key was shown. */
+export interface ChangeFact {
+  key: string
+  label: string
+  value: string
+}
 /** One field's before/after. FK fields also carry a resolved `*_label`
  * (e.g. the VLAN name) so the UI can show a name beside the raw UUID. */
 export interface FieldChange {
@@ -11913,6 +11929,7 @@ export interface ChangeLogEntry {
   /** The target row still exists - links render only while true. */
   object_exists: boolean
   changes: Record<string, FieldChange>
+  facts?: ChangeFact[]
   change_count: number
   request_id: string
   /** How the change arrived: "ui", "api", "system", or "" on old rows. */
@@ -12565,6 +12582,16 @@ export interface DeploymentSettings {
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
   ssh_terminal_enabled: boolean
+  tokens_may_read_secrets: boolean
+  personal_logins: "on" | "keys" | "off"
+  personal_login_max_age_days: number | null
+  personal_login_show_own: boolean
+  ssh_terminal_per_person: number
+  ssh_terminal_total: number
+  ssh_terminal_idle_minutes: number
+  ssh_terminal_max_minutes: number
+  /** How long a session waits for its page to come back; 0 ends it. */
+  ssh_terminal_keep_minutes: number
   hide_local_login: boolean
   digest_enabled: boolean
   digest_frequency: "daily" | "weekly"
@@ -15097,6 +15124,10 @@ export interface ApiToken {
   mode: WriteMode
   /** `run` tokens are platform-minted and never listed here. */
   kind: "user" | "run"
+  /** Allowed to read stored secrets, and whether it can now: the token's mode,
+   * the tenant or the install may say otherwise. */
+  reads_secrets: boolean
+  secrets_now: boolean
   last_used_at: string | null
   expires_at: string | null
   is_expired: boolean
@@ -22390,6 +22421,8 @@ export interface SharedCredential {
     sites: { id: string; name: string }[]
     tags: { id: string; name: string; color: string }[]
   }
+  /** Machines given this login one by one, besides the scope. */
+  named_hosts: number
   created_at: string
   updated_at: string
 }

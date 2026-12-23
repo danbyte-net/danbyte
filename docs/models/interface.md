@@ -267,7 +267,8 @@ fast enough to wrap a 32-bit counter during one key's lifetime.
 [routing keychain](routing.md) whose secret holds the MKA CAK. It is the same
 contract as the BGP, OSPF and IS-IS keychain references: the interface API
 returns the keychain's id, name and algorithm, never the key. The key is read
-only through the audited `POST /api/routing/keychains/<id>/reveal-psk/`. A
+only through the audited `POST /api/routing/keychains/<id>/reveal-psk/`, by
+[a person who proves it's them](../access/prove-its-you.md). A
 keychain must belong to the interface's tenant; one from another tenant is a
 400. Deleting the keychain clears the reference.
 

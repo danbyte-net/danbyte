@@ -723,6 +723,50 @@ class DeploymentSettings(TimestampedModel):
         "it lets holders of the device 'connect' verb open a shell to a device "
         "through Danbyte. Sessions verify the host key and are audited.",
     )
+    # Every open session follows a change of these (monitoring.ssh_sessions).
+    ssh_terminal_per_person = models.PositiveIntegerField(
+        default=5, db_default=5, validators=[MinValueValidator(1), MaxValueValidator(50)],
+        help_text="Open sessions one person may have.")
+    ssh_terminal_total = models.PositiveIntegerField(
+        default=50, db_default=50, validators=[MinValueValidator(1), MaxValueValidator(1000)],
+        help_text="Open sessions on this Danbyte.")
+    ssh_terminal_idle_minutes = models.PositiveIntegerField(
+        default=30, db_default=30, validators=[MinValueValidator(1), MaxValueValidator(1440)],
+        help_text="End a session after this many minutes without input.")
+    ssh_terminal_max_minutes = models.PositiveIntegerField(
+        default=480, db_default=480, validators=[MinValueValidator(1), MaxValueValidator(10080)],
+        help_text="The longest a session lasts, in minutes.")
+    ssh_terminal_keep_minutes = models.PositiveIntegerField(
+        default=2, db_default=2, validators=[MaxValueValidator(10)],
+        help_text="Keep a session this many minutes for its page to come back. 0 = end it.")
+
+    # ─── API tokens and stored secrets (auth_api.prove) ────────────────────
+    tokens_may_read_secrets = models.BooleanField(
+        default=True, db_default=True,
+        help_text="An API token may be allowed to read stored secrets, by somebody who "
+        "may reveal them. Off: none can, whatever it is set to.",
+    )
+
+    # ─── personal logins (monitoring.personal_logins) ─────────────────────
+    PERSONAL_LOGIN_CHOICES = [
+        ("on", "Passwords and SSH keys"),
+        ("keys", "SSH keys only"),
+        ("off", "Off"),
+    ]
+    personal_logins = models.CharField(
+        max_length=8, choices=PERSONAL_LOGIN_CHOICES, default="on", db_default="on",
+        help_text="Whether people may keep logins of their own for the SSH terminal.",
+    )
+    personal_login_max_age_days = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="A personal login has to be typed again after this many days. "
+        "Empty: never.",
+    )
+    personal_login_show_own = models.BooleanField(
+        default=False, db_default=False,
+        help_text="A person may read their own saved password again, after proving "
+        "it's them. Off: it can only be replaced.",
+    )
 
     # ─── built-in discovery (#451) ─────────────────────────────────────────
     # The deployment switch while DANBYTE_DISCOVERY_ENABLED is unset; the

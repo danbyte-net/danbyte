@@ -22,6 +22,7 @@ from api.models import (
 )
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import Organization, Tag, Tenant
 
 from .credentials import CredentialResolver, attempts, matching_hosts
@@ -163,6 +164,8 @@ class MatchingTests(Base):
 
 
 class ApiTests(APITestCase, Base):
+    client_class = ProvedClient
+
     URL = "/api/monitoring/shared-credentials/"
 
     def login(self, user, tenant=None):

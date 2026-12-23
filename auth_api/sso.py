@@ -74,8 +74,10 @@ def new_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def build_authorize_url(provider, redirect_uri, state, nonce, code_challenge) -> str:
-    """The IdP authorization URL to redirect the browser to."""
+def build_authorize_url(provider, redirect_uri, state, nonce, code_challenge, *,
+                        fresh: bool = False) -> str:
+    """The IdP authorization URL to redirect the browser to. ``fresh`` asks for
+    a sign-in now, and for its time in the ID token (auth_api.prove)."""
     doc = discover(provider.oidc_issuer)
     params = {
         "response_type": "code",
@@ -87,6 +89,10 @@ def build_authorize_url(provider, redirect_uri, state, nonce, code_challenge) ->
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
     }
+    if fresh:
+        params |= {"prompt": "login", "max_age": "0"}
+        if doc.get("claims_parameter_supported") is True:
+            params["claims"] = '{"id_token":{"auth_time":{"essential":true}}}'
     return f"{doc['authorization_endpoint']}?{urlencode(params)}"
 
 

@@ -97,7 +97,8 @@ behind the `reveal` grant on keychains) or **Not set**; the rendered config
 never carries the key. Where a template needs one it prints the
 placeholder `<keychain:NAME>` (`routing.keychain_by_name[NAME].placeholder`
 carries it ready-made); that shape is a promise, and a push tool replaces
-every match with the key from `POST /api/routing/keychains/<id>/reveal-psk/`
+every match with the key from `POST /api/routing/keychains/<id>/reveal-psk/`,
+with a token that [may read stored secrets](../access/prove-its-you.md#api-tokens),
 or its own store - see [secrets in a
 render](export-templates.md#secrets-in-a-render).
 

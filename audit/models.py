@@ -25,6 +25,8 @@ class ChangeAction(models.TextChoices):
     # terminal). Not a data mutation, but a high-trust access event that must
     # leave a trail - who connected to which device, and when.
     CONNECT = "connect", "Connected"
+    #: That session's end: how long it lasted and why it ended.
+    DISCONNECT = "disconnect", "Disconnected"
     # A provision of an intended VM was sent to an automation runner. Danbyte
     # changes nothing itself; the trail says who asked for the build.
     PROVISION = "provision", "Provision requested"

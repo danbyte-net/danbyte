@@ -32,6 +32,7 @@ import { Route as ComplianceRouteImport } from './routes/compliance'
 import { Route as ConfigBundlesRouteImport } from './routes/config-bundles'
 import { Route as ConfigContextsRouteImport } from './routes/config-contexts'
 import { Route as ConfigDriftRouteImport } from './routes/config-drift'
+import { Route as ConfirmedRouteImport } from './routes/confirmed'
 import { Route as ContactGroupsRouteImport } from './routes/contact-groups'
 import { Route as ContactRolesRouteImport } from './routes/contact-roles'
 import { Route as ContactsRouteImport } from './routes/contacts'
@@ -780,6 +781,11 @@ const ConfigContextsRoute = ConfigContextsRouteImport.update({
 const ConfigDriftRoute = ConfigDriftRouteImport.update({
   id: '/config-drift',
   path: '/config-drift',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmedRoute = ConfirmedRouteImport.update({
+  id: '/confirmed',
+  path: '/confirmed',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContactGroupsRoute = ContactGroupsRouteImport.update({
@@ -3989,6 +3995,7 @@ export interface FileRoutesByFullPath {
   '/config-bundles': typeof ConfigBundlesRouteWithChildren
   '/config-contexts': typeof ConfigContextsRouteWithChildren
   '/config-drift': typeof ConfigDriftRoute
+  '/confirmed': typeof ConfirmedRoute
   '/contact-groups': typeof ContactGroupsRouteWithChildren
   '/contact-roles': typeof ContactRolesRouteWithChildren
   '/contacts': typeof ContactsRouteWithChildren
@@ -4633,6 +4640,7 @@ export interface FileRoutesByTo {
   '/change-log': typeof ChangeLogRoute
   '/compliance': typeof ComplianceRoute
   '/config-drift': typeof ConfigDriftRoute
+  '/confirmed': typeof ConfirmedRoute
   '/deploy-runs': typeof DeployRunsRoute
   '/fiber': typeof FiberRoute
   '/fiber-cables': typeof FiberCablesRoute
@@ -5223,6 +5231,7 @@ export interface FileRoutesById {
   '/config-bundles': typeof ConfigBundlesRouteWithChildren
   '/config-contexts': typeof ConfigContextsRouteWithChildren
   '/config-drift': typeof ConfigDriftRoute
+  '/confirmed': typeof ConfirmedRoute
   '/contact-groups': typeof ContactGroupsRouteWithChildren
   '/contact-roles': typeof ContactRolesRouteWithChildren
   '/contacts': typeof ContactsRouteWithChildren
@@ -5884,6 +5893,7 @@ export interface FileRouteTypes {
     | '/config-bundles'
     | '/config-contexts'
     | '/config-drift'
+    | '/confirmed'
     | '/contact-groups'
     | '/contact-roles'
     | '/contacts'
@@ -6528,6 +6538,7 @@ export interface FileRouteTypes {
     | '/change-log'
     | '/compliance'
     | '/config-drift'
+    | '/confirmed'
     | '/deploy-runs'
     | '/fiber'
     | '/fiber-cables'
@@ -7117,6 +7128,7 @@ export interface FileRouteTypes {
     | '/config-bundles'
     | '/config-contexts'
     | '/config-drift'
+    | '/confirmed'
     | '/contact-groups'
     | '/contact-roles'
     | '/contacts'
@@ -7777,6 +7789,7 @@ export interface RootRouteChildren {
   ConfigBundlesRoute: typeof ConfigBundlesRouteWithChildren
   ConfigContextsRoute: typeof ConfigContextsRouteWithChildren
   ConfigDriftRoute: typeof ConfigDriftRoute
+  ConfirmedRoute: typeof ConfirmedRoute
   ContactGroupsRoute: typeof ContactGroupsRouteWithChildren
   ContactRolesRoute: typeof ContactRolesRouteWithChildren
   ContactsRoute: typeof ContactsRouteWithChildren
@@ -8205,6 +8218,13 @@ declare module '@tanstack/react-router' {
       path: '/config-drift'
       fullPath: '/config-drift'
       preLoaderRoute: typeof ConfigDriftRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirmed': {
+      id: '/confirmed'
+      path: '/confirmed'
+      fullPath: '/confirmed'
+      preLoaderRoute: typeof ConfirmedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contact-groups': {
@@ -14233,6 +14253,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfigBundlesRoute: ConfigBundlesRouteWithChildren,
   ConfigContextsRoute: ConfigContextsRouteWithChildren,
   ConfigDriftRoute: ConfigDriftRoute,
+  ConfirmedRoute: ConfirmedRoute,
   ContactGroupsRoute: ContactGroupsRouteWithChildren,
   ContactRolesRoute: ContactRolesRouteWithChildren,
   ContactsRoute: ContactsRouteWithChildren,

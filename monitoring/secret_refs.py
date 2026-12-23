@@ -46,6 +46,9 @@ class ManagedSecret:
     managed_filter: tuple[tuple[str, object], ...] = ()
     #: The ref for a row whose ref field is blank, when one is implied.
     implied_ref: Callable[[object], str] | None = None
+    #: The id in the ref is one of its own, not the row's: the row is found by
+    #: the ref it keeps.
+    own_id: bool = False
 
     @property
     def model_class(self):
@@ -83,6 +86,8 @@ MANAGED_SECRETS: tuple[ManagedSecret, ...] = (
                   "secret_provider", (("secret_managed", True),)),
     ManagedSecret("monitoring.SharedCredential", "shared-credentials", "secret_path",
                   "secret_provider", (("secret_managed", True),)),
+    ManagedSecret("monitoring.PersonalLogin", "personal-logins", "secret_ref",
+                  "secret_provider", own_id=True),
     ManagedSecret("api.WirelessLAN", "wireless-lans", "psk_secret_path", "psk_secret_provider"),
     ManagedSecret("api.IPSecProfile", "ipsec-profiles", "psk_secret_path", "psk_secret_provider"),
     ManagedSecret("api.IPSecProfile", "ipsec-ppks", "ppk_secret_path", "ppk_secret_provider"),
@@ -121,6 +126,9 @@ def owner_exists(tenant_id, ref: str) -> bool:
     if hit is None:
         return True
     spec, pk = hit
+    if spec.own_id:
+        return spec.model_class._default_manager.filter(
+            tenant_id=tenant_id, **{spec.ref_field: ref}).exists()
     row = spec.model_class._default_manager.filter(tenant_id=tenant_id, pk=pk).first()
     return row is not None and spec.ref(row) == ref
 

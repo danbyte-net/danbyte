@@ -1,12 +1,10 @@
-import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
-import { ChevronRight } from "lucide-react"
 
-import type { ChangeAction, ChangeLogEntry } from "@/lib/api"
+import type { ChangeLogEntry } from "@/lib/api"
 import { VIA_LABEL } from "@/lib/audit-source"
+import { ACTION_VARIANT, ChangesCell } from "@/components/audit/entry-changes"
 import { changeLogRoute, objectListRoute } from "@/lib/object-routes"
-import { DIFF_NEW, DIFF_OLD } from "@/components/diff-value"
 import { Badge } from "@/components/ui/badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { SortHeader } from "@/components/data-table"
@@ -15,16 +13,13 @@ import { UserName } from "@/components/user-avatar"
 // The one source of truth for "a table of change log entries": the Change log
 // and a person's Activity tab.
 
-const ACTION_VARIANT: Record<
-  ChangeAction,
-  "success" | "warning" | "destructive"
-> = { create: "success", update: "warning", delete: "destructive" }
-
 export const ACTION_TABS = [
   { value: "all", label: "All" },
   { value: "create", label: "Created" },
   { value: "update", label: "Updated" },
   { value: "delete", label: "Deleted" },
+  { value: "reveal", label: "Secrets shown" },
+  { value: "connect", label: "Connected" },
 ] as const
 
 export const TYPE_OPTIONS: { value: string; label: string }[] = [
@@ -38,6 +33,14 @@ export const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "api.cable", label: "Cable" },
   { value: "api.interface", label: "Interface" },
   { value: "api.portreservation", label: "Port reservation" },
+  { value: "monitoring.devicecredential", label: "Credential" },
+  { value: "monitoring.sharedcredential", label: "Shared credential" },
+  { value: "api.wirelesslan", label: "Wireless LAN" },
+  { value: "api.ipsecprofile", label: "IPsec profile" },
+  { value: "api.fhrpgroup", label: "FHRP group" },
+  { value: "routing.routingkeychain", label: "Routing keychain" },
+  { value: "routing.rpkicache", label: "RPKI cache" },
+  { value: "monitoring.certificaterequest", label: "Certificate request" },
   { value: "api.status", label: "Status" },
   { value: "api.iprole", label: "IP role" },
   { value: "api.prefixrole", label: "Prefix role" },
@@ -159,115 +162,4 @@ export function buildChangeLogColumns(
     },
   ]
   return withUser ? columns : columns.filter((c) => c.id !== "user")
-}
-
-/** Field-level diff, revealed in place from the "Changes" cell. Keeps the
- * full before/after detail the hand-rolled expandable row used to show. */
-function ChangesCell({ e }: { e: ChangeLogEntry }) {
-  const [open, setOpen] = useState(false)
-  const fields = Object.entries(e.changes)
-  const cause = e.cause ? (
-    <div className="text-xs text-muted-foreground">{e.cause}</div>
-  ) : null
-  if (fields.length === 0)
-    return cause ?? <span className="text-muted-foreground">-</span>
-  return (
-    <div className="space-y-1.5">
-      {cause}
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-      >
-        <ChevronRight
-          className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`}
-        />
-        {fields.length} field{fields.length === 1 ? "" : "s"}
-      </button>
-      {open && (
-        // Values can be whole JSON blobs; wrap them and cap the columns so a
-        // long one can't push the diff past the container (#83). Anything
-        // still too wide scrolls inside its own box, never the page.
-        <div className="max-w-full min-w-80 overflow-x-auto">
-          <table className="w-full text-[12px]">
-            <tbody>
-              {fields.map(([f, c]) => (
-                <tr key={f}>
-                  <td className="py-0.5 pr-4 align-top font-mono break-all text-muted-foreground">
-                    {f}
-                  </td>
-                  <td
-                    className={`max-w-[22rem] py-0.5 pr-2 align-top font-mono break-all whitespace-pre-wrap ${DIFF_OLD}`}
-                  >
-                    <FieldVal
-                      value={c.old}
-                      label={c.old_label}
-                      hidden={c.old_hidden}
-                    />
-                  </td>
-                  <td className="py-0.5 pr-2 align-top text-muted-foreground">
-                    →
-                  </td>
-                  <td
-                    className={`max-w-[22rem] py-0.5 align-top font-mono break-all whitespace-pre-wrap ${DIFF_NEW}`}
-                  >
-                    <FieldVal
-                      value={c.new}
-                      label={c.new_label}
-                      hidden={c.new_hidden}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** FK fields carry a server-resolved label (e.g. the VLAN name); show it with
- * the raw UUID kept muted beside it. */
-function FieldVal({
-  value,
-  label,
-  hidden,
-}: {
-  value: unknown
-  label?: string
-  hidden?: boolean
-}) {
-  // A related row the caller may not view: the server sends neither its
-  // name nor its id.
-  if (hidden) return <span className="text-muted-foreground">hidden</span>
-  if (label) {
-    return (
-      <span>
-        {label} <span className="text-muted-foreground/60">({fmt(value)})</span>
-      </span>
-    )
-  }
-  // A list of lines - a cabinet's rails before and after, one per rail -
-  // reads one per line rather than as a JSON array.
-  if (isLines(value))
-    return (
-      <>
-        {value.map((line, i) => (
-          <span key={i} className="block">
-            {line}
-          </span>
-        ))}
-      </>
-    )
-  return <>{fmt(value)}</>
-}
-
-const isLines = (v: unknown): v is string[] =>
-  Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string")
-
-function fmt(v: unknown): string {
-  if (v === null || v === undefined || v === "") return "∅"
-  if (typeof v === "object") return JSON.stringify(v)
-  return String(v)
 }

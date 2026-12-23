@@ -25,7 +25,7 @@ from django.apps import apps
 CRUD_ACTIONS = ["view", "add", "change", "delete"]
 ACTIONS = [*CRUD_ACTIONS, "connect", "reveal", "subscribe", "grant_superuser", "run", "trust",
            "view_credits", "set_default", "view_config", "view_cost", "provision", "scan",
-           "deploy", "approve", "approve_business", "merge", "merge_unapproved", "override_block"]
+           "deploy", "use", "approve", "approve_business", "merge", "merge_unapproved", "override_block"]
 
 # Verbs a "*" grant never carries, whatever it lists: they reach a type only
 # through a grant that names it. merge_unapproved gets past the second person a
@@ -59,8 +59,10 @@ def grant_covers(object_types, slug: str) -> bool:
 # only governs what the picker surfaces.
 CAPABILITY_VERBS: dict[str, list[str]] = {
     "devicecredential": ["reveal"],
-    # A shared credential reveals like a device credential.
-    "sharedcredential": ["reveal"],
+    # A shared credential reveals like a device credential. use: sign in with it
+    # in the SSH terminal, on the machines its scope covers, without reading it.
+    # Discovery uses them without; no built-in role carries it.
+    "sharedcredential": ["reveal", "use"],
     # Start a discovery run (#451): Danbyte logs in to the profile's hosts
     # with their stored credentials. Never implied by change, and no
     # built-in role carries it.

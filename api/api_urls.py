@@ -55,6 +55,7 @@ from auth_api.password_api import (
     password_reset_confirm_api,
     password_reset_request_api,
 )
+from auth_api import prove
 from auth_api.people_pages import person_access, person_page
 from auth_api.working_hours import my_working_hours
 from auth_api.people_api import (
@@ -117,6 +118,7 @@ from core.bookmarks import BookmarkFolderViewSet, BookmarkViewSet
 from core.dashboards import DashboardViewSet
 from core.saved_filters import SavedFilterViewSet
 from customization.api_views import customization_meta, object_labels
+from monitoring import my_logins_api as my_logins
 from integrations.api import (
     AutomationTargetViewSet,
     DeployRunViewSet,
@@ -746,6 +748,15 @@ urlpatterns = [
     path("people/<str:who>/page/", person_page, name="person-page"),
     path("people/<str:who>/access/", person_access, name="person-access"),
     path("me/working-hours/", my_working_hours, name="me-working-hours"),
+    # Logins of one's own for the SSH terminal (monitoring.personal_logins).
+    path("me/logins/", my_logins.MyLogins.as_view(), name="me-logins"),
+    path("me/logins/<uuid:pk>/", my_logins.MyLogin.as_view(), name="me-login"),
+    path("me/logins/<uuid:pk>/show/", my_logins.ShowMyLogin.as_view(), name="me-login-show"),
+    path("monitoring/terminal-logins/", my_logins.TerminalLogins.as_view(),
+         name="terminal-logins"),
+    path("people/<str:who>/logins/", my_logins.PersonLogins.as_view(), name="person-logins"),
+    path("people/<str:who>/logins/<uuid:pk>/", my_logins.PersonLogin.as_view(),
+         name="person-login"),
     path("people/<int:pk>/", PersonDetail.as_view(), name="people-detail"),
     path("inventory/ansible/", ansible_inventory, name="inventory-ansible"),
     path("sbom/", sbom, name="sbom"),
@@ -914,6 +925,9 @@ urlpatterns = [
     # Session login + MFA for the React SPA (two-step: password → code).
     path("auth/login/", login_api, name="auth-login"),
     path("auth/logout/", logout_api, name="auth-logout"),
+    # Prove it's you before a stored secret is shown (auth_api.prove).
+    path("auth/prove/", prove.ProveView.as_view(), name="auth-prove"),
+    path("auth/prove/sso/", prove.start_sso, name="auth-prove-sso"),
     # Single sign-on (OIDC): public provider list + login/callback per provider.
     path("auth/sso/providers/", sso_providers, name="sso-providers"),
     path("auth/sso/<slug:slug>/login/", sso_login, name="sso-login"),
