@@ -61,12 +61,13 @@ def color_for(user) -> str:
 
 
 def avatar_for(user) -> dict | None:
-    """``{"color", "url"}`` for a person; ``url`` is null without a picture."""
+    """``{"id", "color", "url"}`` for a person; ``url`` is null without a
+    picture. The id is what their name links to (auth_api.people_pages)."""
     if user is None:
         return None
     p = _profile(user)
     url = p.avatar.url if p is not None and p.avatar else None
-    return {"color": color_for(user), "url": url}
+    return {"id": user.pk, "color": color_for(user), "url": url}
 
 
 def process_picture(upload) -> ContentFile:

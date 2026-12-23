@@ -94,6 +94,7 @@ def run_json(run, request=None) -> dict:
         "output_name": run.output_name,
         "output_size": run.output_size,
         "started_by": people_now().stored(run.user_name, run.user_id),
+        "started_by_id": people_now().id(run.user_id),
         "mine": mine,
         "created_at": run.created_at,
         "started_at": run.started_at,

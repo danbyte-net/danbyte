@@ -37,6 +37,7 @@ import {
   pickHighlight,
 } from "@/components/file-viewer"
 import type { Highlight } from "@/components/file-viewer"
+import { PersonLink } from "@/components/user-avatar"
 
 type View = "current" | "history" | "diff"
 
@@ -234,7 +235,12 @@ function VersionText({
           </Button>
         )}
         <TimeCell iso={version.created_at} />
-        {version.created_by_name && <span>{version.created_by_name}</span>}
+        {version.created_by_name && (
+          <PersonLink
+            name={version.created_by_name}
+            username={version.created_by_name}
+          />
+        )}
         <Badge variant="secondary">{SOURCE[version.source]}</Badge>
         {version.note && <span className="truncate">{version.note}</span>}
       </div>
@@ -272,7 +278,16 @@ function History({
       header: "When",
       cell: (v) => <TimeCell iso={v.created_at} />,
     },
-    { id: "who", header: "By", cell: (v) => v.created_by_name || "-" },
+    {
+      id: "who",
+      header: "By",
+      cell: (v) =>
+        v.created_by_name ? (
+          <PersonLink name={v.created_by_name} username={v.created_by_name} />
+        ) : (
+          "-"
+        ),
+    },
     {
       id: "source",
       header: "Source",

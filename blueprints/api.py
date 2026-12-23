@@ -1040,6 +1040,9 @@ class BlueprintDeploymentViewSet(TenantScopedReadViewSet):
         state = params.get("state", "").strip()
         if state:
             qs = qs.filter(state=state)
+        if params.get("person"):
+            qs = qs.filter(people_now().asked(
+                "created_by", params["person"], self.request.user))
         return qs
 
     def _include(self, request):

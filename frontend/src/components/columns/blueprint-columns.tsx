@@ -12,6 +12,7 @@ import { numidColumn } from "@/components/cells/numid"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { LocalityBadge } from "@/components/locality-badge"
 import { DeploymentStateBadge } from "@/components/blueprints/deployment-state"
+import { PersonLink } from "@/components/user-avatar"
 
 // The one source of truth for "a table of blueprints" and "a table of blueprint
 // deployments" (docs/features/blueprints.md).
@@ -304,7 +305,15 @@ export function buildBlueprintDeploymentColumns(
       id: "by",
       accessorFn: (r) => r.created_by?.name ?? "",
       header: ({ column }) => <SortHeader column={column} label="By" />,
-      cell: ({ row }) => row.original.created_by?.name ?? dash,
+      cell: ({ row }) =>
+        row.original.created_by ? (
+          <PersonLink
+            name={row.original.created_by.name}
+            id={row.original.created_by.id}
+          />
+        ) : (
+          dash
+        ),
     },
     created: timeAgoColumn<BlueprintDeployment>({
       id: "created",

@@ -16,6 +16,7 @@ import type { KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
 import { usePageTitle } from "@/lib/page-title"
 import { useDateFormat } from "@/lib/datetime"
+import { UserName } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/audit-log_/$id")({
   // `from` carries the filtered list href so Back can return to it.
@@ -85,7 +86,10 @@ function ChangeLogDetail() {
         <span className="num text-[13px]">{formatDateTime(e.timestamp)}</span>
       ),
     },
-    { label: "User", value: e.user_name || "system" },
+    {
+      label: "User",
+      value: <UserName name={e.user_name || "system"} avatar={e.user_avatar} />,
+    },
     {
       label: "Source",
       value: e.via ? (

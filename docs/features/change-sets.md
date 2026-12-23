@@ -541,6 +541,7 @@ them to the people who should review and decide.
 | --- | --- |
 | `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed`. Finished undos are not listed; they are in the `events` of their set |
 | `GET /api/change-sets/?waiting=me` | Those that wait for your approval; `waiting/` has only the `count` |
+| `GET /api/change-sets/?author=`, `?submitted_by=`, `?approver=` | Those of one person, by id or `me`. Each set has `sent_back`, how many times, and `unapproved`; `?sites=1` adds the names of its `sites` you may see |
 | `GET /api/change-sets/?without_approval=1` | Merged without approval in the last 90 days, for people who approve |
 | `POST /api/change-sets/` | Start one: `name`, optional `description`, `risk` (`low`, `medium`, `high`), `planned_from` with `planned_to`, `impact`, `rollback`, `change_number`, `change_url` |
 | `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden`. `approval` has the approvals it needs as `asks`, with who gave them |

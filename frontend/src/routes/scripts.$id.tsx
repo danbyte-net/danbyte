@@ -26,6 +26,7 @@ import { ScriptRunDialog } from "@/components/script-dialogs"
 import { ScriptSettingsPanel } from "@/components/script-settings-panel"
 import { ScriptSharingPanel } from "@/components/script-sharing-panel"
 import { ScriptSchedulePanel } from "@/components/script-schedule-panel"
+import { PersonLink } from "@/components/user-avatar"
 
 const OBJECT_TYPE = "script"
 const TABS = [
@@ -208,7 +209,14 @@ function ScriptDetailPage() {
               header: "By",
               flex: true,
               cell: (r: ScriptRun) =>
-                r.scheduled ? "Schedule" : (r.started_by_name ?? ""),
+                r.scheduled ? (
+                  "Schedule"
+                ) : (
+                  <PersonLink
+                    name={r.started_by_name ?? ""}
+                    username={r.started_by_name}
+                  />
+                ),
             },
             {
               id: "took",

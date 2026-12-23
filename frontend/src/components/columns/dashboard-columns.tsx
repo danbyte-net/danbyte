@@ -6,6 +6,7 @@ import { dash } from "@/components/cells/dash"
 import { TimeCell } from "@/components/cells/time-ago"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { Badge } from "@/components/ui/badge"
+import { PersonLink } from "@/components/user-avatar"
 
 const VISIBILITY: Record<NamedDashboard["visibility"], string> = {
   private: "Only me",
@@ -62,7 +63,10 @@ export function dashboardColumns(
         row.original.built_in ? (
           <Badge variant="outline">Built-in</Badge>
         ) : (
-          row.original.owner_name
+          <PersonLink
+            name={row.original.owner_name}
+            username={row.original.owner_name}
+          />
         ),
       meta: {
         facet: {

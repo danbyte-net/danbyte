@@ -12,6 +12,9 @@ import {
   changeCount,
   countsText,
 } from "@/components/change-sets/parts"
+import { PersonLink } from "@/components/user-avatar"
+import { RiskBadge, usePlannedTime } from "@/components/change-sets/approvals"
+import { RISKS } from "@/components/change-sets/plan"
 
 // The one source of truth for "a table of change sets"
 // (docs/features/change-sets.md).
@@ -24,7 +27,15 @@ export function buildChangeSetColumns(
       id: "merged_by",
       accessorFn: (r) => r.merged_by_username ?? "",
       header: ({ column }) => <SortHeader column={column} label="Merged by" />,
-      cell: ({ row }) => row.original.merged_by_username ?? dash,
+      cell: ({ row }) =>
+        row.original.merged_by_username ? (
+          <PersonLink
+            name={row.original.merged_by_username}
+            username={row.original.merged_by_username}
+          />
+        ) : (
+          dash
+        ),
     },
     {
       id: "reason",
@@ -85,7 +96,7 @@ export function buildChangeSetColumns(
       header: ({ column }) => <SortHeader column={column} label="Author" />,
       cell: ({ row }) => {
         const { created_by_username: by, proposer } = row.original
-        if (!proposer) return by ?? dash
+        if (!proposer) return by ? <PersonLink name={by} username={by} /> : dash
         return (
           <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
             <Badge variant="info">Proposed</Badge>
@@ -125,4 +136,119 @@ export function buildChangeSetColumns(
         ...merged,
       ]
     : columns
+}
+
+function PlannedTime({ set }: { set: ChangeSet }) {
+  const time = usePlannedTime(set)
+  return time ? <span className="whitespace-nowrap">{time}</span> : dash
+}
+
+/** What became of a set besides its status. */
+function troubles(r: ChangeSet): { slug: string; name: string }[] {
+  return [
+    ...(r.sent_back ? [{ slug: "sent-back", name: "Sent back" }] : []),
+    ...(r.unapproved ? [{ slug: "unapproved", name: "Without approval" }] : []),
+  ]
+}
+
+/** The sets of one person, for whoever approves them: how they went, how
+ * risky, where and when (docs/features/people-pages.md). */
+export function buildPersonChangeSetColumns(
+  /** By others: the sets this person approved. */
+  withAuthor = false
+): ColumnDef<ChangeSet, unknown>[] {
+  const usual = Object.fromEntries(
+    buildChangeSetColumns().map((c) => [c.id, c])
+  )
+  return [
+    usual.name,
+    usual.state,
+    {
+      id: "went",
+      accessorFn: (r) => r.sent_back * 2 + Number(r.unapproved),
+      header: ({ column }) => <SortHeader column={column} label="Approval" />,
+      cell: ({ row }) => {
+        const { sent_back: back, unapproved } = row.original
+        if (!back && !unapproved) return dash
+        return (
+          <span className="flex gap-1.5 whitespace-nowrap">
+            {back > 0 && (
+              <Badge variant="warning">
+                Sent back{back > 1 ? ` ${back} times` : ""}
+              </Badge>
+            )}
+            {unapproved && (
+              <Badge variant="destructive">Without approval</Badge>
+            )}
+          </span>
+        )
+      },
+      meta: {
+        facet: { kind: "tags", label: "Approval", get: troubles },
+        export: {
+          value: (r) =>
+            troubles(r)
+              .map((t) => t.name)
+              .join(", "),
+        },
+      },
+    },
+    {
+      id: "risk",
+      accessorFn: (r) => ["", "low", "medium", "high"].indexOf(r.risk),
+      header: ({ column }) => <SortHeader column={column} label="Risk" />,
+      cell: ({ row }) =>
+        row.original.risk ? <RiskBadge risk={row.original.risk} /> : dash,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Risk",
+          get: (r: ChangeSet) => r.risk || "none",
+          formatValue: (v: string) => ({
+            label: RISKS.find((r) => r.value === v)?.label ?? "Not said",
+          }),
+        },
+        export: {
+          value: (r) => RISKS.find((x) => x.value === r.risk)?.label ?? "",
+        },
+      },
+    },
+    ...(withAuthor ? [usual.author] : []),
+    {
+      id: "site",
+      accessorFn: (r) => (r.sites ?? []).join(", "),
+      header: ({ column }) => <SortHeader column={column} label="Sites" />,
+      cell: ({ row }) => {
+        const names = row.original.sites ?? []
+        if (!names.length) return dash
+        return (
+          <span className="whitespace-nowrap">
+            {names.slice(0, 2).join(", ")}
+            {names.length > 2 && (
+              <span className="text-muted-foreground">
+                {" "}
+                +{names.length - 2}
+              </span>
+            )}
+          </span>
+        )
+      },
+      meta: {
+        facet: {
+          kind: "tags",
+          label: "Site",
+          get: (r: ChangeSet) =>
+            (r.sites ?? []).map((name) => ({ slug: name, name })),
+        },
+      },
+    },
+    {
+      id: "planned",
+      accessorFn: (r) => r.planned_from ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Planned" />,
+      cell: ({ row }) => <PlannedTime set={row.original} />,
+    },
+    usual.changes,
+    timeAgoColumn<ChangeSet>({ get: (r) => r.updated_at }),
+  ]
 }

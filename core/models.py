@@ -677,6 +677,17 @@ class DeploymentSettings(TimestampedModel):
         "is limited to sites sees the names of the people at those sites, of "
         "those with access to the whole tenant and of those they work with.",
     )
+    people_pages = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Whether a person's name leads to their page for everybody "
+        "who sees the name. Off: for administrators only.",
+    )
+    # Superuser only; off clears what is stored (auth_api.last_seen).
+    show_last_seen = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Keep and show when each person last used Danbyte: one time "
+        "per person, overwritten. Off: not stored either.",
+    )
 
     # ─── sharing & delegation (opt-in, off by default) ───────────────────
     allow_site_editor_delegation = models.BooleanField(
@@ -1312,6 +1323,7 @@ class TenantSettings(TimestampedModel):
         max_length=8, choices=DeploymentSettings.PEOPLE_VISIBILITY_CHOICES,
         default="tenant", db_default="tenant",
     )
+    people_pages = models.BooleanField(default=True, db_default=True)
 
     # ─── sharing & delegation (mirrors DeploymentSettings) ─────────────────
     allow_site_editor_delegation = models.BooleanField(default=False)

@@ -11,6 +11,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { dash, KvCard } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { PersonLink } from "@/components/user-avatar"
 
 // One import or export that ran by itself: how far it is, what came of it,
 // and its files. The bell's message opens it.
@@ -49,7 +50,14 @@ function RunPage() {
                 label: "File",
                 value: run.input_name || run.output_name || dash,
               },
-              { label: "Started by", value: run.started_by || dash },
+              {
+                label: "Started by",
+                value: run.started_by ? (
+                  <PersonLink name={run.started_by} id={run.started_by_id} />
+                ) : (
+                  dash
+                ),
+              },
               { label: "Started", value: <TimeCell iso={run.created_at} /> },
               {
                 label: "Finished",

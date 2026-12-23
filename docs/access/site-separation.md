@@ -335,6 +335,10 @@ A person who has no rights at any site, and none in the whole tenant, shares a
 site with nobody. They see the names above, and local IT sees them as Another
 user. Rights through a group count like rights of your own.
 
+A name you see leads to [that person's page](../features/people-pages.md);
+*Another user* doesn't. **Pages for people**, on the same card, turns the pages
+off for everybody but administrators.
+
 What to expect:
 
 - Pickers, mentions and search offer only the people you see. To put somebody

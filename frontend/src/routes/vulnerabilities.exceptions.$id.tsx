@@ -36,6 +36,7 @@ import {
 } from "@/components/vulnerabilities/exception-rules"
 import { DeleteExceptionDialog } from "@/components/vulnerabilities/exceptions-table"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
+import { PersonLink, UserName } from "@/components/user-avatar"
 
 // One vulnerability exception (#451): the decision (Overview), the open
 // matches it covers now (Covers) and its change log.
@@ -90,7 +91,14 @@ function Body({ ex }: { ex: VulnException }) {
     },
     { label: "Scope", value: SCOPE_LABELS[ex.scope] },
     { label: "Subject", value: <ExceptionSubject ex={ex} /> },
-    { label: "Owner", value: ex.owner_name || dash },
+    {
+      label: "Owner",
+      value: ex.owner_name ? (
+        <UserName name={ex.owner_name} id={ex.owner?.id} />
+      ) : (
+        dash
+      ),
+    },
     {
       label: "Expires",
       value: ex.expires_on ? (
@@ -116,7 +124,11 @@ function Body({ ex }: { ex: VulnException }) {
           {ex.created_by && (
             <span className="text-muted-foreground">
               {" "}
-              · {ex.created_by.display_name}
+              ·{" "}
+              <PersonLink
+                name={ex.created_by.display_name}
+                id={ex.created_by.id}
+              />
             </span>
           )}
         </span>

@@ -69,7 +69,7 @@ TYPES: dict[str, str] = {
 #: an entry that changes one is an access entry too.
 SETTINGS = frozenset({
     "enhanced_site_separation", "override_separation", "allow_site_settings",
-    "people_visibility", "override_sharing", "allow_site_editor_delegation",
+    "people_visibility", "show_last_seen", "override_sharing", "allow_site_editor_delegation",
     "sites_may_send", "change_sets_need_approval", "max_token_mode", "max_script_mode",
     "max_agent_mode", "hide_local_login", "session_idle_timeout_minutes",
     # What is logged, and for how long.

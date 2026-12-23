@@ -17,6 +17,7 @@ import { FileViewer } from "@/components/file-viewer"
 import { ScriptOutputCard } from "@/components/script-output"
 import { isRunActive, RunStatusBadge } from "@/components/script-run-status"
 import { useUrlTab } from "@/lib/use-url-tab"
+import { PersonLink } from "@/components/user-avatar"
 
 const TABS = ["log", "outputs", "code"] as const
 type Tab = (typeof TABS)[number]
@@ -108,10 +109,23 @@ function ScriptRunPage() {
               <span>Took {run.duration_seconds}s</span>
             )}
             <span>
-              As {run.run_as_name ?? "-"}
-              {run.started_by_name && run.started_by_name !== run.run_as_name
-                ? ` (started by ${run.started_by_name})`
-                : ""}
+              As{" "}
+              <PersonLink
+                name={run.run_as_name ?? "-"}
+                username={run.run_as_name}
+              />
+              {run.started_by_name &&
+                run.started_by_name !== run.run_as_name && (
+                  <>
+                    {" "}
+                    (started by{" "}
+                    <PersonLink
+                      name={run.started_by_name}
+                      username={run.started_by_name}
+                    />
+                    )
+                  </>
+                )}
             </span>
             {run.change_set && (
               <span>

@@ -217,7 +217,7 @@ owner.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /api/deliveries/` | The list. `?state=`, `?open=true`, `?site=`, `?device=`, `?part=`, `?search=`. |
+| `GET /api/deliveries/` | The list. `?state=`, `?open=true`, `?site=`, `?device=`, `?part=`, `?responsible=` (a user id or `me`), `?search=`. |
 | `GET /api/deliveries/{id}/` | One delivery, with `items` and `hidden` (rows the reader may not view). |
 | `GET /api/deliveries/{id}/activity/` | What happened, latest first: `kind`, `at`, `by`, `text`, `comment`, `rows` with `hidden`, `changes`, `told` (`name`, `bell`, `mail`) and `note` for a journal note. |
 | `PATCH /api/deliveries/{id}/` | `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. |

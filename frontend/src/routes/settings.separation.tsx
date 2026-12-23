@@ -13,6 +13,7 @@ import { FormCheckbox } from "@/components/forms"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import {
+  PeoplePagesField,
   PeopleVisibilityField,
   peopleVisibilityLabel,
 } from "@/components/settings/people-visibility"
@@ -109,6 +110,7 @@ function TenantSeparation() {
     onSuccess: (data) => {
       setForm(data)
       qc.setQueryData(["tenant-settings"], data)
+      void qc.invalidateQueries({ queryKey: ["me"] })
       toast.success("Saved")
     },
     onError: (err) => apiErrorToast(err),
@@ -137,7 +139,8 @@ function TenantSeparation() {
             <span>
               Enhanced separation {dep.enhanced_site_separation ? "on" : "off"}{" "}
               · site-managed settings {dep.allow_site_settings ? "on" : "off"} ·
-              names: {peopleVisibilityLabel(dep.people_visibility)}
+              names: {peopleVisibilityLabel(dep.people_visibility)} · pages for
+              people {dep.people_pages ? "on" : "off"}
             </span>
           ),
         }}
@@ -147,13 +150,15 @@ function TenantSeparation() {
             enhanced_site_separation: form.enhanced_site_separation,
             allow_site_settings: form.allow_site_settings,
             people_visibility: form.people_visibility,
+            people_pages: form.people_pages,
           })
         }
         dirty={
           form.override_separation !== server.override_separation ||
           form.enhanced_site_separation !== server.enhanced_site_separation ||
           form.allow_site_settings !== server.allow_site_settings ||
-          form.people_visibility !== server.people_visibility
+          form.people_visibility !== server.people_visibility ||
+          form.people_pages !== server.people_pages
         }
         saving={save.isPending}
         saveLabel="Save separation"
@@ -173,6 +178,10 @@ function TenantSeparation() {
         <PeopleVisibilityField
           value={form.people_visibility}
           onChange={(v) => set("people_visibility", v)}
+        />
+        <PeoplePagesField
+          value={form.people_pages}
+          onChange={(v) => set("people_pages", v)}
         />
       </SettingsCard>
 

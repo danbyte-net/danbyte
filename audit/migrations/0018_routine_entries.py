@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('audit', '0017_mark_access_entries'),
-        ('core', '0082_routine_entries'),
+        ('core', '0083_changelog_detail'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

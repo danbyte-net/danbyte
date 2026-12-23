@@ -2,8 +2,9 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { RBACUser } from "@/lib/api"
+import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
-import { UserAvatar } from "@/components/user-avatar"
+import { UserAvatar, UserName } from "@/components/user-avatar"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
@@ -33,6 +34,14 @@ export interface UserColumnOpts {
 }
 
 const fullName = (u: RBACUser) => `${u.first_name} ${u.last_name}`.trim()
+
+/** Leads to the person's page when they work in the active tenant; for
+ * anybody else on this install-wide list there is none. */
+function Name({ user, name }: { user: RBACUser; name: string }) {
+  const tenant = useMe().me.active_tenant?.id
+  const here = user.is_superuser || user.tenants.some((t) => t.id === tenant)
+  return <UserName name={name} id={here ? user.id : null} className="text-xs" />
+}
 
 export function buildUserColumns(
   opts: UserColumnOpts = {}
@@ -80,7 +89,7 @@ export function buildUserColumns(
       cell: ({ row }) => {
         const name = fullName(row.original)
         return name ? (
-          <span className="text-xs">{name}</span>
+          <Name user={row.original} name={name} />
         ) : (
           <span className="text-muted-foreground">-</span>
         )

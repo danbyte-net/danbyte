@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_field
 from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -58,6 +58,13 @@ class ChangeSetSerializer(serializers.ModelSerializer):
     #: What a merged set's page offers, there only: ``redo`` when that is
     #: merging it again, until when, why not, and the round being prepared.
     undo = serializers.SerializerMethodField()
+    #: How many times it was sent back, and whether it went live without the
+    #: approval it needed.
+    sent_back = serializers.SerializerMethodField()
+    unapproved = serializers.SerializerMethodField()
+    #: In a list asked for with ``?sites=1``: the names of the sites its
+    #: changes are at, of those the reader may see.
+    sites = serializers.SerializerMethodField()
     #: What proposed it, when that was not a person: ``{kind, name}``.
     proposer = serializers.SerializerMethodField()
     tell = serializers.SerializerMethodField()
@@ -74,7 +81,7 @@ class ChangeSetSerializer(serializers.ModelSerializer):
             "origin", "redo", "undone_at", "undone_by_username", "undo",
             "id", "name", "description", "state", "state_label", "counts", "revision",
             "reviewed", "reviewed_at", "created_by", "created_by_username",
-            "proposer",
+            "proposer", "sent_back", "unapproved", "sites",
             "submitted_at", "submitted_by_username", "approved_at", "approved_by_username",
             "merged_at", "merged_by_username", "merge_reason", "closed_at", "created_at",
             "updated_at",
@@ -186,6 +193,20 @@ class ChangeSetSerializer(serializers.ModelSerializer):
                 "open": there and {"id": str(there.pk), "name": there.name,
                                    "state_label": there.get_state_display()}}
 
+    def get_sent_back(self, obj) -> int:
+        n = getattr(obj, "sent_back_n", None)
+        return n if n is not None else obj.events.filter(
+            kind=ChangeSetEvent.Kind.SENT_BACK).count()
+
+    def get_unapproved(self, obj) -> bool:
+        there = getattr(obj, "unapproved_n", None)
+        return there if there is not None else obj.events.filter(
+            kind=ChangeSetEvent.Kind.MERGED_UNAPPROVED).exists()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_sites(self, obj) -> list | None:
+        return self.context["sites"].get(obj.pk, []) if "sites" in self.context else None
+
     def get_counts(self, obj) -> dict:
         n = {k: getattr(obj, f"{k}_n", None)
              for k in ("create", "update", "delete", "restore", "kept")}
@@ -202,7 +223,7 @@ class ChangeSetSerializer(serializers.ModelSerializer):
 def _with_counts(qs):
     """The counts in one read: the planned changes hang off no reverse
     name, so they are counted from their side."""
-    from django.db.models import OuterRef, Subquery
+    from django.db.models import Exists, OuterRef, Subquery
     from django.db.models.functions import Coalesce
 
     every = PlannedChange.in_sets.filter(change_set=OuterRef("pk"))
@@ -214,7 +235,13 @@ def _with_counts(qs):
         rows = (rows.order_by().values("change_set").annotate(n=Count("pk")).values("n"))
         return Coalesce(Subquery(rows), 0)
 
-    return qs.annotate(create_n=n("create"), update_n=n("update"), delete_n=n("delete"),
+    events = ChangeSetEvent.objects.filter(change_set=OuterRef("pk"))
+    sent_back = (events.filter(kind=ChangeSetEvent.Kind.SENT_BACK).order_by()
+                 .values("change_set").annotate(n=Count("pk")).values("n"))
+    return qs.annotate(sent_back_n=Coalesce(Subquery(sent_back), 0),
+                       unapproved_n=Exists(events.filter(
+                           kind=ChangeSetEvent.Kind.MERGED_UNAPPROVED)),
+                       create_n=n("create"), update_n=n("update"), delete_n=n("delete"),
                        restore_n=n("restore"), kept_n=n("kept"))
 
 
@@ -249,14 +276,14 @@ def _steps(cs) -> list[dict]:
     merged again and the change set that did it."""
     people = people_now()
     steps = [{"id": str(e.pk), "kind": e.kind, "label": e.get_kind_display(),
-              "by": people.stored(e.user_name, e.user_id),
+              "by": people.stored(e.user_name, e.user_id), "by_id": people.id(e.user_id),
               "comment": people.scrub(e.comment) if e.kind == "withdrawn" else e.comment,
               "at": e.created_at, "round": None}
              for e in cs.events.exclude(kind=ChangeSetEvent.Kind.UNDONE)]
     if cs.state == ChangeSetState.MERGED and not cs.origin_id:
         steps += [{"id": str(r.pk), "kind": "merged_again" if r.redo else "undone",
                    "label": "Merged again" if r.redo else "Undone",
-                   "by": people.username(r.merged_by) or "",
+                   "by": people.username(r.merged_by) or "", "by_id": people.id(r.merged_by_id),
                    "comment": r.merge_reason, "at": r.merged_at,
                    "round": {"id": str(r.pk), "name": r.name}}
                   for r in undoing.rounds_of(cs)]
@@ -281,7 +308,8 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         "merge": "merge", "close": "change", "reopen": "change", "take_out": "change",
         "settle": "change", "undo": "add",
     }
-    extra_query_params = ("state", "waiting", "without_approval")
+    extra_query_params = ("state", "waiting", "without_approval", "author", "approver",
+                          "submitted_by", "sites")
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -289,6 +317,8 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         from auth_api.drf import _action_for
 
         qs = access.fence(qs, self.request.user, tenant, _action_for(self, self.request))
+        if self.action == "list":
+            qs = access.of_people(qs, self.request)
         state = self.request.query_params.get("state")
         narrowed = self._narrow(self.request, qs) if self.action == "list" else None
         if narrowed is not None:
@@ -296,13 +326,20 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         elif self.action == "list":
             # An undo is found here while somebody has to do something with it;
             # after that it is part of its set's page.
-            qs = qs.filter(Q(origin=None) | Q(state__in=ChangeSetState.live()))
+            qs = access.listed(qs)
             if state:
                 wanted = set(state.split(","))
-                undone = Q(state=ChangeSetState.MERGED, undone_at__isnull=False)
+                undone = access.UNDONE
                 match = Q(state__in=wanted & set(ChangeSetState.values)) & ~undone
                 qs = qs.filter(match | undone if "undone" in wanted else match)
         return _with_counts(qs)
+
+    def get_serializer(self, *args, **kwargs):
+        ser = super().get_serializer(*args, **kwargs)
+        if self.action == "list" and args and self.request.query_params.get("sites") == "1":
+            ser.context["sites"] = access.sites_of_sets(
+                self.request, self._tenant_or_403(), list(args[0]))
+        return ser
 
     def _assert_write_in_site_scope(self, response, action):
         """A set has no site; ``fence`` decides, and a new one is the

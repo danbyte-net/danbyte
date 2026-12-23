@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import type { ComponentType } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -75,6 +75,7 @@ import {
   useWorkIn,
   wasMerged,
 } from "@/components/change-sets/parts"
+import { PersonLink } from "@/components/user-avatar"
 
 // One change set: what it adds, changes and deletes, what stands in its way,
 // and the two steps that put it live (docs/features/change-sets.md).
@@ -315,7 +316,11 @@ const STEP_COLUMNS: SimpleColumn<ChangeSetEvent>[] = [
     header: "Step",
     cell: (e) => <Badge variant={STEP[e.kind]}>{e.label}</Badge>,
   },
-  { id: "by", header: "By", cell: (e) => e.by || "-" },
+  {
+    id: "by",
+    header: "By",
+    cell: (e) => (e.by ? <By name={e.by} id={e.by_id} /> : "-"),
+  },
   {
     id: "comment",
     header: "Comment",
@@ -351,7 +356,12 @@ function LastWord({ set, event }: { set: ChangeSet; event?: ChangeSetEvent }) {
     <p className="mb-3 flex items-baseline gap-2 text-[13px]">
       <Badge variant={STEP[event.kind]}>{event.label}</Badge>
       <span className="whitespace-pre-wrap">
-        {event.kind === "withdrawn" ? "" : `${event.by}: `}
+        {event.kind !== "withdrawn" && (
+          <>
+            <By name={event.by} id={event.by_id} />
+            {": "}
+          </>
+        )}
         {event.comment}
       </span>
     </p>
@@ -421,9 +431,19 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const lastRound = events.find((e) => e.round)
   const problems = changes.filter(isProblem)
   const planned = usePlannedTime(set)
-  const approvers = approval.asks.flatMap((a) => a.given.map((g) => g.by))
-  const approvedBy =
-    [...new Set(approvers)].join(", ") || set.approved_by_username
+  const approvers = new Map(
+    approval.asks.flatMap((a) => a.given.map((g) => [g.by, g.by_id] as const))
+  )
+  const approvedBy = approvers.size ? (
+    [...approvers].map(([name, id], i) => (
+      <Fragment key={name}>
+        {i > 0 && ", "}
+        <PersonLink name={name} id={id} />
+      </Fragment>
+    ))
+  ) : set.approved_by_username ? (
+    <By name={set.approved_by_username} />
+  ) : null
 
   const put = (fresh: ChangeSetChanges) => {
     qc.setQueryData(["change-set", set.id, "changes"], fresh)
@@ -866,19 +886,20 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               {" · "}
               {set.undone_at ? (
                 <>
-                  Undone by {set.undone_by_username ?? "somebody"}{" "}
+                  Undone by <By name={set.undone_by_username} />{" "}
                   <TimeCell iso={set.undone_at} />
                 </>
               ) : live && lastRound ? (
                 <>
-                  Merged again by {lastRound.by || "somebody"}{" "}
+                  Merged again by{" "}
+                  <By name={lastRound.by} id={lastRound.by_id} />{" "}
                   <TimeCell iso={lastRound.at} />
                 </>
               ) : live && set.merged_at ? (
                 <>
-                  {approvedBy && `Approved by ${approvedBy} · `}
+                  {approvedBy && <>Approved by {approvedBy} · </>}
                   {set.origin ? "Done" : "Merged"} by{" "}
-                  {set.merged_by_username ?? "somebody"}{" "}
+                  <By name={set.merged_by_username} />{" "}
                   <TimeCell iso={set.merged_at} />
                 </>
               ) : (
@@ -886,19 +907,20 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                   {set.proposer
                     ? `Proposed by ${proposerText(set.proposer)}, for `
                     : "By "}
-                  {set.created_by_username ?? "somebody"}
+                  <By name={set.created_by_username} />
                 </>
               )}
               {open && set.approved_at ? (
                 <>
-                  {` · Approved by ${approvedBy || "somebody"} `}
-                  <TimeCell iso={set.approved_at} />
+                  {" · Approved by "}
+                  {approvedBy ?? "somebody"} <TimeCell iso={set.approved_at} />
                 </>
               ) : (
                 open &&
                 set.submitted_at && (
                   <>
-                    {` · Submitted by ${set.submitted_by_username ?? "somebody"} `}
+                    {" · Submitted by "}
+                    <By name={set.submitted_by_username} />{" "}
                     <TimeCell iso={set.submitted_at} />
                   </>
                 )
@@ -1249,10 +1271,21 @@ function ChangeDetail({
         />
       )}
       <p className="text-[12px] text-muted-foreground">
-        {[also(c), ...c.notes, `Added by ${c.added_by ?? "somebody"}`]
-          .filter(Boolean)
-          .join(" · ")}
+        {[also(c), ...c.notes, "Added by "].filter(Boolean).join(" · ")}
+        <By name={c.added_by} />
       </p>
     </div>
+  )
+}
+
+/** Who did a step, by username or, for a kept name, by id. */
+function By({ name, id }: { name: string | null; id?: number | null }) {
+  if (!name) return <>somebody</>
+  return (
+    <PersonLink
+      name={name}
+      id={id}
+      username={id === undefined ? name : undefined}
+    />
   )
 }

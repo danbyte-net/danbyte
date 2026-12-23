@@ -31,6 +31,7 @@ import { DeploymentStateBadge } from "@/components/blueprints/deployment-state"
 import { PartsCard } from "@/components/blueprints/parts-card"
 import { RemoveDeploymentDialog } from "@/components/blueprints/remove-deployment-dialog"
 import { UpgradeDeploymentWizard } from "@/components/blueprints/upgrade-wizard"
+import { PersonLink } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/blueprint-deployments/$id")({
   component: DeploymentPage,
@@ -122,7 +123,16 @@ const REVISION_COLUMNS: SimpleColumn<BlueprintDeploymentRevision>[] = [
       </span>
     ),
   },
-  { id: "by", header: "By", cell: (r) => r.created_by?.name ?? dash },
+  {
+    id: "by",
+    header: "By",
+    cell: (r) =>
+      r.created_by ? (
+        <PersonLink name={r.created_by.name} id={r.created_by.id} />
+      ) : (
+        dash
+      ),
+  },
 ]
 
 /** "1 made · 2 changed · 1 removed". */
@@ -262,7 +272,14 @@ function Body({ d }: { d: BlueprintDeployment }) {
                 ),
               },
               { label: "Location", value: d.location?.name ?? dash },
-              { label: "By", value: d.created_by?.name ?? dash },
+              {
+                label: "By",
+                value: d.created_by ? (
+                  <PersonLink name={d.created_by.name} id={d.created_by.id} />
+                ) : (
+                  dash
+                ),
+              },
               d.state === "planned"
                 ? { label: "Planned", value: <TimeCell iso={d.created_at} /> }
                 : {
@@ -299,7 +316,11 @@ function Body({ d }: { d: BlueprintDeployment }) {
                           <TimeCell iso={d.removed_at ?? d.created_at} />
                           {d.removed_by && (
                             <span className="text-muted-foreground">
-                              by {d.removed_by.name}
+                              by{" "}
+                              <PersonLink
+                                name={d.removed_by.name}
+                                id={d.removed_by.id}
+                              />
                             </span>
                           )}
                         </span>

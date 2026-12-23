@@ -2,8 +2,9 @@
 // Same-origin in production (Django serves the SPA), proxied to :8000 in
 // dev via vite.config.ts. Carries Django's CSRF cookie automatically.
 
-// The one runtime import, itself without imports; the rest are types, erased at
-// compile time.
+// The two runtime imports, themselves without imports; the rest are types,
+// erased at compile time.
+import { ACTIVE_HEADER, isActive } from "./activity"
 import {
   CHANGE_SET_HEADER,
   VIEW_HEADER,
@@ -116,6 +117,7 @@ export async function apiStatus<T>(
       headers.set("Content-Type", "application/json")
     }
   }
+  if (isActive()) headers.set(ACTIVE_HEADER, "1")
   // Working in a change set: a write goes there, not live.
   const changeSet = changeSetFor(path, !!isMutation)
   if (changeSet) headers.set(CHANGE_SET_HEADER, changeSet)
@@ -520,6 +522,8 @@ export interface DateTimeSettings {
 /** A person's avatar: a palette key and their picture, if they set one.
  * Rides on every read shape that names a person (`lib/avatar.ts`). */
 export interface UserAvatarInfo {
+  /** Whose it is: what a name links to. Absent on a hidden person. */
+  id?: number
   /** Null on a hidden person. */
   color: string | null
   url: string | null
@@ -542,6 +546,8 @@ export interface Me {
   perms: string[]
   /** Fine-grained RBAC map: object-type slug → granted actions. */
   permissions: Record<string, string[]>
+  /** Whether a name leads to the person's page (`lib/people.ts`). */
+  people_pages?: boolean
   can_manage_users?: boolean
   /** Deployment-tier admin (global email/LDAP/updates). Stricter than
    * can_manage_users - a tenant-narrowed grant doesn't qualify. */
@@ -747,6 +753,76 @@ export interface SiteRolePayload {
 }
 
 /** GET /api/users/<id>/access-summary/ - plain-language read of a user's reach. */
+/** `/api/people/<id or @username>/page/`: a person as the reader may see
+ * them (docs/features/people-pages.md). What they may not view is null. */
+export interface PersonPage {
+  id: number
+  username: string
+  display_name: string
+  avatar: UserAvatarInfo | null
+  is_you: boolean
+  is_active: boolean
+  email: string
+  contact: { id: string; name: string; title: string; phone: string } | null
+  sites: { all: boolean; sites: { id: string; name: string }[] } | null
+  hours: PersonHours | null
+  last_seen: string | null
+  /** False: the install keeps no such times. */
+  last_seen_shown: boolean
+  work: Partial<
+    Record<"task" | "change" | "delivery", { count: number; late: number }>
+  >
+  change_sets:
+    | (Record<ChangeSetState, number> & {
+        sent_back: number
+        unapproved: number
+        approved_by_them: number
+      })
+    | null
+  can_view_access: boolean
+}
+
+export interface PersonHours {
+  display: string
+  /** The zone they are stated in. */
+  tz: string
+  open: boolean | null
+  /** When that next changes; null = never, or unknown. */
+  changes_at: string | null
+}
+
+export interface PersonAccess {
+  summary: UserAccessSummary
+  is_superuser: boolean
+  groups: { id: number; name: string }[]
+  /** Null for an administrator who may not read permissions. */
+  grants: PersonGrant[] | null
+  tokens: {
+    id: string
+    name: string
+    mode: WriteMode
+    last_used_at: string | null
+    expires_at: string | null
+    is_expired: boolean
+  }[]
+  last_login: string | null
+  date_joined: string
+  auth_source: "local" | "ldap" | "sso"
+  mfa_active: boolean
+}
+
+export interface PersonGrant {
+  id: string
+  name: string
+  actions: string[]
+  types: string[]
+  sites: string[]
+  site_limited: boolean
+  constrained: boolean
+  /** The groups that give it; empty = given to the person. */
+  through: string[]
+}
+
 export interface UserAccessSummary {
   is_admin: boolean
   edit_scope: "all" | "sites" | "none"
@@ -11197,6 +11273,7 @@ export interface RootCauseIncident {
   acknowledged: boolean
   acknowledged_at: string | null
   acknowledged_by_name: string | null
+  acknowledged_by_id: number | null
   ack_note: string
   detail: {
     silenced?: boolean
@@ -12478,6 +12555,8 @@ export interface DeploymentSettings {
   enhanced_site_separation: boolean
   allow_site_settings: boolean
   people_visibility: PeopleVisibility
+  people_pages: boolean
+  show_last_seen: boolean
   allow_site_editor_delegation: boolean
   config_drift_enabled: boolean
   config_drift_interval_minutes: number
@@ -12558,6 +12637,7 @@ export interface TenantSettingsDefaults {
   enhanced_site_separation: boolean
   allow_site_settings: boolean
   people_visibility: PeopleVisibility
+  people_pages: boolean
   allow_site_editor_delegation: boolean
   ldap_enabled: boolean
   ldap_server_uri: string
@@ -12575,6 +12655,7 @@ export interface TenantSettings {
   enhanced_site_separation: boolean
   allow_site_settings: boolean
   people_visibility: PeopleVisibility
+  people_pages: boolean
   email_enabled: boolean
   smtp_host: string
   smtp_port: number
@@ -13135,6 +13216,12 @@ export interface ChangeSet {
   closed_at: string | null
   created_at: string
   updated_at: string
+  /** How many times it was sent back. */
+  sent_back: number
+  /** Went live without the approval it needed. */
+  unapproved: boolean
+  /** Site names, in a list asked for with `?sites=1`; else null. */
+  sites: string[] | null
   /** What the people who approve go by, besides the changes. */
   risk: ChangeSetRisk
   planned_from: string | null
@@ -13168,7 +13255,12 @@ export interface ChangeSetAsk {
   /** Only from this group; "" for anybody with the right. */
   group: string
   why: string[]
-  given: { by: string; at: string; comment: string }[]
+  given: {
+    by: string
+    by_id: number | null
+    at: string
+    comment: string
+  }[]
   /** Nobody is left to give it: why, and what the reader can do. */
   stuck: ApprovalStuck | null
 }
@@ -13395,6 +13487,7 @@ export interface ChangeSetEvent {
     | "merged_again"
   label: string
   by: string
+  by_id: number | null
   comment: string
   at: string
   /** The change set that undid it or merged it again. */
@@ -14811,6 +14904,7 @@ export interface BackgroundRun {
   output_name: string
   output_size: number
   started_by: string
+  started_by_id?: number | null
   mine: boolean
   created_at: string
   started_at: string | null

@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0080_change_set_fields'),
+        ('core', '0081_people_pages'),
     ]
 
     operations = [
