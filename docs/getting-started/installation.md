@@ -13,9 +13,8 @@ The other tabs cover building from source and a local dev checkout.
     - **PostgreSQL 15+** (17 or 18 recommended) and **Redis**.
     - Everything else - Python 3.13, Node, all dependencies - is **bundled** with
       the quick installer, so a fresh box needs nothing else.
-    - **Minimum:** 2 CPU cores, 4 GB RAM, 10 GB free disk. Disk grows with the
-      database; upgrades need room on top - see
-      [Disk space for upgrades](#disk-space-for-upgrades).
+    - **Minimum:** 2 vCPU, 4 GB memory, 30 GB disk. That is enough for 5 people at
+      once, 500 devices and 1,000 checks. For more, see [Sizing](sizing.md).
 
 ## Install
 
@@ -399,7 +398,8 @@ past that a large host ran out of Postgres's default 100 connections. Set
 Postgres with it ([sizing](../reference/settings.md#persistent-connections)).
 Each worker keeps its connection open between requests (`DB_CONN_MAX_AGE`,
 default 60 s). `GUNICORN_TIMEOUT` (default 60 s) is how long one request
-may run before its worker is replaced.
+may run before its worker is replaced. A web worker takes about 200 MB of memory;
+[Sizing](sizing.md) says how many to start with.
 
 A stalled or restarting Redis no longer takes the web tier down: the one
 cache read every request makes falls back to the database, and Redis calls
@@ -416,12 +416,11 @@ workers than cores is fine.
 
 | Server | Workers to start with |
 |---|---|
-| 2 cores, 4 GB | 4 |
-| 4 cores, 8 GB | 8 |
-| 8 cores, 16 GB | 12 |
-| 16 cores, 32 GB | 16 to 24 |
+| 2 vCPU, 4 GB | 4 |
+| 6 vCPU, 8 GB | 8 |
+| 16 vCPU, 16 GB | 12 |
 
-These are starting points, not limits. For each worker, count on:
+These are starting points from [Sizing](sizing.md), not limits. For each worker, count on:
 
 - **CPU:** nearly nothing while idle, up to one core while it works something out
   (vulnerability matching, a large import, a PDF).
