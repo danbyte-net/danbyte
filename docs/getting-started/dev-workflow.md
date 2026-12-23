@@ -85,17 +85,30 @@ runs the same `tests.yml` on every pull request and every push to `main` or a
 release day.
 
 The backend suite runs as twelve parallel shard jobs, each
-`manage.py test --keepdb --parallel auto --shard K/16` on a copy of one test
+`manage.py test --keepdb --parallel auto --shard K/12` on a copy of one test
 database that the *test-db* job migrated once (applying the migration graph
 takes about ten minutes). The test runner (`danbyte/test_runner.py`) cuts the
 slices from the whole discovered suite at run time, one test module per
 slice, balanced by the measured seconds in `danbyte/test_timings.json`. A new
 test module needs no CI change: it lands in a slice with an estimated weight,
 and the *checks* job's `manage.py test --shard-check 12` fails unless every
-test is in exactly one slice. When the shards drift apart, refresh the
-weights with `make test-timings`, or from a CI run's `test-timings-*`
-artifacts (one JSON of seconds per module per shard; merge them into one
-file).
+test is in exactly one slice.
+
+After the shards, the *Shard balance* job prints how long each one took and warns
+when one took much longer than the others, or when a module of over a minute is
+missing from the file or no longer what it says there. Then renew the file from
+that run and commit it:
+
+```bash
+gh run download <run> -p 'test-timings-*' -D /tmp/timings
+python3 scripts/test_timings.py /tmp/timings --write
+```
+
+A test of a migration builds the few tables it works on as they were, with
+`core.migration_testing.OldTables`, and runs the real migration on those. Don't
+take the test database back with `MigrationExecutor`: that unapplies everything
+built on that migration since, and takes a quarter of an hour. Whether an older
+installation as a whole comes forward is the *Upgrade migration rehearsal*'s job.
 
 Locally, `make test-fast` runs the suite across every core
 (`--parallel auto`; `PARALLEL=<n>` caps it, `ARGS=` passes labels or

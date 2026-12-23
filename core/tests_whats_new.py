@@ -11,14 +11,13 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from auth_api.models import UserProfile
 from core import whats_new as wn
+from core.migration_testing import OldTables
 from core.models import DeploymentSettings
 
 User = get_user_model()
@@ -359,8 +358,7 @@ class FirstRunTests(TestCase):
         self.assertIn("0.21.0", DeploymentSettings.load().version_first_seen)
 
 
-BEFORE = ("core", "0071_deploymentsettings_vault_allow_http")
-AFTER = ("core", "0072_deploymentsettings_whats_new")
+ADDED = ("core", "0072_deploymentsettings_whats_new")
 
 
 class MigrationTests(TestCase):
@@ -377,48 +375,41 @@ class MigrationTests(TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def _migrate(self, target):
-        ex = MigrationExecutor(connection)
-        ex.migrate([target])
-        return ex.loader.project_state([target]).apps
-
-    def _forward_then_record(self):
+    def _upgrade(self, *, row: bool):
+        """The migration, with or without a settings row from before it. What
+        it left is put in the live row, and the release is recorded there: that
+        runs at the end of an upgrade, on the newest tables."""
         from django.apps import apps
 
-        # On to the newest core migration, not just this one: the checks below
-        # read the live model, which has every later column too.
-        self._migrate(AFTER)
-        # Every app's newest migration, as an upgrade runs: going back to
-        # BEFORE unapplied later migrations of other apps too (auth_api's).
-        ex = MigrationExecutor(connection)
-        leaves = ex.loader.graph.leaf_nodes()
-        ex.migrate(leaves)
-        state = ex.loader.project_state(leaves).apps
+        old = OldTables(ADDED, models=[("core", "DeploymentSettings")])
+        if row:
+            old.apps.get_model("core", "DeploymentSettings").objects.create(pk=1)
+        state = old.migrate(ADDED)
+        left = state.get_model("core", "DeploymentSettings").objects.values(
+            "version_first_seen", "whats_new_enabled").first()
+        old.drop()
+        self.assertEqual(
+            left, {"version_first_seen": {}, "whats_new_enabled": True} if row else None)
+        DeploymentSettings.objects.all().delete()
+        if row:
+            DeploymentSettings.objects.bulk_create([DeploymentSettings(pk=1, **left)])
         wn.record_after_migrate(sender=apps.get_app_config("core"), apps=state)
+        return DeploymentSettings.load()
 
     def test_upgrade_shows_the_highlights_to_existing_users(self):
-        before = self._migrate(BEFORE)
-        old = before.get_model("core", "DeploymentSettings")
-        old.objects.all().delete()
-        old.objects.create(pk=1)
-        # Made through the old state: the live model's profile signal would
-        # write columns that table does not have yet.
-        made = before.get_model("auth", "User").objects.create(
-            username="old", email="o@e.com",
+        existing = User.objects.create_user("old", "o@e.com")
+        User.objects.filter(pk=existing.pk).update(
             date_joined=timezone.now() - timedelta(days=200))
-        self._forward_then_record()
-        existing = User.objects.get(pk=made.pk)
-        dep = DeploymentSettings.load()
+        UserProfile.objects.filter(user=existing).delete()  # it says what was seen
+        existing = User.objects.get(pk=existing.pk)
+        dep = self._upgrade(row=True)
         self.assertTrue(dep.whats_new_enabled)
         self.assertEqual(list(dep.version_first_seen), ["0.21.0"])
         state = wn.state_for(existing)
         self.assertEqual([r["version"] for r in state["pending"]], ["0.21.0"])
 
     def test_fresh_install_shows_nothing(self):
-        old = self._migrate(BEFORE).get_model("core", "DeploymentSettings")
-        old.objects.all().delete()
-        self._forward_then_record()
-        self.assertEqual(list(DeploymentSettings.load().version_first_seen), ["0.21.0"])
+        self.assertEqual(list(self._upgrade(row=False).version_first_seen), ["0.21.0"])
         admin = User.objects.create_superuser("first", "f@e.com", "x")
         state = wn.state_for(admin, admin=True)
         self.assertEqual(state["pending"], [])

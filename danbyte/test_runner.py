@@ -22,7 +22,9 @@ Shards (CI): --shard K/N runs the K-th of N slices of the whole discovered
 suite. Every test module lands in exactly one slice, balanced by the measured
 seconds in danbyte/test_timings.json; a module missing from that file still
 lands in a slice, with the median weight. --shard-check N prints the slices
-and fails unless they are disjoint and together hold the whole suite.
+and fails unless they are disjoint and together hold the whole suite; it warns
+about large modules the file does not know. scripts/test_timings.py says after a
+run how uneven the slices were, and renews the file from it.
 
 --create-db-only migrates the test database and keeps it. The migration graph
 takes about ten minutes to apply, so CI does it once, dumps the database and
@@ -35,6 +37,9 @@ workers flushing at once got "out of shared memory", and the tests after
 them failed on the rows left behind. A file lock lets one flush run at a time,
 across workers and across runs on the same machine.
 
+assertNotIn on a text with ids in it refuses a value that a random id can hold
+by chance (_absence_is_not_luck).
+
 DANBYTE_TEST_TIMINGS=<file> writes the wall time spent per test module, class
 setup and teardown included, as JSON - the source of danbyte/test_timings.json.
 Under --parallel each module is timed in its worker.
@@ -45,6 +50,7 @@ import json
 import multiprocessing
 import os
 import pickle
+import re
 import shutil
 import statistics
 import sys
@@ -121,6 +127,46 @@ def _flushes_take_turns():
 
     TransactionTestCase._fixture_teardown = teardown
     TransactionTestCase._danbyte_flush_lock = path
+
+
+_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+#: Where a UUID has its dashes, and every place in it a value can begin.
+_DASHES = {8, 13, 18, 23}
+#: A value with this many hex digits is in no random UUID in practice.
+_LONG_ENOUGH = 9
+
+
+def may_be_in_a_uuid(value: str) -> bool:
+    """Whether a random UUID can hold ``value`` by chance: "cab-b" and "4321"
+    can, "hidden-cabinet" can't."""
+    if not value or len(value.replace("-", "")) >= _LONG_ENOUGH or set(value) - set(
+            "0123456789abcdef-"):
+        return False
+    return any(all((c == "-") == (at + i in _DASHES) for i, c in enumerate(value))
+               for at in range(36 - len(value) + 1))
+
+
+def _absence_is_not_luck():
+    """``assertNotIn("4321", answer)`` fails once in a few hundred runs when the
+    answer has ids in it. Such a test fails every time here, so that it is
+    noticed when it is written and not when a release waits for it."""
+    plain = unittest.TestCase.assertNotIn
+    if getattr(plain, "_danbyte", False):
+        return
+
+    def assertNotIn(self, member, container, msg=None):  # noqa: N802
+        kinds = (str, bytes)
+        if isinstance(member, kinds) and isinstance(container, kinds):
+            value, text = (x.decode("utf-8", "replace") if isinstance(x, bytes) else x
+                           for x in (member, container))
+            if may_be_in_a_uuid(value) and _UUID.search(text):
+                self.fail(f"{value!r} can be part of a random id, and this text has ids in it. "
+                          "Use a value with a letter past f, or look in "
+                          "core.text_testing.without_ids(text).")
+        plain(self, member, container, msg)
+
+    assertNotIn._danbyte = True
+    unittest.TestCase.assertNotIn = assertNotIn
 
 
 def _scope_cache_clear():
@@ -247,6 +293,25 @@ def partition(modules, shards: int, weights: dict[str, float]) -> list[list[str]
     return slices
 
 
+#: A module with at least this many tests may well take over a minute.
+MANY_TESTS = 40
+
+
+def _unmeasured(tests, weights) -> list[str]:
+    """What the shards are cut for by guessing. Before a run nobody knows how
+    long a new module takes, so this goes by its number of tests;
+    scripts/test_timings.py says it in seconds after the run."""
+    counts: dict[str, int] = {}
+    for test in tests:
+        name = _module_of(test)
+        if name not in weights:
+            counts[name] = counts.get(name, 0) + 1
+    return [f"{name} ({n} tests) is not in danbyte/test_timings.json: the shards count it as a "
+            "module of middling length."
+            for name, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            if n >= MANY_TESTS]
+
+
 def _load_weights() -> dict[str, float]:
     try:
         return json.loads(TIMINGS_FILE.read_text())
@@ -315,6 +380,7 @@ class DanbyteTestRunner(DiscoverRunner):
         from core import middleware
 
         _flushes_take_turns()
+        _absence_is_not_luck()
         middleware._IDLE_CACHE_TTL = None  # no expiry: counts stop depending on time
         middleware.clear_idle_timeout_cache()
 
@@ -441,6 +507,8 @@ class DanbyteTestRunner(DiscoverRunner):
                 f"shard {k}/{n}: {len(ids)} tests, {len(mods)} modules, "
                 f"~{est:.0f}s measured, {len(unknown)} unmeasured\n"
             )
+        for warning in _unmeasured(tests, weights):
+            sys.stdout.write(f"::warning::{warning}\n")
         missing = everything - set(seen)
         problems += [f"{tid} in no shard" for tid in sorted(missing)]
         for p in problems[:50]:

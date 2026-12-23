@@ -181,6 +181,22 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
 
+  # How evenly the shards were filled, with a warning when the file that
+  # fills them (danbyte/test_timings.json) is out of date. Never fails the gate.
+  shard-balance:
+    name: Shard balance
+    needs: backend
+    if: ${{ !cancelled() }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-timings-*
+          path: timings
+      - run: python3 scripts/test_timings.py timings
+
   # One result for the whole gate under the name it always had.
   test:
     name: Tests (backend suite + frontend build)

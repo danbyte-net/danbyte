@@ -14,13 +14,13 @@ import io
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from auth_api.proof_testing import ProvedClient
+from core.migration_testing import OldTables
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import FHRPGroup
@@ -33,8 +33,6 @@ AFTER = ("api", "0205_fhrpgroup_auth_key_secret_store")
 
 
 def _store(provider: str) -> None:
-    # A queryset write, no signals: rolled back to BEFORE, the audit app is
-    # behind the live ChangeLogEntry model, so a logged save would fail.
     if not DeploymentSettings.objects.filter(pk=1).exists():
         DeploymentSettings.objects.bulk_create([DeploymentSettings(pk=1)])
     DeploymentSettings.objects.filter(pk=1).update(secrets_provider=provider)
@@ -270,34 +268,23 @@ class RenderTests(_Base):
 class MigrationTests(TestCase):
     """The upgrade moves keys written before #383 out of the row."""
 
-    @classmethod
-    def setUpTestData(cls):
-        cls.tenant = _tenant()
-        # Rows written in this transaction leave deferred foreign-key checks
-        # pending, and ALTER TABLE refuses a table with pending checks.
-        with connection.cursor() as c:
-            c.execute("SET CONSTRAINTS ALL IMMEDIATE")
-        # Rolling back to BEFORE unapplies most of the graph and takes
-        # minutes, so it is done once: every test starts there, and the
-        # class's transaction puts the schema back afterwards.
-        MigrationExecutor(connection).migrate([BEFORE])
-
     def setUp(self):
-        with connection.cursor() as c:
-            c.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.tenant = _tenant()
 
     def _old_group(self, key):
-        ex = MigrationExecutor(connection)
-        ex.migrate([BEFORE])
-        old = ex.loader.project_state([BEFORE]).apps.get_model("api", "FHRPGroup")
-        row = old.objects.create(
+        self.old = OldTables(AFTER, models=[("api", "FHRPGroup")])
+        return self.old.apps.get_model("api", "FHRPGroup").objects.create(
             tenant_id=self.tenant.id, protocol="hsrp", group_id=1,
             auth_type="md5", auth_key=key,
-        )
-        return row.pk
+        ).pk
 
-    def _forward(self):
-        MigrationExecutor(connection).migrate([AFTER])
+    def _forward(self, pk):
+        """The group as today's code has it."""
+        row = self.old.migrate(AFTER).get_model("api", "FHRPGroup").objects.get(pk=pk)
+        self.assertFalse(self._column_exists())
+        return FHRPGroup(
+            pk=pk, tenant=self.tenant, psk_secret_path=row.psk_secret_path,
+            psk_secret_provider=row.psk_secret_provider)
 
     def _column_exists(self) -> bool:
         with connection.cursor() as c:
@@ -310,9 +297,7 @@ class MigrationTests(TestCase):
 
         _store("local")
         pk = self._old_group(KEY)
-        self._forward()
-        self.assertFalse(self._column_exists())
-        g = FHRPGroup.objects.get(pk=pk)
+        g = self._forward(pk)
         self.assertEqual(g.psk_secret_path, f"fhrp-groups/{pk}")
         self.assertEqual(g.psk_secret_provider, "local")
         self.assertEqual(g.resolve_psk(), KEY)
@@ -325,9 +310,7 @@ class MigrationTests(TestCase):
 
         _store("")
         pk = self._old_group(KEY)
-        self._forward()
-        self.assertFalse(self._column_exists())
-        g = FHRPGroup.objects.get(pk=pk)
+        g = self._forward(pk)
         self.assertTrue(g.psk_set)
         self.assertEqual(g.psk_secret_provider, "local")
         row = StoredSecret.objects.get(tenant=self.tenant, ref=f"fhrp-groups/{pk}")
@@ -343,9 +326,7 @@ class MigrationTests(TestCase):
 
     def test_groups_without_a_key_stay_without_one(self):
         _store("local")
-        pk = self._old_group("")
-        self._forward()
-        g = FHRPGroup.objects.get(pk=pk)
+        g = self._forward(self._old_group(""))
         self.assertEqual((g.psk_secret_path, g.psk_secret_provider), ("", ""))
 
     def test_reverses_back_into_the_column(self):
@@ -353,14 +334,11 @@ class MigrationTests(TestCase):
 
         _store("local")
         pk = self._old_group(KEY)
-        self._forward()
-        ex = MigrationExecutor(connection)
-        ex.migrate([BEFORE])
-        old = ex.loader.project_state([BEFORE]).apps.get_model("api", "FHRPGroup")
+        self._forward(pk)
+        old = self.old.migrate(BEFORE).get_model("api", "FHRPGroup")
         self.assertEqual(old.objects.get(pk=pk).auth_key, KEY)
         self.assertFalse(StoredSecret.objects.filter(ref=f"fhrp-groups/{pk}").exists())
-        self._forward()
-        self.assertEqual(FHRPGroup.objects.get(pk=pk).resolve_psk(), KEY)
+        self.assertEqual(self._forward(pk).resolve_psk(), KEY)
 
 
 class ChangeLogScrubTests(TestCase):

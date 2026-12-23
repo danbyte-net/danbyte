@@ -16,23 +16,28 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
+from unittest import mock
 
 from django.apps import apps as live_apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
+from django.db.migrations.graph import MigrationGraph
+from django.db.migrations.recorder import MigrationRecorder
 from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APITestCase
 
+from core.migration_testing import OldTables
 from core.models import Organization, Tenant
+from monitoring.models import CheckTemplate
 
 from .models import IPAddress, Prefix
 
 M0265 = importlib.import_module("api.migrations.0265_drop_unparseable_prefixes")
-BEFORE = ("api", "0261_sbom_package_ids")
 TARGET = ("api", "0265_drop_unparseable_prefixes")
+#: Runs right after it, and needs every cidr to be one.
+INDEXES = ("api", "0262_natural_name_and_inet_indexes")
 
 
 class _Editor:
@@ -308,43 +313,25 @@ class MigrationTests(TransactionTestCase):
 
         ensure_builtin_groups()
 
-    def _apps(self):
-        executor = MigrationExecutor(connection)
-        return executor._create_project_state(with_applied_migrations=True).apps
-
-    def _migrate(self, target):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(target)
-
     def test_repairs_in_place_and_stops_on_the_rest(self):
-        self._migrate([BEFORE])
-        try:
-            self._run()
-        finally:
-            old = self._apps()
-            for model in (("monitoring", "CheckAssignment"), ("api", "IPAddress"),
-                          ("api", "Prefix")):
-                old.get_model(*model).objects.all().delete()
-            self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
-
-    def _run(self):
-        old = self._apps()
-        Org, Ten = old.get_model("core", "Organization"), old.get_model("core", "Tenant")
+        org = Organization.objects.create(name="M", slug="m")
+        acme = Tenant.objects.create(org=org, name="Acme", slug="acme")
+        beta = Tenant.objects.create(org=org, name="Beta", slug="beta")
+        tpl = CheckTemplate.objects.create(tenant=acme, name="ping", slug="ping", kind="icmp")
+        self.old = OldTables(TARGET, INDEXES, models=[
+            ("api", "Prefix"), ("api", "IPAddress"), ("api", "Device"),
+            ("api", "VirtualMachine"), ("monitoring", "CheckAssignment"),
+            ("core", "DeploymentSettings"), ("audit", "ChangeLogEntry")])
+        self.addCleanup(self.old.drop)
+        old = self.old.apps
         OldPrefix, OldIP = old.get_model("api", "Prefix"), old.get_model("api", "IPAddress")
-        Template = old.get_model("monitoring", "CheckTemplate")
         Assignment = old.get_model("monitoring", "CheckAssignment")
-        org = Org.objects.create(name="M", slug="m")
-        acme = Ten.objects.create(org=org, name="Acme", slug="acme")
-        beta = Ten.objects.create(org=org, name="Beta", slug="beta")
-        tpl = Template.objects.create(tenant=acme, name="ping", slug="ping", kind="icmp")
-        old.get_model("core", "DeploymentSettings").objects.update_or_create(
-            pk=1, defaults={"upgrade_notes_done": []})
+        old.get_model("core", "DeploymentSettings").objects.create(pk=1, upgrade_notes_done=[])
 
         def prefix(tenant, cidr, ips=()):
-            p = OldPrefix.objects.create(tenant=tenant, cidr=cidr)
+            p = OldPrefix.objects.create(tenant_id=tenant.pk, cidr=cidr)
             for ip in ips:
-                OldIP.objects.create(tenant=tenant, prefix=p, ip_address=ip)
+                OldIP.objects.create(tenant_id=tenant.pk, prefix=p, ip_address=ip)
             return p
 
         good = prefix(acme, "10.0.20.0/24", ["10.0.20.1"])
@@ -356,17 +343,17 @@ class MigrationTests(TransactionTestCase):
         junk = prefix(acme, "banana", ["10.0.99.9"])
         wide = prefix(beta, "10.0.0.0/33")
         host = prefix(beta, "10.0.30.5/255.255.255.0")
-        Assignment.objects.create(tenant=acme, template=tpl, prefix=space)
-        Assignment.objects.create(tenant=acme, template=tpl,
+        Assignment.objects.create(tenant_id=acme.pk, template_id=tpl.pk, prefix=space)
+        Assignment.objects.create(tenant_id=acme.pk, template_id=tpl.pk,
                                   ip_address=OldIP.objects.get(ip_address="10.0.60.1"))
-        Assignment.objects.create(tenant=acme, template=tpl, prefix=junk)
+        Assignment.objects.create(tenant_id=acme.pk, template_id=tpl.pk, prefix=junk)
         counts = (OldPrefix.objects.count(), OldIP.objects.count(), Assignment.objects.count())
         self.assertEqual(counts, (9, 9, 3))
 
         # 1. It stops, lists each row it can't repair, and changes nothing.
         with self.assertLogs("danbyte.migrations", "WARNING") as logs:
             with self.assertRaises(M0265.UnrepairablePrefixes) as ctx:
-                self._migrate([TARGET])
+                self.old.migrate(TARGET)
         msg = str(ctx.exception)
         self.assertIn("4 prefix(es)", msg)
         for p, why in ((dup, "which this VRF already has: 10.0.20.0/24"),
@@ -384,7 +371,7 @@ class MigrationTests(TransactionTestCase):
             counts)
         space.refresh_from_db()
         self.assertEqual(space.cidr, "10.0.60.0/24 ")
-        self.assertFalse(MigrationExecutor(connection).loader.applied_migrations.get(TARGET))
+        self.assertNotIn(TARGET, MigrationRecorder(connection).applied_migrations())
 
         # 2. The command an operator runs before the migrations agrees.
         with self.assertRaises(CommandError):
@@ -401,7 +388,7 @@ class MigrationTests(TransactionTestCase):
         from core.upgrade_migrate import run_migrate
 
         with self.assertLogs("danbyte.migrations", "WARNING") as logs:
-            result = run_migrate(stdout=io.StringIO())
+            result = self._upgrade(run_migrate)
         self.assertEqual(result.code, 0, result.error)
         self.assertEqual(result.mode, "plain")
         self.assertIn("non-atomic migration api.0262_natural_name_and_inet_indexes",
@@ -424,7 +411,7 @@ class MigrationTests(TransactionTestCase):
             (OldPrefix.objects.count(), OldIP.objects.count(), Assignment.objects.count()),
             counts)
         self.assertEqual(OldIP.objects.filter(prefix=space).count(), 3)
-        new_apps = self._apps()
+        new_apps = self.old.apps
         Entry = new_apps.get_model("audit", "ChangeLogEntry")
         self.assertEqual(Entry.objects.get(object_id=str(mask.pk)).changes,
                          {"cidr": {"old": "10.0.20.0/255.255.255.0", "new": "10.0.20.0/24"}})
@@ -432,5 +419,12 @@ class MigrationTests(TransactionTestCase):
             new_apps.get_model("core", "DeploymentSettings").objects.get(pk=1)
             .upgrade_notes_done, [M0265.NOTE_ID])
 
-        self.assertEqual(Prefix.objects.count(), 9)
-        self.assertEqual(IPAddress.objects.count(), 9)
+    @staticmethod
+    def _upgrade(run_migrate):
+        """The upgrade's own run, up to the index: what comes after works on
+        tables that are not here, and the receivers of its end on the newest."""
+        command = "django.core.management.commands.migrate"
+        with (mock.patch.object(MigrationGraph, "leaf_nodes", lambda _self, app=None: [INDEXES]),
+              mock.patch(f"{command}.emit_pre_migrate_signal"),
+              mock.patch(f"{command}.emit_post_migrate_signal")):
+            return run_migrate(stdout=io.StringIO())

@@ -244,7 +244,7 @@ and it goes on, open it again to see how far it is, and you get a notification a
 the end. 20,000 addresses take about two minutes.
 
 - It is still one change. **Cancel**, a refusal or a server that stops halfway
-  leaves every old number in place. After a stop of the server it starts over by
+  leaves every old number in place; **Start again** begins anew. After a stop of the server it starts over by
   itself.
 - Your rights are checked again when it starts to work, and so is everything in
   the way.

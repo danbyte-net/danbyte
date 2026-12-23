@@ -30,6 +30,7 @@ from api.test_utils import status_for
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tag, Tenant
+from core.text_testing import without_ids
 from customization.models import CustomField
 from monitoring.models import Silence
 
@@ -387,7 +388,7 @@ class HiddenFieldTests(_TwoPeople):
         self.assertEqual(r.status_code, 200, r.content)
         r, _, f = self.conflict({"contract_number": "C2"}, tag, url, c)
         self.assertEqual(set(f), {"contract_number"})
-        self.assertNotIn("99123", r.content.decode())
+        self.assertNotIn("99123", without_ids(r))
         # Nor does a guess at it get a different answer when it is right.
         for guess in ("99123.00", "1.00"):
             _, _, f = self.conflict({"cost": guess}, tag, url, c)

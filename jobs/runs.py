@@ -649,6 +649,13 @@ def cancel(run_id) -> BackgroundRun | None:
     return run
 
 
+def starts_over(run) -> bool:
+    """Whether continuing ``run`` begins at the beginning, because all of its
+    work is one transaction."""
+    handler = HANDLERS.get(run.kind)
+    return handler is not None and handler.one_transaction
+
+
 def can_continue(run) -> bool:
     return (run.state in (BackgroundRun.FAILED, BackgroundRun.CANCELLED)
             and run.total is not None and run.done < run.total
