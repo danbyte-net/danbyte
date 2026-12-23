@@ -502,7 +502,7 @@ def changed_by(tenant, obj_id) -> str:
     from audit.models import ChangeLogEntry
 
     entry = (
-        ChangeLogEntry.objects.filter(tenant=tenant, object_id=str(obj_id))
+        ChangeLogEntry.objects.filter(tenant=tenant, object_id=str(obj_id), routine=False)
         .order_by("-timestamp")
         .values_list("user_name", "user_id")
         .first()

@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { api, type ObjectPermission } from "@/lib/api"
 import { PermissionForm } from "@/components/permission-form"
+import { AccessLogTabs } from "@/components/audit/access-log-tabs"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { QueryError } from "@/components/query-error"
 
@@ -29,11 +30,13 @@ function EditPermissionPage() {
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {q.isError && <QueryError error={q.error} />}
       {q.data && (
-        <PermissionForm
-          permission={q.data}
-          onSaved={() => nav({ to: "/permissions" })}
-          onCancel={() => nav({ to: "/permissions" })}
-        />
+        <AccessLogTabs objectType="auth_api.objectpermission" objectId={id}>
+          <PermissionForm
+            permission={q.data}
+            onSaved={() => nav({ to: "/permissions" })}
+            onCancel={() => nav({ to: "/permissions" })}
+          />
+        </AccessLogTabs>
       )}
     </EditPageShell>
   )

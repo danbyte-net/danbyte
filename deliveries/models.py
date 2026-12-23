@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from api.models import NumIdMixin
 from core.models import Tenant, TimestampedModel
+from core.told import Mail, forget_address
 
 
 def KEEP_UNLESS_OPEN(collector, field, sub_objs, using):
@@ -230,11 +231,8 @@ class DeliveryNotice(models.Model):
         indexes = [models.Index(fields=["user", "seen_at"])]
 
 
-def FORGET_ADDRESS(collector, field, sub_objs, using):
-    """``on_delete`` for the account of somebody who was told: their name
-    stays, their address goes."""
-    collector.add_field_update(field, None, sub_objs)
-    collector.add_field_update(DeliveryEvent._meta.get_field("address"), "", sub_objs)
+#: The migrations name it here.
+FORGET_ADDRESS = forget_address
 
 
 class DeliveryEvent(models.Model):
@@ -253,15 +251,7 @@ class DeliveryEvent(models.Model):
         LATE = "late", "Overdue"
         TOLD = "told", "Told"
 
-    class Mail(models.TextChoices):
-        """What became of the mail to one recipient. Empty: not known, for
-        one from before this was kept."""
-
-        SENT = "sent", "Email sent"
-        FAILED = "failed", "Email failed"
-        NO_ADDRESS = "no_address", "Email not sent: no address"
-        TURNED_OFF = "turned_off", "Email not sent: turned off in their preferences"
-        NO_SERVER = "no_server", "Email not sent: no mail server is set up"
+    Mail = Mail
 
     id = models.BigAutoField(primary_key=True)
     delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name="events")

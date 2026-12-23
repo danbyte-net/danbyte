@@ -185,7 +185,9 @@ class PasswordChangeTests(TestCase):
 
     def test_audit_entry_without_secrets(self):
         self.assertEqual(self._change().status_code, 200)
-        entry = ChangeLogEntry.objects.get(object_type="auth.user", object_id=str(self.user.pk))
+        entry = ChangeLogEntry.objects.get(
+            object_type="auth.user", object_id=str(self.user.pk), action="update",
+            changes__has_key="password")
         self.assertEqual(entry.user, self.user)
         blob = json.dumps([entry.changes, entry.pre_change, entry.post_change, entry.cause])
         self.assertNotIn(OLD, blob)

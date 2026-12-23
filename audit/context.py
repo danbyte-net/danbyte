@@ -37,6 +37,32 @@ def cause(text: str):
         _cause.reset(token)
 
 
+@contextlib.contextmanager
+def by_the_system(why: str):
+    """What happens in the block is nobody's doing: a directory moves somebody
+    between groups as they sign in, an upgrade adds a verb to a grant."""
+    tokens = [(v, v.set(x)) for v, x in (
+        (_user, None), (_request, None), (_via, "system"), (_cause, (why or "")[:255]))]
+    try:
+        yield
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
+@contextlib.contextmanager
+def by_the_owner(user, why: str):
+    """What happens in the block is the doing of ``user``, who is not signed in
+    but proved who they are: with the link that was mailed to them."""
+    tokens = [(v, v.set(x)) for v, x in (
+        (_user, user), (_request, None), (_cause, (why or "")[:255]))]
+    try:
+        yield
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
 def current_cause() -> str:
     return _cause.get()
 
@@ -78,6 +104,9 @@ def set_context(user, request_id: str, via: str = "", request=None) -> None:
     _request.set(request)
     _request_id.set(request_id)
     _via.set(via)
+    from .access import new_book
+
+    new_book()
 
 
 def clear_context() -> None:
@@ -85,6 +114,9 @@ def clear_context() -> None:
     _request.set(None)
     _request_id.set("")
     _via.set("")
+    from .access import close_book
+
+    close_book()
 
 
 def current_via() -> str:

@@ -131,6 +131,19 @@ export function objectDetailRoute(objectType: string): string | undefined {
   return OBJECT_DETAIL_ROUTES[objectType]
 }
 
+// Users, groups and permissions open in their form, with the log beside it.
+const ACCESS_PAGES: Record<string, string> = {
+  "auth.user": "/users/$id/edit",
+  "auth.group": "/groups/$id/edit",
+  "auth_api.objectpermission": "/permissions/$id/edit",
+}
+
+/** Where a change log entry links to: the object's page, or its form for one
+ * that has no page. */
+export function changeLogRoute(objectType: string): string | undefined {
+  return objectDetailRoute(objectType) ?? ACCESS_PAGES[objectType]
+}
+
 // Old labels kept above only so old change-log rows still link; a page is
 // never one of them (the status page is api.status, #553).
 const LEGACY_LABELS = new Set(["api.ipstatus"])

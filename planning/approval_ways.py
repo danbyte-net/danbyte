@@ -222,22 +222,9 @@ def _page(viewset, request, action, **kwargs):
     return view
 
 
-def _logged(request, tenant, action, obj, label, name, changes) -> None:
-    """Accounts and grants are no audited models, so their pages log nothing
-    for a single edit. Who lets whom approve is written down here."""
-    from audit.context import current_request_id, current_via
-    from audit.models import ChangeLogEntry
-
-    ChangeLogEntry.objects.create(
-        tenant=tenant, user=request.user, user_name=request.user.get_username(), action=action,
-        object_type=obj._meta.label_lower, object_label=label, object_id=str(obj.pk),
-        object_repr=name[:255], changes=changes, request_id=current_request_id(),
-        via=current_via() or "system")
-
-
 def allow(request, tenant, kind, group, seen: dict) -> None:
     """Let ``group`` give this approval, with the grant that was shown."""
-    from audit.models import ChangeAction
+    from audit.context import cause
     from auth_api.api import ObjectPermissionViewSet
 
     view = _page(ObjectPermissionViewSet, request, "create")
@@ -254,10 +241,8 @@ def allow(request, tenant, kind, group, seen: dict) -> None:
         **grant, "description": "Made from an approval rule for change sets.",
         "tenant_ids": [str(tenant.pk)], "group_ids": [group.pk]})
     ser.is_valid(raise_exception=True)
-    view.perform_create(ser)
-    _logged(request, tenant, ChangeAction.CREATE, ser.instance, "Permission", grant["name"], {
-        "actions": {"old": None, "new": grant["actions"]},
-        "groups": {"old": None, "new": [group.name]}})
+    with cause("Given from an approval rule"):
+        view.perform_create(ser)
 
 
 def candidates(request, tenant, group):
@@ -272,7 +257,7 @@ def candidates(request, tenant, group):
 
 
 def add_people(request, tenant, group, ids) -> int:
-    from audit.models import ChangeAction
+    from audit.context import cause
     from auth_api.api import UserViewSet
 
     users = list(candidates(request, tenant, group).filter(pk__in=ids))
@@ -282,11 +267,9 @@ def add_people(request, tenant, group, ids) -> int:
         view = _page(UserViewSet, request, "partial_update", pk=u.pk)
         obj = view.get_object()
         view._forbid_superuser_target(obj)
-        before = sorted(obj.groups.values_list("name", flat=True))
         ser = view.get_serializer(obj, data={
             "group_ids": [*obj.groups.values_list("pk", flat=True), group.pk]}, partial=True)
         ser.is_valid(raise_exception=True)
-        view.perform_update(ser)
-        _logged(request, tenant, ChangeAction.UPDATE, obj, "User", obj.get_username(), {
-            "groups": {"old": before, "new": sorted([*before, group.name])}})
+        with cause("Added from an approval rule"):
+            view.perform_update(ser)
     return len(users)

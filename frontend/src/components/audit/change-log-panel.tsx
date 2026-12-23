@@ -113,10 +113,13 @@ export function ChangeLogPanel({
   objectType,
   objectId,
   relatedIds,
+  withObject = false,
 }: {
   objectType: string
   objectId: string
   relatedIds?: string[]
+  /** The history names other objects too: a group's holds who joined it. */
+  withObject?: boolean
 }) {
   const related = relatedIds ?? []
   const q = useQuery({
@@ -161,7 +164,7 @@ export function ChangeLogPanel({
           data={rows}
           total={q.data?.count}
           columns={
-            related.length
+            related.length || withObject
               ? [COLUMNS[0], OBJECT_COLUMN, ...COLUMNS.slice(1)]
               : COLUMNS
           }

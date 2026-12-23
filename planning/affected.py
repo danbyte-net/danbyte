@@ -24,7 +24,9 @@ from django.db.models import Q
 
 from auth_api import rbac, user_prefs
 from core import email as ek
+from core.told import Mail, mail_state
 
+from . import activity
 from .change_set_mail import EVERY, can_open, path_of, site_mail, site_title
 from .models import ChangeSet, ChangeSetState
 
@@ -183,6 +185,7 @@ def _tell(cs, what, hearers) -> None:
     from core.models import Notification
 
     sites, shared = where(cs)
+    got = []
     for c, by_mail in hearers:
         names = site_names(c.user, cs.tenant, sites if c.everywhere or c.picked else c.sites)
         place = _list(names) if names else EVERY if shared and not sites else ""
@@ -194,14 +197,22 @@ def _tell(cs, what, hearers) -> None:
                           title=site_title(what, cs.name, place)[:200],
                           body=". ".join(x.strip().rstrip(".") for x in body if x)[:500],
                           url=path, tenant=cs.tenant)
-        if not by_mail or not (c.user.email or "").strip():
+        # Their choice was asked with who hears of it (:func:`_wants`).
+        no = "" if by_mail else Mail.TURNED_OFF
+        if not (c.user.email or "").strip():
+            no = Mail.NO_ADDRESS
+        if no:
+            got.append((c.user, no))
             continue
         try:
-            ek.send_mail(site_mail(c.user, cs, place, what=what, elsewhere=path, off=OFF,
+            sent = ek.send_mail(site_mail(c.user, cs, place, what=what, elsewhere=path, off=OFF,
                                    why=_why(c, _list(names) if names else "")),
                          [c.user.email], tenant=cs.tenant, reader=c.user)
         except Exception:  # noqa: BLE001 - one person's mail must not stop the next one's
             log.exception("mail about the change set %s failed", cs.pk)
+            sent = False
+        got.append((c.user, mail_state(sent, cs.tenant)))
+    activity.told_rows(cs, f"site_{what}", got)
 
 
 # ─── When (in a worker: ids in, read again inside) ───────────────────────────
