@@ -31,8 +31,9 @@ from django.db.models import UniqueConstraint
 from auth_api.object_types import model_for, registry_payload, slug_for_model
 from auth_api.people_scope import ANOTHER, NAME_COLUMN, restore_custom_fields
 from auth_api.people_scope import current as people_now
+from auth_api.prove import wants_proof
 from core import batch_memo
-from core.models import CustomFieldsMixin, TaggableMixin, Tag
+from core.models import CustomFieldsMixin, Tag, TaggableMixin
 from core.tags import TAGS, find_visible_tag, tags_of
 
 from .bulk_import import (
@@ -47,7 +48,6 @@ from .bulk_import import (
     parse_json_cell,
     scope_fields,
 )
-
 
 #: Where an export's reference cache keeps what each name matches.
 _MEMO = "memo"
@@ -921,6 +921,10 @@ class ModelIOHandler:
             else:
                 view.perform_update(ser)
         except (drf.PermissionDenied, drf.NotAuthenticated) as exc:
+            if wants_proof(exc):
+                raise
+            if isinstance(exc.detail, dict) and "code" in exc.detail:
+                raise PermissionDenied(str(exc.detail["detail"])) from None
             raise PermissionDenied(" ".join(_flat(exc.detail))) from None
         except drf.ValidationError as exc:
             raise ValidationError(_django_errors(exc.detail, self.write_map())) from None

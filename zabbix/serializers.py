@@ -30,6 +30,14 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
     token_set = serializers.BooleanField(read_only=True)
     supported = serializers.BooleanField(read_only=True)
     api_url = serializers.CharField(read_only=True)
+    logins_to = serializers.SerializerMethodField()
+
+    def get_logins_to(self, obj) -> str:
+        """What is said back to let a held connection send again."""
+        from core.secret_routes import destination
+
+        return destination(obj)
+
     #: Which monitoring engines read through this connection. Named rather than
     #: nested so the form can render chips without a second round-trip.
     engine_names = serializers.SerializerMethodField()
@@ -217,7 +225,7 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
             "severity_map", "provision_mode", "provision_scope",
             "prune_hosts", "prune_after_days",
             "auto_sync", "sync_interval_minutes", "last_sync_at",
-            "last_sync_summary", "send_snmp_credentials", "logins_held",
+            "last_sync_summary", "send_snmp_credentials", "logins_held", "logins_to",
             "sync_maintenance", "last_maintenance_sync_at", "server_timezone",
             "write_acknowledgements",
             "adopt_hosts", "adopt_site", "adopt_role", "adopt_device_type",

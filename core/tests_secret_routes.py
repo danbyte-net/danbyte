@@ -50,7 +50,9 @@ def _takes(node) -> bool:
     for n in ast.walk(node):
         if isinstance(n, ast.Attribute) and n.attr in TAKES and isinstance(n.ctx, ast.Load):
             return True
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in TAKES:
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and (
+                n.func.id in TAKES or n.func.id == "getattr" and any(
+                    isinstance(a, ast.Constant) and a.value in TAKES for a in n.args)):
             return True
     return False
 

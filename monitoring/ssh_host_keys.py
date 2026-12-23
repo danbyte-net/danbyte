@@ -45,6 +45,18 @@ def _evaluate(row) -> None:
         )
 
 
+def known_host_key(tenant, host, line) -> SSHHostKey | None:
+    """The row this key has already on ``host``, or None."""
+    from danbyte_checks.ssh_hostkey import SSHKeyParseError, parse_public_key_line
+
+    try:
+        parsed = parse_public_key_line(line)
+    except SSHKeyParseError:
+        return None  # upload_host_key says why
+    return SSHHostKey.objects.filter(tenant=tenant, fingerprint_sha256=parsed["fingerprint"],
+                                     **_host_kwargs(host)).first()
+
+
 def upload_host_key(tenant, device, line, *, now=None, by=None):
     """Declare an expected host key for a device (or a VM) from a pasted
     OpenSSH line.

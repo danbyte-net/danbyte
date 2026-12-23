@@ -377,7 +377,8 @@ use an ordinary account, nothing in it needs root.
    versions* → upload a wheel/sdist, or add a git repo + ref. Mark one default.
 2. **Add the Outpost** and pick its transport (HTTPS-pull or SSH).
 3. **Enroll** it (you [prove it's you](../access/prove-its-you.md) when Danbyte keeps
-   logins, since an Outpost is handed those of what it checks) → copy the one-liner (the token is shown **once**).
+   logins, since an Outpost is handed those of what it checks. If it keeps none yet,
+   Danbyte says so when the first one is saved) → copy the one-liner (the token is shown **once**).
 4. On a host *at the site*, run the one-liner as root. It installs the agent,
    starts it as the `danbyte-outpost` account and waits until it stays up; the
    agent dials out and begins pulling work.

@@ -745,11 +745,12 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         pinned, runs = profile.shared_credential, (profile.runs_on, profile.outpost_id)
         login, scope_was, ran = before
         if runs != ran and profile.runs_on != "server":
-            decides_outpost(self.request, profile.tenant)
+            decides_outpost(self.request, profile.tenant,
+                            f"have an Outpost read the hosts of {profile.name}")
         if pinned is None:
             beyond = False
         elif (pinned.pk, _scope_ids(profile)) != (login, scope_was):
-            decides(self.request)
+            decides(self.request, f"send {pinned.name} to the hosts of {profile.name}")
             user = self.request.user
             beyond = user.is_superuser or (
                 rbac.can_act_on(user, profile.tenant, "sharedcredential", "change", pinned)
@@ -823,7 +824,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                     request.user, tenant, "sshhostkey", "change"):
                 raise PermissionDenied("sshhostkey.change required to accept host keys.")
             # It says yes to every new host at once, and logs in to each.
-            decides(request)
+            decides(request, "accept new host keys as they come")
         try:
             r = runner.start(profile, user=request.user, accept_new_host_keys=first_use)
         except runner.RunRefused as exc:
@@ -1292,7 +1293,7 @@ def discovery_accept_host_keys(request):
     accepted key of the same type on its host is refused, never accepted in
     bulk; ids of another tenant or out of the caller's scope count as not
     found. Each acceptance is change-logged."""
-    from monitoring.host_key_trust import guard
+    from monitoring.host_key_trust import accepted_already, guard
     from monitoring.models import SSHHostKey
     from monitoring.ssh_host_keys import accept_observed
 
@@ -1312,9 +1313,10 @@ def discovery_accept_host_keys(request):
             raise PermissionDenied("sshhostkey.change required.")
         qs = rbac.restrict_queryset(qs, user, tenant, "sshhostkey", "change")
     seen = qs.count()
-    if seen:
-        guard(request, [k.device or k.virtual_machine
-                        for k in qs.select_related("device", "virtual_machine")])
+    new = [k.host for k in qs.select_related("device", "virtual_machine", "ip_address")
+           if not accepted_already(k)]
+    if new:
+        guard(request, new)
     accepted, refused = [], []
     with transaction.atomic():
         for k in qs.select_for_update(of=("self",)):

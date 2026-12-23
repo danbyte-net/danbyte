@@ -153,7 +153,7 @@ class ApiTokenViewSet(viewsets.ModelViewSet):
             raise ValidationError({"reads_secrets": ["Only for a token that writes live."]})
         if not may_reveal_something(request.user, tenant):
             raise PermissionDenied("You may not reveal secrets in this tenant yourself.")
-        require_proof(request)
+        require_proof(request, "let a token read stored secrets")
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses=ApiTokenSerializer)
     @action(detail=True, methods=["post"], url_path="stored-secrets")

@@ -8,6 +8,7 @@ from rest_framework.test import APITestCase
 
 from api.models import Contact, ContactAssignment, Device, Rack, Site
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import proved
 from core.models import Organization, Tenant
 
 
@@ -193,6 +194,7 @@ class DeviceCredentialPathTests(_Case):
         from monitoring.models import DeviceCredential
 
         self._login(self.root)
+        proved(self.client)  # it asks first (api.tests_asking_rows)
         res = self._import("devicecredential", [self._row()])
         self.assertEqual((res["created"], res["errors"]), (1, []))
         cred = DeviceCredential.objects.get(tenant=self.tenant, name="y")

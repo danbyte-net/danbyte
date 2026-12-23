@@ -330,7 +330,7 @@ function ConnectionCard({
       ),
     },
     ...loginsHeldRow(
-      conn.logins_held,
+      conn,
       `/api/zabbix/connections/${conn.id}/`,
       "zabbix-connections"
     ),

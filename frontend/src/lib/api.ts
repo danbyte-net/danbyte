@@ -41,9 +41,23 @@ function getCsrf(): string {
 // layout guard kicks the user to /login - instead of leaving stale chrome.
 /** Asks who is there and settles once they proved it, or rejects when they
  * closed the question (lib/prove.ts). */
-let onProof: (() => Promise<void>) | null = null
-export function setProofHandler(fn: (() => Promise<void>) | null) {
+export interface ProofReason {
+  /** What it is for: "accept the host key of sw-core-1". */
+  to?: string
+  /** How long it counts, where that isn't the usual five minutes. */
+  counts?: string
+}
+let onProof: ((why: ProofReason) => Promise<void>) | null = null
+export function setProofHandler(
+  fn: ((why: ProofReason) => Promise<void>) | null
+) {
   onProof = fn
+}
+
+/** Something the server says once with a write that went well. */
+let onNotice: ((text: string) => void) | null = null
+export function setNoticeHandler(fn: ((text: string) => void) | null) {
+  onNotice = fn
 }
 
 let onUnauthorized: (() => void) | null = null
@@ -158,7 +172,7 @@ export async function apiStatus<T>(
     // Any write may first ask who is there. Asked here, once for all of them,
     // so no form can forget; then it goes on as if nothing happened.
     if (isMutation && !asked && onProof && wantsProof(err)) {
-      await onProof()
+      await onProof((err as ApiError).body as ProofReason)
       return apiStatus<T>(path, init, true)
     }
     noteAnswer(res.status, err.body)
@@ -168,6 +182,10 @@ export async function apiStatus<T>(
   const data = (await res.json()) as T
   keepVersion(res, data, !!isMutation)
   noteAnswer(res.status, data)
+  const notice = isMutation
+    ? (data as { notice?: unknown } | null)?.notice
+    : undefined
+  if (typeof notice === "string" && notice) onNotice?.(notice)
   return { data, status: res.status }
 }
 
@@ -8502,6 +8520,8 @@ export interface ZabbixConnection {
   send_snmp_credentials: boolean
   /** Sending waits: the address or token changed (core/secret_routes.py). */
   logins_held: boolean
+  /** Where they go, in words; said back to let them go again. */
+  logins_to: string
   /** Mirror maintenance and outage windows as Zabbix maintenance periods. */
   sync_maintenance: boolean
   last_maintenance_sync_at: string | null
@@ -20369,6 +20389,8 @@ export interface PrtgConnection {
   seed_device_objid: string
   send_credentials: boolean
   logins_held: boolean
+  /** Where they go, in words; said back to let them go again. */
+  logins_to: string
   /** Send the object's Danbyte tags to PRTG. */
   send_tags?: boolean
   /** Also site-<slug> and role-<slug>. */

@@ -646,7 +646,7 @@ function ConnectionCards({
       ),
     },
     ...loginsHeldRow(
-      conn.logins_held,
+      conn,
       `/api/prtg/connections/${conn.id}/`,
       "prtg-connections"
     ),

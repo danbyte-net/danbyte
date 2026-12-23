@@ -117,6 +117,7 @@ class _Logins(_Sessions):
 
         session = import_module(settings.SESSION_ENGINE).SessionStore(key or self.key)
         session.pop(prove.KEY, None)
+        session.pop("proved_for_keys", None)
         if ago is not None:
             session[prove.KEY] = {"user": (user or self.ann).pk, "at": time.time() - ago}
         session.save()

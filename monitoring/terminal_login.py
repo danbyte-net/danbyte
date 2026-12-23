@@ -47,6 +47,8 @@ from channels.db import database_sync_to_async
 from django.db import close_old_connections, connections, transaction
 from django.utils import timezone
 
+from auth_api.prove import KEYS_COUNT
+
 from . import host_key_trust
 from .ssh_line import TOO_MUCH, Line
 
@@ -297,14 +299,30 @@ class Proof:
 
     fresh: bool = False
     lately: bool = False
+    #: Enough to accept a key for everybody: half an hour after the last one.
+    keys: bool = False
+    #: Called once a key was, so that it is.
+    used: object = None
 
 
 def proof_of(session, user_id) -> Proof:
+    from importlib import import_module
+
+    from django.conf import settings
+
     from auth_api import prove
     from core.models import DeploymentSettings
 
+    def used():
+        # As it is by now, and only this added: the page works on beside us.
+        now = import_module(settings.SESSION_ENGINE).SessionStore(session.session_key)
+        prove.used_for_keys(now, user_id)
+        now.save()
+
+    fresh = prove.proved_within(session, user_id, prove.SECONDS)
     return Proof(
-        fresh=prove.proved_within(session, user_id, prove.SECONDS),
+        keys=prove.proved_for_keys(session, user_id), used=used if fresh else None,
+        fresh=fresh,
         lately=not DeploymentSettings.load().personal_login_ask
         or prove.proved_within(session, user_id, prove.LATELY))
 
@@ -318,7 +336,9 @@ def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_typ
     noun = pick.noun
     shown = {"fingerprint": fingerprint, "key_type": key_type, "address": address,
              "seen": fingerprint in keys.seen}
-    prove = Refused(PROVE, "proof_required")
+    prove = Refused(PROVE, "proof_required",
+                    to=f"use {pick.name}" if fingerprint in keys.accepted
+                    else f"send {pick.name} to {address}")
     accepted = fingerprint in keys.accepted
     if keys.accepted and not accepted:
         return Refused(CHANGED.format(noun=noun), "hostkey_changed", **shown), ""
@@ -348,7 +368,9 @@ def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_typ
     if not keys.may_accept:
         return Refused(MOVED if moved else NO_KEY, "hostkey_nobody", **shown), ""
     if agreed:
-        return (None, "machine") if proof.fresh else (prove, "")
+        return (None, "machine") if proof.keys else (Refused(
+            PROVE, "proof_required", to=f"accept the host key of {address}",
+            counts=KEYS_COUNT), "")
     return Refused(
         f"This {noun}'s SSH host key was accepted for another address or port." if moved
         else f"Nobody has accepted this {noun}'s SSH host key yet.", "hostkey_confirm",
@@ -517,6 +539,8 @@ class _Client(asyncssh.SSHClient):
         try:
             if self.remember == "machine":
                 await _apart(_accept_for_machine, self.pick, self.line, self.address)
+                if self.proof.used is not None:
+                    await _apart(self.proof.used)
             if self.pick.source == "typed":
                 typed, self._typed = self._typed, None
                 return {"password": typed or ""}

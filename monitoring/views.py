@@ -1075,7 +1075,7 @@ def settings_view(request):
             {"default_engine": "Not in the active tenant."}, status=400
         )
     if engine is not None and engine.kind == "remote" and engine.pk != obj.default_engine_id:
-        decides_outpost(request, tenant)
+        decides_outpost(request, tenant, "make this Outpost the default")
     for arp_src in ser.validated_data.get("arp_source_devices") or []:
         if arp_src.tenant_id != tenant.id:
             return Response(
@@ -1241,7 +1241,7 @@ def engine_binding_view(request, scope, object_id):
             and (engine.kind == MonitoringEngine.REMOTE if engine else
                  MonitoringEngine.objects.filter(
                      tenant=tenant, kind=MonitoringEngine.REMOTE).exists()):
-        decides_outpost(request, tenant)
+        decides_outpost(request, tenant, "put this behind another Outpost")
     set_binding(tenant, scope, object_id, engine)
     return Response({"engine_id": str(engine.id) if engine else None})
 

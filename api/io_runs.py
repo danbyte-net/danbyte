@@ -7,7 +7,7 @@ import tempfile
 
 from django.db import transaction
 
-from auth_api import working_site
+from auth_api import prove, working_site
 from auth_api.object_types import model_for, registry_payload
 from jobs import run_files
 from jobs.models import RunIssue
@@ -36,13 +36,15 @@ def _tally(counts: dict, words) -> str:
 
 
 def start_import(request, tenant, handler, source, rows, *, stop, done=0, filename="",
-                 dry_run=False, only_if_valid=False, limit=None):
+                 dry_run=False, only_if_valid=False, limit=None, allowed=""):
     """``rows`` is the read :class:`RowStore`, or ``None`` when the file was
     too large to read in the request: the run then keeps it as it came."""
     # What was sent, however far this request got with reading it.
     content = ([source.digest(), dry_run, only_if_valid, done, limit]
                if request.headers.get("Idempotency-Key") else None)
     params = {"dry_run": dry_run, "format": source.fmt}
+    if allowed:
+        params["allowed"] = allowed
     if only_if_valid and not dry_run:
         # Look at every row first; `start` is where the import then begins.
         params.update(only_if_valid=True, checking=True, start=done)
@@ -120,6 +122,12 @@ class ImportRun(Handler):
         handler, model = io_for(run.object_type), model_for(run.object_type)
         if handler is None or model is None:
             raise Stop("This object type isn't importable.")
+        # What was asked when it was started holds for all of it, however long it
+        # waited. A token's switch is looked at again.
+        allowed = run.params.get("allowed")
+        if allowed == "person" or (allowed == "token" and request.auth is not None
+                                   and prove.token_reads_secrets(request.auth)):
+            prove.keep_for_this(request)
         try:
             importer = RowImporter(request, tenant, handler, model, run.object_type,
                                    dry_run=is_check(run))

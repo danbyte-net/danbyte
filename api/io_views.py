@@ -38,6 +38,7 @@ from auth_api import rbac, working_site
 from auth_api.object_types import is_registered, model_for
 from auth_api.people_scope import current as people_now
 from core.errors import public_error
+from core.secret_routes import ASKING_TYPES
 
 from .io import io_for, io_types
 from .io_files import RowStore, Source, TooManyRows
@@ -681,15 +682,18 @@ def io_import_view(request, slug):
     if background and (not whole or stop - start > DIRECT_ROWS):
         from .io_runs import start_import
 
+        # Asked now, for the whole file: nobody is there when the run gets to it.
+        allowed = ask_for_a_run(request, importer)
         return _run_response(lambda: start_import(
             request, tenant, handler, source, rows if whole else None, stop=stop, done=start,
             filename=filename, dry_run=dry_run, only_if_valid=only_if_valid,
-            limit=limit))
+            limit=limit, allowed=allowed))
+
+    importer.ask_first(rows, start, stop, deadline)
 
     if only_if_valid:
         began = time.monotonic()
-        look = RowImporter(request, tenant, handler, model, slug, dry_run=True).run(
-            rows, start, stop, deadline)
+        look = importer.looking().run(rows, start, stop, deadline)
         # Importing takes about as long as looking did.
         if look.end < stop or (
                 deadline is not None and 2 * time.monotonic() - began > deadline):
@@ -715,6 +719,22 @@ def io_import_view(request, slug):
             updated=out.updated, failed=len(out.errors), detail="",
             started_by=request.user.get_username())
     return _import_answer(rows, whole, out, dry_run=dry_run, imported=not dry_run)
+
+
+def ask_for_a_run(request, importer) -> str:
+    """Who answered for the secrets an import in the background may send on:
+    ``person`` once they proved it's them, ``token`` for one that may read stored
+    secrets, or "" - then a row that would is refused."""
+    from auth_api import prove
+    from auth_api.models import ApiToken
+
+    if importer.model_label not in ASKING_TYPES:
+        return ""
+    if prove.in_browser(request):
+        prove.require_proof(request, importer.what)
+        return "person"
+    return "token" if isinstance(request.auth, ApiToken) and prove.token_reads_secrets(
+        request.auth) else ""
 
 
 def _import_answer(rows, whole, out, *, dry_run, imported):

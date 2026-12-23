@@ -8,6 +8,7 @@ has a savepoint, so a refused row undoes only itself.
 """
 from __future__ import annotations
 
+import copy
 import csv
 import time
 import zipfile
@@ -15,11 +16,14 @@ from dataclasses import dataclass, field
 
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db import DatabaseError, connection, transaction
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import prove, rbac
+from auth_api.prove import wants_proof
 from core import batch_memo
 from core.errors import public_error
+from core.secret_routes import ASKING_TYPES
 from jobs.runs import LOCK_WAIT_MS, is_lock_conflict
 
 from . import search_index
@@ -77,6 +81,8 @@ class RowImporter:
         self.tenant = tenant
         self.handler = handler
         self.dry_run = dry_run
+        self.model_label = model._meta.label_lower
+        self.what = f"import {model._meta.verbose_name_plural}"
         if not handler.importable():
             # Import writes only what the API can write (#364).
             raise Refused(Response({"detail": "This object type isn't importable."}, status=400))
@@ -160,6 +166,28 @@ class RowImporter:
             out.add(done)
         return out
 
+    def looking(self) -> RowImporter:
+        """The same, saving nothing."""
+        out = copy.copy(self)
+        out.dry_run = True
+        return out
+
+    def ask_first(self, rows, start: int, stop: int, deadline: float | None) -> None:
+        """One question for the whole file, before a row is saved: whether any
+        row says where a kept secret goes is found by trying them (and undoing
+        it), for the few types that can. A file too long to try asks. Raises what
+        the API answers; once past it, the rest of this import doesn't ask."""
+        if self.dry_run or self.model_label not in ASKING_TYPES \
+                or not prove.in_browser(self.request):
+            return  # a dry run saves nothing, so it can ask on the way
+        if self.looking().run(rows, start, stop, deadline).end < stop:
+            prove.require_proof(self.request, self.what)
+        elif prove.seconds_left(self.request):
+            pass  # nothing asked, or it was answered just now
+        else:
+            return
+        prove.keep_for_this(self.request)
+
     def _own_transaction(self, rows, start, stop, limit, left) -> Batch:
         seconds = BATCH_SECONDS if left is None else min(BATCH_SECONDS, left)
         with transaction.atomic():
@@ -203,6 +231,10 @@ class RowImporter:
                     raise DatabaseError("row rolled back")
                 if self.dry_run:
                     transaction.set_rollback(True)
+        except PermissionDenied as exc:
+            if wants_proof(exc):
+                raise  # a question, not an error of this row
+            out.errors.append({"row": number, "error": row_error(exc), "action": "permission"})
         except (PermissionRow, DjangoPermissionDenied) as exc:
             out.errors.append({"row": number, "error": str(exc), "action": "permission"})
         except DatabaseError as exc:
@@ -261,7 +293,9 @@ def row_error(exc: Exception) -> str:
         return "; ".join(msgs)
     if isinstance(exc, APIException):
         detail = exc.detail
-        if isinstance(detail, dict):
+        if isinstance(detail, dict) and "code" in detail and "detail" in detail:
+            msgs = _flat(detail["detail"])
+        elif isinstance(detail, dict):
             msgs = [
                 " ".join(_flat(v)) if k in ("non_field_errors", "detail")
                 else f"{k}: {' '.join(_flat(v))}"
