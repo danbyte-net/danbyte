@@ -9550,6 +9550,18 @@ export interface Service {
   monitored: boolean
   /** Ports actually scheduled now. 0 with monitored=true → no target IP yet. */
   check_count: number
+  /** What its checks found; null while nothing is scheduled for it. */
+  check_state: {
+    status: AddressState
+    ports: {
+      protocol: string
+      port: number
+      status: AddressState
+      since: string | null
+      last_checked: string | null
+      latency_ms: number | null
+    }[]
+  } | null
   description: string
   tags: Tag[]
   custom_fields: Record<string, unknown>
@@ -22409,6 +22421,8 @@ export interface InventoryProfile {
     finished_at: string | null
     counts: InventoryRunCounts
   } | null
+  /** When it starts by itself; null when it doesn't. */
+  next_run_at: string | null
   created_at: string
   updated_at: string
 }

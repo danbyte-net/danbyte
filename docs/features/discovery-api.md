@@ -73,6 +73,7 @@ rows go with it; packages and open ports already read stay.
 | `authorised`, `authorised_by_name`, `authorised_at` | read-only |
 | `blocked_reason` | read-only: why it cannot run now, or `""` |
 | `last_run_at`, `last_run` | read-only: the newest run's `id`, `status`, times and `counts` |
+| `next_run_at` | read-only: when it starts by itself; null when it does not (disabled, not authorised, `interval_hours` 0, or the job is off) |
 
 | Method, path | Purpose | Needs |
 |---|---|---|

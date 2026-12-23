@@ -58,6 +58,29 @@ def in_window(profile, now: datetime | None = None) -> bool:
     return now >= start or now <= end
 
 
+#: How often the job looks for due profiles (``core.schedule``, *inventory*).
+LOOKS_EVERY = timedelta(minutes=15)
+
+
+def next_run_at(profile, now: datetime | None = None) -> datetime | None:
+    """When :func:`dispatch` starts the profile by itself; None when it doesn't."""
+    if not profile.interval_hours or can_run(profile):
+        return None
+    now = now or timezone.now()
+    due = now
+    if profile.last_run_at:
+        due = max(now, profile.last_run_at + timedelta(hours=profile.interval_hours))
+    # The first look that is not before it.
+    midnight = timezone.localtime(due).replace(hour=0, minute=0, second=0, microsecond=0)
+    look = midnight + -((midnight - due) // LOOKS_EVERY) * LOOKS_EVERY
+    # Then the first one inside the profile's hours, at most a day on.
+    for _ in range(int(timedelta(days=1) / LOOKS_EVERY) + 1):
+        if in_window(profile, look):
+            return look
+        look += LOOKS_EVERY
+    return None
+
+
 def can_run(profile) -> str:
     """Why the profile cannot run now; "" when it can."""
     from .gate import active
