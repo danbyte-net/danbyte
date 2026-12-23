@@ -17,7 +17,12 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { ChevronDown, GripVertical, LayoutDashboard } from "lucide-react"
+import {
+  Bookmark,
+  ChevronDown,
+  GripVertical,
+  LayoutDashboard,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -266,7 +271,14 @@ export function SidebarCard() {
         </Button>
       }
     >
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_16rem]">
+      <div
+        className={cn(
+          "grid gap-4",
+          bottom
+            ? "lg:grid-cols-[minmax(0,1fr)_26rem]"
+            : "md:grid-cols-[minmax(0,1fr)_16rem]"
+        )}
+      >
         <DndContext
           sensors={sensors}
           collisionDetection={collide}
@@ -306,7 +318,11 @@ export function SidebarCard() {
             <DraggedRow menu={model} />
           </DragOverlay>
         </DndContext>
-        <SidebarPreview menu={preview} />
+        {bottom ? (
+          <SidePanelPreview menu={preview} opened={open} />
+        ) : (
+          <SidebarPreview menu={preview} />
+        )}
       </div>
     </SettingsCard>
   )
@@ -605,7 +621,8 @@ function EntryRow({
   )
 }
 
-/** The menu as it will read - section bands and page names, nothing else. */
+/** The standard menu as it will read - section bands and page names, nothing
+ * else. */
 function SidebarPreview({
   menu,
 }: {
@@ -613,9 +630,7 @@ function SidebarPreview({
 }) {
   return (
     <div className="grid content-start gap-1.5">
-      <div className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Preview
-      </div>
+      <PreviewTitle />
       <div
         role="region"
         aria-label="Sidebar preview"
@@ -628,23 +643,114 @@ function SidebarPreview({
         {menu.main.map((s) => (
           <PreviewSection key={s.id} section={s} />
         ))}
-        {menu.bottom.length > 0 && (
-          <div className="grid gap-1 border-t border-sidebar-border pt-1">
-            {menu.bottom.map((r) =>
-              r.kind === "section" ? (
-                <PreviewSection key={r.id} section={r.section} />
-              ) : (
-                <PreviewBand key={r.id} label={r.item.title}>
-                  <EntryIcon
-                    entry={r.item}
-                    className="size-3.5 shrink-0 opacity-80"
-                  />
-                </PreviewBand>
-              )
-            )}
-          </div>
-        )}
       </div>
+    </div>
+  )
+}
+
+/** The side panel menu as it will read: the sections, with what is kept at the
+ * bottom, and beside them the pages of the one picked here or opened in the
+ * list. */
+export function SidePanelPreview({
+  menu,
+  opened,
+}: {
+  menu: PlacedSidebar<SidebarEntry, SidebarSection>
+  opened: string | null
+}) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const [followed, setFollowed] = useState(opened)
+  if (followed !== opened) {
+    setFollowed(opened)
+    if (opened) setPicked(opened)
+  }
+  const sections = [
+    ...menu.main,
+    ...menu.bottom.flatMap((r) => (r.kind === "section" ? r.section : [])),
+  ]
+  const shown = sections.find((s) => s.id === picked) ?? sections.at(0)
+  const row = (s: SidebarSection) => (
+    <button
+      key={s.id}
+      type="button"
+      aria-pressed={s.id === shown?.id}
+      onClick={() => setPicked(s.id)}
+      className={cn(
+        PREVIEW_ROW,
+        "hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring",
+        s.id === shown?.id && "bg-sidebar-band"
+      )}
+    >
+      <s.icon className="size-3.5 shrink-0 opacity-80" />
+      <span className="truncate">{s.label}</span>
+    </button>
+  )
+  return (
+    <div className="grid content-start gap-1.5">
+      <PreviewTitle />
+      <div
+        role="region"
+        aria-label="Sidebar preview"
+        className="grid h-[38rem] grid-cols-2 overflow-hidden rounded-lg border border-border bg-sidebar text-sidebar-foreground"
+      >
+        <div className="flex min-h-0 flex-col border-r border-sidebar-border">
+          <div className="grid min-h-0 content-start gap-0.5 overflow-y-auto p-2">
+            <div className={PREVIEW_ROW}>
+              <Bookmark className="size-3.5 shrink-0 opacity-80" />
+              Favorites
+            </div>
+            <div className={PREVIEW_ROW}>
+              <LayoutDashboard className="size-3.5 shrink-0 opacity-80" />
+              Dashboard
+            </div>
+            {menu.main.map(row)}
+          </div>
+          {menu.bottom.length > 0 && (
+            <div className="mt-auto grid max-h-1/2 shrink-0 gap-0.5 overflow-y-auto border-t border-sidebar-border p-2">
+              {menu.bottom.map((r) =>
+                r.kind === "section" ? (
+                  row(r.section)
+                ) : (
+                  <div key={r.id} className={PREVIEW_ROW}>
+                    <EntryIcon
+                      entry={r.item}
+                      className="size-3.5 shrink-0 opacity-80"
+                    />
+                    <span className="truncate">{r.item.title}</span>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </div>
+        <div
+          key={shown?.id}
+          tabIndex={0}
+          role="group"
+          aria-label={shown ? `Pages of ${shown.label}` : "Pages"}
+          className="min-h-0 overflow-y-auto p-2"
+        >
+          {shown && (
+            <>
+              <div className="px-2 pb-1 text-[12px] font-semibold">
+                {shown.label}
+              </div>
+              <PreviewPages section={shown} />
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const PREVIEW_ROW =
+  "flex h-6 w-full items-center gap-1.5 rounded-md px-2 text-left text-[12px] font-medium"
+
+function PreviewTitle() {
+  return (
+    <div className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+      Preview
     </div>
   )
 }
@@ -655,6 +761,14 @@ function PreviewSection({ section: s }: { section: SidebarSection }) {
       <PreviewBand label={s.label}>
         <s.icon className="size-3.5 shrink-0 opacity-80" />
       </PreviewBand>
+      <PreviewPages section={s} />
+    </div>
+  )
+}
+
+function PreviewPages({ section: s }: { section: SidebarSection }) {
+  return (
+    <div className="grid gap-0.5">
       {s.clusters.map((c, i) => (
         <div key={c.label ?? i} className="grid pl-2">
           {c.label && (

@@ -253,7 +253,8 @@ to switch single pages off. Drag sections by their grip to reorder them, and
 pages within their group. The preview beside the list shows the menu as it
 will read. **Save** keeps it; **Reset to default** drops your layout.
 
-With the *Side panel* style the card has a second list, **Bottom**: what stays
+With the *Side panel* style the preview has its two columns: click a section in
+it to see its pages. The card also has a second list, **Bottom**: what stays
 at the foot of the first column. Drag a section or a single page there, and
 back. A page moved there gets a row of its own and leaves its section; dropped
 anywhere in the upper list, it returns to it. **Governance**, **Customize**,
