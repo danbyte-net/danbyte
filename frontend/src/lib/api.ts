@@ -19250,6 +19250,16 @@ export interface SlaAgreement {
   holiday_calendar_detail: { id: string; name: string } | null
   count_degraded_as: "up" | "down"
   count_stale_as: "unmeasured" | "down"
+  /** From before 0.22: stale counts as down from here on. Null: nothing waits. */
+  stale_down_from: string | null
+  /** The same with both figures, null for a reader who sees a part. `done`: a
+   * rolling agreement that changed already. */
+  stale_change: {
+    from: string
+    now: number | null
+    then: number | null
+    done: boolean
+  } | null
   count_unknown_as: "unmeasured" | "down"
   exclude_maintenance: boolean
   min_outage_seconds: number

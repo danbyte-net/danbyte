@@ -108,6 +108,9 @@ limits at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000 and 5000 ms. Hours are 
 **Spikes.** An answer is a spike when it is slower than both the usual × factor, and the usual + a floor. The usual is the median of the hourly p50 over the last seven days. The factor is 3. The floor is 5 ms for ping, 20 ms for TCP and
 UDP and 50 ms for the others. A new check has no usual value, so it has no spikes in its first hour.
 
+**SLAs from before 0.22.** They had the old rule by default. The upgrade sets `SlaAgreement.stale_down_from` to the end of the running period, and `sla_stale.switch` changes the rule then, as a new revision. A period is always worked out
+under the revision it ran with, so closed and frozen ones keep their figures. A person who chooses a rule clears the date.
+
 **Gaps.** No answer isn't an answer. `MonitoringGap` has the time an engine or the scheduler was away (`gaps.py`). `check_engine_health` opens and closes the rows of engines against what is stored, so a restart loses nothing. `dispatch`
 writes one when the round before it ended more than three minutes ago. `timeline.segments_for_pairs` lays them over the segments as `skipped` with the note `away`, and the stored rows are written from those segments. With no gap in the window
 this costs one query.

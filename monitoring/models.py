@@ -4707,9 +4707,14 @@ class SlaAgreement(TimestampedModel):
         max_length=10, default="up", choices=[("up", "Up"), ("down", "Down")]
     )
     count_stale_as = models.CharField(
-        max_length=10, default="unmeasured",
+        max_length=10, default="down",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
     )
+    #: Set by the upgrade to 0.22: from then on stale counts as down here
+    #: (:mod:`monitoring.sla_stale`). Null: nothing waits.
+    stale_down_from = models.DateTimeField(null=True, blank=True)
+    #: ``{"at", "before", "after"}`` of a rolling agreement that changed.
+    stale_switched = models.JSONField(default=dict, blank=True, db_default={})
     count_unknown_as = models.CharField(
         max_length=10, default="unmeasured",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
@@ -5138,7 +5143,7 @@ class SlaTemplate(TimestampedModel):
         max_length=10, default="up", choices=[("up", "Up"), ("down", "Down")]
     )
     count_stale_as = models.CharField(
-        max_length=10, default="unmeasured",
+        max_length=10, default="down",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
     )
     count_unknown_as = models.CharField(

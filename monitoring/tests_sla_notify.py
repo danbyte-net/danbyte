@@ -55,7 +55,7 @@ class AlertTests(_Alerting):
     def test_coverage_waits_for_a_tenth_of_the_period(self):
         self.agreement.alert_coverage_pct = Decimal("90")
         self.agreement.save()
-        self.tr(self.ip, self.ping, SEP + timedelta(hours=1), "stale")
+        self.tr(self.ip, self.ping, SEP + timedelta(hours=1), "unknown")
         sla.refresh_agreement(self.agreement, now=SEP + timedelta(days=1))
         self.assertEqual(self.subjects(), [])
         sla.refresh_agreement(self.agreement, now=NOW)
