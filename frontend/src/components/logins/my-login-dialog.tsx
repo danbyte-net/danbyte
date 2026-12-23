@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import type { ConnectHost } from "@/lib/connect-host"
 import { MY_LOGINS_URL, refreshLogins } from "@/lib/logins"
@@ -11,7 +10,6 @@ import type { MyLogin, MyLoginKind, Named } from "@/lib/logins"
 import { ProofCancelled, proven } from "@/lib/prove"
 import { KeptBy } from "@/components/kept-by"
 import {
-  Field,
   FormFooter,
   FormRow,
   FormSection,
@@ -20,11 +18,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
-import { PickedChip } from "@/components/cells/id-multi-select"
-import { DevicePicker } from "@/components/device-picker"
-import { DeviceTypePicker } from "@/components/device-type-picker"
-import { VMPicker } from "@/components/vm-picker"
-import { MultiCombobox } from "@/components/ui/multi-combobox"
+import { Group, Searched } from "@/components/logins/host-fields"
 import { SecretField } from "@/components/logins/secret-field"
 import {
   Dialog,
@@ -264,131 +258,5 @@ export function MyLoginDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
-}
-
-const WHAT = {
-  sites: "Sites",
-  "device-roles": "Roles",
-  tags: "Tags",
-} as const
-
-const without = (rows: Named[], id: string) => rows.filter((r) => r.id !== id)
-
-/** What was picked, under its picker. */
-function Chosen({
-  value,
-  onChange,
-  colored = false,
-}: {
-  value: Named[]
-  onChange: (v: Named[]) => void
-  colored?: boolean
-}) {
-  if (!value.length) return null
-  return (
-    <div className="flex flex-wrap gap-1">
-      {value.map((o) => (
-        <PickedChip
-          key={o.id}
-          option={{
-            id: o.id,
-            name: o.name,
-            ...(colored ? { color: o.color || null } : {}),
-          }}
-          onRemove={() => onChange(without(value, o.id))}
-        />
-      ))}
-    </div>
-  )
-}
-
-const LONG = {
-  device: { Picker: DevicePicker, label: "Devices" },
-  virtualmachine: { Picker: VMPicker, label: "Virtual machines" },
-  devicetype: { Picker: DeviceTypePicker, label: "Device types" },
-}
-
-/** The lists long enough for a search of their own. */
-function Searched({
-  kind,
-  value,
-  onChange,
-  error,
-}: {
-  kind: keyof typeof LONG
-  value: Named[]
-  onChange: (v: Named[]) => void
-  error?: string
-}) {
-  const { Picker, label } = LONG[kind]
-  return (
-    <div className="grid min-w-0 content-start gap-1.5">
-      <Picker
-        label={label}
-        value={null}
-        onChange={() => {}}
-        excludeIds={value.map((o) => o.id)}
-        onPickMany={(items) =>
-          onChange([
-            ...value,
-            ...items.map((o) => ({ id: o.id, name: o.label, color: "" })),
-          ])
-        }
-        error={error}
-      />
-      <Chosen value={value} onChange={onChange} />
-    </div>
-  )
-}
-
-function Group({
-  what,
-  value,
-  onChange,
-  error,
-}: {
-  what: keyof typeof WHAT
-  value: Named[]
-  onChange: (v: Named[]) => void
-  error?: string
-}) {
-  const label = WHAT[what]
-  const colored = what !== "sites"
-  const q = useQuery({
-    queryKey: [what, "picker"],
-    queryFn: () =>
-      apiAll<{ id: string | number; name: string; color?: string }>(
-        `/api/${what}/${what === "tags" ? "" : "?picker=1"}`
-      ),
-  })
-  const all = (q.data?.results ?? []).map((o) => ({
-    id: String(o.id),
-    name: o.name,
-    color: o.color ?? "",
-  }))
-  return (
-    <div className="grid min-w-0 content-start gap-1.5">
-      <Field label={label} error={error}>
-        <MultiCombobox
-          options={all
-            .filter((o) => !value.some((v) => v.id === o.id))
-            .map((o) => ({
-              value: o.id,
-              label: o.name,
-              ...(colored ? { color: o.color || null } : {}),
-            }))}
-          onAdd={(picked) => {
-            const chosen = new Set(picked.map((p) => p.value))
-            onChange([...value, ...all.filter((o) => chosen.has(o.id))])
-          }}
-          placeholder={`Pick ${label.toLowerCase()}`}
-          searchPlaceholder={`Search ${label.toLowerCase()}…`}
-          emptyText={`No ${label.toLowerCase()}.`}
-          loading={q.isLoading}
-        />
-      </Field>
-      <Chosen value={value} onChange={onChange} colored={colored} />
-    </div>
   )
 }

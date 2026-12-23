@@ -760,6 +760,8 @@ class DeviceCredentialViewSet(_TellsOnce, TenantScopedViewSet):
     #: What says where a login goes. Moving it without typing its secret again
     #: is a way to have the secret sent somewhere, so it asks for a proof.
     _where = ("device", "virtual_machine", "kind", "port")
+    #: An edit that also sets a shared login on more hosts.
+    _more_hosts = False
 
     def _ask_before_moving(self, serializer, value) -> None:
         inst = serializer.instance
@@ -778,7 +780,8 @@ class DeviceCredentialViewSet(_TellsOnce, TenantScopedViewSet):
         def new(field, given):
             return {getattr(o, "pk", o) for o in given} if isinstance(now(field), set) else given
 
-        if any(field in serializer.validated_data
+        if self._more_hosts or any(
+               field in serializer.validated_data
                and new(field, serializer.validated_data[field]) != now(field)
                for field in self._where):
             decides(self.request, f"have {inst.name} sent somewhere else")
@@ -875,7 +878,47 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         Prefetch("virtual_machines", VirtualMachine.objects.only("pk")))
     serializer_class = SharedCredentialSerializer
     rbac_action_map = {"reveal": "reveal", "preview": "view", "matches": "view",
-                       "hosts": "change"}
+                       "hosts": "change", "used_on": "view", "who": "view"}
+
+    def _read_rows(self, rows):
+        from . import shared_login_hosts
+
+        self.of_rows = shared_login_hosts.facts(rows, self.request.user, self._tenant_or_403())
+        return rows
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        return page if page is None or self.action != "list" else self._read_rows(page)
+
+    def get_object(self):
+        row = super().get_object()
+        if self.action == "retrieve":
+            self._read_rows([row])
+        return row
+
+    @action(detail=True, methods=["get"], url_path="used-on")
+    def used_on(self, request, pk=None):
+        """The hosts this login is used on that the caller may view, a page at a time,
+        each with why, when it was last used there and whether its SSH host key is
+        accepted. ``?search=``, ``?kind=device|virtualmachine``, ``?site=``, ``?role=``,
+        ``?by=hand|rule``, ``?page=``, ``?page_size=``."""
+        from . import shared_login_hosts
+
+        return Response(shared_login_hosts.page(
+            self.get_object(), request.user, self._tenant_or_403(), request.query_params))
+
+    @action(detail=True, methods=["get"], url_path="who")
+    def who(self, request, pk=None):
+        """The users and groups that may use or show this login, for administrators."""
+        from auth_api.permissions import can_manage_admin
+
+        from . import shared_login_hosts
+
+        tenant = self._tenant_or_403()
+        if not can_manage_admin(request.user, tenant):
+            raise PermissionDenied("Only administrators see who can use a login.")
+        return Response({"results": shared_login_hosts.holders(
+            self.get_object(), request.user, tenant)})
 
     def get_queryset(self):
         from .serializers import shared_credential_site_limit
@@ -895,6 +938,9 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
                     site__in=limit)
                 qs = qs.exclude(pk__in=SharedCredential.objects.filter(
                     **{f"{relation}__in": elsewhere}).values("pk"))
+        if self.action != "list":
+            # The page of one has filters of its own, over its hosts.
+            return qs.order_by("weight", "name", "pk")
         p = self.request.query_params
         if p.get("kind"):
             qs = qs.filter(kind=p["kind"])
@@ -927,7 +973,10 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         if host is None:
             return []
         kinds = [k for k, _label in SharedCredential._meta.get_field("kind").flatchoices]
-        return [c.pk for c in CredentialResolver(tenant, kinds=kinds).shared_for(host)]
+        #: The serializer says it with each login (``why``).
+        self.why_here = {row.pk: why for row, why in CredentialResolver(
+            tenant, kinds=kinds).shared_with_why(host)}
+        return list(self.why_here)
 
     _where = ("kind", "port", "enabled", "all_hosts", "applies_to_devices", "applies_to_vms",
               "roles", "device_types", "platforms", "sites", "tags")
@@ -936,6 +985,9 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         """No host on a shared credential; the scope ids are tenant-checked
         by their fields."""
 
+    #: Hosts an answer names; the count is of all.
+    SAMPLE = 100
+
     def _hosts_payload(self, devices, vms):
         user = self.request.user
         tenant = self._tenant_or_403()
@@ -943,9 +995,9 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
             devices = rbac.restrict_queryset(devices, user, tenant, "device", "view")
             vms = rbac.restrict_queryset(vms, user, tenant, "virtualmachine", "view")
         sample = [{"kind": "device", "id": str(d.pk), "name": d.name}
-                  for d in devices.order_by("name")[:20]]
+                  for d in devices.order_by("name")[:self.SAMPLE]]
         sample += [{"kind": "virtual_machine", "id": str(v.pk), "name": v.name}
-                   for v in vms.order_by("name")[:max(0, 20 - len(sample))]]
+                   for v in vms.order_by("name")[:max(0, self.SAMPLE - len(sample))]]
         return {"count": devices.count() + vms.count(), "sample": sample}
 
     @action(detail=False, methods=["post"], url_path="preview")
@@ -970,6 +1022,8 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
             "platforms": [o.pk for o in vd.get("platforms", [])],
             "sites": [o.pk for o in vd.get("sites", [])],
             "tags": [o.pk for o in vd.get("tags", [])],
+            "devices": vd.get("device_ids", []),
+            "virtual_machines": vd.get("virtual_machine_ids", []),
         })
         return Response(self._hosts_payload(devices, vms))
 
@@ -983,72 +1037,133 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
 
     @action(detail=True, methods=["get", "post"], url_path="hosts")
     def hosts(self, request, pk=None):
-        """The machines this login was given one by one, besides its scope.
+        """The hosts this login was set on one by one, besides its scope.
 
         ``GET`` lists those the caller may view. ``POST {"device_ids": [],
-        "virtual_machine_ids": [], "remove": false}`` gives it to more, or
-        takes it from some. Needs ``change`` on the login and on each machine:
+        "virtual_machine_ids": [], "remove": false}`` sets it on more, or
+        stops using it on some. Needs ``change`` on the login and on each host:
         its password is sent there from now on."""
-        from audit import events
-        from audit.models import ChangeAction
-
-        from .login_log import describe
-        from .serializers import shared_credential_site_limit
-
         cred = self.get_object()
         user, tenant = request.user, self._tenant_or_403()
-        kinds = (("device_ids", Device, "device", cred.devices),
-                 ("virtual_machine_ids", VirtualMachine, "virtualmachine",
-                  cred.virtual_machines))
         if request.method == "GET":
             out = []
-            for _field, _model, slug, relation in kinds:
-                rows = rbac.restrict_queryset(relation.all(), user, tenant, slug, "view")
+            for _model, slug, relation in self._HOSTS.values():
+                rows = rbac.restrict_queryset(
+                    getattr(cred, relation).all(), user, tenant, slug, "view")
                 out += [{"kind": slug, "id": str(o.pk), "name": o.name}
                         for o in rows.order_by("name")[:1000]]
             return Response({"hosts": out})
 
+        chosen = {field: self._ids(request.data.get(field) or [], field) for field in self._HOSTS}
+        if not any(chosen.values()):
+            raise ValidationError({"detail": "Pick a host first."})
         remove = request.data.get("remove") is True
-        limit = None if user.is_superuser else shared_credential_site_limit(user, tenant, "change")
-        chosen = []
-        for field, model, slug, relation in kinds:
-            ids = request.data.get(field) or []
-            if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
-                raise ValidationError({field: "A list of ids."})
-            try:
-                ids = {uuid.UUID(i) for i in ids}
-            except ValueError:
-                raise ValidationError({field: "A list of ids."}) from None
-            if len(ids) > 1000:
-                raise ValidationError({field: "1000 at a time at most."})
-            rows = list(rbac.restrict_queryset(
-                model.objects.filter(tenant=tenant, pk__in=ids), user, tenant, slug, "change"))
-            if len(rows) != len(ids) or (limit is not None and any(
-                    r.site_id not in limit for r in rows)):
-                raise ValidationError({field: "Some of these machines aren't yours to change."})
-            chosen.append((relation, rows))
-        if not any(rows for _rel, rows in chosen):
-            raise ValidationError({"detail": "Pick a machine first."})
+        moves = self._check_hosts(cred, *((None, chosen) if remove else (chosen, None)))
         if not remove:
-            decides(request, f"give {cred.name} to more machines")
-        text = f"{describe(cred)}, shared"
-        changed = 0
+            decides(request, f"set {cred.name} on more hosts")
         with transaction.atomic():
-            for relation, rows in chosen:
-                have = set(relation.filter(pk__in=[r.pk for r in rows]).values_list(
-                    "pk", flat=True))
-                moving = [r for r in rows if (r.pk in have) == remove]
-                (relation.remove if remove else relation.add)(*moving)
-                changed += len(moving)
-                for row in moving:
-                    events.record(row, ChangeAction.UPDATE, {"login": {
-                        "old": text if remove else None, "new": None if remove else text}})
-            if changed:
-                names = sorted(r.name or str(r) for _rel, rows in chosen for r in rows)
+            return Response({"changed": self._move_hosts(cred, moves)})
+
+    #: The fields that name hosts one by one: model, RBAC type, relation.
+    _HOSTS = {"device_ids": (Device, "device", "devices"),
+              "virtual_machine_ids": (VirtualMachine, "virtualmachine", "virtual_machines")}
+
+    @staticmethod
+    def _ids(ids, field) -> set:
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            raise ValidationError({field: "A list of ids."})
+        try:
+            ids = {uuid.UUID(i) for i in ids}
+        except ValueError:
+            raise ValidationError({field: "A list of ids."}) from None
+        if len(ids) > 1000:
+            raise ValidationError({field: "1000 at a time at most."})
+        return ids
+
+    def _check_hosts(self, cred, add=None, remove=None) -> list:
+        """``[(relation, remove?, rows)]`` for the hosts that move, once the caller
+        may *change* each of them: the login's password is sent there from
+        then on. ``add`` and ``remove`` are ``{field: ids}``."""
+        from .serializers import shared_credential_site_limit
+
+        user, tenant = self.request.user, self._tenant_or_403()
+        limit = None if user.is_superuser else shared_credential_site_limit(
+            user, tenant, "add" if cred is None else "change")
+        moves = []
+        for wanted, removes in ((add, False), (remove, True)):
+            for field, ids in (wanted or {}).items():
+                model, slug, relation = self._HOSTS[field]
+                rows = list(rbac.restrict_queryset(
+                    model.objects.filter(tenant=tenant, pk__in=ids), user, tenant, slug,
+                    "change"))
+                if len(rows) != len(ids) or (limit is not None and any(
+                        r.site_id not in limit for r in rows)):
+                    raise ValidationError({field: "You can't change some of these hosts."})
+                have = set() if cred is None else set(getattr(cred, relation).filter(
+                    pk__in=ids).values_list("pk", flat=True))
+                moves.append((relation, removes, [r for r in rows if (r.pk in have) == removes]))
+        return moves
+
+    def _move_hosts(self, cred, moves) -> int:
+        """Set the login on these hosts, or stop using it there, and say so in the
+        change log of each and of the login."""
+        from audit import events
+        from audit.models import ChangeAction
+
+        from .login_log import describe
+
+        text = f"{describe(cred)}, shared"
+        for removes in (False, True):
+            moved = []
+            for relation, takes, rows in moves:
+                if takes != removes or not rows:
+                    continue
+                (getattr(cred, relation).remove if removes else getattr(cred, relation).add)(*rows)
+                moved += rows
+            for row in moved:
+                events.record(row, ChangeAction.UPDATE, {"login": {
+                    "old": text if removes else None, "new": None if removes else text}})
+            if moved:
+                names = sorted(r.name or str(r) for r in moved)
                 events.record(cred, ChangeAction.UPDATE, {
-                    "machines_removed" if remove else "machines_added": changed,
+                    "machines_removed" if removes else "machines_added": len(moved),
                     "machines": ", ".join(names[:20]) + ("…" if len(names) > 20 else "")})
-        return Response({"changed": changed})
+        return sum(len(rows) for _rel, _takes, rows in moves)
+
+    def _pop_hosts(self, serializer) -> list:
+        """The hosts named in a create or an edit, as moves. An edit says which it
+        is set on; one the caller can't see is not theirs to leave out."""
+        user, tenant, cred = self.request.user, self._tenant_or_403(), serializer.instance
+        add, remove = {}, {}
+        for field, (_model, slug, relation) in self._HOSTS.items():
+            given = serializer.validated_data.pop(field, None)
+            if given is None:
+                continue
+            now = set() if cred is None else set(rbac.restrict_queryset(
+                getattr(cred, relation).all(), user, tenant, slug, "view").values_list(
+                    "pk", flat=True))
+            add[field], remove[field] = set(given) - now, now - set(given)
+        return self._check_hosts(cred, add, remove)
+
+    def perform_create(self, serializer):
+        moves = self._pop_hosts(serializer)
+        with transaction.atomic():
+            super().perform_create(serializer)
+            self._move_hosts(serializer.instance, moves)
+        self._read_again(serializer)
+
+    def perform_update(self, serializer):
+        moves = self._pop_hosts(serializer)
+        self._more_hosts = any(rows for _rel, takes, rows in moves if not takes)
+        with transaction.atomic():
+            super().perform_update(serializer)
+            self._move_hosts(serializer.instance, moves)
+        self._read_again(serializer)
+
+    @staticmethod
+    def _read_again(serializer) -> None:
+        """The answer counts the hosts as they are now."""
+        serializer.instance = SharedCredentialViewSet.queryset.get(pk=serializer.instance.pk)
 
     def reveal(self, request, pk=None):
         """As a device credential's, without the host check: a shared

@@ -508,8 +508,21 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", many=True, required=False, queryset=Tag.objects.all())
     scope = serializers.SerializerMethodField()
+    device_ids = serializers.ListField(
+        child=serializers.UUIDField(), write_only=True, required=False, max_length=1000,
+        help_text="The devices it is set on by hand, besides its scope. Each one added or "
+                  "removed takes *change* on that device; those you can't see stay.")
+    virtual_machine_ids = serializers.ListField(
+        child=serializers.UUIDField(), write_only=True, required=False, max_length=1000,
+        help_text="The same for virtual machines.")
     named_hosts = serializers.SerializerMethodField(
-        help_text="How many machines were given this login one by one, besides its scope.")
+        help_text="How many hosts it was set on by hand, besides its scope.")
+    hosts = serializers.SerializerMethodField(
+        help_text="`count`: the hosts it is used on that you may see. `hidden`: how many more.")
+    last_used_at = serializers.SerializerMethodField()
+    times_used = serializers.SerializerMethodField()
+    why = serializers.SerializerMethodField(
+        help_text="Asked for one host (`?device=`, `?virtual_machine=`): what brings it there.")
 
     class Meta:
         model = SharedCredential
@@ -519,13 +532,30 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
             "passphrase", "certificate", "description", "enabled", "weight", "fall_through",
             "applies_to_devices", "applies_to_vms", "all_hosts", "role_ids",
             "device_type_ids", "platform_ids", "site_ids", "tag_ids", "scope",
-            "named_hosts",
+            "named_hosts", "hosts", "last_used_at", "times_used", "why", "device_ids", "virtual_machine_ids",
             "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "secret_set", "scope", "named_hosts", "created_at", "updated_at"]
+        read_only_fields = ["id", "secret_set", "scope", "named_hosts", "hosts", "last_used_at",
+                            "times_used", "why", "created_at", "updated_at"]
 
     def get_secret_set(self, obj) -> bool:
         return bool(obj.secret_path)
+
+    def _of(self, obj) -> dict:
+        """What the view read for all rows of the page at once."""
+        return getattr(self.context.get("view"), "of_rows", {}).get(obj.pk, {})
+
+    def get_hosts(self, obj) -> dict | None:
+        return self._of(obj).get("hosts")
+
+    def get_last_used_at(self, obj):
+        return self._of(obj).get("last_used_at")
+
+    def get_times_used(self, obj) -> int | None:
+        return self._of(obj).get("times_used")
+
+    def get_why(self, obj) -> list | None:
+        return getattr(self.context.get("view"), "why_here", {}).get(obj.pk)
 
     def get_named_hosts(self, obj) -> int:
         return len(obj.devices.all()) + len(obj.virtual_machines.all())

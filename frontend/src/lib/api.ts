@@ -22725,10 +22725,63 @@ export interface SharedCredential {
     sites: { id: string; name: string }[]
     tags: { id: string; name: string; color: string }[]
   }
-  /** Machines given this login one by one, besides the scope. */
+  /** Hosts it was set on by hand, besides the scope. */
   named_hosts: number
+  /** The hosts it is used on that one sees, and how many more there are. Null
+   * in the answer to a save. */
+  hosts: { count: number; hidden: number } | null
+  last_used_at: string | null
+  times_used: number | null
+  /** Asked for one host: what brings it there. */
+  why: SharedLoginReason[] | null
   created_at: string
   updated_at: string
+}
+
+export interface SharedLoginReason {
+  /** "host": set on it by hand. */
+  by: "host" | "all" | "role" | "device_type" | "platform" | "site" | "tag"
+  name: string
+  color: string
+}
+
+/** A host a shared login is used on (monitoring/shared_login_hosts.py). */
+export interface SharedLoginHost {
+  id: string
+  kind: "device" | "virtualmachine"
+  name: string
+  address: string
+  role: { id: string; name: string; color: string } | null
+  site: { id: string; name: string; color: string } | null
+  platform: { id: string; name: string; color: string } | null
+  why: SharedLoginReason[]
+  by_hand: boolean
+  may_change: boolean
+  last_used_at: string | null
+  times_used: number
+  /** Null for a login that is not for SSH, or a host without an address. */
+  key: "accepted" | "not_accepted" | null
+}
+
+export interface SharedLoginHosts {
+  count: number
+  total: number
+  hidden: number
+  page: number
+  results: SharedLoginHost[]
+  facets: Record<
+    "kind" | "site" | "role",
+    { id: string; name: string; count: number }[]
+  >
+}
+
+export interface SharedLoginHolder {
+  kind: "user" | "group"
+  id: number
+  name: string
+  /** Null: not allowed. A list: only at these sites; empty: anywhere. */
+  use: string[] | null
+  reveal: string[] | null
 }
 
 export interface SharedCredentialMatches {

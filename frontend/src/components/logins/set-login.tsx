@@ -1,15 +1,17 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import type { QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { KeyRound, X } from "lucide-react"
+import { KeyRound } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { SharedCredential } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
-import { apiErrorToast } from "@/lib/api-toast"
 import type { ConnectHost } from "@/lib/connect-host"
 import { proven, toastUnlessCancelled } from "@/lib/prove"
 import { useMe } from "@/lib/use-me"
+import { refreshLogins } from "@/lib/logins"
+import { kindLabel } from "@/components/columns/shared-credential-columns"
 import { FormCombobox, FormFooter } from "@/components/forms"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,19 +23,33 @@ import {
 
 type Kind = ConnectHost["kind"]
 
-const URL = "/api/monitoring/shared-credentials/"
+export const SHARED_LOGINS_URL = "/api/monitoring/shared-credentials/"
 const FIELD: Record<Kind, string> = {
   device: "device_ids",
   virtualmachine: "virtual_machine_ids",
 }
 
-/** The login and every machine it is sent to are the caller's to change. */
+/** After a shared login was set somewhere, or is no longer used there. */
+export function sharedLoginMoved(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: ["shared-credentials"] })
+  refreshLogins(qc)
+}
+
+/** *Stop using here*, for a login that was set on the host by hand. */
+export async function stopUsing(kind: Kind, hostId: string, loginId: string) {
+  return api<{ changed: number }>(`${SHARED_LOGINS_URL}${loginId}/hosts/`, {
+    method: "POST",
+    body: JSON.stringify({ [FIELD[kind]]: [hostId], remove: true }),
+  })
+}
+
+/** The login and every host it is sent to are the caller's to change. */
 export function useCanSetLogin(kind: Kind): boolean {
   const { canDo } = useMe()
   return canDo("sharedcredential", "change") && canDo(kind, "change")
 }
 
-/** Gives a shared login to the selected machines, besides its scope. */
+/** Sets a shared login on the selected hosts, besides its scope. */
 export function SetLoginButton({
   kind,
   ids,
@@ -69,41 +85,47 @@ export function SetLoginButton({
   )
 }
 
-function SetLoginDialog({
+/** Which shared login, for the selected hosts or for the one whose tab it is. */
+export function SetLoginDialog({
   kind,
   ids,
+  name,
+  except = [],
   onClose,
   onDone,
 }: {
   kind: Kind
   ids: string[]
+  /** The host, when it is one. */
+  name?: string
+  /** Logins that are set there already. */
+  except?: string[]
   onClose: () => void
-  onDone: () => void
+  onDone?: () => void
 }) {
   const qc = useQueryClient()
   const [picked, setPicked] = useState<string | null>(null)
   const q = useQuery({
     queryKey: ["shared-credentials", "enabled"],
-    queryFn: () => apiAll<SharedCredential>(`${URL}?enabled=1`),
+    queryFn: () => apiAll<SharedCredential>(`${SHARED_LOGINS_URL}?enabled=1`),
   })
   const save = useMutation({
     mutationFn: () =>
       proven(() =>
-        api<{ changed: number }>(`${URL}${picked}/hosts/`, {
+        api<{ changed: number }>(`${SHARED_LOGINS_URL}${picked}/hosts/`, {
           method: "POST",
           body: JSON.stringify({ [FIELD[kind]]: ids }),
         })
       ),
     onSuccess: ({ changed }) => {
-      void qc.invalidateQueries({ queryKey: ["shared-credentials"] })
-      void qc.invalidateQueries({ queryKey: ["login-choices"] })
+      sharedLoginMoved(qc)
       toast.success(
         changed
           ? `Login set on ${changed} host${changed === 1 ? "" : "s"}`
           : "These hosts already had this login"
       )
       onClose()
-      onDone()
+      onDone?.()
     },
     onError: toastUnlessCancelled,
   })
@@ -112,7 +134,9 @@ function SetLoginDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            Set login on {ids.length} host{ids.length === 1 ? "" : "s"}
+            {name
+              ? `Use a shared login on ${name}`
+              : `Set login on ${ids.length} host${ids.length === 1 ? "" : "s"}`}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -126,12 +150,21 @@ function SetLoginDialog({
             label="Shared login"
             value={picked}
             onChange={setPicked}
-            options={(q.data?.results ?? []).map((c) => ({
-              value: c.id,
-              label: c.username ? `${c.name} (${c.username})` : c.name,
-            }))}
+            options={(q.data?.results ?? [])
+              .filter((c) => !except.includes(c.id))
+              .map((c) => ({
+                value: c.id,
+                label: c.name,
+                hint: [kindLabel(c.kind), c.username]
+                  .filter(Boolean)
+                  .join(" · "),
+              }))}
             placeholder={q.isLoading ? "Loading…" : "Pick a login"}
-            emptyText="No shared logins yet."
+            emptyText={
+              q.data?.results.length
+                ? "Every shared login is used here already."
+                : "No shared logins yet. Add one in Device access."
+            }
           />
           <p className="text-xs text-muted-foreground">
             Used by Discovery, and offered in the SSH terminal to users who may
@@ -142,63 +175,10 @@ function SetLoginDialog({
             onCancel={onClose}
             submitting={save.isPending}
             disabled={!picked}
-            submitLabel="Set login"
+            submitLabel={name ? "Use login" : "Set login"}
           />
         </form>
       </DialogContent>
     </Dialog>
-  )
-}
-
-/** In the login's own dialog: the machines it was given one by one. */
-export function NamedHosts({ credentialId }: { credentialId: string }) {
-  const qc = useQueryClient()
-  const key = ["shared-credentials", credentialId, "hosts"]
-  const url = `${URL}${credentialId}/hosts/`
-  const q = useQuery({
-    queryKey: key,
-    queryFn: () =>
-      api<{ hosts: { kind: Kind; id: string; name: string }[] }>(url),
-  })
-  const take = useMutation({
-    mutationFn: (h: { kind: Kind; id: string }) =>
-      api(url, {
-        method: "POST",
-        body: JSON.stringify({ [FIELD[h.kind]]: [h.id], remove: true }),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["shared-credentials"] })
-      void qc.invalidateQueries({ queryKey: ["login-choices"] })
-    },
-    onError: (err) => apiErrorToast(err),
-  })
-  const hosts = q.data?.hosts ?? []
-  if (!hosts.length) return null
-  return (
-    <div className="space-y-1.5">
-      <span className="text-sm font-medium">Also set on</span>
-      <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-md border border-border">
-        {hosts.map((h) => (
-          <li
-            key={h.id}
-            className="flex items-center gap-2 py-1 pr-1 pl-3 text-sm"
-          >
-            <span className="truncate">{h.name}</span>
-            <Button
-              writes="POST /api/monitoring/shared-credentials/{}/hosts/"
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="ml-auto h-6 w-6"
-              aria-label={`Remove the login from ${h.name}`}
-              disabled={take.isPending}
-              onClick={() => take.mutate(h)}
-            >
-              <X className="h-3 w-3" />
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </div>
   )
 }

@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { Pencil, Plus, Trash2 } from "lucide-react"
 
 import { api } from "@/lib/api"
-import type { SharedCredential } from "@/lib/api"
+import type { SharedCredential, SharedLoginReason } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import type { ConnectHost } from "@/lib/connect-host"
@@ -21,7 +21,14 @@ import { ProofCancelled, proven } from "@/lib/prove"
 import { EmptyState } from "@/components/empty-state"
 import { HostTerminal } from "@/components/host-connect-menu"
 import { Loading } from "@/components/loading"
+import { whyHere } from "@/components/logins/why-here"
 import { MyLoginDialog } from "@/components/logins/my-login-dialog"
+import {
+  SetLoginDialog,
+  sharedLoginMoved,
+  stopUsing,
+  useCanSetLogin,
+} from "@/components/logins/set-login"
 import { QueryError } from "@/components/query-error"
 import { SimpleTable } from "@/components/ui/simple-table"
 import type { SimpleColumn } from "@/components/ui/simple-table"
@@ -107,6 +114,8 @@ interface Row {
   problem?: string
   credential?: DeviceCredential
   shared?: boolean
+  /** A shared one: what brings it here. */
+  here?: SharedLoginReason[]
   rule?: LoginChoice["rule"]
 }
 
@@ -148,7 +157,7 @@ function withOffered(
   ]
 }
 
-/** A machine's Logins tab: the ones kept on it, the shared ones that cover it,
+/** A host's Logins tab: the ones kept on it, the shared ones that cover it,
  * and the reader's own. What each secret is, is never in a list; *Reveal*
  * (its own right) fetches one. */
 export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
@@ -164,6 +173,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
   const [editing, setEditing] = useState<DeviceCredential | null>(null)
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<DeviceCredential | null>(null)
+  const [giving, setGiving] = useState(false)
   const [mine, setMine] = useState<MyLogin | "new" | null>(null)
   const [all, setAll] = useState(false)
   const [as, setAs] = useState<string | null>(null)
@@ -191,6 +201,21 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
   const pick = useMutation({
     mutationFn: (id: string | null) => pickHere(qc, host, id),
     onError: (err) => apiErrorToast(err),
+  })
+  const canSet = useCanSetLogin(host.kind)
+  const mayGive = canSet && !!here?.may_give
+  const stop = useMutation({
+    mutationFn: (r: Row) => stopUsing(host.kind, host.id, r.id),
+    onSuccess: (_, r) => {
+      const others = r.here?.filter((w) => w.by !== "host") ?? []
+      toast.success(
+        others.length
+          ? `${r.name} is still used here. ${whyHere(others, "")}.`
+          : `${r.name} is no longer used here`
+      )
+    },
+    onError: (err) => apiErrorToast(err),
+    onSettled: () => sharedLoginMoved(qc),
   })
   // The whole login, as it is now: the tab has only what Connect shows.
   const edit = useMutation({
@@ -231,6 +256,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
       username: c.username,
       port: c.port,
       shared: true,
+      here: c.why ?? [],
     })),
     here,
     "shared"
@@ -248,26 +274,37 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
       header: "Name",
       flex: true,
       cell: (r) => (
-        <span className="inline-flex max-w-full items-center gap-1.5">
-          {r.shared ? (
-            <Link to="/device-access" className="link truncate">
-              {r.name}
-            </Link>
-          ) : (
-            <span className="truncate font-medium">{r.name}</span>
-          )}
-          {r.credential && !r.credential.secret_managed && (
-            <Badge variant="secondary">external</Badge>
-          )}
-          {r.problem && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span>
-                  <Badge variant="warning">Can't be used</Badge>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{r.problem}</TooltipContent>
-            </Tooltip>
+        <span className="block min-w-0">
+          <span className="inline-flex max-w-full items-center gap-1.5">
+            {r.shared ? (
+              <Link
+                to="/device-access/$id"
+                params={{ id: r.id }}
+                className="link truncate"
+              >
+                {r.name}
+              </Link>
+            ) : (
+              <span className="truncate font-medium">{r.name}</span>
+            )}
+            {r.credential && !r.credential.secret_managed && (
+              <Badge variant="secondary">external</Badge>
+            )}
+            {r.problem && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span>
+                    <Badge variant="warning">Can't be used</Badge>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{r.problem}</TooltipContent>
+              </Tooltip>
+            )}
+          </span>
+          {!!r.here?.length && (
+            <span className="block text-xs whitespace-normal text-muted-foreground">
+              {whyHere(r.here, noun)}
+            </span>
           )}
         </span>
       ),
@@ -333,7 +370,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
       {(canView || kept.length > 0) && (
         <Kind
           title={`This ${noun}`}
-          line="Saved here, for everyone who may connect."
+          line="Logins of this host only. Everyone who may connect can use them."
           rows={kept}
           columns={columns((r) => (
             <CredentialButtons
@@ -362,9 +399,35 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
       {(seesShared || shared.length > 0) && (
         <Kind
           title="Shared"
-          line="Saved once, for many hosts."
+          line="One login for many hosts."
+          empty="None is used here yet."
           rows={shared}
-          columns={columns(() => null)}
+          columns={columns((r) =>
+            mayGive && r.here?.some((w) => w.by === "host") ? (
+              <Button
+                writes="POST /api/monitoring/shared-credentials/{}/hosts/"
+                size="sm"
+                variant="ghost"
+                className="h-7 text-muted-foreground"
+                disabled={stop.isPending}
+                onClick={() => stop.mutate(r)}
+              >
+                Stop using here
+              </Button>
+            ) : null
+          )}
+          action={
+            mayGive && (
+              <Button
+                writes="POST /api/monitoring/shared-credentials/{}/hosts/"
+                size="sm"
+                variant="outline"
+                onClick={() => setGiving(true)}
+              >
+                <Plus className="h-3.5 w-3.5" /> Use a shared login
+              </Button>
+            )
+          }
         />
       )}
       {here?.own && (
@@ -448,6 +511,17 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
           }}
         />
       )}
+      {giving && (
+        <SetLoginDialog
+          kind={host.kind}
+          ids={[host.id]}
+          name={host.name}
+          except={shared
+            .filter((r) => r.here?.some((w) => w.by === "host"))
+            .map((r) => r.id)}
+          onClose={() => setGiving(false)}
+        />
+      )}
       <DeleteDialog credential={deleting} onClose={() => setDeleting(null)} />
       {mine && (
         <MyLoginDialog
@@ -473,6 +547,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
 function Kind({
   title,
   line,
+  empty = "None yet.",
   rows,
   columns,
   action,
@@ -480,6 +555,7 @@ function Kind({
 }: {
   title: string
   line: string
+  empty?: string
   rows: Row[]
   columns: SimpleColumn<Row>[]
   action?: ReactNode
@@ -491,7 +567,7 @@ function Kind({
         <h3 className="text-sm font-semibold">{title}</h3>
         <span className="text-xs text-muted-foreground">
           {line}
-          {rows.length === 0 && " None yet."}
+          {rows.length === 0 && ` ${empty}`}
         </span>
         <span className="ml-auto">{action}</span>
       </div>

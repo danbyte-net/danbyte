@@ -3675,6 +3675,29 @@ class SharedCredential(TimestampedModel):
     store_managed_secret = DeviceCredential.store_managed_secret
 
 
+class SharedLoginUse(models.Model):
+    """When a shared login last signed in to a host, and how often. Written by the
+    terminal and by Discovery (``monitoring.shared_login_hosts.used``). Who it was is on
+    the host's own change log."""
+
+    login = models.ForeignKey(SharedCredential, on_delete=models.CASCADE, related_name="uses")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    last_used_at = models.DateTimeField()
+    times = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["login", "device", "virtual_machine"],
+                                    name="uniq_shared_login_use", nulls_distinct=False),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.login_id} on {self.device_id or self.virtual_machine_id}"
+
+
 class PersonalLogin(TimestampedModel):
     """A login that belongs to one person: their directory admin account, their
     own SSH key. They pick it in Connect; nobody else uses or reads it, an

@@ -717,6 +717,7 @@ def _after_read(run_id, read, changed, since) -> None:
 
 def _ingest_one(engine, item, r, plans, changed, reads=None) -> bool:
     from danbyte_checks import inventory, service_scan
+    from monitoring import shared_login_hosts
 
     from . import runner, services
     from .models import DiscoveryWorkItem, InventoryRun
@@ -778,6 +779,8 @@ def _ingest_one(engine, item, r, plans, changed, reads=None) -> bool:
                 transport=ref.get("transport", "") if result is not None else "",
                 credential_source=ref.get("source", ""), tried=tried, engine=where,
                 windows_products=windows_products, read=read)
+            if ref.get("model") == "shared" and result is not None and result.status == "ok":
+                shared_login_hosts.used(ref["credential"], **{f"{t.kind}_id": host.pk})
             if windows_products:
                 # A Windows release new to the store: one debounced fetch.
                 runner._fetch_windows(windows_products)
