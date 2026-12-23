@@ -40,9 +40,11 @@ from rest_framework.response import Response
 
 MAX_IDS = 1000
 
-#: Goes with a machine and is nobody's business but one person's: which login
-#: of theirs they use on it. Not counted, or the count would tell of it.
-SOMEBODYS_OWN = {"monitoring.trustedhost", "monitoring.loginchoice", "monitoring.loginpick"}
+#: Goes with a machine, a site or a type and is nobody's business but one
+#: person's: which login of theirs they use there. Not counted, or the count would tell of it.
+SOMEBODYS_OWN = {"monitoring.trustedhost", "monitoring.loginchoice", "monitoring.loginpick",
+                 *(f"monitoring.personallogin_default_{of}"
+                   for of in ("sites", "roles", "device_types", "tags"))}
 
 
 def bulk_ids(request, limit: int | None = None) -> list[str]:

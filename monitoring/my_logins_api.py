@@ -30,10 +30,11 @@ from .models import LoginPick as Pick
 from .models import PersonalLogin as Login
 from .secret_store import secret_store_enabled
 
-#: The sites, roles and tags a login is offered first for: the write field,
+#: The sites, roles, types and tags a login is offered first for: the write field,
 #: the relation and the permission that lets somebody name one.
 DEFAULTS = (("default_site_ids", "default_sites", "site"),
             ("default_role_ids", "default_roles", "devicerole"),
+            ("default_device_type_ids", "default_device_types", "devicetype"),
             ("default_tag_ids", "default_tags", "tag"))
 #: And the machines it is picked for (``LoginPick``): the write field, the
 #: relation there, what an answer calls them, and the permission.
@@ -75,6 +76,8 @@ class LoginIn(serializers.Serializer):
                                              max_length=200)
     default_role_ids = serializers.ListField(child=serializers.UUIDField(), required=False,
                                              max_length=200)
+    default_device_type_ids = serializers.ListField(child=serializers.UUIDField(), required=False,
+                                                    max_length=200)
     default_tag_ids = serializers.ListField(child=serializers.IntegerField(), required=False,
                                             max_length=200)
     default_device_ids = serializers.ListField(child=serializers.UUIDField(), required=False,
@@ -98,6 +101,12 @@ class LoginIn(serializers.Serializer):
         return attrs
 
 
+def _name(row) -> str:
+    """As its picker says it: two makers have a type of the same name."""
+    maker = getattr(row, "manufacturer", None)
+    return f"{maker.name} {row.name}" if maker else row.name
+
+
 def _out(login, user, tenant, settings) -> dict:
     out = {
         "id": str(login.pk), "name": login.name, "kind": login.kind,
@@ -109,9 +118,10 @@ def _out(login, user, tenant, settings) -> dict:
     for _field, relation, slug in DEFAULTS:
         rows = getattr(login, relation)
         out[relation] = [
-            {"id": str(o.pk), "name": o.name, "color": getattr(o, "color", "") or ""}
+            {"id": str(o.pk), "name": _name(o), "color": getattr(o, "color", "") or ""}
             for o in _viewable(rows.model, user, tenant, slug).filter(
-                pk__in=rows.values("pk")).order_by("name")]
+                pk__in=rows.values("pk")).select_related(
+                    *["manufacturer"] * (slug == "devicetype")).order_by("name")]
     for _field, relation, out_as, _slug in PICKS:
         out[out_as] = [{"id": str(o.pk), "name": str(o), "color": ""}
                        for o in _picked(login, relation, user, tenant).order_by("name")]

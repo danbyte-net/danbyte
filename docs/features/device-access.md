@@ -193,8 +193,8 @@ Danbyte remembers what you used on each machine. When one login is the obvious
 one, **Connect** offers it as **Terminal as …** and one press is enough. The
 obvious one is the login of your own you
 [picked for the machine](personal-logins.md#on-one-machine), else what you used
-there last, else one of your own offered first there by tag, role or site, else
-the only one there is. **Use this login here from now on** picks one of your own.
+there last, else one of your own offered first there by tag, device type,
+role or site, else the only one there is. **Use this login here from now on** picks one of your own.
 
 The **Logins** tab lists the same three kinds, each with **Connect**: **This
 device** or **This virtual machine**, **Shared**, and **Yours**, which only you

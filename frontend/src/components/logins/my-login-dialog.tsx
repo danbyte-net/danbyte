@@ -22,6 +22,7 @@ import {
 } from "@/components/forms"
 import { PickedChip } from "@/components/cells/id-multi-select"
 import { DevicePicker } from "@/components/device-picker"
+import { DeviceTypePicker } from "@/components/device-type-picker"
 import { VMPicker } from "@/components/vm-picker"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
 import { SecretField } from "@/components/logins/secret-field"
@@ -69,6 +70,7 @@ export function MyLoginDialog({
   const [passphrase, setPassphrase] = useState("")
   const [sites, setSites] = useState(login?.default_sites ?? [])
   const [roles, setRoles] = useState(login?.default_roles ?? [])
+  const [types, setTypes] = useState(login?.default_device_types ?? [])
   const [tags, setTags] = useState(login?.default_tags ?? [])
   const here = machine
     ? [{ id: machine.id, name: machine.name, color: "" }]
@@ -91,6 +93,7 @@ export function MyLoginDialog({
         port: port.trim() === "" ? null : Number(port),
         default_site_ids: ids(sites),
         default_role_ids: ids(roles),
+        default_device_type_ids: ids(types),
         default_tag_ids: ids(tags),
         default_device_ids: ids(devices),
         default_virtual_machine_ids: ids(vms),
@@ -208,16 +211,16 @@ export function MyLoginDialog({
           <KeptBy />
           <FormSection
             title="Offer first on"
-            info="Connect picks this login first there. If several match: picked for the machine, then by tag, role, site."
+            info="Connect picks this login first there. If several match: picked for the machine, last used, tag, device type, role, site."
           >
             <FormRow>
-              <Machines
+              <Searched
                 kind="device"
                 value={devices}
                 onChange={setDevices}
                 error={fieldErrors.default_device_ids}
               />
-              <Machines
+              <Searched
                 kind="virtualmachine"
                 value={vms}
                 onChange={setVms}
@@ -239,6 +242,12 @@ export function MyLoginDialog({
               />
             </FormRow>
             <FormRow>
+              <Searched
+                kind="devicetype"
+                value={types}
+                onChange={setTypes}
+                error={fieldErrors.default_device_type_ids}
+              />
               <Group
                 what="sites"
                 value={sites}
@@ -294,22 +303,29 @@ function Chosen({
   )
 }
 
-function Machines({
+const LONG = {
+  device: { Picker: DevicePicker, label: "Devices" },
+  virtualmachine: { Picker: VMPicker, label: "Virtual machines" },
+  devicetype: { Picker: DeviceTypePicker, label: "Device types" },
+}
+
+/** The lists long enough for a search of their own. */
+function Searched({
   kind,
   value,
   onChange,
   error,
 }: {
-  kind: "device" | "virtualmachine"
+  kind: keyof typeof LONG
   value: Named[]
   onChange: (v: Named[]) => void
   error?: string
 }) {
-  const Picker = kind === "device" ? DevicePicker : VMPicker
+  const { Picker, label } = LONG[kind]
   return (
     <div className="grid min-w-0 content-start gap-1.5">
       <Picker
-        label={kind === "device" ? "Devices" : "Virtual machines"}
+        label={label}
         value={null}
         onChange={() => {}}
         excludeIds={value.map((o) => o.id)}

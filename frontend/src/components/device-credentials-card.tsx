@@ -116,6 +116,7 @@ const WHY: Record<Exclude<LoginsHere["why"], "">, string> = {
   picked: "picked for it",
   last: "used last",
   tag: "by tag",
+  device_type: "by device type",
   role: "by role",
   site: "by site",
   only: "the only one",

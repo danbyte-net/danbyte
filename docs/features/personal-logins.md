@@ -17,14 +17,15 @@ right away, so a wrong paste shows at once.
 
 - **Port** if the machines don't listen on 22.
 - **Offer first on** single devices and virtual machines, or machines with these
-  tags, of these roles or at these sites. Connect then picks this login there;
-  you can always pick another.
+  tags, of these device types or roles, or at these sites. A device type never
+  matches a virtual machine. Connect then picks this login there; you can always
+  pick another.
 
 A login belongs to the tenant you were working in when you saved it.
 
 To change the password, open the login and paste the new one. The old one is
 removed from the secret store, with its earlier versions. Changing the user
-name, the port, or the tags, roles and sites it is offered first at asks you to
+name, the port, or the tags, device types, roles and sites it is offered first at asks you to
 [prove it's you](../access/prove-its-you.md), since it decides where a kept
 password goes.
 
@@ -47,7 +48,7 @@ When several logins could go first on a machine, this decides:
 
 1. the one picked for the machine
 2. the one you used there last
-3. one offered first by tag, then by role, then by site
+3. one offered first by tag, then by device type, then by role, then by site
 4. the only one there is
 
 A machine has one picked login of yours; picking another replaces it. Picking
@@ -131,7 +132,7 @@ For a signed-in browser only; an API token gets `403`.
 | Endpoint | |
 |---|---|
 | `GET /api/me/logins/` | Your logins in this tenant, and the rules that apply |
-| `POST /api/me/logins/` | Save one: `name`, `kind` (`ssh_password`, `ssh_key`), `username`, and `password` or `private_key` with `passphrase`. Offered first: `default_device_ids`, `default_virtual_machine_ids`, `default_tag_ids`, `default_role_ids`, `default_site_ids` |
+| `POST /api/me/logins/` | Save one: `name`, `kind` (`ssh_password`, `ssh_key`), `username`, and `password` or `private_key` with `passphrase`. Offered first: `default_device_ids`, `default_virtual_machine_ids`, `default_tag_ids`, `default_device_type_ids`, `default_role_ids`, `default_site_ids` |
 | `PATCH`, `DELETE /api/me/logins/<id>/` | Change or remove it |
 | `GET /api/me/logins/here/?device=<id>` | What Connect offers you on one machine, or `?virtual_machine=<id>`: `best`, `why`, and your own logins |
 | `PUT`, `DELETE` on the same | Pick a login for that machine (`{"login": "<id>"}`), or none |

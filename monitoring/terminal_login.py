@@ -705,12 +705,13 @@ def offer(user, tenant, host_kind: str, host, own_only=False) -> dict:
 
 
 #: Why a login of one's own is offered first on a machine, the narrowest first.
-RULES = ("picked", "tag", "role", "site")
+RULES = ("picked", "tag", "device_type", "role", "site")
 
 
 def first_here(user, tenant, host_kind: str, host) -> dict:
     """``{login id: rule}`` for the logins of ``user`` offered first on
-    ``host``: picked for it, or by one of its tags, its role or its site."""
+    ``host``: picked for it, or by one of its tags, its device type (a VM
+    has none), its role or its site."""
     from . import personal_logins
     from .models import LoginPick
 
@@ -720,6 +721,8 @@ def first_here(user, tenant, host_kind: str, host) -> dict:
             owner=user, login__in=mine, **_host_q(host_kind, host.pk)).values_list(
                 "login_id", flat=True),
         "tag": mine.filter(default_tags__in=host.tags.values("pk")).values_list("pk", flat=True),
+        "device_type": mine.filter(default_device_types=host.device_type_id).values_list(
+            "pk", flat=True) if getattr(host, "device_type_id", None) else (),
         "role": mine.filter(default_roles=host.role_id).values_list("pk", flat=True)
         if host.role_id else (),
         "site": mine.filter(default_sites=host.site_id).values_list("pk", flat=True)

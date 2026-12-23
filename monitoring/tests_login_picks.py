@@ -11,7 +11,9 @@ from api.models import (
     ClusterType,
     Device,
     DeviceRole,
+    DeviceType,
     IPAddress,
+    Manufacturer,
     Prefix,
     Site,
     VirtualMachine,
@@ -95,11 +97,16 @@ class PickTests(_Picks):
     def test_the_narrowest_comes_first(self):
         tag = Tag.objects.create(tenant=self.tenant, name="edge", slug="edge")
         self.sw1.tags.add(tag)
-        by = {n: self.save_one(name=n) for n in ("a-site", "b-role", "c-tag", "d-picked")}
+        by = {n: self.save_one(name=n) for n in (
+            "a-site", "b-role", "c-type", "c-tag", "d-picked")}
+        kind = DeviceType.objects.create(tenant=self.tenant, name="C9300")
+        Device.objects.filter(pk=self.sw1.pk).update(device_type=kind)
         by["a-site"].default_sites.add(self.site)
         for name, rule, add in (
                 ("a-site", "site", lambda: None),
                 ("b-role", "role", lambda: by["b-role"].default_roles.add(self.role)),
+                ("c-type", "device_type",
+                 lambda: by["c-type"].default_device_types.add(kind)),
                 ("c-tag", "tag", lambda: by["c-tag"].default_tags.add(tag)),
                 ("d-picked", "picked", lambda: self.pick(by["d-picked"]))):
             add()
@@ -134,6 +141,39 @@ class PickTests(_Picks):
             device__isnull=False)}, {(self.sw1.pk, self.login.pk), (self.sw2.pk, login.pk)})
         self.client.patch(f"{URL}{login.pk}/", {"default_device_ids": []}, format="json")
         self.assertEqual(LoginPick.objects.filter(login=login).count(), 1)  # the VM
+
+    def test_a_device_type(self):
+        maker = Manufacturer.objects.create(tenant=self.tenant, name="Cisco")
+        kind = DeviceType.objects.create(tenant=self.tenant, name="C9300", manufacturer=maker)
+        other = Tenant.objects.create(org=self.org, name="Two", slug="two")
+        away = DeviceType.objects.create(tenant=other, name="Away")
+        Device.objects.filter(pk=self.sw1.pk).update(device_type=kind)
+        url, body = f"{URL}{self.login.pk}/", {"default_device_type_ids": [str(kind.pk)]}
+
+        # One the person can't see is refused, before anything is asked.
+        self.assertEqual(self.client.patch(url, body, format="json").status_code, 400)
+        self.may(self.user, ("view",), ("devicetype",))
+        self.assertEqual(self.client.patch(
+            url, {"default_device_type_ids": [str(away.pk)]}, format="json").status_code, 400)
+        r = self.client.patch(url, body, format="json")
+        self.assertEqual(r.json().get("code"), "proof_required")
+        proved(self.client)
+        r = self.client.patch(url, body, format="json")
+        self.assertEqual([t["name"] for t in r.json()["default_device_types"]], ["Cisco C9300"])
+        self.assertEqual(self.here()["why"], "device_type")
+        for host in (self.sw2, self.vm):  # of no type; a VM never has one
+            self.assertEqual(self.here(host)["why"], "only")
+
+        # Deleting the type tells an administrator nothing, and takes it along.
+        root = self.signed_in(self.person("root", superuser=True))
+        Device.objects.filter(pk=self.sw1.pk).update(device_type=None)
+        for dry in (True, False):
+            r = root.post("/api/device-types/bulk-delete/",
+                          {"ids": [str(kind.pk)], "dry_run": dry}, format="json")
+            self.assertEqual(r.status_code, 200, r.content)
+            self.assertNotIn("login", r.content.decode().lower())
+        self.assertFalse(DeviceType.objects.filter(pk=kind.pk).exists())
+        self.assertFalse(self.login.default_device_types.exists())
 
     def test_one_row_is_one_machine(self):
         for hosts in ({}, {"device": self.sw1, "virtual_machine": self.vm}):

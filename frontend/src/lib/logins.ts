@@ -31,6 +31,7 @@ export interface MyLogin {
   problem: string
   default_sites: Named[]
   default_roles: Named[]
+  default_device_types: Named[]
   default_tags: Named[]
   /** Picked for these alone. */
   default_devices: Named[]
@@ -75,7 +76,7 @@ export interface LoginChoice {
   last_used_at?: string | null
 }
 
-export type LoginRule = "picked" | "tag" | "role" | "site"
+export type LoginRule = "picked" | "tag" | "device_type" | "role" | "site"
 
 export interface LoginChoices {
   logins: LoginChoice[]

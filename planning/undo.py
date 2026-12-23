@@ -99,7 +99,9 @@ _DERIVED = {
     # One person's own: which login they used on a machine or picked for it, and
     # that they let it go there. Asked again.
     "monitoring.trustedhost", "monitoring.loginchoice", "monitoring.personallogin",
-    "monitoring.loginpick",
+    "monitoring.loginpick", "monitoring.personallogin_default_sites",
+    "monitoring.personallogin_default_roles", "monitoring.personallogin_default_device_types",
+    "monitoring.personallogin_default_tags",
 }
 
 _RIGHTS = "who had rights on it"

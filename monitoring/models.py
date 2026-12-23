@@ -3667,10 +3667,12 @@ class PersonalLogin(TimestampedModel):
     #: Set when somebody else gave the account a new password or identity:
     #: the login can't be used or shown until its owner types it again.
     locked_at = models.DateTimeField(null=True, blank=True)
-    #: Offered first on machines at these sites, of these roles, with these tags.
+    #: Offered first on machines at these sites, of these roles and types, with
+    #: these tags.
     default_sites = models.ManyToManyField("api.Site", blank=True, related_name="+")
     default_roles = models.ManyToManyField("api.DeviceRole", blank=True, related_name="+")
     default_tags = models.ManyToManyField("core.Tag", blank=True, related_name="+")
+    default_device_types = models.ManyToManyField("api.DeviceType", blank=True, related_name="+")
 
     class Meta:
         ordering = ["name"]
