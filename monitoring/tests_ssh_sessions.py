@@ -154,7 +154,7 @@ class _Sessions(TransactionTestCase):
         SSHHostKey.objects.filter(device=self.device).delete()
         SSHHostKey.objects.create(
             tenant=self.tenant, device=self.device, key_type=host.key_type,
-            public_key=host.key, fingerprint_sha256=f"SHA256:{host.key[-20:]}")
+            public_key=host.key, fingerprint_sha256=host.fingerprint, uploaded=True)
         connection.close()
 
     def page(self, cookie=None, **kwargs):
@@ -197,7 +197,7 @@ class LifeTests(_Sessions):
         self.assertEqual(code, "ended")
         self.assertEqual((ready["login"], ready["username"], ready["tenant"]["name"],
                           ready["site"], ready["host"]["name"]),
-                         ("ops", "netadmin", "One", "HQ", "sw1"))
+                         ("ops (this device)", "netadmin", "One", "HQ", "sw1"))
         log = list(ChangeLogEntry.objects.filter(
             object_id=str(self.device.pk), user=self.ann,
             action__in=["connect", "disconnect"]).order_by("timestamp"))

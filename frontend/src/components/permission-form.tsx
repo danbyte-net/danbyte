@@ -42,6 +42,7 @@ const ACTION_ORDER: RBACAction[] = [
   "delete",
   "connect",
   "reveal",
+  "use",
   "subscribe",
   "grant_superuser",
   "view_credits",
@@ -74,6 +75,7 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
     "Put a change set live without the approval the tenant asks for",
   override_block: "Put a change live past a rule that blocks merging",
   reveal: "Read the referenced secret value",
+  use: "Sign in with it in the SSH terminal, without reading it",
   subscribe: "Opt in or out of this notification channel",
   grant_superuser:
     "Set or clear superuser on accounts. Counts only on a grant with no " +

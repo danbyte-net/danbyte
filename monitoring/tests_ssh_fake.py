@@ -70,6 +70,7 @@ class FakeHost:
     async def __aenter__(self):
         key = asyncssh.generate_private_key("ssh-ed25519")
         self.key_type, self.key = key.export_public_key().decode().split()[:2]
+        self.fingerprint = key.get_fingerprint()
         self._server = await asyncssh.create_server(
             _Server, "127.0.0.1", 0, server_host_keys=[key], process_factory=_shell,
             line_editor=False)

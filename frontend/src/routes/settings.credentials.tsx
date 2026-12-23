@@ -13,6 +13,7 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import { NamedHosts } from "@/components/logins/set-login"
 import { RevealSecret, secretParts } from "@/components/reveal-secret"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
@@ -518,6 +519,9 @@ function CredentialDialog({
               </div>
             </Field>
           </FormRow>
+          {isEdit && credential.named_hosts > 0 && (
+            <NamedHosts credentialId={credential.id} />
+          )}
           <FormTextarea
             label="Description"
             value={description}

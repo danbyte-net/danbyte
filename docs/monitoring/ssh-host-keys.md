@@ -18,8 +18,8 @@ A VM keeps host keys too (`"virtual_machine": "<vm-id>"` in place of
 **Certificates** tab). Drift alerts attach to a device's address, so a VM's
 keys raise none. They pin the VM's [in-browser SSH
 terminal](../features/device-access.md#the-in-browser-ssh-terminal) the same
-way a device's keys pin its own: every recorded key is trusted, any other
-key aborts the session, and a VM with none asks you to accept the new host.
+way a device's keys pin its own: only an **accepted** key is trusted
+([which machine a login goes to](../features/device-access.md#which-machine-a-login-goes-to)).
 
 <span id="accepting-many-at-once-and-on-first-use"></span>
 [Discovery](../features/discovery-credentials.md#host-keys) logs in only to

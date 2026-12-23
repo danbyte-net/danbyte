@@ -50,7 +50,8 @@ tried:
    lists enabled SSH keys, SSH passwords and WinRM certificates, grouped by
    kind) - used for every host of the profile whatever its scope says,
    while it is enabled and its transport is switched on;
-3. every enabled shared credential whose scope matches the host: lowest
+3. every enabled shared credential whose scope matches the host, or that was
+   [given to it](device-access.md#machines-given-one-by-one): lowest
    **Weight** first (default 100); on a tie the scope that names more
    dimensions, then the name.
 

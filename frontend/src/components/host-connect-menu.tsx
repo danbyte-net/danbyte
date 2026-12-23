@@ -15,6 +15,7 @@ import type { ConnectProtocol } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { hostFilterParam } from "@/lib/connect-host"
 import type { ConnectHost } from "@/lib/connect-host"
+import { useLoginChoices } from "@/lib/logins"
 import { useMe } from "@/lib/use-me"
 import { getLucideIcon } from "@/components/dynamic-icon"
 import { lazyChunk } from "@/lib/lazy-chunk"
@@ -121,6 +122,19 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
   const terminalEnabled = !!me.ssh_terminal_enabled
   const [open, setOpen] = useState(false)
   const [termOpen, setTermOpen] = useState(false)
+  // Connect with one press: the login the terminal opens with.
+  const [termAs, setTermAs] = useState<string>()
+  const choicesQ = useLoginChoices(
+    target,
+    canConnect && open && terminalEnabled
+  )
+  const best = choicesQ.data?.logins.find(
+    (l) => l.choice === choicesQ.data.best
+  )
+  const openTerminal = (as?: string) => {
+    setTermAs(as)
+    setTermOpen(true)
+  }
 
   const protocolsQ = useQuery({
     queryKey: ["connect-protocols", "enabled", target.id],
@@ -246,8 +260,17 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
           <DropdownMenuSeparator />
           {terminalEnabled && (
             <>
-              <DropdownMenuItem onSelect={() => setTermOpen(true)}>
-                <TerminalSquare className="h-3.5 w-3.5" /> Open web terminal
+              {best && (
+                <DropdownMenuItem onSelect={() => openTerminal(best.choice)}>
+                  <TerminalSquare className="h-3.5 w-3.5" />
+                  <span className="truncate">Terminal as {best.name}</span>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={() => openTerminal()}>
+                <TerminalSquare
+                  className={`h-3.5 w-3.5 ${best ? "invisible" : ""}`}
+                />
+                {best ? "Pick another login" : "Open web terminal"}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
@@ -322,6 +345,7 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
               host={target}
               open={termOpen}
               onOpenChange={setTermOpen}
+              as={termAs}
             />
           </Suspense>
         </ClientOnly>

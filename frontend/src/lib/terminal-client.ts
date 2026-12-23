@@ -25,10 +25,30 @@ export interface TerminalLogin {
   typed?: { username: string; password: string }
 }
 
-export type StartResult =
-  { ok: true; id: string } | { ok: false; message: string; code: string | null }
+/** A host key the person has to agree to (monitoring/terminal_login.py). */
+export interface HostKeyQuestion {
+  address: string
+  key_type: string
+  fingerprint: string
+  /** Seen on this machine before, or accepted for it by somebody. */
+  seen: boolean
+  accepted: boolean
+  /** What is another one than last time, for this login. */
+  changed: "" | "key" | "address"
+  /** Agreeing accepts the key for everybody, not for this login alone. */
+  whole: boolean
+}
 
-interface Frame {
+export type StartResult =
+  | { ok: true; id: string }
+  | {
+      ok: false
+      message: string
+      code: string | null
+      question?: HostKeyQuestion
+    }
+
+interface Frame extends Partial<HostKeyQuestion> {
   t?: string
   d?: string
   m?: string
@@ -146,7 +166,8 @@ export class TerminalClient {
   start(
     host: ConnectHost,
     login: TerminalLogin,
-    acceptNew: boolean,
+    /** The fingerprint the person agreed to. */
+    accept: string,
     person: number
   ): Promise<StartResult> {
     const params = new URLSearchParams({
@@ -154,7 +175,7 @@ export class TerminalClient {
       rows: "24",
       ...login.query,
     })
-    if (acceptNew) params.set("accept_new", "1")
+    if (accept) params.set("accept", accept)
     const ws = socket(`${terminalSocketPath(host)}?${params}`)
     this.ws = ws
     return new Promise((resolve) => {
@@ -200,6 +221,9 @@ export class TerminalClient {
       ok: false,
       message: why?.m || "Connection failed.",
       code: why?.code ?? null,
+      ...(why?.code === "hostkey_confirm" && why.fingerprint
+        ? { question: why as HostKeyQuestion }
+        : {}),
     })
   }
 

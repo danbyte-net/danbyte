@@ -489,6 +489,8 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", many=True, required=False, queryset=Tag.objects.all())
     scope = serializers.SerializerMethodField()
+    named_hosts = serializers.SerializerMethodField(
+        help_text="How many machines were given this login one by one, besides its scope.")
 
     class Meta:
         model = SharedCredential
@@ -498,12 +500,16 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
             "passphrase", "certificate", "description", "enabled", "weight", "fall_through",
             "applies_to_devices", "applies_to_vms", "all_hosts", "role_ids",
             "device_type_ids", "platform_ids", "site_ids", "tag_ids", "scope",
+            "named_hosts",
             "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "secret_set", "scope", "created_at", "updated_at"]
+        read_only_fields = ["id", "secret_set", "scope", "named_hosts", "created_at", "updated_at"]
 
     def get_secret_set(self, obj) -> bool:
         return bool(obj.secret_path)
+
+    def get_named_hosts(self, obj) -> int:
+        return len(obj.devices.all()) + len(obj.virtual_machines.all())
 
     def get_scope(self, obj) -> dict:
         return {

@@ -103,15 +103,14 @@ class SshTerminalGateTests(TransactionTestCase):
         self.assertEqual(msg["t"], "need_auth")
         self.assertEqual(msg["username"], "alice")
 
-    def _connect(self, *, user, device_id=None, tenant_id=None, credential=None,
-                 accept_new=False):
+    def _connect(self, *, user, device_id=None, tenant_id=None, credential=None):
         """Drive the consumer through connect() and return (accepted, first_msg).
         first_msg is the parsed error/ready frame, or None when closed pre-accept.
         """
         device_id = device_id or str(self.device.id)
         tenant_id = tenant_id if tenant_id is not None else str(self.tenant.id)
         cred_id = credential if credential is not None else str(self.cred.id)
-        query = f"credential={cred_id}" + ("&accept_new=1" if accept_new else "")
+        query = f"credential={cred_id}"
 
         async def run():
             comm = WebsocketCommunicator(
@@ -166,14 +165,6 @@ class SshTerminalGateTests(TransactionTestCase):
         )
         self.assertTrue(accepted)
         self.assertEqual(msg["t"], "error")
-
-    def test_unknown_host_key_requires_accept_new(self):
-        # Superuser, feature on, valid credential - but no recorded SSH host key
-        # and accept_new not set: the consumer refuses before connecting.
-        accepted, msg = self._connect(user=self._user("root", superuser=True))
-        self.assertTrue(accepted)
-        self.assertEqual(msg["t"], "error")
-        self.assertEqual(msg["code"], "hostkey_unknown")
 
     def test_missing_credential_is_rejected(self):
         accepted, msg = self._connect(

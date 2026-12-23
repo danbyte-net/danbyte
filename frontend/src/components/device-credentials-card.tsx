@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react"
 
 import { api } from "@/lib/api"
+import type { SharedCredential } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { ProofCancelled, proven } from "@/lib/prove"
@@ -103,8 +105,18 @@ export function DeviceCredentialsCard({
     enabled: canView,
   })
 
+  const sharedQ = useQuery({
+    queryKey: ["shared-credentials", "covering", deviceId],
+    queryFn: () =>
+      apiAll<SharedCredential>(
+        `/api/monitoring/shared-credentials/?${hostField}=${deviceId}`
+      ),
+    enabled: canDo("sharedcredential", "view"),
+  })
+
   if (!canView) return null
   const rows = q.data?.results ?? []
+  const shared = sharedQ.data?.results ?? []
 
   return (
     <div className="rounded-lg border border-border">
@@ -203,6 +215,28 @@ export function DeviceCredentialsCard({
             </li>
           ))}
         </ul>
+      )}
+      {shared.length > 0 && (
+        <div className="border-t border-border px-4 py-2.5">
+          <div className="mb-1.5 text-xs text-muted-foreground">
+            Shared logins that cover it
+          </div>
+          <ul className="grid gap-1.5">
+            {shared.map((c) => (
+              <li key={c.id} className="flex items-center gap-2 text-sm">
+                <Link to="/settings/credentials" className="link">
+                  {c.name}
+                </Link>
+                <Badge variant="outline" className="text-[10px]">
+                  {KIND_LABEL[c.kind] ?? c.kind}
+                </Badge>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {c.username}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {(adding || editing) && (

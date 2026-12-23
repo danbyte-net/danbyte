@@ -17,7 +17,8 @@ Within each of the three groups the kinds come in the order of ``kinds``
 before a password of the same source, and a shared key never before the
 host's own password.
 
-An empty scope never matches unless the set says ``all_hosts``.
+An empty scope never matches unless the set says ``all_hosts``. Hosts named one
+by one on the set (Set login on a list) match besides its scope.
 
 How many of those are *tried* is :func:`attempts`: the first one only,
 unless the credential that was refused says ``fall_through`` - trying one
@@ -30,6 +31,8 @@ the consumer calls ``resolve_secret()`` at connect time.
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from django.db.models import Prefetch
 
 #: Credentials tried for one host, at most.
 MAX_TRIES = 3
@@ -64,6 +67,7 @@ class _Set:
     row: object
     ids: dict
     specificity: int
+    named: set
 
 
 def _host_kind(host) -> str:
@@ -94,14 +98,21 @@ class CredentialResolver:
         if self.user is not None:
             qs = rbac.restrict_queryset(qs, self.user, tenant, "sharedcredential", "view")
         self._sets: list[_Set] = []
-        rows = list(qs.prefetch_related("roles", "device_types", "platforms", "sites",
-                                        "tags"))
+        from api.models import Device, VirtualMachine
+
+        rows = list(qs.prefetch_related(
+            "roles", "device_types", "platforms", "sites", "tags",
+            Prefetch("devices", Device.objects.only("pk")),
+            Prefetch("virtual_machines", VirtualMachine.objects.only("pk"))))
         for row in rows:
             ids = {dim: {o.pk for o in getattr(row, dim).all()}
                    for dim, _attr, _vm in DIMENSIONS}
             ids["tags"] = {t.pk for t in row.tags.all()}
+            # Hosts named one by one: theirs whatever the scope says.
+            named = {("device", d.pk) for d in row.devices.all()} | {
+                ("virtual_machine", v.pk) for v in row.virtual_machines.all()}
             spec = sum(1 for v in ids.values() if v)
-            self._sets.append(_Set(row, ids, spec))
+            self._sets.append(_Set(row, ids, spec, named))
         self._sets.sort(key=lambda s: (s.row.weight, -s.specificity, s.row.name.lower(),
                                        str(s.row.pk)))
         self.pinned = None
@@ -143,6 +154,8 @@ class CredentialResolver:
 
     def matches(self, s: _Set, kind: str, host, tag_ids=None) -> bool:
         row = s.row
+        if (kind, host.pk) in s.named:
+            return True
         if kind == "device" and not row.applies_to_devices:
             return False
         if kind == "virtual_machine" and not row.applies_to_vms:
@@ -209,6 +222,8 @@ def matching_hosts(shared):
     ids = {dim: list(getattr(shared, dim).values_list("pk", flat=True))
            for dim, _a, _v in DIMENSIONS}
     ids["tags"] = list(shared.tags.values_list("pk", flat=True))
+    ids["devices"] = list(shared.devices.values_list("pk", flat=True))
+    ids["virtual_machines"] = list(shared.virtual_machines.values_list("pk", flat=True))
     return matching_hosts_for(shared, ids)
 
 
@@ -222,6 +237,8 @@ def matching_hosts_for(shared, ids: dict):
 
     tenant = shared.tenant
     tags = list(ids.get("tags") or [])
+    named = {"device": ids.get("devices") or [],
+             "virtual_machine": ids.get("virtual_machines") or []}
     ids = {dim: list(ids.get(dim) or []) for dim, _a, _v in DIMENSIONS}
     empty = not any(ids.values()) and not tags
 
@@ -244,4 +261,11 @@ def matching_hosts_for(shared, ids: dict):
             qs = qs.filter(tags__in=tags).distinct()
         return qs
 
-    return build(Device, "device"), build(VirtualMachine, "virtual_machine")
+    def whole(model, kind):
+        qs = build(model, kind)
+        if not named[kind]:
+            return qs
+        return model.objects.filter(tenant=tenant).filter(
+            Q(pk__in=qs.order_by().values("pk")) | Q(pk__in=named[kind]))
+
+    return whole(Device, "device"), whole(VirtualMachine, "virtual_machine")

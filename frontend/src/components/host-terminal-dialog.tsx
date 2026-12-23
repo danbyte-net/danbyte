@@ -1,34 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { TerminalSquare, TriangleAlert } from "lucide-react"
 
-import { apiAll } from "@/lib/api-all"
-import { hostFilterParam, hostNoun } from "@/lib/connect-host"
 import type { ConnectHost } from "@/lib/connect-host"
+import { useLoginChoices, whose } from "@/lib/logins"
 import { TerminalClient } from "@/lib/terminal-client"
+import type { HostKeyQuestion as Question } from "@/lib/terminal-client"
 import { useMe } from "@/lib/use-me"
+import { Loading } from "@/components/loading"
+import { HostKeyQuestion } from "@/components/logins/host-key-question"
+import { MyLoginDialog } from "@/components/logins/my-login-dialog"
+import { SecretField } from "@/components/logins/secret-field"
+import { QueryError } from "@/components/query-error"
+import { FormCombobox, FormRow, FormText } from "@/components/forms"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Combobox } from "@/components/ui/combobox"
 
-// The credentials endpoint never returns the secret - only enough to pick one.
-interface SshCredentialRow {
-  id: string
-  name: string
-  username: string
-  kind: string
-}
+type Phase = "picking" | "connecting" | "question" | "error"
 
-type Phase = "picking" | "connecting" | "error"
+const TYPED = "typed"
 
 /**
  * A link to one tab of the host's own page: where its credentials live
@@ -42,7 +38,7 @@ function HostTabLink({
   children,
 }: {
   host: ConnectHost
-  tab: "credentials" | "certificates"
+  tab: "certificates"
   onNavigate: () => void
   children: ReactNode
 }) {
@@ -51,7 +47,7 @@ function HostTabLink({
       <Link
         to="/devices/$id"
         params={{ id: host.id }}
-        search={{ tab: tab === "credentials" ? "access" : "certificates" }}
+        search={{ tab: tab }}
         className="link font-medium"
         onClick={onNavigate}
       >
@@ -63,7 +59,7 @@ function HostTabLink({
     <Link
       to="/virtual-machines/$id"
       params={{ id: host.id }}
-      search={{ tab: tab === "credentials" ? "access" : "certificates" }}
+      search={{ tab: tab }}
       className="link font-medium"
       onClick={onNavigate}
     >
@@ -73,97 +69,24 @@ function HostTabLink({
 }
 
 /**
- * Opens a browser terminal: which login, and whether an unknown host key is
- * accepted. The secret of a stored login never reaches the browser - its id is
- * sent and the server fetches it. Once connected the terminal is no longer this
- * dialog's: components/terminal-dock.tsx shows it, over any page.
+ * Opens a browser terminal: which login, and whether the machine is the right
+ * one. The secret of a kept login never reaches the browser - its id is sent and
+ * the server reads it, once the machine has shown a host key it trusts. Once
+ * connected the terminal is no longer this dialog's:
+ * components/terminal-dock.tsx shows it, over any page.
  */
 export function HostTerminalDialog({
   host,
   open,
   onOpenChange,
+  as,
 }: {
   host: ConnectHost
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Connect with this login right away. */
+  as?: string
 }) {
-  const noun = hostNoun(host)
-  const close = () => onOpenChange(false)
-  const credsQ = useQuery({
-    queryKey: ["device-credentials", host.id, "ssh"],
-    queryFn: () =>
-      apiAll<SshCredentialRow>(
-        `/api/monitoring/device-credentials/?${hostFilterParam(host)}=${host.id}`
-      ),
-    enabled: open,
-  })
-  const sshCreds = useMemo(
-    () =>
-      (credsQ.data?.results ?? []).filter(
-        (c) => c.kind === "ssh_password" || c.kind === "ssh_key"
-      ),
-    [credsQ.data]
-  )
-
-  const { me } = useMe()
-  const [authMode, setAuthMode] = useState<"stored" | "mine">("stored")
-  const [credentialId, setCredentialId] = useState("")
-  const [myUsername, setMyUsername] = useState("")
-  const [myPassword, setMyPassword] = useState("")
-  const [phase, setPhase] = useState<Phase>("picking")
-  const [message, setMessage] = useState("")
-  const [canAcceptHost, setCanAcceptHost] = useState(false)
-
-  // Default the "my login" username to the operator's own account, once.
-  useEffect(() => {
-    if (open && !myUsername && me.username) setMyUsername(me.username)
-  }, [open, me.username, myUsername])
-
-  // The one being opened, until it is there. Closing the dialog stops it.
-  const opening = useRef<TerminalClient | null>(null)
-  useEffect(() => {
-    if (!open) {
-      setPhase("picking")
-      setMessage("")
-      setCanAcceptHost(false)
-      setMyPassword("")
-    }
-    return () => {
-      opening.current?.dispose()
-      opening.current = null
-    }
-  }, [open])
-
-  const connect = async (acceptNew: boolean) => {
-    const typed = authMode === "mine"
-    if (typed ? !myUsername.trim() : !credentialId) return
-    setPhase("connecting")
-    setCanAcceptHost(false)
-    const client = new TerminalClient()
-    opening.current = client
-    const got = await client.start(
-      host,
-      typed
-        ? {
-            query: { mode: "interactive" },
-            typed: { username: myUsername.trim(), password: myPassword },
-          }
-        : { query: { credential: credentialId } },
-      acceptNew,
-      me.id ?? 0
-    )
-    if (opening.current !== client) return
-    opening.current = null
-    if (got.ok) {
-      close()
-      return
-    }
-    setPhase("error")
-    setMessage(got.message)
-    setCanAcceptHost(got.code === "hostkey_unknown")
-  }
-  const connecting = phase === "connecting"
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -171,146 +94,207 @@ export function HostTerminalDialog({
           <DialogTitle className="flex items-center gap-2">
             <TerminalSquare className="h-4 w-4" /> Terminal - {host.name}
           </DialogTitle>
-          <DialogDescription>
-            An SSH session to this {noun}, brokered by Danbyte. The credential's
-            secret stays on the server.
-          </DialogDescription>
         </DialogHeader>
-
-        <div className="space-y-4">
-          {phase === "error" && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
-              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-              <span>
-                {message}
-                {canAcceptHost && (
-                  <>
-                    {" "}
-                    <HostTabLink
-                      host={host}
-                      tab="certificates"
-                      onNavigate={close}
-                    >
-                      SSH host keys
-                    </HostTabLink>
-                  </>
-                )}
-              </span>
-            </div>
-          )}
-          {/* How to authenticate: a shared stored credential, or the
-                operator's own login typed here (never stored). */}
-          <div className="inline-flex rounded-md border border-border p-0.5 text-sm">
-            <button
-              type="button"
-              onClick={() => setAuthMode("stored")}
-              className={
-                "rounded px-3 py-1 " +
-                (authMode === "stored"
-                  ? "bg-accent font-medium"
-                  : "text-muted-foreground")
-              }
-            >
-              Stored credential
-            </button>
-            <button
-              type="button"
-              onClick={() => setAuthMode("mine")}
-              className={
-                "rounded px-3 py-1 " +
-                (authMode === "mine"
-                  ? "bg-accent font-medium"
-                  : "text-muted-foreground")
-              }
-            >
-              My login
-            </button>
-          </div>
-
-          {authMode === "stored" ? (
-            <div className="space-y-2">
-              <label className="text-sm font-medium">SSH credential</label>
-              {credsQ.isLoading ? (
-                <p className="text-sm text-muted-foreground">Loading…</p>
-              ) : sshCreds.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  This {noun} has no stored SSH credential - add one on the{" "}
-                  {noun}&apos;s{" "}
-                  <HostTabLink host={host} tab="credentials" onNavigate={close}>
-                    {host.kind === "device" ? "Logins tab" : "Credentials card"}
-                  </HostTabLink>
-                  , or use <span className="font-medium">My login</span> above.
-                </p>
-              ) : (
-                <Combobox
-                  aria-label="Credential"
-                  value={credentialId || null}
-                  onChange={(v) => setCredentialId(v ?? "")}
-                  options={sshCreds.map((c) => ({
-                    value: c.id,
-                    label: c.username ? `${c.name} (${c.username})` : c.name,
-                  }))}
-                  placeholder="Choose a credential"
-                  searchPlaceholder="Search credentials…"
-                  emptyText="No credentials."
-                />
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-sm font-medium">Username</label>
-                <Input
-                  aria-label="Username"
-                  value={myUsername}
-                  onChange={(e) => setMyUsername(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-sm font-medium">Password</label>
-                <Input
-                  aria-label="Password"
-                  type="password"
-                  value={myPassword}
-                  onChange={(e) => setMyPassword(e.target.value)}
-                  autoComplete="off"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && myUsername.trim())
-                      void connect(false)
-                  }}
-                />
-              </div>
-              <p className="col-span-2 text-xs text-muted-foreground">
-                Your login is used only for this session and is never stored.
-              </p>
-            </div>
-          )}
-          {(() => {
-            const ready =
-              authMode === "mine" ? !!myUsername.trim() : !!credentialId
-            return (
-              <div className="flex justify-end gap-2">
-                {canAcceptHost && (
-                  <Button
-                    variant="outline"
-                    onClick={() => void connect(true)}
-                    disabled={!ready || connecting}
-                  >
-                    Accept new host & retry
-                  </Button>
-                )}
-                <Button
-                  onClick={() => void connect(false)}
-                  disabled={!ready || connecting}
-                >
-                  {connecting ? "Connecting…" : "Connect"}
-                </Button>
-              </div>
-            )
-          })()}
-        </div>
+        {/* Mounted per opening, so nothing typed outlives the dialog. */}
+        <TerminalOpener
+          host={host}
+          as={as}
+          onClose={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
+  )
+}
+
+function TerminalOpener({
+  host,
+  as,
+  onClose,
+}: {
+  host: ConnectHost
+  as?: string
+  onClose: () => void
+}) {
+  const { me } = useMe()
+  const choices = useLoginChoices(host, true)
+  const [picked, setPicked] = useState<string | null>(as ?? null)
+  const [username, setUsername] = useState(me.username ?? "")
+  const [password, setPassword] = useState("")
+  const [phase, setPhase] = useState<Phase>(as ? "connecting" : "picking")
+  const [message, setMessage] = useState("")
+  const [code, setCode] = useState<string | null>(null)
+  const [question, setQuestion] = useState<Question | null>(null)
+  const [adding, setAdding] = useState(false)
+
+  const logins = choices.data?.logins ?? []
+  const choice = picked ?? choices.data?.best ?? ""
+  const current = choice || (choices.data && !logins.length ? TYPED : "")
+  const login = logins.find((l) => l.choice === current)
+
+  // The one being opened, until it is there. Closing the dialog stops it.
+  const opening = useRef<TerminalClient | null>(null)
+  useEffect(
+    () => () => {
+      opening.current?.dispose()
+      opening.current = null
+    },
+    []
+  )
+
+  const connect = useCallback(
+    async (who: string, accept: string) => {
+      setPhase("connecting")
+      const client = new TerminalClient()
+      opening.current?.dispose()
+      opening.current = client
+      const got = await client.start(
+        host,
+        {
+          query: { login: who },
+          ...(who === TYPED
+            ? { typed: { username: username.trim(), password } }
+            : {}),
+        },
+        accept,
+        me.id ?? 0
+      )
+      if (opening.current !== client) return
+      opening.current = null
+      if (got.ok) {
+        onClose()
+        return
+      }
+      setCode(got.code)
+      setMessage(got.message)
+      setQuestion(got.question ?? null)
+      setPhase(got.question ? "question" : "error")
+    },
+    [host, me.id, onClose, password, username]
+  )
+
+  // One press in the menu: straight to the machine.
+  const started = useRef(false)
+  useEffect(() => {
+    if (!as || started.current) return
+    started.current = true
+    void connect(as, "")
+  }, [as, connect])
+
+  if (phase === "question" && question)
+    return (
+      <HostKeyQuestion
+        question={question}
+        machine={host.name}
+        login={login?.name ?? ""}
+        busy={false}
+        onAgree={() => void connect(current, question.fingerprint)}
+        onBack={() => setPhase("picking")}
+      />
+    )
+  if (phase === "connecting" && (as || question))
+    return (
+      <div className="grid justify-items-center gap-2 py-6">
+        <Loading label={false} />
+        <p className="text-sm text-muted-foreground">
+          {login ? `Connecting as ${login.name}…` : "Connecting…"}
+        </p>
+      </div>
+    )
+  if (choices.isLoading) return <Loading />
+  if (choices.isError) return <QueryError error={choices.error} />
+
+  const connecting = phase === "connecting"
+  const ready =
+    current === TYPED ? !!username.trim() : !!login && !login.problem
+  return (
+    <form
+      className="grid gap-4"
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (ready && !connecting) void connect(current, "")
+      }}
+    >
+      {phase === "error" && (
+        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+          <span>
+            {message}{" "}
+            {code?.startsWith("hostkey") && (
+              <HostTabLink host={host} tab="certificates" onNavigate={onClose}>
+                SSH host keys
+              </HostTabLink>
+            )}
+          </span>
+        </div>
+      )}
+      <FormCombobox
+        label="Connect as"
+        value={current || null}
+        onChange={(v) => setPicked(v ?? "")}
+        options={[
+          ...logins.map((l) => ({
+            value: l.choice,
+            label: `${l.name} (${l.username})`,
+            group: whose(l, host),
+          })),
+          { value: TYPED, label: "Type a login", group: "Not kept" },
+        ]}
+        placeholder="Pick a login"
+      />
+      {login?.problem && (
+        <p className="text-sm text-muted-foreground">{login.problem}</p>
+      )}
+      {current === TYPED && (
+        <>
+          <FormRow>
+            <FormText
+              label="User name"
+              mono
+              value={username}
+              onChange={setUsername}
+              autoComplete="off"
+            />
+            <SecretField
+              label="Password"
+              value={password}
+              onChange={setPassword}
+            />
+          </FormRow>
+          <p className="text-xs text-muted-foreground">
+            Used for this session only.
+          </p>
+        </>
+      )}
+      <div className="flex items-center gap-2">
+        {choices.data?.may_save && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mr-auto"
+            onClick={() => setAdding(true)}
+          >
+            Save a login of my own
+          </Button>
+        )}
+        <Button
+          type="submit"
+          className="ml-auto"
+          disabled={!ready || connecting}
+        >
+          {connecting ? "Connecting…" : "Connect"}
+        </Button>
+      </div>
+      {adding && (
+        <MyLoginDialog
+          login={null}
+          keysOnly={choices.data?.keys_only}
+          onClose={() => setAdding(false)}
+          onDone={(l) => setPicked(`personal:${l.id}`)}
+        />
+      )}
+    </form>
   )
 }

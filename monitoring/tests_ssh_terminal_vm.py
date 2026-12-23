@@ -37,6 +37,7 @@ from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import DeploymentSettings, Organization, Tenant
 
+from . import terminal_login
 from .models import ConnectProtocol, DeviceCredential, SSHHostKey, StoredSecret
 from .ssh_terminal_consumer import SshTerminalConsumer
 from .tests_ssh_fake import signed_in
@@ -150,7 +151,8 @@ class SshTerminalVmGateTests(TransactionTestCase):
         line = key.export_public_key().decode().split()
         from danbyte_checks.ssh_hostkey import parse_public_key_line
 
-        parsed = parse_public_key_line(" ".join(line[:2]))
+        self.line = " ".join(line[:2])
+        parsed = parse_public_key_line(self.line)
         return SSHHostKey.objects.create(
             tenant=self.tenant, virtual_machine=vm or self.vm,
             key_type=parsed["key_type"], public_key=parsed["public_key"],
@@ -248,9 +250,12 @@ class SshTerminalVmGateTests(TransactionTestCase):
     def test_grant_at_the_vms_site_passes_the_gate(self):
         u = self._user("hqops")
         self._grant(u, ["view", "connect"], sites=[self.hq])
-        _, frames = self._connect(user=u)
-        # Past authz; stops at the host-key decision.
-        self.assertEqual(self._first(frames)["code"], "hostkey_unknown")
+        with mock.patch.object(terminal_login, "open_ssh", side_effect=terminal_login.Refused(
+                "asked", "hostkey_confirm", fingerprint="SHA256:x")):
+            _, frames = self._connect(user=u)
+        # Past authz; stops at the host key.
+        self.assertEqual(self._first(frames)["code"], "hostkey_confirm")
+        self.assertEqual(self._first(frames)["fingerprint"], "SHA256:x")
 
     def test_vm_in_other_tenant_not_found(self):
         other = Tenant.objects.create(
@@ -279,22 +284,13 @@ class SshTerminalVmGateTests(TransactionTestCase):
         _, frames = self._connect(
             user=self._user("root", superuser=True), credential=str(cred.id)
         )
-        self.assertIn("Pick an SSH credential", self._first(frames)["m"])
+        self.assertIn("Pick a login", self._first(frames)["m"])
 
     def test_no_primary_ip_is_refused(self):
         self.vm.primary_ip = None
         self.vm.save(update_fields=["primary_ip"])
         _, frames = self._connect(user=self._user("root", superuser=True))
         self.assertIn("no primary IP", self._first(frames)["m"])
-
-    def test_unknown_host_key_requires_accept_new(self):
-        # Another VM's key does not count for this one.
-        self._host_key(vm=_vm(self.tenant, "db1"))
-        _, frames = self._connect(user=self._user("root", superuser=True))
-        msg = self._first(frames)
-        self.assertEqual(msg["code"], "hostkey_unknown")
-        self.assertIn("virtual machine", msg["m"])
-        self.assertNotIn(SECRET, "".join(frames))
 
     def test_interactive_mode_asks_for_login(self):
         _, frames = self._connect(
@@ -305,11 +301,19 @@ class SshTerminalVmGateTests(TransactionTestCase):
         self.assertEqual(msg["username"], "alice")
 
     def test_session_pins_the_vm_key_and_ip_and_audits_the_vm(self):
-        key = self._host_key()
+        self._host_key()
         seen = {}
 
         async def fake_connect(**kw):
             seen.update(kw)
+            # The machine shows a key nobody trusts: nothing is read for it.
+            client = kw["client_factory"]()
+            stranger = asyncssh.generate_private_key("ssh-ed25519").convert_to_public()
+            seen["stranger"] = client.validate_host_public_key("", "", 22, stranger)
+            seen["for_stranger"] = await client.password()
+            self.key = asyncssh.import_public_key(self.line)
+            seen["trusted"] = client.validate_host_public_key("", "", 22, self.key)
+            seen["password"] = await kw["password"]()
             return _FakeConn()
 
         with mock.patch.object(asyncssh, "connect", new=fake_connect):
@@ -322,10 +326,9 @@ class SshTerminalVmGateTests(TransactionTestCase):
         self.assertNotIn(SECRET, "".join(frames))
         self.assertEqual(seen["host"], "10.8.8.8")
         self.assertEqual(seen["username"], "vmadmin")
-        self.assertEqual(
-            seen["known_hosts"],
-            f"10.8.8.8 {key.key_type} {key.public_key}\n".encode(),
-        )
+        self.assertEqual(seen["known_hosts"], ([], [], []))
+        self.assertEqual((seen["stranger"], seen["for_stranger"], seen["trusted"]),
+                         (False, None, True))
         entry = ChangeLogEntry.objects.get(action=ChangeAction.CONNECT)
         self.assertEqual(entry.object_type, "api.virtualmachine")
         self.assertEqual(entry.object_id, str(self.vm.id))

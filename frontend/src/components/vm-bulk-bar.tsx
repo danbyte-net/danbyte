@@ -3,6 +3,7 @@ import { Pencil, Trash2, X } from "lucide-react"
 
 import type { VirtualMachine } from "@/lib/api"
 import { OutsideSet } from "@/components/change-sets/outside-set"
+import { SetLoginButton } from "@/components/logins/set-login"
 import { Button } from "@/components/ui/button"
 import { ServerBulkEditDialog } from "@/components/bulk-edit-dialog"
 import { ApplyProfileBulkButton } from "@/components/device-profile-bulk"
@@ -68,6 +69,11 @@ export function VmBulkBar({
               onDone={onCleared}
             />
           )}
+          <SetLoginButton
+            kind="virtualmachine"
+            ids={selected.map((r) => r.id)}
+            onDone={onCleared}
+          />
           {canDelete && (
             <Button
               size="sm"

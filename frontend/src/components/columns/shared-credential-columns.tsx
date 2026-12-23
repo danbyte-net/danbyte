@@ -42,6 +42,12 @@ export function scopeSummary(c: SharedCredential): React.ReactNode {
       )
     ),
   ]
+  if (c.named_hosts)
+    parts.push(
+      <Badge key="named" variant="outline">
+        {c.named_hosts} machine{c.named_hosts === 1 ? "" : "s"}
+      </Badge>
+    )
   if (!parts.length)
     return (
       <span className="text-sm text-muted-foreground">Matches nothing</span>
