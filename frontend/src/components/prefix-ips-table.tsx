@@ -437,12 +437,12 @@ function PrefixIpsTableImpl({
     ? renderRail(rail, activeCount, () => restore(null))
     : rail
 
+  // min-w-0: this row sits in a flex row (the bare IPs tab); without it the
+  // pane grows to the table's full width and the page clips the right edge
+  // - Updated, the row actions and the Columns menu - instead of the table
+  // scrolling sideways in its own frame.
   return (
     <FilterPanelScope rail={panel}>
-      // min-w-0: this row sits in a flex row (the bare IPs tab); without it the
-      // pane grows to the table's full width and the page clips the right edge
-      // - Updated, the row actions and the Columns menu - instead of the table
-      // scrolling sideways in its own frame.
       <div className="flex min-h-0 min-w-0 flex-1">
         {panel}
         <div className="flex min-w-0 flex-1 flex-col">
