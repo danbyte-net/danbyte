@@ -242,6 +242,7 @@ class SshTerminalConsumer(TerminalSocket):
             "login": pick.label,
             "login_logged": pick.logged,
             "login_source": pick.source,
+            "login_id": pick.row_id,
             "login_ok": pick.why_not,
             "user_id": user.id,
             "user_name": user.get_username(),
