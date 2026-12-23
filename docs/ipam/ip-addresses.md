@@ -16,7 +16,7 @@ An IP address is always in a prefix, and gets its VRF from it. It can be on an i
 
 ## Add an address {#add-an-address}
 
-1. Open the prefix and press **Add IP**. Or click one of the free addresses under **Next available** on its **Overview**.
+1. Open the prefix and press **Add IP**. Or open **Subnet details** on its **Overview** and click an address under **Next available**.
 2. Type the address.
 3. Pick the **Status** and, if it has one, the **Role**.
 4. Under **Assignment**, pick the device and interface, or the VM.

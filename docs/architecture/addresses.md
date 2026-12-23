@@ -43,7 +43,7 @@ The index reads every row, so a `cidr` that isn't a network can't be stored. Old
 
 ## Which addresses are hosts {#usable-hosts}
 
-One rule (`api.models.usable_host_count`) is used for utilisation, next available, the details card, pools and discovery. It is what `ip_network(...).hosts()` gives in Python.
+One rule (`api.models.usable_host_count`) is used for utilization, next available, the details card, pools and discovery. It is what `ip_network(...).hosts()` gives in Python.
 
 | Prefix | Not a host | Hosts |
 |---|---|---|
@@ -52,7 +52,7 @@ One rule (`api.models.usable_host_count`) is used for utilisation, next availabl
 | IPv6 `/126` and larger | The first address, for routers (RFC 4291) | size − 1 |
 | IPv6 `/127` (RFC 6164), `/128` | None | size |
 
-`utilisation_pct` is empty for containers and for IPv6 prefixes that are too large to count. With `allocate_from_ranges`, it counts only inside the ranges, whatever the family.
+`utilization_pct` is empty for containers and for IPv6 prefixes that are too large to count. With `allocate_from_ranges`, it counts only inside the ranges, whatever the family.
 
 ## How an address is stored {#stored-form}
 

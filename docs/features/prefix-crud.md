@@ -77,9 +77,11 @@ Which role counts as the gateway role is set under **IPAM → IP roles**. See [S
 
 The list shows each VRF as a group, with smaller prefixes indented under the larger ones. **Global** comes first.
 
+![The prefix list: nine prefixes of the Global table, the smaller ones indented under the larger ones, with status and role in color](../assets/ipam/prefix-list.png)
+
 | To | Do |
 |---|---|
-| Rank all prefixes, for example by utilisation | Click a column. The list is then flat |
+| Rank all prefixes, for example by utilization | Click a column. The list is then flat |
 | Group by site instead of VRF | **Group by → Site** in the filters. Only while the working site is **All sites** |
 | Open one part of the network | Switch the left side from **Filters** to **Tree** |
 | See free networks between the prefixes | Tick **Show free space**, see [Free space](../ipam/free-space.md) |

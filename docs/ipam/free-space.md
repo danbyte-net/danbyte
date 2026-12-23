@@ -13,6 +13,8 @@ The prefix list can show the free networks between your prefixes, find one of th
 3. Press **Create** on one. The form has the network, the VRF, the site and the role filled in.
 4. Pick a smaller **Size** if you don't need all of it.
 
+![The prefix list with free networks between the prefixes, each with a Free mark and a Create button](../assets/ipam/free-space.png)
+
 Each prefix shows its first 8 free networks, and **+ N more free** shows the others. Free rows aren't counted, selected or exported. The view
 is in the address of the page, so a link or a [saved view](../features/saved-views.md) keeps it.
 
@@ -35,6 +37,8 @@ The other filters, such as VRF and site, also decide where it looks.
 4. Pick the **Order**, and a **Scope** if they must be in one part.
 5. Press **Preview**.
 6. Press **Create all**.
+
+![The Plan subnets dialog with a preview of three /24 networks that all fit](../assets/ipam/plan-subnets.png)
 
 | Setting | What it does |
 |---|---|

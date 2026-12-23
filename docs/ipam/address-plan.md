@@ -33,6 +33,8 @@ You need *add* on prefixes. If one can't be added, none are. A range can become 
 
 Each block of the site has a bar and a table. Blocks that lie next to each other are shown together, with their first and last address.
 
+![The address plan of a site: a bar in the colors of IT, OT and Management, and below it a table of the prefixes with their role, use and largest free network](../assets/ipam/address-plan.png)
+
 The bar is drawn to scale. A part with a [role](../features/prefix-crud.md#prefix-roles) has the color of the role, one without is grey, and
 free space is empty. Click a part to go to its row.
 

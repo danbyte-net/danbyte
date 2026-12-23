@@ -34,7 +34,7 @@ Sometimes only a part of a network is yours. Your provider gives you `.61` to `.
 
 From then on:
 
-- free addresses, **Add pool** and the utilisation count only the ranges
+- free addresses, **Add pool** and the utilization count only the ranges
 - a new address outside them is refused. One that was there before stays, and can still be edited
 - no [gateway](../features/prefix-crud.md#gateway) is added outside them
 

@@ -42,10 +42,12 @@ A virtual router has no cable. As **Lands on**, pick **VM interface**, then the 
 1. Open **Circuits → Providers** and press **Add provider**.
 2. Type the **Name**.
 3. Under **Support**, fill in what you need when you call: contract number, phone, email and **Portal URL**.
-4. Set the **Support hours** and the **Account manager**. The page then shows *Available now* or *Outside hours* {: #provider-support-details }
+4. Set the **Support hours** and the **Account manager**. The page then shows *Available now* or *Outside hours*
 5. Save.
 
-**Color** is used for the provider's networks on the maps {: #provider-colors }
+### Color {#provider-colors}
+
+The **Color** of a provider is used for its networks on the maps. A network can have its own.
 
 ## Add a provider network {#add-a-provider-network}
 

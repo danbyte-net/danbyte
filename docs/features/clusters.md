@@ -14,7 +14,7 @@ folder or a resource pool.
 3. Type the **Name**, and pick the **Type** and the **Site**.
 4. Save.
 
-You need *add* on clusters. **Group** puts clusters in a cluster group, such as *Production* {: #cluster-groups }. A type or group with clusters can't
+You need *add* on clusters. **Group** puts clusters in a cluster group, such as *Production*. A type or group with clusters can't
 be deleted.
 
 The cluster's page lists its VMs, VM groups and hosts. A host is a device whose **Cluster** is this one, or that one of its VMs runs on.

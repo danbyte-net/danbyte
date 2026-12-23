@@ -47,6 +47,8 @@ As **Remote AS**, pick a number, *External* (any other AS) or *Internal* (own AS
 - The session's page shows **Effective settings**, which is the result, and **Own values**.
 - **Maximum prefix** can have a **Warning threshold** in percent, and either **Restart after** in minutes or **Warning only**.
 
+![A BGP session with its two ends, its effective settings, and its own values that are all set to Inherit](../../assets/routing/bgp-session.png)
+
 **Create the far end** needs a peer device, your local address, and a far address that Danbyte has on that device.
 
 ### Local address in another VRF {#vrf-lite-handoffs}

@@ -9,6 +9,8 @@ tab.
 
 Each row is one size, such as `/24`, and each box is one network of that size. The row says how many are available.
 
+![The space map of a /18: rows of boxes from /19 to /22, green where a network is available and in the color of the role where there is a prefix](../assets/ipam/space-map.png)
+
 | Box | Meaning |
 |---|---|
 | Green | Available. A new prefix fits here |

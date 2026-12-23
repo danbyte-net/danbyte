@@ -282,6 +282,7 @@ const MOVED = {
     "the-l2vpn-list": "features/l2vpn/#the-l2vpn-list",
   },
   "features/circuits/": {
+    "provider-support-details": "features/circuits/#add-a-provider",
     "add-a-circuit-type": "features/circuits/#add-a-circuit",
     "circuit-status": "features/circuits/#add-a-circuit",
   },
@@ -291,6 +292,7 @@ const MOVED = {
     "deleting-virtual-machines": "features/virtual-machines/#editing-several-at-once",
   },
   "features/clusters/": {
+    "cluster-groups": "features/clusters/#clusters",
     "cluster-types": "features/clusters/#clusters",
     "kinds": "features/clusters/#vm-groups",
     "rules": "features/clusters/#vm-groups",
