@@ -1596,7 +1596,9 @@ def bulk_check_now_view(request):
     and dispatches through the worker so state + results update properly."""
     from django.utils import timezone
 
-    from .scheduler import dispatch, materialise_ip
+    from core.batch_memo import batch_memo
+
+    from .scheduler import IP_NEEDS, dispatch, materialise_ips
 
     tenant = _get_active_tenant(request)
     if tenant is None:
@@ -1636,8 +1638,9 @@ def bulk_check_now_view(request):
     from .resolver import PrefixIndex
 
     index = PrefixIndex(tenant.id)
-    for ip in ips:
-        materialise_ip(ip, now=now, prefix_index=index)
+    with batch_memo():
+        materialise_ips(IPAddress.objects.filter(pk__in=[ip.pk for ip in ips])
+                        .select_related(*IP_NEEDS), now=now, prefix_index=index)
     # Re-read at each step: an address excluded since the read above stays
     # parked - never re-armed, where an Outpost's /work would claim it.
     states = CheckState.objects.filter(

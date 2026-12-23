@@ -20,10 +20,11 @@ from datetime import timedelta
 
 import django_rq
 from django.conf import settings
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from api.models import IPAddress
+from core import batch_memo
 from core.models import Tenant
 
 from .engine_drivers import driver_claims_kind, driver_for, engine_usable
@@ -67,15 +68,17 @@ def _candidate_ips(tenant: Tenant) -> set:
         CheckAssignment.objects.filter(tenant=tenant, prefix__isnull=False)
         .select_related("prefix")
     )
-    # The tenant's addresses once, tested against every assignment's
-    # prefix - not one load of every address per assignment (#198).
-    nets = []
+    # The tenant's addresses once, looked up by the lengths of the assignments'
+    # prefixes - not one load of every address per assignment (#198), nor a
+    # comparison of each address with each prefix.
+    nets: dict = {}
     for a in prefix_assignments:
         if not a.apply_to_children:
             continue
         net = a.prefix.network
         if net is not None:
-            nets.append((a.prefix.vrf_id, net))
+            nets.setdefault((a.prefix.vrf_id, net.version), {}).setdefault(
+                net.max_prefixlen - net.prefixlen, set()).add(int(net.network_address))
     if nets:
         import ipaddress as _ip
 
@@ -85,61 +88,107 @@ def _candidate_ips(tenant: Tenant) -> set:
                 parsed = _ip.ip_address(addr)
             except (ValueError, TypeError):
                 continue
-            for net_vrf, net in nets:
-                if net_vrf == vrf_id and parsed.version == net.version and parsed in net:
-                    ips.add(ip_id)
-                    break
+            number = int(parsed)
+            if any(number >> host_bits << host_bits in starts for host_bits, starts
+                   in nets.get((vrf_id, parsed.version), {}).items()):
+                ips.add(ip_id)
     if MonitoringPolicy.objects.filter(tenant=tenant, enabled=True).exists():
         ips.update(IPAddress.objects.filter(tenant=tenant).values_list("id", flat=True))
     return ips
 
 
+#: What resolving an address reads of it.
+IP_NEEDS = ("tenant", "prefix", "assigned_device", "assigned_interface")
+#: And what a policy's filters read of its device.
+IP_FILTERS = ("assigned_device__tags", "assigned_device__inventory_items",
+              "assigned_device__modules__module_type")
+#: Columns of a state that materialisation decides.
+_RESOLVED = ("assignment_id", "kind", "engine_id", "interval_seconds", "interval_ms")
+#: Addresses at a time: their states are read and written together.
+MATERIALISE_BATCH = 1000
+
+
 def materialise_ip(ip: IPAddress, now=None, prefix_index=None) -> int:
-    """Sync ``CheckState`` rows for one IP to its current effective checks.
-    Returns the number of effective checks. New states are scheduled to run
-    immediately; stale states (check no longer effective) are deleted.
-    ``prefix_index`` is the tenant's :class:`PrefixIndex` when a caller
-    materialises many addresses in one pass."""
+    """:func:`materialise_ips` for one address."""
+    return materialise_ips([ip], now=now, prefix_index=prefix_index)
+
+
+def materialise_ips(ips, now=None, prefix_index=None) -> int:
+    """Sync the ``CheckState`` rows of these addresses to their current effective
+    checks and return the number of those. New states are scheduled to run
+    immediately; stale ones (check no longer effective) are deleted. Only what
+    changed is written. ``prefix_index`` is the tenant's :class:`PrefixIndex`
+    when a caller materialises many addresses in one pass."""
     now = now or timezone.now()
-    resolved = resolve_effective_checks(ip, prefix_index)
-    keep_template_ids = set()
-    engine = engine_for_ip(ip) if resolved else None
-    # A check that appears on an excluded address starts parked.
-    new_parked = []
-    for rc in resolved:
-        keep_template_ids.add(rc.template.id)
-        # Persist the resolved per-target frequency override for policy checks
-        # (assignment-sourced checks keep their own schedule → leave null).
-        interval_override = (
-            rc._overrides.get("interval_seconds") if rc.assignment is None else None
-        )
-        state, created = CheckState.objects.update_or_create(
-            target_ip=ip,
-            template=rc.template,
-            defaults={
-                "tenant_id": ip.tenant_id,
-                "assignment": rc.assignment,
+    total = 0
+    for chunk in _chunk(list(ips), MATERIALISE_BATCH):
+        for again in (False, True):
+            try:
+                with transaction.atomic():
+                    total += _materialise_chunk(chunk, now, prefix_index)
+                break
+            except IntegrityError:
+                # What the pass read is gone: a template or an address was
+                # deleted since. Once more, with what is there now.
+                if again:
+                    raise
+                batch_memo.forget()
+                chunk = list(IPAddress.objects.filter(
+                    pk__in=[ip.pk for ip in chunk]).select_related(*IP_NEEDS))
+    return total
+
+
+def _materialise_chunk(ips, now, prefix_index) -> int:
+    have: dict = {}
+    for state in CheckState.objects.filter(target_ip__in=ips).only(
+            "id", "target_ip_id", "template_id", *_RESOLVED):
+        have.setdefault(state.target_ip_id, {})[state.template_id] = state
+    total = 0
+    new, parked, changed, gone = [], [], [], []
+    for ip in ips:
+        states = have.get(ip.id, {})
+        resolved = resolve_effective_checks(ip, prefix_index)
+        engine = engine_for_ip(ip) if resolved else None
+        total += len(resolved)
+        for rc in resolved:
+            wanted = {
+                "assignment_id": rc.assignment.pk if rc.assignment else None,
                 "kind": rc.kind,
-                "engine": engine,
-                "interval_seconds": interval_override,
+                "engine_id": engine.pk,
+                # The resolved per-target frequency override for policy checks
+                # (assignment-sourced checks keep their own schedule → null).
+                "interval_seconds": (
+                    rc._overrides.get("interval_seconds") if rc.assignment is None else None),
                 # Resolved here so the lane and the beat can select on a
                 # column rather than re-resolving overrides per tick.
                 "interval_ms": rc.interval_ms,
-            },
-        )
-        if created and ip.monitoring_excluded:
-            new_parked.append(state)
-        elif created:
-            state.next_run = now
-            state.save(update_fields=["next_run"])
-    if new_parked:
+            }
+            state = states.pop(rc.template.id, None)
+            if state is None:
+                state = CheckState(tenant_id=ip.tenant_id, target_ip=ip, template=rc.template,
+                                   **wanted)
+                # A check that appears on an excluded address starts parked.
+                (parked if ip.monitoring_excluded else new).append(state)
+            elif any(getattr(state, k) != v for k, v in wanted.items()):
+                for name, value in wanted.items():
+                    setattr(state, name, value)
+                state.updated_at = now
+                changed.append(state)
+        gone += [state.pk for state in states.values()]
+    for state in new:
+        state.next_run = now
+    if new or parked:
+        # Somebody opening the address may have made the same one just now.
+        CheckState.objects.bulk_create([*new, *parked], batch_size=1000, ignore_conflicts=True)
+    if parked:
         from .exclusion import park_new
 
-        park_new(new_parked, now)
-    CheckState.objects.filter(target_ip=ip).exclude(
-        template_id__in=keep_template_ids
-    ).delete()
-    return len(resolved)
+        park_new(parked, now)
+    if changed:
+        CheckState.objects.bulk_update(changed, [*_RESOLVED, "updated_at"], batch_size=500)
+    if gone:
+        CheckState.objects.filter(pk__in=gone).delete()
+    return total
 
 
 def materialise_states(tenant: Tenant | None = None, now=None) -> dict:
@@ -153,11 +202,18 @@ def materialise_states(tenant: Tenant | None = None, now=None) -> dict:
         heal_orphans(t, now)
         ids = _candidate_ips(t)
         total_ips += len(ids)
-        index = PrefixIndex(t.id) if ids else None
-        for ip in IPAddress.objects.filter(id__in=ids).select_related(
-            "tenant", "prefix", "assigned_device"
-        ):
-            total_checks += materialise_ip(ip, now=now, prefix_index=index)
+        if not ids:
+            continue
+        index = PrefixIndex(t.id)
+        filtered = MonitoringPolicy.objects.filter(tenant=t, enabled=True).exclude(
+            match_tags=[], match_hardware="").exists()
+        # What the resolver reads of the tenant is read once for the pass.
+        with batch_memo.batch_memo():
+            for chunk in _chunk(sorted(ids), MATERIALISE_BATCH):
+                total_checks += materialise_ips(
+                    IPAddress.objects.filter(id__in=chunk).select_related(*IP_NEEDS)
+                    .prefetch_related(*(IP_FILTERS if filtered else ())),
+                    now=now, prefix_index=index)
     return {"tenants": len(tenants), "ips": total_ips, "effective_checks": total_checks}
 
 
