@@ -68,7 +68,12 @@ export function SyncEntries() {
       <span className="num text-[13px]">
         {n} entries of syncs, {formatBytes(d.bytes)}
       </span>
-      <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+      <Button
+        writes="POST /api/system/sync-entries/"
+        size="sm"
+        variant="outline"
+        onClick={() => setAsking(true)}
+      >
         Remove…
       </Button>
       <ConfirmDialog
@@ -79,6 +84,7 @@ export function SyncEntries() {
         confirmLabel="Remove"
         pendingLabel="Removing…"
         pending={remove.isPending}
+        writes="POST /api/system/sync-entries/"
         onConfirm={() => remove.mutate()}
       >
         <ul className="num max-h-60 space-y-1 overflow-y-auto text-[13px]">
