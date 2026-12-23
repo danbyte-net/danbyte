@@ -132,7 +132,7 @@ at a time, so there is no moment at which the whole file is in place to judge.
 
 Only the right **override_block** on compliance rules does, with a reason. The
 reason goes in the change log of everything that is written, and on the change
-set's **Steps** or in the object's journal. The right to merge without approval
+set's **Activity** or in the object's journal. The right to merge without approval
 does not include it, no built-in role has it, and a grant on *All object types*
 never carries it. Superusers have it.
 

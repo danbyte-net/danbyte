@@ -38,6 +38,8 @@ class Words:
     quotes: list = field(default_factory=list)
     #: The facts are for a decision: what is not filled in is said.
     decide: bool = False
+    #: The tab the button opens, when not the first.
+    tab: str = ""
 
 
 _APPROVES = "You can approve change sets here."
@@ -89,11 +91,29 @@ def merged_words(name: str, who: str, reason: str, *, rules=(), unapproved: str 
     return Words(title, lead, _APPROVES, action="See what changed", quotes=quotes)
 
 
+def withdrawn_words(name: str, who: str, why: str, *, waits: bool = True) -> Words:
+    return Words(f"Approval withdrawn: {name}", f"{who} withdrew their approval." + (
+        " It can't be merged until somebody approves it again." if waits else ""),
+        "You worked on this change set or approved it.", quotes=[("Their reason", why)])
+
+
+def comment_words(name: str, who: str, text: str, *, about: str = "",
+                  mention: bool = False) -> Words:
+    """``about``: the change in the set it is about."""
+    on = f" about {about}" if about else ""
+    return Words(
+        f"{'You were mentioned' if mention else 'Comment'}: {name}",
+        f"{who} mentioned you{on}." if mention else f"{who} wrote a comment{on}.",
+        "You were mentioned on this change set." if mention else
+        "You worked on this change set, approve it or wrote on it.",
+        action="See the comment", quotes=[(who, text)], tab="activity")
+
+
 def quiet_words(name: str, lead: str) -> Words:
     return Words(f"Still open: {name}", lead, "You worked on it or can approve it.")
 
 
-class _Asking:
+class Asking:
     """The request the access checks take, for a mail written in a worker."""
 
     auth = None
@@ -120,7 +140,7 @@ def does(user, cs) -> tuple[str, dict]:
     from . import undo
     from .approval_api import plainly, sites_of
 
-    asking = _Asking(user, cs.tenant)
+    asking = Asking(user, cs.tenant)
     rows, hidden = access.visible_changes(asking, cs.tenant, cs)
     where = sites_of(asking, cs, rows)
     said = undo.in_words(cs, rows) if cs.undoes_id else plainly(cs, rows, where)
@@ -150,15 +170,15 @@ def set_facts(user, cs, *, decide: bool = False) -> list[tuple]:
     ]
 
 
-def path_of(cs) -> str:
-    return f"/change-sets/{cs.pk}"
+def path_of(cs, tab: str = "") -> str:
+    return f"/change-sets/{cs.pk}" + (f"?tab={tab}" if tab else "")
 
 
 def mail_for(user, cs, words: Words) -> ek.Composed:
     """One person's mail about ``cs``."""
     opens = can_open(user, cs)
     return written(words, set_facts(user, cs, decide=words.decide) if opens else [],
-                   path_of(cs) if opens else "")
+                   path_of(cs, words.tab) if opens else "")
 
 
 def written(words: Words, facts: list, path: str) -> ek.Composed:

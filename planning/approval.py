@@ -33,8 +33,9 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from auth_api import rbac
+from core.told import RECENT, mail_state, why_no_mail
 
-from . import affected
+from . import activity, affected
 from . import approval_rules as rules_
 from .approval_rules import BUSINESS, TECHNICAL
 from .change_set_access import SLUG
@@ -43,8 +44,10 @@ from .change_set_mail import (
     ask_words,
     mail_for,
     merged_words,
+    path_of,
     quiet_words,
     sent_back_words,
+    withdrawn_words,
 )
 from .models import ChangeSet, ChangeSetApproval, ChangeSetEvent, ChangeSetRisk, ChangeSetState
 
@@ -172,9 +175,9 @@ def rules_changed(tenant, user) -> None:
                 _tell(told_submitted, cs, user)
 
 
-def note(cs, kind, user=None, comment="") -> ChangeSetEvent:
+def note(cs, kind, user=None, comment="", **data) -> ChangeSetEvent:
     return ChangeSetEvent.objects.create(
-        change_set=cs, kind=kind, user=user, comment=comment,
+        change_set=cs, kind=kind, user=user, comment=comment, data=data,
         user_name=user.get_username() if user is not None else "")
 
 
@@ -186,6 +189,12 @@ def clear(cs) -> None:
     cs.approved_token = ""
     if cs.pk:
         cs.approvals.all().delete()
+    _call_off(cs)
+
+
+def _call_off(cs) -> None:
+    """The people at its sites heard that it is coming: not any more. The
+    caller saves ``announced``."""
     if cs.announced and not cs.announced.get("off"):
         cs.announced = {**cs.announced, "off": True}
         _tell(affected.told_off, cs, None)
@@ -369,13 +378,64 @@ def _waiting(change_set, revision, token):
         raise ValidationError(f"{cs.name} is approved, not waiting for approval.")
     if cs.revision != revision:
         raise engine.NotReviewed
-    old = cs.approvals.exclude(token=token)
-    if old.exists():
-        by = _names(old)
-        old.delete()
-        note(cs, Kind.WITHDRAWN, None, "Live data changed, so the set comes out differently "
-             f"from what {by} approved.")
+    if _outdated(cs, token):
         _tell(told_submitted, cs, None)
+    return cs
+
+
+def _outdated(cs, token) -> bool:
+    """Take back the approvals of another outcome than ``token``."""
+    old = cs.approvals.exclude(token=token)
+    by = _names(old)
+    if not by:
+        return False
+    old.delete()
+    note(cs, Kind.WITHDRAWN, None, "Live data changed, so the set comes out differently "
+         f"from what {by} approved.")
+    return True
+
+
+def _waits_again(cs) -> None:
+    """Approvals of ``cs`` (locked) went: say who approved it last, and let it
+    wait when those left are too few."""
+    last = cs.approvals.filter(kind=TECHNICAL).order_by("created_at").last()
+    cs.approved_at, cs.approved_by, cs.approved_token = (
+        (last.created_at, last.user, last.token) if last else (None, None, ""))
+    if cs.state == ChangeSetState.APPROVED and not (
+            standing(cs).met and cs.approvals.exists()):
+        cs.state = ChangeSetState.SUBMITTED
+        _call_off(cs)
+    cs.save(update_fields=CLEARED)
+
+
+@transaction.atomic
+def rechecked(change_set, report) -> None:
+    """A review of a set under way came out differently from what was approved:
+    those approvals are gone now, and not only when somebody merges it."""
+    if not report["ok"]:
+        return
+    cs = ChangeSet.objects.select_for_update().get(pk=change_set.pk)
+    if cs.state in (ChangeSetState.SUBMITTED, ChangeSetState.APPROVED) and (
+            _outdated(cs, report["token"])):
+        _waits_again(cs)
+        _tell(told_submitted, cs, None)
+
+
+@transaction.atomic
+def take_back(user, change_set, why="") -> ChangeSet:
+    """``user`` takes back the approval they gave. The others' stay, and the
+    set waits for one again."""
+    cs = _locked(change_set, [ChangeSetState.SUBMITTED, ChangeSetState.APPROVED],
+                 "{name} is {state}, so an approval can't be withdrawn any more.")
+    mine = cs.approvals.filter(user=user)
+    if not mine.exists():
+        raise ValidationError("You have not approved it.")
+    mine.delete()
+    _waits_again(cs)
+    why = str(why or "").strip()[:2000]
+    note(cs, Kind.WITHDRAWN, user, why, own=True)
+    _tell(told_withdrawn, cs, user, why[:400])
+    _tell(told_submitted, cs, None, None, user.pk)
     return cs
 
 
@@ -606,8 +666,9 @@ def _ask_key(cs, user) -> str:
     return f"change-set-asked:{cs.pk}:{at}:{user.pk}"
 
 
-def told_submitted(set_id, actor_id, only=None) -> None:
-    """Everybody whose approval it waits for, of one kind with ``only``."""
+def told_submitted(set_id, actor_id, only=None, skip=None) -> None:
+    """Everybody whose approval it waits for, of one kind with ``only``, but
+    the person ``skip``."""
     cs, actor, who = _load(set_id, actor_id)
     if cs is None or cs.state != ChangeSetState.SUBMITTED:
         return
@@ -618,7 +679,7 @@ def told_submitted(set_id, actor_id, only=None) -> None:
         if only not in (None, kind) or not (now.open(kind) or not now.asks and kind == TECHNICAL):
             continue
         people = [u for u in approvers(cs, kind, now)
-                  if u.pk not in seen and (kind, u.pk) not in had]
+                  if u.pk not in seen and u.pk != skip and (kind, u.pk) not in had]
         seen |= {u.pk for u in people}
         body = (f"{who} submitted it. " if actor else "") + _size(cs)
         if kind == BUSINESS:
@@ -647,6 +708,26 @@ def told_sent_back(set_id, actor_id, comment, submitter=None) -> None:
         _send(workers(cs, submitter), cs, actor, "change_set_sent_back",
               f"Sent back: {cs.name}", f"{who}: {comment}",
               sent_back_words(cs.name, who, comment))
+
+
+def told_withdrawn(set_id, actor_id, why="") -> None:
+    """Whoever worked on it, and who else approved it. Those whose approval it
+    waits for again are asked (:func:`told_submitted`)."""
+    from django.contrib.auth import get_user_model
+
+    cs, actor, who = _load(set_id, actor_id)
+    if cs is None:
+        return
+    people = {u.pk: u for u in workers(cs, cs.submitted_by_id)}
+    people |= {u.pk: u for u in get_user_model().objects.filter(
+        is_active=True, pk__in=cs.approvals.values("user"))}
+    waits = cs.state == ChangeSetState.SUBMITTED
+    _send(list(people.values()), cs, actor, "change_set_withdrawn",
+          f"Approval withdrawn: {cs.name}",
+          f"{who} withdrew their approval" + (f": {why}" if why else ".")
+          + ("" if not waits else " It waits for approval again."
+             if not why or why[-1] in ".!?" else ". It waits for approval again."),
+          withdrawn_words(cs.name, who, why, waits=waits))
 
 
 def told_unapproved(set_id, actor_id) -> None:
@@ -686,11 +767,13 @@ def _size(cs) -> str:
     return f"{n} change{'s' if n != 1 else ''}."
 
 
-def _send(users, cs, actor, kind, title, body, words, *, again: int = 0) -> None:
+def _send(users, cs, actor, kind, title, body, words, *, again: int = 0,
+          topic: str = "", comment=None) -> None:
     """The bell for each, and a mail to whoever wants one: written for that
     person (:mod:`planning.change_set_mail`). ``again``: with a mail about the
-    same thing sent less than so many seconds ago, the bell is enough."""
-    from auth_api import user_prefs
+    same thing sent less than so many seconds ago, the bell is enough; the
+    thing is being asked for an approval, or ``topic``. Who was told, and how,
+    goes in the activity; of a ``comment`` with that."""
     from core import email as ek
     from core.models import Notification
 
@@ -698,11 +781,15 @@ def _send(users, cs, actor, kind, title, body, words, *, again: int = 0) -> None
     if not users:
         return
     Notification.push(users, kind=kind, title=title[:200], body=body[:500],
-                      url=f"/change-sets/{cs.pk}", tenant=cs.tenant, actor=actor)
+                      url=path_of(cs, words.tab), tenant=cs.tenant, actor=actor)
+    got = []
     for user in users:
-        if not (user.email or "").strip() or not user_prefs.get(user, "notify_change_sets"):
-            continue
-        if again and not cache.add(_ask_key(cs, user), 1, again):
+        no = why_no_mail(user, "notify_change_sets")
+        key = f"change-set-{topic}:{cs.pk}:{user.pk}" if topic else _ask_key(cs, user)
+        if not no and again and not cache.add(key, 1, again):
+            no = RECENT
+        if no:
+            got.append((user, no))
             continue
         try:
             sent = ek.send_mail(mail_for(user, cs, words), [user.email], tenant=cs.tenant,
@@ -711,7 +798,9 @@ def _send(users, cs, actor, kind, title, body, words, *, again: int = 0) -> None
             log.exception("mail about change set %s failed", cs.pk)
             sent = False
         if again and not sent:
-            cache.delete(_ask_key(cs, user))
+            cache.delete(key)
+        got.append((user, mail_state(sent, cs.tenant)))
+    activity.told_rows(cs, kind.removeprefix("change_set_"), got, comment=comment)
 
 
 def tell_quiet(now=None) -> int:
