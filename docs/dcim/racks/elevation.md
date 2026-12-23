@@ -45,7 +45,7 @@ Doors you open are only open for you.
 The **Look** card on a rack or a rack type says how the rack is drawn: the frame, doors, side panels, top, base and color. A rack uses what its type has, for each field you leave on
 **Type's**. Without a type it is a black cabinet with perforated doors.
 
-- **Kit** draws a real model of rack from a [model pack](../model-packs.md#rack-kits).
+- **Kit** draws a real model of rack from a [model pack](../model-packs/format.md#rack-kits).
 - **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Blanks** in the toolbar hides them for you.
 
 ## Export {#export}

@@ -80,7 +80,12 @@ nav = [
         { "3D models" = "dcim/device-catalog/3d.md" },
       ] },
       { "Pluggables" = "dcim/pluggables.md" },
-      { "Device library" = "dcim/model-packs.md" },
+      { "Device library" = [
+        "dcim/model-packs.md",
+        { "Updating a pack" = "dcim/model-packs/update.md" },
+        { "Make a model pack" = "dcim/model-packs/make.md" },
+        { "Format of a model pack" = "dcim/model-packs/format.md" },
+      ] },
     ] },
     { "Racks & cabinets" = [
       { "Racks" = [
@@ -248,6 +253,7 @@ nav = [
       { "Topology" = "reference/api/topology.md" },
       { "Device catalog" = "reference/api/device-catalog.md" },
       { "Racks" = "reference/api/racks.md" },
+      { "Device library" = "reference/api/model-packs.md" },
     ] },
     { "Settings in Danbyte" = "reference/app-settings.md" },
     { "Settings on the server" = "reference/settings.md" },
@@ -272,6 +278,7 @@ nav = [
       { "Topology" = "architecture/topology.md" },
       { "Device catalog" = "architecture/device-catalog.md" },
       { "Racks" = "architecture/racks.md" },
+      { "Model packs" = "architecture/model-packs.md" },
     ] },
     { "Data model" = [
       { "Data model" = "architecture/data-model.md" },

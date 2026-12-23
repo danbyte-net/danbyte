@@ -16,7 +16,7 @@ The **Pathways** tab of a rack lists the places for cables. You don't have to ad
 
 | Source | Means |
 |---|---|
-| **Kit** | It comes with the rack's [kit](../model-packs.md#rack-kits) |
+| **Kit** | It comes with the rack's [kit](../model-packs/format.md#rack-kits) |
 | **Default** | Every rack with this frame has it |
 | **Type** | It was added on the rack type |
 | **Manual** | It was added on this rack |

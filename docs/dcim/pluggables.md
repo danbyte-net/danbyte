@@ -7,7 +7,7 @@ icon: lucide/plug
 **DCIM → Catalog → Pluggables** lists the parts Danbyte seats in ports on
 3D models: transceivers (an SFP-10G-LR, a generic QSFP), plugs and cords
 (an LC duplex, an RJ45 plug, an IEC cord) and one-piece parts (a DAC, an
-AOC). They come with [3D model packs](model-packs.md#accessory-types) as
+AOC). They come with [3D model packs](model-packs/format.md#accessory-types) as
 *accessory types*; this page is where you see one on its own, check which
 part numbers it covers, and find every port that uses it.
 
@@ -33,7 +33,7 @@ The filter rail narrows by kind, connector, fits, pack and in use. The
 search box matches the name, vendor, standard and part numbers.
 
 Rack parts a pack brings - blanking panels, cable managers and shelves
-([rack accessories](model-packs.md#rack-accessories)) - are listed here
+([rack accessories](model-packs/format.md#rack-accessories)) - are listed here
 too, by kind. They fit no port; a blanking panel is what a rack's
 [blanking fill](racks/elevation.md#look) draws.
 
@@ -58,7 +58,7 @@ too, by kind. They fit no port; a blanking panel is what a rack's
     at the part's origin.
   - **Cable** previews the colours a cable gives the part's `FIBRE`,
     `LC_BODY` and `CABLE` materials: Neutral, OS2, OS2 APC, OM2, OM3, OM4,
-    OM5 or Cat6 ([Colours](model-packs.md#accessory-types)). It opens on
+    OM5 or Cat6 ([Colours](model-packs/format.md#accessory-types)). It opens on
     single-mode for a long-reach optic (1,200 nm and up, or an LR/ER/ZR
     standard) and OM4 for a short-reach one.
 

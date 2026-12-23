@@ -175,7 +175,7 @@ A device type has an **I/O** section (shown for DIN-rail types): the counts of
 digital inputs (**DI**), digital outputs (**DQ**), analog inputs (**AI**) and
 analog outputs (**AQ**), 0 to 1024 each, and the **Voltage** as text. A type
 without its own falls back to its model pack's `meta.io` (see
-[model packs](model-packs.md#meta)), which shows faintly in the form.
+[model packs](model-packs/format.md#meta)), which shows faintly in the form.
 
 ## Deleting
 

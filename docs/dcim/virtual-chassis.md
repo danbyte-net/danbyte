@@ -87,16 +87,16 @@ token and its **installed modules' ports**: on a stack member type a module
 type written for member 1 takes the device's member number, so member 2's
 network module ports are `TenGigabitEthernet2/1/1` and its stack adapters'
 ports `StackPort2/1` and `StackPort2/2`
-([module types on a stack member](model-packs.md#stack-members)).
+([module types on a stack member](model-packs/update.md#stack-members)).
 
 **Which types carry the token.** The manual device-library import's
-**Stack positions** option writes it. A [model pack](model-packs.md#stack-members)
+**Stack positions** option writes it. A [model pack](model-packs/update.md#stack-members)
 import writes it on every type Danbyte treats as a stack member - one with
 stack ports, StackPower ports or stack-adapter bays, or whose YAML says
 `meta.stackable: true` - and renames the ports of that type's devices
 already in a stack to their own member's names.
 
-**3D models follow too.** A [model pack](model-packs.md#stack-members) is
+**3D models follow too.** A [model pack](model-packs/update.md#stack-members) is
 authored as member 1 (`port:GigabitEthernet1/0/1`); on member 2 its ports,
 port lights and generated photo ports are `GigabitEthernet2/0/…`.
 
@@ -218,7 +218,7 @@ stack lights with it. The hover card names the stack, the member number
 **Stack** line linking to the stack.
 
 **Stack-cable heads.** On a dedicated stacking port, when the tenant has a
-stack-cable part - an [accessory type](model-packs.md#stack-cable-heads) of
+stack-cable part - an [accessory type](model-packs/format.md#stack-cable-heads) of
 `kind: cord` that fits the port's type - one is seated at each end and the
 cable runs between their `cable` empties, drawn in the head's profile: one
 round jacket, or a zip cord's or ribbon's jackets side by side. Its corners

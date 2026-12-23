@@ -56,8 +56,8 @@ A card has the color of the device's role. A small badge in its corner says when
 | Short dashes | A neighbour that SNMP found, with no cable in Danbyte |
 | Dotted | A BGP session |
 
-To make a cable of a line with short dashes, click it, pick the **Cable type** and press **Create cable**. It needs *add* on cables. Between two
-devices with several such links, pick the **Port pair** first.
+To make a cable of a line with short dashes, click it, pick the **Cable type** and press **Create cable**. If the two devices have
+several such links, the dialog also asks for the **Port pair**. It needs *add* on cables.
 
 Point at a line to see its cable, speed and ends. Click a card to fade everything it isn't cabled to, and double-click it
 to open the device.
