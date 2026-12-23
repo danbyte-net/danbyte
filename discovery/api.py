@@ -33,7 +33,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Case, Q, When
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_field
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -59,6 +59,7 @@ from api.viewsets import StandardPagination, TenantScopedViewSet
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin, can_manage_deployment
+from core.job_switch import job_state
 from core.secret_routes import decides, decides_outpost
 from danbyte_checks import nmap as danbyte_nmap
 from danbyte_checks import service_scan
@@ -428,6 +429,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     accepts = serializers.SerializerMethodField()
     accept_note = serializers.SerializerMethodField()
     last_run = serializers.SerializerMethodField()
+    next_run_at = serializers.SerializerMethodField()
 
     class Meta:
         model = InventoryProfile
@@ -444,6 +446,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             "auto_accept", "accepts", "accept_note",
             "authorisation", "authorised", "authorised_by_name",
             "authorised_at", "blocked_reason", "last_run_at", "last_run",
+            "next_run_at",
             "created_at", "updated_at", "permissions",
         ]
         read_only_fields = ["id", "numid", "authorised_by_name", "authorised_at",
@@ -520,6 +523,13 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
 
     def get_accept_note(self, obj) -> str:
         return automatic.note(obj, self._tenant_level(obj))
+
+    @extend_schema_field(OpenApiTypes.DATETIME)
+    def get_next_run_at(self, obj):
+        # Asked once for the whole list.
+        if "job_on" not in self.context:
+            self.context["job_on"] = job_state("inventory").on
+        return runner.next_run_at(obj) if self.context["job_on"] else None
 
     def get_last_run(self, obj) -> dict | None:
         r = obj.runs.exclude(kind="follow").order_by("-created_at").first()
@@ -1502,6 +1512,7 @@ def os_dict(f: HostOsFact | None) -> dict | None:
             "edition": f.edition, "display_version": f.display_version,
             "installation_type": f.installation_type, "architecture": f.architecture,
             "hotfixes": f.hotfixes or [], "features": f.features or [],
+            "windows_parts": f.windows_parts or {},
             "transport": f.transport, "collected_at": f.collected_at}
 
 

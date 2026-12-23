@@ -93,6 +93,7 @@ function profile(over: Partial<InventoryProfile> = {}): InventoryProfile {
     blocked_reason: "",
     last_run_at: null,
     last_run: null,
+    next_run_at: null,
     created_at: "2026-11-10T00:00:00Z",
     updated_at: "2026-11-10T00:00:00Z",
     ...over,

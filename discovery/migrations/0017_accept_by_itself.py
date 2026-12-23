@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('discovery', '0015_accepted_on_address'),
+        ('discovery', '0016_windows_parts'),
     ]
 
     operations = [

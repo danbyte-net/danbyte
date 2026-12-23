@@ -58,6 +58,29 @@ def in_window(profile, now: datetime | None = None) -> bool:
     return now >= start or now <= end
 
 
+#: How often the job looks for due profiles (``core.schedule``, *inventory*).
+LOOKS_EVERY = timedelta(minutes=15)
+
+
+def next_run_at(profile, now: datetime | None = None) -> datetime | None:
+    """When :func:`dispatch` starts the profile by itself; None when it doesn't."""
+    if not profile.interval_hours or can_run(profile):
+        return None
+    now = now or timezone.now()
+    due = now
+    if profile.last_run_at:
+        due = max(now, profile.last_run_at + timedelta(hours=profile.interval_hours))
+    # The first look that is not before it.
+    midnight = timezone.localtime(due).replace(hour=0, minute=0, second=0, microsecond=0)
+    look = midnight + -((midnight - due) // LOOKS_EVERY) * LOOKS_EVERY
+    # Then the first one inside the profile's hours, at most a day on.
+    for _ in range(int(timedelta(days=1) / LOOKS_EVERY) + 1):
+        if in_window(profile, look):
+            return look
+        look += LOOKS_EVERY
+    return None
+
+
 def can_run(profile) -> str:
     """Why the profile cannot run now; "" when it can."""
     from .gate import active
@@ -450,6 +473,8 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
             windows_products=windows_products, read=read)
         rows.append(row)
         outcome.append((row.status, r is not None))
+        if login is not None and r is not None and r.status == "ok":
+            shared_login_used(login.credential, t)
     InventoryHostResult.objects.bulk_create(rows, batch_size=1000)
     after_read(tenant, read, changed_hosts, counts, now)
 
@@ -524,6 +549,15 @@ def inventory_work(run, profile, *, user=None, now=None, outpost: bool = False):
             continue
         work.append((t, "read"))
     return targets, work, errors
+
+
+def shared_login_used(credential, t) -> None:
+    """Remember that a shared login signed in to ``t``."""
+    from monitoring.models import SharedCredential
+    from monitoring.shared_login_hosts import used
+
+    if isinstance(credential, SharedCredential):
+        used(credential.pk, **{f"{t.kind}_id": t.host.pk})
 
 
 def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dict,

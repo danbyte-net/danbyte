@@ -245,6 +245,7 @@ import { Route as DeliveriesIdRouteImport } from './routes/deliveries.$id'
 import { Route as DependencyMediaIndexRouteImport } from './routes/dependency-media.index'
 import { Route as DependencyMediaIdRouteImport } from './routes/dependency-media.$id'
 import { Route as DependencyMediaNewRouteImport } from './routes/dependency-media.new'
+import { Route as DeviceAccessIdRouteImport } from './routes/device-access_.$id'
 import { Route as DeviceDependenciesIndexRouteImport } from './routes/device-dependencies.index'
 import { Route as DeviceLibraryBrowseRouteImport } from './routes/device-library_.browse'
 import { Route as DeviceProfilesIndexRouteImport } from './routes/device-profiles.index'
@@ -1863,6 +1864,11 @@ const DependencyMediaNewRoute = DependencyMediaNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => DependencyMediaRoute,
+} as any)
+const DeviceAccessIdRoute = DeviceAccessIdRouteImport.update({
+  id: '/device-access_/$id',
+  path: '/device-access/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const DeviceDependenciesIndexRoute = DeviceDependenciesIndexRouteImport.update({
   id: '/device-dependencies/',
@@ -4251,6 +4257,7 @@ export interface FileRoutesByFullPath {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-access/$id': typeof DeviceAccessIdRoute
   '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
@@ -4840,6 +4847,7 @@ export interface FileRoutesByTo {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-access/$id': typeof DeviceAccessIdRoute
   '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
@@ -5515,6 +5523,7 @@ export interface FileRoutesById {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-access_/$id': typeof DeviceAccessIdRoute
   '/device-library_/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
@@ -6191,6 +6200,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-access/$id'
     | '/device-library/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
@@ -6780,6 +6790,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-access/$id'
     | '/device-library/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
@@ -7454,6 +7465,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-access_/$id'
     | '/device-library_/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
@@ -8081,6 +8093,7 @@ export interface RootRouteChildren {
   ComplianceRulesIdRoute: typeof ComplianceRulesIdRoute
   ComplianceRulesNewRoute: typeof ComplianceRulesNewRoute
   DashboardsIdRoute: typeof DashboardsIdRoute
+  DeviceAccessIdRoute: typeof DeviceAccessIdRoute
   DeviceLibraryBrowseRoute: typeof DeviceLibraryBrowseRoute
   DeviceProfilesIdRoute: typeof DeviceProfilesIdRoute
   DeviceProfilesNewRoute: typeof DeviceProfilesNewRoute
@@ -9884,6 +9897,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dependency-media/new'
       preLoaderRoute: typeof DependencyMediaNewRouteImport
       parentRoute: typeof DependencyMediaRoute
+    }
+    '/device-access_/$id': {
+      id: '/device-access_/$id'
+      path: '/device-access/$id'
+      fullPath: '/device-access/$id'
+      preLoaderRoute: typeof DeviceAccessIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/device-dependencies/': {
       id: '/device-dependencies/'
@@ -14665,6 +14685,7 @@ const rootRouteChildren: RootRouteChildren = {
   ComplianceRulesIdRoute: ComplianceRulesIdRoute,
   ComplianceRulesNewRoute: ComplianceRulesNewRoute,
   DashboardsIdRoute: DashboardsIdRoute,
+  DeviceAccessIdRoute: DeviceAccessIdRoute,
   DeviceLibraryBrowseRoute: DeviceLibraryBrowseRoute,
   DeviceProfilesIdRoute: DeviceProfilesIdRoute,
   DeviceProfilesNewRoute: DeviceProfilesNewRoute,

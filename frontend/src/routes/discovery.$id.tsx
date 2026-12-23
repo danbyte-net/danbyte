@@ -298,6 +298,10 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
       ),
     },
     {
+      label: "Next run",
+      value: p.next_run_at ? <TimeCell iso={p.next_run_at} /> : null,
+    },
+    {
       label: "Follow neighbours",
       value: p.follow_neighbours ? "Allowed" : "Not allowed",
     },

@@ -399,6 +399,11 @@ class HostOsFact(models.Model):
     display_version = models.CharField(max_length=16, blank=True, default="", db_default="")
     hotfixes = models.JSONField(default=list, blank=True, db_default=[])
     features = models.JSONField(default=list, blank=True, db_default=[])
+    #: Windows: of the hotfixes, features, architecture and programs, whether each
+    #: was read, and where: ``{"hotfixes": {"state": "refused", "source": "", "error":
+    #: "0x80041003"}}`` (``danbyte_checks.inventory_windows.PART_STATES``). Empty for
+    #: a read from before this was asked: an empty list then says nothing.
+    windows_parts = models.JSONField(default=dict, blank=True, db_default={})
     #: Windows: the registry's ``InstallationType`` as the host wrote it
     #: (``Server`` is Desktop Experience, ``Server Core``, ``Client``) and
     #: the OS architecture in the product table's spelling (``x64``,

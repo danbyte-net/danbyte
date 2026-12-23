@@ -307,9 +307,9 @@ export function useSidebarModel(): SidebarSection[] {
       !item.integration.some((k) => integrations.data?.[k])
     )
       return false
+    if (item.perm && !can(item.perm)) return false
     if (item.objectType) return canDo(item.objectType, "view")
     if (item.anyOf) return item.anyOf.some((t) => canDo(t, "view"))
-    if (item.perm) return can(item.perm)
     return true
   }
   // Drop RBAC-hidden items, then any cluster (and section) left empty so a
@@ -1439,6 +1439,7 @@ export const sections: NavSection[] = [
             url: "/monitoring/snmp",
             icon: Cable,
             perm: "users.manage",
+            anyOf: ["snmpprofile", "snmpsensor"],
           },
           {
             title: "Settings",

@@ -107,6 +107,32 @@ their names (`POST /api/monitoring/shared-credentials/preview/`; a saved one ans
 `GET …/<id>/matches/`). Hosts you may not see are not in the number. A login that is
 used nowhere says **No hosts** in the list, with **Add hosts**.
 
+### The page of a shared login {#shared-login-page}
+
+In the list, **Hosts** starts with the number of hosts the login is used on, then
+the roles, sites, tags, platforms and device types of its rule and how many were set
+by hand. Press the number for the hosts, or the name for the page of the login:
+
+- **Overview**: the login, its rule in words, when it was last used and how often.
+  Signing in with the SSH terminal and reading a host with Discovery count, from the
+  release that has this page on.
+- **Hosts**: every host it is used on, with **Why**, the address, whether the
+  [SSH host key](#which-machine-a-login-goes-to) is accepted for the port of the
+  login, and when it was last used there. Search and filter by kind, site, role and
+  reason, or download the list. A name opens the **Logins** tab of the host.
+  **Add hosts** and **Stop using here** change it.
+- **Who can use it**, for administrators: the groups and users with *use* or
+  *reveal* on the login, and the sites that limit them.
+- **Change log**.
+
+You see only hosts you may view. When there are others, the page says how many. The
+page never shows the password or key; **Show the password or key** asks for it as in
+the list.
+
+In the API: `hosts`, `last_used_at` and `times_used` on each login,
+`GET …/shared-credentials/<id>/used-on/` (with `search`, `kind`, `site`, `role`,
+`by=hand` or `by=rule`, `page` and `page_size`) and `GET …/<id>/who/`.
+
 ### Which login a host gets
 
 One rule, in `monitoring/credentials.py`, picks the logins for a host: its
@@ -304,7 +330,7 @@ back by itself, and open terminals are not affected.
 
 A program that prints without end is slowed down to what the browser can show.
 
-### Which host a login goes to
+### Which host a login goes to {#which-machine-a-login-goes-to}
 
 A host that isn't what it says it is could collect the password sent to it.
 Danbyte looks at the [SSH host key](../monitoring/ssh-host-keys.md) first, and

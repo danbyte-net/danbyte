@@ -317,6 +317,12 @@ describe("sidebar active entry (#418)", () => {
       "/monitoring/policies",
     ])
       expect(item(url).anyOf, url).toEqual(monitoring)
+    // Its lists open to an administrator who may view them.
+    expect(item("/monitoring/snmp").perm).toBe("users.manage")
+    expect(item("/monitoring/snmp").anyOf).toEqual([
+      "snmpprofile",
+      "snmpsensor",
+    ])
     expect(item("/monitoring/settings").perm).toBe("users.manage")
     expect(item("/monitoring-engines").perm).toBe("users.manage")
     expect(item("/discovery").objectType).toBe("inventoryprofile")

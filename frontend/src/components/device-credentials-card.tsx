@@ -21,6 +21,7 @@ import { ProofCancelled, proven } from "@/lib/prove"
 import { EmptyState } from "@/components/empty-state"
 import { HostTerminal } from "@/components/host-connect-menu"
 import { Loading } from "@/components/loading"
+import { whyHere } from "@/components/logins/why-here"
 import { MyLoginDialog } from "@/components/logins/my-login-dialog"
 import {
   SetLoginDialog,
@@ -128,29 +129,6 @@ const WHY: Record<Exclude<LoginsHere["why"], "">, string> = {
   role: "by role",
   site: "by site",
   only: "the only one",
-}
-
-const BY: Record<Exclude<SharedLoginReason["by"], "host" | "all">, string> = {
-  role: "role",
-  device_type: "device type",
-  platform: "platform",
-  site: "site",
-  tag: "tag",
-}
-
-/** Why a shared login is used here, in a line. */
-export function whyHere(why: SharedLoginReason[], noun: string): string {
-  const rule = why.flatMap((w) =>
-    w.by === "host" || w.by === "all" ? [] : [`${BY[w.by]} ${w.name}`]
-  )
-  const parts = [
-    why.some((w) => w.by === "host") && `Set on this ${noun}`,
-    why.some((w) => w.by === "all") && "For all hosts",
-    rule.length > 0 && `By ${rule.join(", ")}`,
-  ].filter((p): p is string => !!p)
-  return parts
-    .map((p, i) => (i ? p.charAt(0).toLowerCase() + p.slice(1) : p))
-    .join(", and ")
 }
 
 /** What Connect offers and the lists don't say: a login one may use and not
@@ -299,7 +277,11 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
         <span className="block min-w-0">
           <span className="inline-flex max-w-full items-center gap-1.5">
             {r.shared ? (
-              <Link to="/device-access" className="link truncate">
+              <Link
+                to="/device-access/$id"
+                params={{ id: r.id }}
+                className="link truncate"
+              >
                 {r.name}
               </Link>
             ) : (

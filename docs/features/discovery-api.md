@@ -74,6 +74,7 @@ rows go with it; packages and open ports already read stay.
 | `authorised`, `authorised_by_name`, `authorised_at` | read-only |
 | `blocked_reason` | read-only: why it cannot run now, or `""` |
 | `last_run_at`, `last_run` | read-only: the newest run's `id`, `status`, times and `counts` |
+| `next_run_at` | read-only: when it starts by itself; null when it does not (disabled, not authorised, `interval_hours` 0, or the job is off) |
 
 | Method, path | Purpose | Needs |
 |---|---|---|
@@ -132,7 +133,7 @@ the IP tabs of a device, interface or prefix included, read it as null.
 
 | Method, path | Purpose | Needs |
 |---|---|---|
-| `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The host's current packages, paginated, `?search=` on name, source and publisher. Each row: `id`, `name`, `version`, `arch`, `source_name`, `source_version`, `type` (`deb`, `rpm`, `apk`, `generic`), `ecosystem`, `purl`, `publisher`, `first_seen`, `last_seen`, `application` (`{id, name}` or null), `cves` (`{count, severity}`, null while vulnerability data is off). Also `os` (the OS facts, Windows fields included), `advisories`, and `os_build` for a Windows host (`product`, `build`, `flag`: `product_unknown` or `ubr_unknown` or blank, `open`). | *view* on the host and on installed software |
+| `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The host's current packages, paginated, `?search=` on name, source and publisher. Each row: `id`, `name`, `version`, `arch`, `source_name`, `source_version`, `type` (`deb`, `rpm`, `apk`, `generic`), `ecosystem`, `purl`, `publisher`, `first_seen`, `last_seen`, `application` (`{id, name}` or null), `cves` (`{count, severity}`, null while vulnerability data is off). Also `os` (the OS facts, Windows fields included; `windows_parts` says for `hotfixes`, `features`, `architecture` and `programs` whether each was `read`, `refused`, `failed` or `not_applicable`, so that an empty list is not taken for none), `advisories`, and `os_build` for a Windows host (`product`, `build`, `flag`: `product_unknown` or `ubr_unknown` or blank, `open`). | *view* on the host and on installed software |
 
 ## Service scans and findings
 

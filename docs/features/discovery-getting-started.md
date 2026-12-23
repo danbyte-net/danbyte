@@ -91,7 +91,9 @@ selection bar enables, disables or deletes the ticked profiles):
 5. **Scope**: pick **Devices**, **Virtual machines**, **Sites** or
    **Prefixes** - or copy a monitoring policy's scope with **Use a monitoring
    policy's scope**. An empty scope reads nothing.
-6. **Every**: hours between scheduled runs; `0` for **Run now** only.
+6. **Every**: hours between scheduled runs; `0` for **Run now** only. An enabled,
+   authorised profile then runs by itself. **Next run** in the list says when,
+   counted from its last run, one started by hand included.
    **Window from** / **Window to** limit when runs may start (server time).
 7. **Hosts at once** (default 4) and **Per-host timeout** (default 60 s).
 8. **Credential**: leave *Host's own, then matching shared*, or pin one shared
