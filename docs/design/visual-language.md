@@ -325,7 +325,9 @@ can't drift page to page (source of truth:
   `FiltersButton`, or with `inTable` so its `DataTable` draws the button beside
   its search box; a rail with neither always shows. A page's own toggle that
   narrows the rows and lives in `railExtras` is counted through `extrasOn`.
-  Hidden, the rail stays mounted. Pass `rail={null}`, not `undefined`, while a
+  With *Floating filters* the same rail opens in a popover under the controls:
+  a row of controls over a table carries `data-list-tools`, so the popover starts
+  below it. Hidden, the rail stays mounted. Pass `rail={null}`, not `undefined`, while a
   rail waits for its rows: the button then keeps its place.
 - The header is one h-14 row when everything fits; the toolbar row wraps too -
   the search box narrows (18rem down to 10rem) before Download and Columns

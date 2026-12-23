@@ -158,4 +158,61 @@ describe("the filter panel (#589)", () => {
     expect(isShown()).toBe(true)
     expect(screen.queryByRole("button", { name: "Hide filters" })).toBeNull()
   })
+
+  describe("floating filters", () => {
+    beforeEach(() => {
+      prefs.values = { float_filters: true, show_filters: true }
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        }
+      )
+    })
+    afterEach(() => vi.unstubAllGlobals())
+    const float = () => screen.queryByRole("dialog", { name: "Filters" })
+    const docked = () =>
+      document.querySelector<HTMLElement>("aside.w-64")!.className
+
+    it("start closed, never beside the table, whatever the other setting", () => {
+      render(<List />)
+      expect(docked()).not.toContain("lg:flex")
+      expect(float()).toBeNull()
+    })
+
+    it("filter live and stay open for several values", () => {
+      render(<List />)
+      fireEvent.click(button())
+      const boxes = () => within(float()!).getAllByRole("checkbox")
+      fireEvent.click(boxes()[0])
+      fireEvent.click(boxes()[2])
+      expect(float()).toBeTruthy()
+      expect(screen.getByRole("status").textContent).toBe("active,active")
+      expect(within(button()).getByLabelText("2 on")).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+      expect(screen.getByRole("status").textContent).toBe("all")
+      expect(float()).toBeTruthy()
+    })
+
+    it("close by the button, Shift+F, Escape and a click elsewhere", async () => {
+      render(<List />)
+      fireEvent.click(button())
+      fireEvent.click(button())
+      expect(float()).toBeNull()
+      shiftF()
+      expect(float()).toBeTruthy()
+      shiftF(float()!)
+      expect(float()).toBeNull()
+      shiftF()
+      fireEvent.keyDown(float()!, { key: "Escape" })
+      expect(float()).toBeNull()
+      shiftF()
+      // The outside listener starts a tick after opening.
+      await act(() => new Promise((r) => setTimeout(r, 5)))
+      fireEvent.pointerDown(screen.getByRole("status"))
+      expect(float()).toBeNull()
+    })
+  })
 })

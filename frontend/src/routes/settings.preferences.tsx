@@ -146,6 +146,7 @@ function TablesCard() {
   const d = usePrefDraft()
   const { values } = useUserPrefs()
   const showFilters = d.get("show_filters") !== false
+  const floating = d.get("float_filters") === true
   const filtersTouched = showFilters !== (values.show_filters !== false)
   return (
     <SettingsCard
@@ -185,9 +186,17 @@ function TablesCard() {
         onChange={(v) => d.set("table_stripes", v)}
       />
       <FormCheckbox
+        label="Floating filters"
+        info="The Filters button on a list, or Shift+F, opens the filters over the table instead of beside it, so the table keeps its full width."
+        checked={floating}
+        onChange={(v) => d.set("float_filters", v)}
+      />
+      <FormCheckbox
         label="Show filters by default"
         info="The Filters button on a list, or Shift+F, shows and hides them for all lists in that browser tab."
-        checked={showFilters}
+        checked={showFilters && !floating}
+        disabled={floating}
+        hint={floating ? "Not used while filters float" : undefined}
         onChange={(v) => d.set("show_filters", v)}
       />
     </SettingsCard>

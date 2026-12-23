@@ -9,7 +9,12 @@ import type { UserPrefsResponse } from "@/lib/use-user-prefs"
 // never opens one way and turns into the other when the preferences arrive.
 
 const KEY = "danbyte-first-paint"
-const KEEP = ["show_filters", "menu_spacing"] as const
+const KEEP = [
+  "show_filters",
+  "float_filters",
+  "menu_spacing",
+  "menu_style",
+] as const
 type Kept = (typeof KEEP)[number]
 
 function read(): Record<string, unknown> | null {

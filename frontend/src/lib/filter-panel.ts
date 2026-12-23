@@ -57,6 +57,13 @@ export function forgetFilterPanel() {
   emit()
 }
 
+/** Floating filters: the panel opens over the table, and only on request. */
+export function useFloatingFilters(): boolean {
+  return (
+    (useUserPrefs().values.float_filters ?? seenPref("float_filters")) === true
+  )
+}
+
 export function useFilterPanel(): boolean {
   const chosen = useSyncExternalStore(subscribe, tabChoice, none)
   const pref = useUserPrefs().values.show_filters ?? seenPref("show_filters")

@@ -204,7 +204,10 @@ export function ListPageShell({
               // the left, the table's selection, Download and Columns (moved
               // up here by the table) on the right. It sits outside the
               // loading switch, so the search box never remounts mid-typing.
-              <div className="mb-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5">
+              <div
+                data-list-tools
+                className="mb-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5"
+              >
                 <FiltersButton
                   pending={rail !== undefined && !!query?.isLoading}
                 />

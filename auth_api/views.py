@@ -376,8 +376,12 @@ def me_prefs(request):
                     status=400,
                 )
         # Only on or off (None = the tenant's); the client hides a panel by it.
-        show = body.get("show_filters")
-        if show is not None and not isinstance(show, bool):
+        for key in ("show_filters", "float_filters"):
+            if body.get(key) is not None and not isinstance(body[key], bool):
+                return JsonResponse(
+                    {"error": f"{key} must be true or false."}, status=400
+                )
+        if body.get("menu_style") not in (None, "standard", "side"):
             return JsonResponse(
                 {"error": "show_filters must be true or false."}, status=400
             )

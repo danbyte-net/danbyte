@@ -227,7 +227,7 @@ export function FilterRail({
   head?: React.ReactNode
   children: React.ReactNode
 }) {
-  const { hidden, close, headed } = useFilterPanelSide({
+  const { hidden, overlay, headed } = useFilterPanelSide({
     kind: "filters",
     active,
     onClear,
@@ -248,10 +248,13 @@ export function FilterRail({
     <aside
       aria-label="Filters"
       className={cn(
-        "h-full shrink-0 flex-col gap-4 overflow-y-auto bg-background p-4",
-        close
-          ? "flex w-full"
-          : cn("hidden w-64 border-r border-border", !hidden && "lg:flex")
+        "flex-col gap-4 overflow-y-auto bg-background p-4",
+        overlay
+          ? "flex min-h-0 w-full"
+          : cn(
+              "hidden h-full w-64 shrink-0 border-r border-border",
+              !hidden && "lg:flex"
+            )
       )}
     >
       {(headed || head) && (

@@ -119,6 +119,18 @@ takes the space and keeps its scroll position.
 
 ++shift+f++ does nothing while you type, or with a menu or dialog open.
 
+### Floating filters
+
+**Floating filters** under **Preferences → Tables** opens the filters over the
+table instead of beside it, so the table always has its full width. The
+**Filters** button and ++shift+f++ open them under the row of controls; the
+same button or key, ++escape++ or a click elsewhere closes them. Rows follow
+each tick at once and the filters stay open, so you can tick several values.
+The number on the button and **Clear** work as above.
+
+A floating rail starts closed on every page, so *Show filters by default* is
+not used and is greyed out. In a narrow window nothing changes.
+
 ### Where hidden facets are kept
 
 Hidden facets are saved per list for you, like a column layout (stored as the

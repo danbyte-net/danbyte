@@ -8,19 +8,24 @@ import {
   useRef,
   useState,
 } from "react"
-import type { ReactNode } from "react"
+import type { ReactNode, RefObject } from "react"
 import { ChevronsLeft, Funnel, ListTree } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { setFilterPanel, useFilterPanel } from "@/lib/filter-panel"
+import {
+  setFilterPanel,
+  useFilterPanel,
+  useFloatingFilters,
+} from "@/lib/filter-panel"
 import { cn } from "@/lib/utils"
 
 // ─── Showing and hiding the panel beside a table (#589) ──────────────────
@@ -48,7 +53,11 @@ export interface PanelReport {
 }
 
 interface PanelScope {
+  /** On screen: beside the table, or open over it. */
   shown: boolean
+  /** Floating filters: never beside the table. */
+  floating: boolean
+  button: RefObject<HTMLButtonElement | null>
   report: (panel: PanelReport | null) => void
   panel: { kind: PanelReport["kind"]; active: number } | null
   /** The button's click: the panel, or its sheet in a narrow window. */
@@ -60,8 +69,13 @@ interface PanelScope {
 
 const ScopeContext = createContext<PanelScope | null>(null)
 
-/** Set inside the narrow window's sheet: closes it. */
-const SheetCloseContext = createContext<(() => void) | null>(null)
+/** Set where the panel is drawn over the page: the narrow window's sheet,
+ * which a pick in the tree closes, or floating over the table. */
+interface Overlay {
+  onPicked?: () => void
+}
+const OverlayContext = createContext<Overlay | null>(null)
+const FLOATING: Overlay = {}
 
 /** Below this the panel has no room beside the table (`lg`). */
 const WIDE = "(min-width: 1024px)"
@@ -77,9 +91,31 @@ function keepsKeys(el: EventTarget | null): boolean {
   return (
     /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ||
     el.isContentEditable ||
-    !!el.closest(
-      '[contenteditable="true"],[role="menu"],[role="listbox"],[role="combobox"],[role="dialog"],[role="alertdialog"]'
-    )
+    // The floating filters are a dialog too, and the key closes them.
+    !!el
+      .closest(
+        '[contenteditable="true"],[role="menu"],[role="listbox"],[role="combobox"],[role="dialog"],[role="alertdialog"]'
+      )
+      ?.matches(":not([data-filter-float])")
+  )
+}
+
+/** Where the floating panel starts: under the button, and under the rows of
+ * controls next to it (a search box on its own line), so it covers the table
+ * only. Scrolled past them, at the top of what is in view. */
+function floatSpot(button: HTMLElement): DOMRect {
+  const at = button.getBoundingClientRect()
+  let y = at.bottom
+  for (const row of document.querySelectorAll("[data-list-tools]")) {
+    const r = row.getBoundingClientRect()
+    if (r.height > 0 && r.top < y + 24 && r.bottom > y) y = r.bottom
+  }
+  const pane = button.closest("[data-list-body]") ?? button.closest("main")
+  return new DOMRect(
+    at.left,
+    Math.max(y, pane?.getBoundingClientRect().top ?? 0),
+    0,
+    0
   )
 }
 
@@ -89,6 +125,12 @@ function isTickbox(el: EventTarget | null): boolean {
     el instanceof HTMLInputElement &&
     /^(checkbox|radio|range|button)$/.test(el.type)
   )
+}
+
+/** Not on the first control in a panel that opens: its tooltip would too. */
+function focusItself(e: Event) {
+  e.preventDefault()
+  if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
 }
 
 export function FilterPanelScope({
@@ -102,7 +144,13 @@ export function FilterPanelScope({
   inTable?: boolean
   children: ReactNode
 }) {
-  const shown = useFilterPanel()
+  const docked = useFilterPanel()
+  const floating = useFloatingFilters()
+  const [open, setOpen] = useState(false)
+  const shown = floating ? open : docked
+  const button = useRef<HTMLButtonElement>(null)
+  const spot = useRef({ getBoundingClientRect: () => new DOMRect() })
+  const cameFrom = useRef<Element | null>(null)
   const [panel, setPanel] = useState<PanelScope["panel"]>(null)
   const [sheet, setSheet] = useState(false)
   const onClear = useRef<() => void>(() => {})
@@ -117,9 +165,15 @@ export function FilterPanelScope({
   }, [])
   const clear = useCallback(() => onClear.current(), [])
   const toggle = useCallback(() => {
-    if (isWide()) setFilterPanel(!shown)
-    else setSheet((s) => !s)
-  }, [shown])
+    if (!isWide()) return setSheet((s) => !s)
+    if (!floating) return setFilterPanel(!shown)
+    if (!shown && button.current) {
+      const rect = floatSpot(button.current)
+      spot.current = { getBoundingClientRect: () => rect }
+      cameFrom.current = document.activeElement
+    }
+    setOpen(!shown)
+  }, [shown, floating])
 
   const has = panel !== null
   useEffect(() => {
@@ -137,30 +191,69 @@ export function FilterPanelScope({
   }, [has, toggle])
 
   const scope = useMemo<PanelScope>(
-    () => ({ shown, report, panel, toggle, clear, inTable }),
-    [shown, report, panel, toggle, clear, inTable]
+    () => ({
+      shown,
+      floating,
+      button,
+      report,
+      panel,
+      toggle,
+      clear,
+      inTable,
+    }),
+    [shown, floating, report, panel, toggle, clear, inTable]
   )
   return (
     <ScopeContext.Provider value={scope}>
       {children}
+      {floating && (
+        <Popover open={open && has} onOpenChange={setOpen}>
+          <PopoverAnchor virtualRef={spot} />
+          <PopoverContent
+            data-filter-float
+            aria-label={panel?.kind === "tree" ? "Tree" : "Filters"}
+            align="start"
+            sideOffset={8}
+            avoidCollisions={false}
+            collisionPadding={12}
+            onOpenAutoFocus={focusItself}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault()
+              // Closed by a click elsewhere, the focus is already there.
+              const now = document.activeElement
+              if (now && now !== document.body) return
+              if (cameFrom.current instanceof HTMLElement)
+                cameFrom.current.focus({ preventScroll: true })
+            }}
+            onInteractOutside={(e) => {
+              const t = e.target
+              if (t instanceof Element && t.closest("[data-filter-button]"))
+                e.preventDefault()
+            }}
+            className="max-h-(--radix-popover-content-available-height) w-64 gap-0 overflow-hidden bg-background p-0"
+          >
+            <OverlayContext.Provider value={FLOATING}>
+              {rail}
+            </OverlayContext.Provider>
+          </PopoverContent>
+        </Popover>
+      )}
       <Sheet open={sheet} onOpenChange={setSheet}>
         <SheetContent
           side="left"
           aria-describedby={undefined}
-          // Not on the first control in it, which would open its tooltip.
-          onOpenAutoFocus={(e) => {
-            e.preventDefault()
-            if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
-          }}
+          onOpenAutoFocus={focusItself}
           className="w-80 gap-0 overflow-hidden p-0"
         >
           <SheetTitle className="sr-only">
             {panel?.kind === "tree" ? "Tree" : "Filters"}
           </SheetTitle>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <SheetCloseContext.Provider value={() => setSheet(false)}>
+            <OverlayContext.Provider
+              value={{ onPicked: () => setSheet(false) }}
+            >
               {rail}
-            </SheetCloseContext.Provider>
+            </OverlayContext.Provider>
           </div>
         </SheetContent>
       </Sheet>
@@ -170,8 +263,8 @@ export function FilterPanelScope({
 
 /**
  * For a panel: reports its filters to the scope around it, and says where it
- * is drawn. `hidden` is the panel kept mounted but out of sight, `close` is
- * set in the narrow window's sheet.
+ * is drawn. `hidden` is the panel kept mounted but out of sight, `overlay` the
+ * one over the page.
  */
 export function useFilterPanelSide({
   kind,
@@ -180,13 +273,13 @@ export function useFilterPanelSide({
   onClear,
 }: PanelReport): {
   hidden: boolean
-  close: (() => void) | null
-  /** Beside a button that shows and hides it, or in the sheet. */
+  overlay: Overlay | null
+  /** With a button that shows and hides it. */
   headed: boolean
 } {
   const scope = useContext(ScopeContext)
-  const close = useContext(SheetCloseContext)
-  const report = close ? undefined : scope?.report
+  const overlay = useContext(OverlayContext)
+  const report = overlay ? undefined : scope?.report
   const active = scope?.shown ? visibleActive : hiddenActive
   // Every render, so the button always clears what is on now.
   useLayoutEffect(() => {
@@ -197,8 +290,8 @@ export function useFilterPanelSide({
     return () => report(null)
   }, [report])
   return {
-    hidden: !close && !!scope && !scope.shown,
-    close,
+    hidden: !overlay && !!scope && (scope.floating || !scope.shown),
+    overlay,
     headed: !!scope,
   }
 }
@@ -206,8 +299,8 @@ export function useFilterPanelSide({
 /** The « in a panel's head. Nothing where the panel cannot be hidden. */
 export function HidePanelButton({ kind }: { kind: PanelReport["kind"] }) {
   const scope = useContext(ScopeContext)
-  const close = useContext(SheetCloseContext)
-  if (!scope || close) return null
+  const overlay = useContext(OverlayContext)
+  if (!scope || overlay) return null
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -250,6 +343,8 @@ export function FiltersButton({
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
+            ref={scope.button}
+            data-filter-button
             variant="outline"
             size="sm"
             aria-expanded={scope.shown}
@@ -276,6 +371,7 @@ export function FiltersButton({
       </Tooltip>
       {active > 0 && (
         <Button
+          data-filter-button
           variant="ghost"
           size="sm"
           aria-label="Clear filters"
@@ -283,7 +379,7 @@ export function FiltersButton({
           className={cn(
             "-ml-1 px-2 text-muted-foreground",
             // Shown, each filter clears itself in the panel.
-            scope.shown && "lg:hidden",
+            scope.shown && !scope.floating && "lg:hidden",
             className
           )}
         >

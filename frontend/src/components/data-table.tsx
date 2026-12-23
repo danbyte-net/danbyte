@@ -1063,7 +1063,7 @@ export function DataTable<T>({
       )}
     >
       {searchable && (
-        <div className="flex items-center gap-2">
+        <div data-list-tools className="flex items-center gap-2">
           {panelButton}
           <Input
             value={globalFilter}
@@ -1616,7 +1616,10 @@ function ToolbarBar({
 }) {
   if (slot) return createPortal(children, slot)
   return (
-    <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <div
+      data-list-tools
+      className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1"
+    >
       {children}
     </div>
   )

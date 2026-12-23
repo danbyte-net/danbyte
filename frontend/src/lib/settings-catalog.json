@@ -822,7 +822,8 @@
         "rows",
         "stripes",
         "filters",
-        "hide filters"
+        "hide filters",
+        "floating filters"
       ]
     },
     {

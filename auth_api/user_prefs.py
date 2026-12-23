@@ -30,6 +30,8 @@ DEFAULTS: dict[str, Any] = {
     "table_stripes":  True,        # Striped rows on by default.
     "show_filters":   True,        # Lists open with their filter panel; the
                                    # Filters button overrides it per browser tab.
+    "float_filters":  False,       # The button opens the filters over the table
+                                   # instead of beside it.
 
     # ─── Visual ──────────────────────────────────────────────────────────
     "theme":          "system",    # system | light | dark - initial render.

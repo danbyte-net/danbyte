@@ -189,6 +189,7 @@ tenant default.
 | **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
 | **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
+| **Floating filters** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
 | **Confirm before deleting** | Whether delete actions ask for confirmation. |
 
 *Guides* has **Run setup again** and **Show getting started**: the

@@ -1124,7 +1124,10 @@ function ChildPrefixesPane({
     <FilterPanelScope rail={panel}>
       {panel}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
+        <div
+          data-list-tools
+          className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3"
+        >
           <FiltersButton className="h-7" />
           <span className="num text-[11px] text-muted-foreground">
             {filteredRows.length} row{filteredRows.length === 1 ? "" : "s"}

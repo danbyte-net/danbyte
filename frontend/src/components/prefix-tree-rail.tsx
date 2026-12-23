@@ -859,7 +859,7 @@ function TreePanel({
   // reads in the pane; out of sight it counts as a filter, and Clear goes
   // back to the whole list. (A picked prefix is the chip over the table.)
   const byVrf = "vrf" in rail.scopeParams
-  const { hidden, close } = useFilterPanelSide({
+  const { hidden, overlay } = useFilterPanelSide({
     kind: "tree",
     active: activeFilters,
     hiddenActive: activeFilters + (byVrf ? 1 : 0),
@@ -872,15 +872,18 @@ function TreePanel({
     <aside
       aria-label="Prefix tree"
       className={cn(
-        "h-full shrink-0 flex-col bg-background",
-        close
-          ? "flex w-full"
-          : cn("hidden w-64 border-r border-border", !hidden && "lg:flex")
+        "flex-col bg-background",
+        overlay
+          ? "flex min-h-0 w-full"
+          : cn(
+              "hidden h-full w-64 shrink-0 border-r border-border",
+              !hidden && "lg:flex"
+            )
       )}
     >
       <PrefixTreePane
         rail={rail}
-        onPicked={close ?? undefined}
+        onPicked={overlay?.onPicked}
         header={
           <>
             <RailHead kind="tree" active={activeFilters} onClear={onClear}>
