@@ -89,6 +89,8 @@ export interface SettingsCardEntry {
   description: string
   /** Catalog key of the page it lives on. */
   page: string
+  /** The tab it is under, on a page that has tabs. */
+  tab?: string
   keywords: string[]
 }
 

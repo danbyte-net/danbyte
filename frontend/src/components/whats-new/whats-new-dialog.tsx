@@ -301,11 +301,13 @@ function ChangeLine({
   item: WhatsNewItem
   onNavigate: () => void
 }) {
+  const [to, hash] = (item.to ?? "").split("#")
   return (
     <li>
-      {item.to ? (
+      {to ? (
         <Link
-          to={item.to as never}
+          to={to as never}
+          hash={hash}
           className="link font-medium"
           onClick={onNavigate}
         >

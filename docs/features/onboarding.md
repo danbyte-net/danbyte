@@ -148,7 +148,7 @@ with the same rights its page needs.
 
 ## Showing them again
 
-- **Settings → Preferences → Guides**: **Run setup again** and **Show getting
+- **Settings → Preferences → Display → Guides**: **Run setup again** and **Show getting
   started**.
 - **Settings → Tenant → First-time setup**: **Re-run setup**.
 

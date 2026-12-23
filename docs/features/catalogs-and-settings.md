@@ -163,13 +163,23 @@ in use, Danbyte warns you how many addresses reference it first.
 ## Display preferences
 
 Separately, your own **Preferences** page controls how Danbyte looks and
-behaves for you. It is a set of small cards - *Appearance*, *Tables*, *Dates
-and times*, *Navigation*, *Task emails*, *Space map*, *Guides* - each with its own
-**Save** button; a card shows *Unsaved changes* until you press it. Only
-*Appearance* applies as you change it: theme and link styling live in the
-browser, not on your profile. Below the cards, *Sidebar* arranges your menu
-(see [below](#sidebar)), and *Table layouts* lists every
-table grouped by area, with a filter, where each table's layout comes from
+behaves for you. Its cards are in tabs:
+
+| Tab | What is there |
+|---|---|
+| **Profile** | *Picture*, *Working hours*, *Task emails* |
+| **Display** | *Appearance*, *Tables*, *Dates and times*, *Space map*, *Site map*, *What's new*, *Guides* |
+| **Menu** | *Navigation*, and *Sidebar*, which arranges your menu (see [below](#sidebar)) |
+| **Sign-in & keys** | *Password*, *Two-factor authentication*, *My logins*, *API tokens* |
+| **Table layouts** | Your column layout of every table |
+
+The settings search finds a card by name and opens its tab. Each card has its
+own **Save** button and shows *Unsaved changes* until you press it. What you
+changed stays when you look at another tab, whose name then reads *Unsaved*, and
+leaving the page asks first. Only *Appearance* applies as you change it: theme
+and link styling live in the browser, not on your profile.
+
+*Table layouts* lists every table grouped by area, with a filter, where each table's layout comes from
 (*Customised*, *Preset: <name>* for a [layout preset](table-preferences.md#layout-presets-administrators)
 assigned to you, *Tenant default*, *Locked by admin* or *Default*), and a
 **Reset** per table to drop your own column layout back to the preset or
@@ -289,8 +299,9 @@ the pages of the one you pick under their headings.
   opens its pages over the content until you pick one, press ++escape++ or click
   elsewhere; the » there keeps them open again. Nothing opens or closes because
   the mouse moved.
-- The pin beside a section's name keeps its pages there when you pick another
-  section, for work in several at once. Not with *One menu category open at a
+- The pin beside a section's name, **Keep open**, leaves its pages there when
+  you pick another section, for work in several at once. It is filled while it is
+  on; **Stop keeping open** undoes it. Not with *One menu category open at a
   time*.
 - The sidebar button, or ++ctrl+b++, shrinks the first column to icons, with
   the pages beside it or folded.

@@ -517,9 +517,9 @@ tell** picker, people pickers, the users list, and the change log and journal.
 
 - **Colour.** Each person has one of twelve colours. Until they pick one it
   follows from their account id, so it is the same on every page and every
-  browser. Pick your own under **Preferences → Picture**.
+  browser. Pick your own under **Preferences → Profile → Picture**.
 - **Picture.** Upload a PNG, JPEG, GIF or WebP of up to 5 MB under
-  **Preferences → Picture**. Danbyte crops it to the middle square, scales it
+  **Preferences → Profile → Picture**. Danbyte crops it to the middle square, scales it
   to 256 pixels and saves a new WebP file, so the original's metadata (camera,
   GPS position) is not kept. Pictures with more than 40 million pixels are
   refused. **Remove** goes back to initials on the colour.
@@ -547,7 +547,7 @@ notes `author_avatar`. A hidden person has `"hidden": true`, no id and the name
 ### Changing your own password
 
 Anyone with a local Danbyte password changes it under **Preferences →
-Password**: the current password, then the new one twice. The new password
+Sign-in & keys → Password**: the current password, then the new one twice. The new password
 must pass the same checks as one an administrator sets; each failed rule is
 shown under the field.
 
@@ -555,7 +555,7 @@ shown under the field.
   the account is signed out**, including a sign-in waiting for its second
   factor.
 - **API tokens keep working.** They are separate credentials: revoke them
-  under **Preferences → API tokens** if you think they leaked too.
+  under **Preferences → Sign-in & keys → API tokens** if you think they leaked too.
 - A wrong current password counts toward the same lockout as a failed
   sign-in (10 per address and account, 30 per account, for 15 minutes).
 - The change is in the change log as an update to the user, without the
@@ -596,8 +596,8 @@ You can require a second step at sign-in for any account, and anyone can add
 one to their own.
 
 - Turn it on per user with **require two-factor sign-in**.
-- People set up their second factor under their own **Preferences → Two-factor
-  authentication**, using either an authenticator app (scan a QR code) or a
+- People set up their second factor under their own **Preferences → Sign-in &
+  keys → Two-factor authentication**, using either an authenticator app (scan a QR code) or a
   6-digit code sent to their email.
 - An authenticator someone sets up themselves is asked for at every password
   sign-in (local or directory), whether or not two-factor is required on the

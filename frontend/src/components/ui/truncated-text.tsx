@@ -33,7 +33,11 @@ export function TruncatedText({
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const check = () => setClipped(el.scrollWidth > el.clientWidth + 1)
+    // The tooltip brings an element of its own, and the one it replaces
+    // reports a last size of nothing.
+    const check = () => {
+      if (el.isConnected) setClipped(el.scrollWidth > el.clientWidth + 1)
+    }
     check()
     // The field can be resized by the form's own columns, not just the window,
     // so watch the element rather than listening for a window resize.
@@ -41,7 +45,7 @@ export function TruncatedText({
     const ro = new ResizeObserver(check)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [children])
+  }, [children, clipped])
 
   const span = (
     <span ref={ref} className={cn("min-w-0 truncate", className)}>

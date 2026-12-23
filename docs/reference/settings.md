@@ -768,7 +768,7 @@ built from that URL, never from the request's `Host` header.
 interchangeable.
 
 The mail is sent by the RQ `default` queue, so it needs `danbyte-workers`
-running. Changing your own password (Preferences → Password) needs no
+running. Changing your own password (Preferences → Sign-in & keys → Password) needs no
 setting.
 
 ## Secrets

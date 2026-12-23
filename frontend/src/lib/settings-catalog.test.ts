@@ -32,6 +32,13 @@ const EXTRA_SOURCES: Record<string, string[]> = {
   preferences: [
     "src/components/settings/sidebar-card.tsx",
     "src/components/settings/whats-new-cards.tsx",
+    "src/components/settings/picture-card.tsx",
+    "src/components/settings/working-hours-card.tsx",
+    "src/components/setup/guides-card.tsx",
+    "src/components/password-section.tsx",
+    "src/components/two-factor-section.tsx",
+    "src/components/logins/my-logins-card.tsx",
+    "src/components/api-tokens-section.tsx",
   ],
   "table-layouts": ["src/components/settings/layout-presets-card.tsx"],
   "tenant-policy": [

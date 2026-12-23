@@ -137,6 +137,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { TruncatedText } from "@/components/ui/truncated-text"
 import { UserAvatar } from "@/components/user-avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -2513,7 +2514,7 @@ function FavoriteFolder({
 
 // ─── Tenant switcher ──────────────────────────────────────────────────────
 
-export function TenantSwitcher() {
+export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
   const qc = useQueryClient()
   const list = useQuery({
     queryKey: ["tenants-picker"],
@@ -2557,10 +2558,15 @@ export function TenantSwitcher() {
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground menu-compact:h-10 menu-compact:py-1"
+              className={cn(
+                "data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground menu-compact:h-10 menu-compact:py-1",
+                // The side panel's first column: the room goes to the name.
+                narrow &&
+                  "gap-1.5 px-1 group-data-[collapsible=icon]:justify-center"
+              )}
             >
               <div
-                className="flex aspect-square size-8 items-center justify-center rounded-lg text-sidebar-primary-foreground"
+                className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg text-sidebar-primary-foreground"
                 style={{
                   backgroundColor:
                     activeTenant?.color || "var(--sidebar-primary)",
@@ -2568,10 +2574,10 @@ export function TenantSwitcher() {
               >
                 {initial}
               </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">
+              <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                <TruncatedText className="font-medium">
                   {activeTenant?.name ?? "No tenant"}
-                </span>
+                </TruncatedText>
                 <span className="truncate text-xs text-muted-foreground">
                   {activeTenant?.slug ?? "select one to begin"}
                 </span>

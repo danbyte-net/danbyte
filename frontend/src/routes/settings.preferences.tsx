@@ -1,11 +1,25 @@
-import { createFileRoute } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  useBlocker,
+  useNavigate,
+  useRouterState,
+  useSearch,
+} from "@tanstack/react-router"
+import type { ShouldBlockFn } from "@tanstack/react-router"
 import { Lock } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type { ReactNode } from "react"
 import { toast } from "sonner"
 
 import { TABLES, type TableMeta } from "@/lib/tables"
 import { api, type ColumnPrefSummary } from "@/lib/api"
+import {
+  PREFERENCE_TABS,
+  isPreferenceTab,
+  tabOfCard,
+} from "@/lib/preference-tabs"
+import type { PreferenceTab } from "@/lib/preference-tabs"
 import { setFilterPanel } from "@/lib/filter-panel"
 import { previewMenuLook, toSpacing, toStyle } from "@/lib/menu-look"
 import { useUserPrefs } from "@/lib/use-user-prefs"
@@ -17,6 +31,8 @@ import {
   FormCombobox,
   FormSelect,
 } from "@/components/forms"
+import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { TwoFactorSection } from "@/components/two-factor-section"
@@ -30,8 +46,10 @@ import { WhatsNewPrefCard } from "@/components/settings/whats-new-cards"
 import { GuidesCard } from "@/components/setup/guides-card"
 import {
   SettingsCard,
+  SettingsDirtyContext,
   SettingsGrid,
   SettingsHeader,
+  cardAnchor,
 } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
@@ -40,6 +58,8 @@ import { browserZone } from "@/lib/zones"
 import { LABEL_LANGUAGE_OPTIONS } from "@/components/site-map/vector-style"
 
 export const Route = createFileRoute("/settings/preferences")({
+  validateSearch: (s: Record<string, unknown>): { tab?: PreferenceTab } =>
+    isPreferenceTab(s.tab) ? { tab: s.tab } : {},
   component: PreferencesPage,
 })
 
@@ -47,36 +67,155 @@ export const Route = createFileRoute("/settings/preferences")({
 // instead of one tall Display card that saved every control as it changed.
 // A card's draft is only what you touched; Save sends those keys together.
 function PreferencesPage() {
+  // Unknown values still come through here, past the validation above.
+  const asked = (useSearch({ strict: false }) as { tab?: unknown }).tab
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const navigate = useNavigate()
+  // A link to a card opens the tab the card is under.
+  const tab = tabOfCard(hash) ?? (isPreferenceTab(asked) ? asked : "profile")
+  useEffect(() => {
+    if (!tabOfCard(hash) || asked === tab) return
+    void navigate({
+      to: ".",
+      search: (prev: Record<string, unknown>) => ({ ...prev, tab }),
+      hash,
+      replace: true,
+    })
+  }, [hash, asked, tab, navigate])
+  useCardInView(hash)
+
+  // A tab stays mounted once opened, so what was typed in it is still there;
+  // its name says so.
+  const [opened, setOpened] = useState<PreferenceTab[]>([tab])
+  if (!opened.includes(tab)) setOpened([...opened, tab])
+  const [unsaved, setUnsaved] = useState<string[]>([])
+  const report = useCallback(
+    (card: string, dirty: boolean) =>
+      setUnsaved((was) =>
+        was.includes(card) === dirty
+          ? was
+          : dirty
+            ? [...was, card]
+            : was.filter((c) => c !== card)
+      ),
+    []
+  )
+  const leaving = useLeaveGuard(unsaved.length > 0)
+
+  const panels: Record<PreferenceTab, ReactNode> = {
+    profile: (
+      <SettingsGrid>
+        <PictureCard />
+        <WorkingHoursCard />
+        <TaskEmailsCard />
+      </SettingsGrid>
+    ),
+    display: (
+      <SettingsGrid>
+        <AppearanceCard />
+        <TablesCard />
+        <DatesCard />
+        <SpaceMapCard />
+        <SiteMapCard />
+        <WhatsNewPrefCard />
+        <GuidesCard />
+      </SettingsGrid>
+    ),
+    // Both over the full width: the editor and its preview sit side by side.
+    menu: (
+      <>
+        <NavigationCard />
+        <SidebarCard />
+      </>
+    ),
+    "sign-in": (
+      <SettingsGrid>
+        <PasswordSection />
+        <TwoFactorSection />
+        <MyLoginsCard />
+        <ApiTokensSection />
+      </SettingsGrid>
+    ),
+    tables: <TableLayoutsSection />,
+  }
+
   return (
-    <div className="space-y-6">
+    <div data-settings-page className="space-y-6">
       <SettingsHeader title="Preferences">
         Your account - how Danbyte looks for you, your sign-in, and your keys.
         These apply to you only, not the whole tenant.
       </SettingsHeader>
-      <SettingsGrid>
-        <PictureCard />
-        <WorkingHoursCard />
-        <AppearanceCard />
-        <TablesCard />
-        <DatesCard />
-        <NavigationCard />
-        <TaskEmailsCard />
-        <SpaceMapCard />
-        <WhatsNewPrefCard />
-        <PasswordSection />
-        <MyLoginsCard />
-        <SiteMapCard />
-        <TwoFactorSection />
-        <ApiTokensSection />
-        <GuidesCard />
-      </SettingsGrid>
-      {/* Full width: the editor and its preview sit side by side. */}
-      <SidebarCard />
-      {/* Full width: one row per table, so it'd leave a hole beside it. */}
-      <TableLayoutsSection />
+      <SegmentedTabs<PreferenceTab>
+        label="Preferences"
+        value={tab}
+        onValueChange={(v) =>
+          void navigate({
+            to: ".",
+            search: (prev: Record<string, unknown>) => ({
+              ...prev,
+              tab: v === "profile" ? undefined : v,
+            }),
+          })
+        }
+        items={PREFERENCE_TABS.map((t) => ({
+          ...t,
+          count: unsaved.some((c) => tabOfCard(cardAnchor(c)) === t.value)
+            ? "Unsaved"
+            : null,
+        }))}
+      />
+      <SettingsDirtyContext.Provider value={report}>
+        {PREFERENCE_TABS.filter((t) => opened.includes(t.value)).map((t) => (
+          <div key={t.value} hidden={t.value !== tab} className="space-y-6">
+            {panels[t.value]}
+          </div>
+        ))}
+      </SettingsDirtyContext.Provider>
+      <LeaveGuardDialog
+        blocker={leaving}
+        description="Your preferences have unsaved changes."
+      />
     </div>
   )
 }
+
+/** Holds a link away from the page while a card has unsaved changes. Another
+ * tab is not away. */
+function useLeaveGuard(dirty: boolean) {
+  const ref = useRef(dirty)
+  ref.current = dirty
+  return useBlocker({
+    shouldBlockFn: useCallback<ShouldBlockFn>(
+      ({ current, next }) => ref.current && current.pathname !== next.pathname,
+      []
+    ),
+    enableBeforeUnload: () => ref.current,
+    withResolver: true,
+  })
+}
+
+/** Keeps the card a link names in view while the cards around it load and
+ * find their places, until somebody scrolls or clicks. */
+function useCardInView(hash: string) {
+  useEffect(() => {
+    const card = hash ? document.getElementById(hash) : null
+    if (!card || typeof ResizeObserver === "undefined") return
+    const show = () => card.scrollIntoView({ block: "start" })
+    const page = card.closest("[data-settings-page]")
+    const ro = new ResizeObserver(show)
+    if (page) ro.observe(page)
+    show()
+    const stop = () => {
+      ro.disconnect()
+      clearTimeout(timer)
+      for (const e of EVENTS) window.removeEventListener(e, stop, true)
+    }
+    const timer = setTimeout(stop, 3000)
+    for (const e of EVENTS) window.addEventListener(e, stop, true)
+    return stop
+  }, [hash])
+}
+const EVENTS = ["wheel", "pointerdown", "keydown", "touchstart"] as const
 
 /** A card's unsaved edits over the server values: `get` reads the draft
  * first, `dirty` is true once a touched key differs, `save` sends the
@@ -283,38 +422,40 @@ function NavigationCard() {
       dirty={d.dirty}
       saving={d.saving}
     >
-      <FormSelect
-        label="Landing page"
-        hint="Where Danbyte opens right after you log in"
-        value={String(d.get("landing_page") ?? "/")}
-        onChange={(v) => v && d.set("landing_page", v)}
-        options={[
-          { value: "/", label: "Dashboard" },
-          { value: "/prefixes", label: "Prefixes" },
-          { value: "/ips", label: "IP addresses" },
-          { value: "/devices", label: "Devices" },
-          { value: "/monitoring", label: "Monitoring" },
-          { value: "/alerts", label: "Alerts" },
-        ]}
-      />
-      <FormSelect
-        label="Menu style"
-        value={toStyle(style)}
-        onChange={(v) => v && d.set("menu_style", v)}
-        options={[
-          { value: "standard", label: "Standard" },
-          { value: "side", label: "Side panel" },
-        ]}
-      />
-      <FormSelect
-        label="Menu spacing"
-        value={toSpacing(spacing)}
-        onChange={(v) => v && d.set("menu_spacing", v)}
-        options={[
-          { value: "comfortable", label: "Comfortable" },
-          { value: "compact", label: "Compact" },
-        ]}
-      />
+      <div className="grid gap-3 lg:grid-cols-3">
+        <FormSelect
+          label="Landing page"
+          hint="Where Danbyte opens right after you log in"
+          value={String(d.get("landing_page") ?? "/")}
+          onChange={(v) => v && d.set("landing_page", v)}
+          options={[
+            { value: "/", label: "Dashboard" },
+            { value: "/prefixes", label: "Prefixes" },
+            { value: "/ips", label: "IP addresses" },
+            { value: "/devices", label: "Devices" },
+            { value: "/monitoring", label: "Monitoring" },
+            { value: "/alerts", label: "Alerts" },
+          ]}
+        />
+        <FormSelect
+          label="Menu style"
+          value={toStyle(style)}
+          onChange={(v) => v && d.set("menu_style", v)}
+          options={[
+            { value: "standard", label: "Standard" },
+            { value: "side", label: "Side panel" },
+          ]}
+        />
+        <FormSelect
+          label="Menu spacing"
+          value={toSpacing(spacing)}
+          onChange={(v) => v && d.set("menu_spacing", v)}
+          options={[
+            { value: "comfortable", label: "Comfortable" },
+            { value: "compact", label: "Compact" },
+          ]}
+        />
+      </div>
       <FormCheckbox
         label="One menu category open at a time"
         hint="Opening a category in the sidebar closes the others"
@@ -526,7 +667,6 @@ function TableLayoutsSection() {
           to fall back to the tenant default.
         </>
       }
-      className="max-w-3xl"
     >
       <div className="flex items-center gap-2">
         <Input
@@ -542,24 +682,27 @@ function TableLayoutsSection() {
       {groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing matches.</p>
       ) : (
-        groups.map(([area, list]) => (
-          <div key={area} className="grid gap-1.5">
-            <h3 className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-              {area}
-            </h3>
-            <div className="divide-y divide-border rounded-md border border-border">
-              {list.map((t) => (
-                <TablePrefRow
-                  key={t.id}
-                  table={t}
-                  summary={summary.data?.[t.id]}
-                  onReset={() => reset.mutate(t.id)}
-                  resetting={reset.isPending}
-                />
-              ))}
+        <div className="columns-[24rem] gap-4">
+          {groups.map(([area, list]) => (
+            <div key={area} className="mb-4">
+              <h3 className="mb-1.5 break-after-avoid text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                {area}
+              </h3>
+              {/* A long area runs on in the next column. */}
+              <div className="divide-y divide-border rounded-md border border-border box-decoration-clone">
+                {list.map((t) => (
+                  <TablePrefRow
+                    key={t.id}
+                    table={t}
+                    summary={summary.data?.[t.id]}
+                    onReset={() => reset.mutate(t.id)}
+                    resetting={reset.isPending}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-        ))
+          ))}
+        </div>
       )}
     </SettingsCard>
   )
@@ -588,7 +731,7 @@ function TablePrefRow({
   const isForced = summary?.is_forced ?? false
   const hasUserRow = summary?.has_user_row ?? false
   return (
-    <div className="flex items-center gap-3 px-3 py-1.5 text-sm">
+    <div className="flex break-inside-avoid items-center gap-3 px-3 py-1.5 text-sm">
       <span className="min-w-0 flex-1 truncate">{table.label}</span>
       <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
         {isForced && <Lock className="h-3 w-3" />}

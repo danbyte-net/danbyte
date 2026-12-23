@@ -299,7 +299,7 @@
     {
       "key": "preferences",
       "label": "Your preferences",
-      "description": "Display, two-factor and API tokens",
+      "description": "Your profile, display, menu, sign-in and API tokens",
       "to": "/settings/preferences",
       "group": "install",
       "scopes": ["user"],
@@ -802,6 +802,7 @@
       "label": "Appearance",
       "description": "Your own theme and link styling",
       "page": "preferences",
+      "tab": "display",
       "keywords": [
         "theme",
         "dark mode",
@@ -815,6 +816,7 @@
       "label": "Tables",
       "description": "Row density, page size, striped rows and the filter panel",
       "page": "preferences",
+      "tab": "display",
       "keywords": [
         "density",
         "compact",
@@ -831,6 +833,7 @@
       "label": "Dates and times",
       "description": "Timestamps, date format, clock and timezone",
       "page": "preferences",
+      "tab": "display",
       "keywords": [
         "timezone",
         "clock",
@@ -845,6 +848,7 @@
       "label": "Navigation",
       "description": "Landing page, the menu's style, spacing and folding, and delete confirmations",
       "page": "preferences",
+      "tab": "menu",
       "keywords": [
         "landing page",
         "sidebar",
@@ -863,6 +867,7 @@
       "label": "Task emails",
       "description": "Which planning-task mails reach you",
       "page": "preferences",
+      "tab": "profile",
       "keywords": ["email", "tasks", "mentions", "reminder", "assigned"]
     },
     {
@@ -870,6 +875,7 @@
       "label": "Space map",
       "description": "How deep the prefix map draws, per family",
       "page": "preferences",
+      "tab": "display",
       "keywords": ["space map", "subnet", "depth", "ipv4", "ipv6"]
     },
     {
@@ -877,6 +883,7 @@
       "label": "What's new",
       "description": "Whether the release highlights open for you after an update",
       "page": "preferences",
+      "tab": "display",
       "keywords": ["highlights", "release notes", "whats new", "mute"]
     },
     {
@@ -884,6 +891,7 @@
       "label": "Sidebar",
       "description": "Hide and reorder menu sections and pages",
       "page": "preferences",
+      "tab": "menu",
       "keywords": [
         "sidebar",
         "menu",
@@ -898,7 +906,72 @@
       "label": "Table layouts",
       "description": "Your saved column layouts, and resetting one",
       "page": "preferences",
+      "tab": "tables",
       "keywords": ["columns", "reset", "layout"]
+    },
+    {
+      "key": "prefs.picture",
+      "label": "Picture",
+      "description": "Your picture, or the colour of your initials",
+      "page": "preferences",
+      "tab": "profile",
+      "keywords": ["avatar", "photo", "initials", "colour"]
+    },
+    {
+      "key": "prefs.working-hours",
+      "label": "Working hours",
+      "description": "When you work, shown on your page",
+      "page": "preferences",
+      "tab": "profile",
+      "keywords": ["hours", "availability", "schedule"]
+    },
+    {
+      "key": "prefs.site-map",
+      "label": "Site map",
+      "description": "The language of the map's labels",
+      "page": "preferences",
+      "tab": "display",
+      "keywords": ["map", "label language", "basemap"]
+    },
+    {
+      "key": "prefs.guides",
+      "label": "Guides",
+      "description": "Run the setup again, or show the getting-started list",
+      "page": "preferences",
+      "tab": "display",
+      "keywords": ["setup", "getting started", "wizard", "onboarding"]
+    },
+    {
+      "key": "prefs.password",
+      "label": "Password",
+      "description": "Change your own password",
+      "page": "preferences",
+      "tab": "sign-in",
+      "keywords": ["password", "sign in"]
+    },
+    {
+      "key": "prefs.two-factor",
+      "label": "Two-factor authentication",
+      "description": "Your authenticator app and recovery codes",
+      "page": "preferences",
+      "tab": "sign-in",
+      "keywords": ["2fa", "totp", "authenticator", "recovery"]
+    },
+    {
+      "key": "prefs.my-logins",
+      "label": "My logins",
+      "description": "Your own passwords and SSH keys for devices",
+      "page": "preferences",
+      "tab": "sign-in",
+      "keywords": ["ssh key", "personal login", "terminal", "add login"]
+    },
+    {
+      "key": "prefs.api-tokens",
+      "label": "API tokens",
+      "description": "Keys for scripts and other programs",
+      "page": "preferences",
+      "tab": "sign-in",
+      "keywords": ["token", "api key", "ansible", "script"]
     },
     {
       "key": "directory.connection",
