@@ -457,6 +457,21 @@ def provider_label(kind: str) -> str:
     return prov.label if prov is not None else (kind or "unknown")
 
 
+#: As a form says it: "In …".
+_KEPT_IN = {"local": "Danbyte's encrypted store", "vault": "Vault", "azure": "Azure Key Vault"}
+
+
+def kept_in(kind: str) -> str:
+    return _KEPT_IN.get(kind) or provider_label(kind)
+
+
+def where_kept() -> dict:
+    """For the forms that take a secret: ``in`` names the store in use, "" when
+    none is set up; ``stores`` names all, for a secret written to another."""
+    return {"in": kept_in(_provider()) if secret_store_enabled() else "",
+            "stores": {kind: kept_in(kind) for kind in sorted(_REGISTRY)}}
+
+
 # ─── reading from the store a secret was written to (#511) ─────────────────
 # Every managed secret is stamped with the provider that took it. Switching
 # the active store moves nothing, so a secret is read from its stamped store

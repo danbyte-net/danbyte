@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { KeptBy } from "@/components/kept-by"
 import {
   type Status,
   type VLANOption,
@@ -276,19 +277,23 @@ export function WirelessLANForm({
               </p>
             )}
             {takesPassphrase(authType) && (
-              <FormText
-                label="Pre-shared key"
-                type="password"
-                autoComplete="new-password"
-                value={psk}
-                onChange={setPsk}
-                placeholder={
-                  wlan?.psk_set ? "Stored - type to replace" : "Not set"
-                }
-                hint={wlan?.psk_set ? "blank keeps the stored key" : "optional"}
-                info="The key is written to the deployment's secret store, never to this record. An administrator must enable a store under Settings → Security first."
-                error={fieldErrors.psk}
-              />
+              <>
+                <FormText
+                  label="Pre-shared key"
+                  type="password"
+                  autoComplete="new-password"
+                  value={psk}
+                  onChange={setPsk}
+                  placeholder={
+                    wlan?.psk_set ? "Stored - type to replace" : "Not set"
+                  }
+                  hint={
+                    wlan?.psk_set ? "blank keeps the stored key" : "optional"
+                  }
+                  error={fieldErrors.psk}
+                />
+                <KeptBy />
+              </>
             )}
           </FormSection>
 

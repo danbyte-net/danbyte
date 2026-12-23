@@ -244,6 +244,25 @@ def logins_could_go(hosts) -> bool:
                for t in CheckTemplate.objects.filter(tenant__in=tenants, kind="ssh"))
 
 
+def keeps_ssh_logins(tenant) -> bool:
+    from .models import CheckTemplate, DeviceCredential, SharedCredential
+
+    return any(m.objects.filter(tenant=tenant, kind__in=SSH_KINDS).exists()
+               for m in (DeviceCredential, SharedCredential)) or any(
+        signs_in(t.secret_params) for t in CheckTemplate.objects.filter(tenant=tenant, kind="ssh"))
+
+
+def accepted_before(tenant) -> str:
+    """Said once, with the first SSH login of a tenant: the keys accepted while
+    there was none asked nobody, and it is sent on the strength of them."""
+    from .models import SSHHostKey
+
+    n = SSHHostKey.objects.filter(
+        tenant=tenant, acceptances__checks_only=False).distinct().count()
+    return "" if not n else (
+        f"{n} SSH host key{' was' if n == 1 else 's were'} accepted before this first login.")
+
+
 def needs_change(tenant, host) -> bool:
     """Whether accepting a key of ``host`` takes *change* on SSH host keys and
     not only *add*: it has a declared key already, or a login would follow this

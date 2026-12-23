@@ -245,9 +245,10 @@ class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
         })
 
 
-class _TellsOfOutposts:
-    """The first secret an Outpost would be handed says so, once: ``notice`` in
-    the answer (``core.secret_routes``)."""
+class _TellsOnce:
+    """What the first login kept means, said once, as ``notice`` in the answer:
+    that Outposts are handed it, and how many host keys were accepted while there
+    was none to protect."""
 
     def create(self, request, *args, **kwargs):
         return self._told(super().create, request, *args, **kwargs)
@@ -258,14 +259,22 @@ class _TellsOfOutposts:
     def _told(self, save, request, *args, **kwargs):
         tenant = _get_active_tenant(request)
         had = tenant is None or outposts_get_any(tenant)
+        had_ssh = tenant is None or host_key_trust.keeps_ssh_logins(tenant)
         response = save(request, *args, **kwargs)
-        if not had and response.status_code < 300 and outposts_get_any(tenant) and (
-                said := outposts_that_get_it(tenant)):
-            response.data = {**response.data, "notice": said}
+        if response.status_code >= 300:
+            return response
+        said = [outposts_that_get_it(tenant)] if not had and outposts_get_any(tenant) else []
+        if not had_ssh and host_key_trust.keeps_ssh_logins(tenant) and (
+                keys := host_key_trust.accepted_before(tenant)):
+            said.append(keys)
+            response.data = {**response.data, "notice_page": "/audit-log?type=monitoring.sshhostkey",
+                             "notice_label": "Show them"}
+        if text := " ".join(filter(None, said)):
+            response.data = {**response.data, "notice": text}
         return response
 
 
-class SnmpProfileViewSet(_TellsOfOutposts, TenantScopedViewSet):
+class SnmpProfileViewSet(_TellsOnce, TenantScopedViewSet):
     queryset = SnmpProfile.objects.all().order_by("name")
     serializer_class = SnmpProfileSerializer
 
@@ -630,7 +639,7 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
         return Response(self.get_serializer(key).data)
 
 
-class DeviceCredentialViewSet(_TellsOfOutposts, TenantScopedViewSet):
+class DeviceCredentialViewSet(_TellsOnce, TenantScopedViewSet):
     """A device's login credentials - each references an externally-stored secret.
 
     Standard tenant-scoped CRUD (the secret value is never serialised, only its
@@ -1815,7 +1824,7 @@ class SnmpSensorViewSet(TenantScopedViewSet):
         })
 
 
-class CheckTemplateViewSet(_TellsOfOutposts, TenantScopedViewSet):
+class CheckTemplateViewSet(_TellsOnce, TenantScopedViewSet):
     queryset = CheckTemplate.objects.all().order_by("name")
     serializer_class = CheckTemplateSerializer
 

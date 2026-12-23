@@ -28,6 +28,9 @@ import { IPSecProfileForm } from "./ipsec-profile-form"
 const { apiMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
 }))
+vi.mock("@/lib/use-me", () => ({
+  useMe: () => ({ me: {}, canDo: () => true }),
+}))
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<typeof Api>()),
   api: apiMock,

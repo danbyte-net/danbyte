@@ -51,7 +51,8 @@ function LoginsHeld({
     <span className="flex flex-wrap items-center gap-2 whitespace-normal">
       <span>
         Not sent: the address or key changed. It goes to{" "}
-        <span className="font-mono text-xs break-all">{to}</span> now.
+        <span className="font-mono text-xs [overflow-wrap:anywhere]">{to}</span>{" "}
+        now.
       </span>
       <Button
         size="sm"

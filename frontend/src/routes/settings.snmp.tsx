@@ -12,6 +12,7 @@ import type {
   SnmpProfileParams,
 } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
+import { KeptBy } from "@/components/kept-by"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Field, FormCheckbox } from "@/components/forms"
@@ -184,9 +185,8 @@ function SnmpProfilesPage() {
   return (
     <div className="max-w-5xl space-y-6">
       <SettingsHeader title="SNMP profiles">
-        Reusable SNMP credentials for polling device facts. Credentials are
-        encrypted at rest and never shown again after saving - when editing,
-        leave a key blank to keep the existing one.
+        Reusable SNMP credentials for polling device facts. When editing, leave
+        a key blank to keep the existing one.
       </SettingsHeader>
 
       <SettingsCard title="Profiles" layout="flush">
@@ -355,6 +355,8 @@ function SnmpProfilesPage() {
               />
             </Field>
           )}
+
+          <KeptBy inDatabase />
 
           <div className="grid grid-cols-2 gap-3">
             <Field

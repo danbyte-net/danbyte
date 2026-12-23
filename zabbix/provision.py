@@ -26,6 +26,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from api.natural import natural_key
+from core.secret_routes import still_sends
 from integrations.toggles import integration_enabled
 
 from . import facts
@@ -61,10 +62,7 @@ FALLBACK_GROUP = "Danbyte"
 
 
 def sends_logins(conn: ZabbixConnection) -> bool:
-    """Asked of the database: a sync goes on for a while with the connection
-    it started with."""
-    return ZabbixConnection.objects.filter(
-        pk=conn.pk, send_snmp_credentials=True, logins_held=False).exists()
+    return still_sends(conn, switch="send_snmp_credentials")
 
 
 def _client(conn: ZabbixConnection) -> ZabbixClient:

@@ -110,6 +110,7 @@ SENDERS: dict[str, str] = {
     "monitoring.csr:get_private_key": "kept",
     "monitoring.mac_tables:_scrub": "kept",
     "monitoring.host_key_trust:for_check": "kept",
+    "monitoring.host_key_trust:keeps_ssh_logins": "kept",
     "monitoring.host_key_trust:logins_could_go": "kept",
     "monitoring.host_key_trust:signing_checks": "kept",
     "monitoring.models:DeviceCredential.resolve_secret": "kept",
@@ -241,6 +242,17 @@ def destination(conn) -> str:
     where = list(dict.fromkeys(filter(None, (
         conn.url, getattr(conn, "v2_base", "") or getattr(conn, "api_url", "")))))
     return ", ".join(where) + ("" if conn.verify_tls else ", certificate not checked")
+
+
+def still_sends(conn, switch: str = "") -> bool:
+    """Whether ``conn``, as the work under way holds it, may be sent a login now.
+    Asked of the database before each: that work goes on for a while with the
+    client it started with, and the connection may be held by now, or be
+    another server altogether. ``switch``: a field that has to be on."""
+    now = type(conn)._default_manager.filter(pk=conn.pk).first()
+    return now is not None and not now.logins_held and (not switch or getattr(now, switch)) \
+        and destination(now) == destination(conn) \
+        and (now.credentials or {}) == (conn.credentials or {})
 
 
 def release(request, conn, reveals) -> None:

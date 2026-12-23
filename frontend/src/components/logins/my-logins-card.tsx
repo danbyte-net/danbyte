@@ -8,6 +8,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { MY_LOGINS_KEY, MY_LOGINS_URL, useMyLogins } from "@/lib/logins"
 import type { MyLogin } from "@/lib/logins"
 import { useMe } from "@/lib/use-me"
+import { KeptBy } from "@/components/kept-by"
 import { TimeCell } from "@/components/cells/time-ago"
 import { MyLoginDialog } from "@/components/logins/my-login-dialog"
 import { RevealSecret, secretParts } from "@/components/reveal-secret"
@@ -138,12 +139,12 @@ export function MyLoginsCard() {
           <Button size="sm" variant="outline" onClick={() => setOpen("new")}>
             <KeyRound className="h-3.5 w-3.5" /> Add login
           </Button>
-        ) : (
+        ) : d.mode === "off" ? (
           <span className="text-xs text-muted-foreground">
-            {d.mode === "off"
-              ? "Personal logins are switched off here."
-              : "An administrator has to switch a secret store on first."}
+            Personal logins are switched off here.
           </span>
+        ) : (
+          <KeptBy label={false} />
         )
       }
     >

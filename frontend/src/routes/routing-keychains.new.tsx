@@ -16,7 +16,7 @@ function NewPage() {
         { label: "Add" },
       ]}
       title="Add keychain"
-      subtitle="The key BGP sessions and IGP interfaces authenticate with; stored in the secret store."
+      subtitle="The key BGP sessions and IGP interfaces authenticate with."
     >
       <RoutingKeychainForm
         onSaved={(v) =>
