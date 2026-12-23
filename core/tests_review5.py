@@ -1,13 +1,15 @@
 """The fifth review (December 2026): what is compiled or read before it is
-checked."""
+checked, and a worker for everybody."""
 from __future__ import annotations
 
+import os
 import resource
 import time
+from unittest import mock
 
 import yaml
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
 from rest_framework.test import APITestCase
 
 from api.label_templates import label_env
@@ -18,7 +20,7 @@ from core.models import (
     Tenant,
 )
 
-from . import expressions, safe_yaml
+from . import expressions, render_slots, safe_yaml
 
 #: Constant sums that would take minutes, or gigabytes, to work out.
 SUMS = ("{{ 'a' * 300000000 }}", "{{ (9 ** (9 ** 9)) % 7 }}", "{{ '%0300000000d' % 1 }}",
@@ -120,3 +122,35 @@ class ReadingTests(SimpleTestCase):
         self.assertLess(expressions._number("-1e9999999"), -(10 ** 39))
         for v, want in (("1.50", 1.5), ("12", 12), ("0e99999999", 0), ("1e12", 10 ** 12)):
             self.assertEqual(expressions._number(expressions._typed("number", v)[0]), want)
+
+
+class SlotTests(TestCase):
+    """25."""
+
+    def test_a_worker_is_left_whoever_asks(self):
+        org = Organization.objects.create(name="O", slug="o")
+        got = []
+        with mock.patch.dict(os.environ, {"WEB_CONCURRENCY": "8"}):
+            asks = []
+            for n in range(12):
+                tenant = Tenant.objects.create(org=org, name=f"t{n}", slug=f"t{n}")
+                user = User.objects.create_user(f"u{n}")
+                UserProfile.objects.get_or_create(user=user)[0].tenants.add(tenant)
+                request = RequestFactory().get("/x")
+                request.user, request.session = user, {}
+                asks.append(render_slots._Request(request))
+            try:
+                for state in asks:
+                    token = render_slots._current.set(state)
+                    try:
+                        render_slots.take()
+                        got.append(state)
+                    except render_slots.Busy as busy:
+                        self.assertIn("as many documents as it can", str(busy.detail))
+                    finally:
+                        render_slots._current.reset(token)
+            finally:
+                for state in got:
+                    for fd in state.held:
+                        os.close(fd)
+        self.assertEqual(len(got), 7)

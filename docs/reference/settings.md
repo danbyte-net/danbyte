@@ -489,8 +489,8 @@ same.
 | `DANBYTE_RENDER_CONCURRENCY` | `2` | Per person, all of their tokens together. |
 | `DANBYTE_RENDER_TENANT_CONCURRENCY` | `3` | Per tenant. |
 
-Neither is ever more than one fewer than there are web workers
-(`WEB_CONCURRENCY`), so one always stays free. The count is kept in a lock file
+All of them together, whoever asks, are never more than one fewer than there are
+web workers (`WEB_CONCURRENCY`), so one always stays free. The count is kept in a lock file
 in the temporary directory, per server: it needs no Redis, and a worker that is
 killed gives its place back at once. Background jobs are not counted.
 
