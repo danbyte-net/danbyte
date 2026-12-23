@@ -23,10 +23,6 @@
     {
       "key": "install",
       "label": "This install"
-    },
-    {
-      "key": "you",
-      "label": "You"
     }
   ],
   "pages": [
@@ -181,79 +177,6 @@
       "keywords": ["topology", "diagram", "card", "lines", "map", "role"]
     },
     {
-      "key": "snmp-profiles",
-      "label": "SNMP profiles",
-      "description": "SNMP settings for polling devices",
-      "to": "/settings/snmp",
-      "group": "devices",
-      "scopes": ["tenant"],
-      "keywords": [
-        "snmp",
-        "v2c",
-        "v3",
-        "community",
-        "credential",
-        "poll",
-        "credentials"
-      ]
-    },
-    {
-      "key": "snmp-sensors",
-      "label": "SNMP sensors",
-      "description": "Hardware status read by SNMP",
-      "to": "/settings/snmp-sensors",
-      "group": "devices",
-      "scopes": ["tenant"],
-      "keywords": ["oid", "sensor", "temperature", "psu", "fan", "mib"]
-    },
-    {
-      "key": "device-library",
-      "label": "Device library",
-      "description": "Models of device types and module types",
-      "to": "/settings/device-library",
-      "group": "devices",
-      "scopes": ["tenant"],
-      "keywords": [
-        "3d",
-        "model",
-        "pack",
-        "glb",
-        "blender",
-        "renders",
-        "zip",
-        "browse",
-        "library",
-        "catalog"
-      ]
-    },
-    {
-      "key": "connect-protocols",
-      "label": "Connect protocols",
-      "description": "Links in the Connect menu",
-      "to": "/settings/connect",
-      "group": "devices",
-      "scopes": ["tenant"],
-      "keywords": ["ssh", "console", "https", "rdp", "vnc", "launch"]
-    },
-    {
-      "key": "credentials",
-      "label": "Shared logins",
-      "description": "Logins used on many hosts",
-      "to": "/settings/credentials",
-      "group": "devices",
-      "scopes": ["tenant"],
-      "keywords": [
-        "ssh",
-        "password",
-        "key",
-        "login",
-        "shared",
-        "discovery",
-        "credential",
-        "credentials"
-      ]
-    },
-    {
       "key": "branding",
       "label": "General",
       "description": "Name, logo, IDs and faceplates",
@@ -316,8 +239,7 @@
       "key": "preferences",
       "label": "Preferences",
       "description": "Your profile, display, menu, sign-in and API tokens",
-      "to": "/settings/preferences",
-      "group": "you",
+      "to": "/preferences",
       "scopes": ["user"],
       "keywords": [
         "theme",
@@ -1122,69 +1044,6 @@
       "was": ["/settings/maps#map-tiles"]
     },
     {
-      "key": "devices.snmp-profiles",
-      "label": "Profiles",
-      "description": "SNMP settings for polling devices",
-      "page": "snmp-profiles",
-      "keywords": [
-        "snmp",
-        "v2c",
-        "v3",
-        "community",
-        "credential",
-        "per-vlan",
-        "mac table",
-        "vlan context",
-        "community string",
-        "snmp password",
-        "credentials"
-      ],
-      "scopes": ["tenant"]
-    },
-    {
-      "key": "devices.snmp-sensors",
-      "label": "Sensors",
-      "description": "Hardware status read by SNMP",
-      "page": "snmp-sensors",
-      "keywords": ["oid", "sensor", "temperature", "psu", "fan", "inventory"],
-      "scopes": ["tenant"]
-    },
-    {
-      "key": "devices.model-packs",
-      "label": "3D model packs",
-      "description": "Install a pack of device and module type models",
-      "page": "device-library",
-      "keywords": ["3d", "glb", "zip", "install", "pack", "upload"],
-      "scopes": ["tenant"]
-    },
-    {
-      "key": "devices.connect",
-      "label": "Protocols",
-      "description": "Links in the Connect menu",
-      "page": "connect-protocols",
-      "keywords": ["ssh", "rdp", "vnc", "https", "telnet", "launch"],
-      "scopes": ["tenant"]
-    },
-    {
-      "key": "devices.credentials",
-      "label": "Shared logins",
-      "description": "Logins used on many hosts",
-      "page": "credentials",
-      "keywords": [
-        "ssh",
-        "password",
-        "key",
-        "role",
-        "device type",
-        "discovery",
-        "device password",
-        "device login",
-        "credentials"
-      ],
-      "scopes": ["tenant"],
-      "was": ["/settings/credentials#shared-credentials"]
-    },
-    {
       "key": "install.version",
       "label": "Versions",
       "description": "Version, commit and the versions of what it runs on",
@@ -1470,25 +1329,6 @@
       "scopes": ["user"]
     },
     {
-      "key": "prefs.space-map",
-      "label": "Space map",
-      "description": "Smallest prefix the space map shows",
-      "page": "preferences",
-      "tab": "display",
-      "keywords": ["space map", "subnet", "depth", "ipv4", "ipv6"],
-      "fields": ["IPv4", "IPv6"],
-      "scopes": ["user"]
-    },
-    {
-      "key": "prefs.whats-new",
-      "label": "What's new",
-      "description": "Show new features after an update",
-      "page": "preferences",
-      "tab": "display",
-      "keywords": ["highlights", "release notes", "whats new", "mute"],
-      "scopes": ["user"]
-    },
-    {
       "key": "prefs.sidebar",
       "label": "Sidebar",
       "description": "Hide and reorder menu sections and pages",
@@ -1509,7 +1349,7 @@
       "label": "Table layouts",
       "description": "Your saved column layouts, and resetting one",
       "page": "preferences",
-      "tab": "tables",
+      "tab": "display",
       "keywords": ["columns", "reset", "layout"],
       "scopes": ["user"]
     },
@@ -1534,22 +1374,24 @@
     },
     {
       "key": "prefs.site-map",
-      "label": "Site map",
-      "description": "The language of the map's labels",
+      "label": "Maps",
+      "description": "The smallest prefix on the space map, and the language of the site map",
       "page": "preferences",
       "tab": "display",
-      "keywords": ["map", "label language", "basemap"],
-      "fields": ["Label language"],
-      "scopes": ["user"]
-    },
-    {
-      "key": "prefs.guides",
-      "label": "Guides",
-      "description": "Run setup again or show the first steps",
-      "page": "preferences",
-      "tab": "display",
-      "keywords": ["setup", "getting started", "wizard", "onboarding"],
-      "scopes": ["user"]
+      "keywords": [
+        "map",
+        "label language",
+        "basemap",
+        "space map",
+        "subnet",
+        "depth",
+        "ipv4",
+        "ipv6",
+        "site map"
+      ],
+      "fields": ["Space map, IPv4", "Space map, IPv6", "Site map language"],
+      "scopes": ["user"],
+      "was": ["/preferences#space-map", "/preferences#site-map"]
     },
     {
       "key": "prefs.password",
@@ -2390,6 +2232,152 @@
       "to": "/webhooks",
       "keywords": ["webhook", "http", "callback", "event"],
       "needs": "webhook"
+    },
+    {
+      "key": "devices.snmp-profiles",
+      "label": "SNMP profiles",
+      "description": "SNMP settings for polling devices",
+      "to": "/monitoring/snmp",
+      "keywords": [
+        "snmp",
+        "v2c",
+        "v3",
+        "community",
+        "credential",
+        "per-vlan",
+        "mac table",
+        "vlan context",
+        "community string",
+        "snmp password",
+        "credentials",
+        "poll",
+        "profiles",
+        "snmp profiles"
+      ],
+      "needs": "admin",
+      "was": ["/settings/snmp#profiles"]
+    },
+    {
+      "key": "devices.snmp-sensors",
+      "label": "SNMP sensors",
+      "description": "Hardware status read by SNMP",
+      "to": "/monitoring/snmp",
+      "tab": "sensors",
+      "keywords": [
+        "oid",
+        "sensor",
+        "temperature",
+        "psu",
+        "fan",
+        "inventory",
+        "mib",
+        "sensors",
+        "snmp sensors"
+      ],
+      "needs": "admin",
+      "was": ["/settings/snmp-sensors#sensors"]
+    },
+    {
+      "key": "devices.model-packs",
+      "label": "Device library",
+      "description": "Models of device types and module types",
+      "to": "/device-library",
+      "keywords": [
+        "3d",
+        "glb",
+        "zip",
+        "install",
+        "pack",
+        "upload",
+        "model",
+        "blender",
+        "renders",
+        "browse",
+        "library",
+        "catalog",
+        "3d model packs",
+        "device library"
+      ],
+      "needs": "devicetype",
+      "was": ["/settings/device-library#3d-model-packs"]
+    },
+    {
+      "key": "devices.connect",
+      "label": "Connect protocols",
+      "description": "Links in the Connect menu",
+      "to": "/device-access",
+      "tab": "protocols",
+      "keywords": [
+        "ssh",
+        "rdp",
+        "vnc",
+        "https",
+        "telnet",
+        "launch",
+        "console",
+        "protocols",
+        "connect protocols"
+      ],
+      "needs": "connectprotocol",
+      "was": ["/settings/connect#protocols"]
+    },
+    {
+      "key": "devices.credentials",
+      "label": "Shared logins",
+      "description": "Logins used on many hosts",
+      "to": "/device-access",
+      "keywords": [
+        "ssh",
+        "password",
+        "key",
+        "role",
+        "device type",
+        "discovery",
+        "device password",
+        "device login",
+        "credentials",
+        "login",
+        "shared",
+        "credential",
+        "shared logins"
+      ],
+      "needs": "sharedcredential",
+      "was": [
+        "/settings/credentials#shared-credentials",
+        "/settings/credentials#shared-logins"
+      ]
+    },
+    {
+      "key": "prefs.whats-new",
+      "label": "What's new",
+      "description": "The highlights of each release, and whether they open after an update",
+      "opens": "whats-new",
+      "keywords": [
+        "highlights",
+        "release notes",
+        "whats new",
+        "mute",
+        "show what's new after updates"
+      ],
+      "needs": "nobody",
+      "was": ["/preferences#what-s-new"]
+    },
+    {
+      "key": "prefs.guides",
+      "label": "Getting started",
+      "description": "What is left to set up, and running the first setup again",
+      "opens": "getting-started",
+      "keywords": [
+        "setup",
+        "getting started",
+        "wizard",
+        "onboarding",
+        "guides",
+        "first-time setup",
+        "run setup again"
+      ],
+      "needs": "nobody",
+      "was": ["/preferences#guides"]
     }
   ]
 }

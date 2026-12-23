@@ -4,11 +4,10 @@ import { SETTINGS_CARDS } from "@/lib/settings-catalog"
 // The tabs, each a subject. Which card is under which is the catalog's to say
 // (`tab` in lib/settings-catalog.json), as links and search go by the card.
 export const PREFERENCE_TABS = [
-  { value: "profile", label: "Profile" },
   { value: "display", label: "Display" },
+  { value: "profile", label: "Profile" },
   { value: "menu", label: "Menu" },
   { value: "sign-in", label: "Sign-in & keys" },
-  { value: "tables", label: "Table layouts" },
 ] as const
 export type PreferenceTab = (typeof PREFERENCE_TABS)[number]["value"]
 

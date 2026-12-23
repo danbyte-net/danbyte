@@ -38,7 +38,7 @@ demand, but you decide what becomes truth.
 ## SNMP profiles {#snmp-profiles}
 
 A **profile** is a reusable set of SNMP credentials, named per tenant. Manage
-them under **Settings → SNMP profiles**.
+them under **Monitoring → SNMP**.
 
 - **Version** - `v1`, `v2c`, or `v3`.
 - **v2c** - a community string.
@@ -869,7 +869,7 @@ three places to work with them, all editing the same records:
 |---|---|
 | **Device → SNMP tab** | Explore a live device's OIDs, define a sensor from what you find, poll it, read the last values. |
 | **Device type → Sensors tab** | The definitions this model carries. Every device of the type inherits them. |
-| **Settings → SNMP sensors** | The whole catalog: search, duplicate, delete, and export/import packs. |
+| **Monitoring → SNMP → Sensors** | The whole catalog: search, duplicate, delete, and export/import packs. |
 
 A sensor bound to a device type applies only to that model; one left unbound
 applies to **all** types. The device-type tab deliberately lists only its own,
@@ -879,7 +879,7 @@ so you can't edit a shared definition by accident while looking at one model.
 
 Working out that a Lenovo chassis reports drive health at
 `1.3.6.1.4.1.2.3.51.3.1.12.2.1.3` is real work, and it's the same answer for
-everyone with that chassis. **Settings → SNMP sensors → Export pack** writes the
+everyone with that chassis. **Monitoring → SNMP → Sensors → Export pack** writes the
 tenant's sensors to a JSON file; **Import pack** reads one back.
 
 A pack contains only definitions - OID, walk/scalar, value map, naming rule,

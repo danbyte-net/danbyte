@@ -22,6 +22,6 @@ class ApiTokenAuthScheme(OpenApiAuthenticationExtension):
             "name": "Authorization",
             "description": (
                 "Scoped API token. Send as `Authorization: Token <key>`. "
-                "Create tokens under Settings → Preferences → API tokens."
+                "Create tokens under Preferences → API tokens."
             ),
         }

@@ -7051,7 +7051,7 @@ class DeviceTypeImportRun(TimestampedModel):
 
 
 class ModelPack(TimestampedModel):
-    """A 3D model pack brought in through Settings → Device library
+    """A 3D model pack brought in through DCIM → Device library
     (api.model_pack_install, docs/dcim/model-packs.md).
 
     One row per upload or download: it is checked (the pack checker plus a

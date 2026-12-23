@@ -38,7 +38,7 @@ function DeviceTypesPage() {
   const [importingBundle, setImportingBundle] = useState(false)
   const [reimportingImages, setReimportingImages] = useState(false)
   const [installingPack, setInstallingPack] = useState(false)
-  // Same gate as Settings → Device library: the server says who may install.
+  // Same gate as DCIM → Device library: the server says who may install.
   const packLimits = useQuery({
     queryKey: ["model-packs", "limits"],
     queryFn: () => api<ModelPackLimits>("/api/model-packs/limits/"),
@@ -131,7 +131,7 @@ function DeviceTypesPage() {
             <>
               <Button size="sm" variant="outline" asChild>
                 <Link
-                  to="/settings/device-library/browse"
+                  to="/device-library/browse"
                   search={{ tab: "types", kind: "device" }}
                 >
                   Import from library
@@ -150,7 +150,7 @@ function DeviceTypesPage() {
             </>
           )}
           {/* A 3D model pack brings types with models, photos and ports;
-              the same dialog as Settings → Device library. */}
+              the same dialog as DCIM → Device library. */}
           {packLimits.data?.can_install && (
             <Button
               writes="POST /api/model-packs/"

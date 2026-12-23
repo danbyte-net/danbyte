@@ -43,6 +43,8 @@ import { Route as CustomFieldsRouteImport } from './routes/custom-fields'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as DependencyMediaRouteImport } from './routes/dependency-media'
 import { Route as DeployRunsRouteImport } from './routes/deploy-runs'
+import { Route as DeviceAccessRouteImport } from './routes/device-access'
+import { Route as DeviceLibraryRouteImport } from './routes/device-library'
 import { Route as DeviceTypesRouteImport } from './routes/device-types'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as DiscoveryRouteImport } from './routes/discovery'
@@ -83,6 +85,7 @@ import { Route as PolicyRulesRouteImport } from './routes/policy-rules'
 import { Route as PortUtilizationRouteImport } from './routes/port-utilization'
 import { Route as PowerFeedsRouteImport } from './routes/power-feeds'
 import { Route as PowerPanelsRouteImport } from './routes/power-panels'
+import { Route as PreferencesRouteImport } from './routes/preferences'
 import { Route as PrefixListsRouteImport } from './routes/prefix-lists'
 import { Route as PrefixRolesRouteImport } from './routes/prefix-roles'
 import { Route as PrefixesRouteImport } from './routes/prefixes'
@@ -243,6 +246,7 @@ import { Route as DependencyMediaIndexRouteImport } from './routes/dependency-me
 import { Route as DependencyMediaIdRouteImport } from './routes/dependency-media.$id'
 import { Route as DependencyMediaNewRouteImport } from './routes/dependency-media.new'
 import { Route as DeviceDependenciesIndexRouteImport } from './routes/device-dependencies.index'
+import { Route as DeviceLibraryBrowseRouteImport } from './routes/device-library_.browse'
 import { Route as DeviceProfilesIndexRouteImport } from './routes/device-profiles.index'
 import { Route as DeviceProfilesIdRouteImport } from './routes/device-profiles.$id'
 import { Route as DeviceProfilesNewRouteImport } from './routes/device-profiles.new'
@@ -334,6 +338,7 @@ import { Route as ModuleTypesNewRouteImport } from './routes/module-types.new'
 import { Route as MonitoringPerformanceRouteImport } from './routes/monitoring_.performance'
 import { Route as MonitoringPoliciesRouteImport } from './routes/monitoring_.policies'
 import { Route as MonitoringSettingsRouteImport } from './routes/monitoring_.settings'
+import { Route as MonitoringSnmpRouteImport } from './routes/monitoring_.snmp'
 import { Route as NatRulesIndexRouteImport } from './routes/nat-rules.index'
 import { Route as NatRulesIdRouteImport } from './routes/nat-rules.$id'
 import { Route as OspfAreasIndexRouteImport } from './routes/ospf-areas.index'
@@ -575,6 +580,7 @@ import { Route as CoolingSourcesIdEditRouteImport } from './routes/cooling-sourc
 import { Route as CustomFieldGroupsIdEditRouteImport } from './routes/custom-field-groups.$id_.edit'
 import { Route as CustomFieldsIdEditRouteImport } from './routes/custom-fields.$id_.edit'
 import { Route as DependencyMediaIdEditRouteImport } from './routes/dependency-media.$id_.edit'
+import { Route as DeviceLibraryPacksIdRouteImport } from './routes/device-library_.packs.$id'
 import { Route as DeviceProfilesIdEditRouteImport } from './routes/device-profiles.$id_.edit'
 import { Route as DeviceRolesIdEditRouteImport } from './routes/device-roles.$id_.edit'
 import { Route as DeviceTypesIdEditRouteImport } from './routes/device-types.$id_.edit'
@@ -838,6 +844,16 @@ const DeployRunsRoute = DeployRunsRouteImport.update({
   path: '/deploy-runs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DeviceAccessRoute = DeviceAccessRouteImport.update({
+  id: '/device-access',
+  path: '/device-access',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceLibraryRoute = DeviceLibraryRouteImport.update({
+  id: '/device-library',
+  path: '/device-library',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DeviceTypesRoute = DeviceTypesRouteImport.update({
   id: '/device-types',
   path: '/device-types',
@@ -1036,6 +1052,11 @@ const PowerFeedsRoute = PowerFeedsRouteImport.update({
 const PowerPanelsRoute = PowerPanelsRouteImport.update({
   id: '/power-panels',
   path: '/power-panels',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PreferencesRoute = PreferencesRouteImport.update({
+  id: '/preferences',
+  path: '/preferences',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrefixListsRoute = PrefixListsRouteImport.update({
@@ -1840,6 +1861,11 @@ const DeviceDependenciesIndexRoute = DeviceDependenciesIndexRouteImport.update({
   path: '/device-dependencies/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DeviceLibraryBrowseRoute = DeviceLibraryBrowseRouteImport.update({
+  id: '/device-library_/browse',
+  path: '/device-library/browse',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DeviceProfilesIndexRoute = DeviceProfilesIndexRouteImport.update({
   id: '/device-profiles/',
   path: '/device-profiles/',
@@ -2293,6 +2319,11 @@ const MonitoringPoliciesRoute = MonitoringPoliciesRouteImport.update({
 const MonitoringSettingsRoute = MonitoringSettingsRouteImport.update({
   id: '/monitoring_/settings',
   path: '/monitoring/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MonitoringSnmpRoute = MonitoringSnmpRouteImport.update({
+  id: '/monitoring_/snmp',
+  path: '/monitoring/snmp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NatRulesIndexRoute = NatRulesIndexRouteImport.update({
@@ -3502,6 +3533,11 @@ const DependencyMediaIdEditRoute = DependencyMediaIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => DependencyMediaRoute,
 } as any)
+const DeviceLibraryPacksIdRoute = DeviceLibraryPacksIdRouteImport.update({
+  id: '/device-library_/packs/$id',
+  path: '/device-library/packs/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DeviceProfilesIdEditRoute = DeviceProfilesIdEditRouteImport.update({
   id: '/device-profiles/$id_/edit',
   path: '/device-profiles/$id/edit',
@@ -4006,6 +4042,8 @@ export interface FileRoutesByFullPath {
   '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
   '/deploy-runs': typeof DeployRunsRoute
+  '/device-access': typeof DeviceAccessRoute
+  '/device-library': typeof DeviceLibraryRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
   '/devices': typeof DevicesRouteWithChildren
   '/discovery': typeof DiscoveryRouteWithChildren
@@ -4046,6 +4084,7 @@ export interface FileRoutesByFullPath {
   '/port-utilization': typeof PortUtilizationRoute
   '/power-feeds': typeof PowerFeedsRouteWithChildren
   '/power-panels': typeof PowerPanelsRouteWithChildren
+  '/preferences': typeof PreferencesRoute
   '/prefix-lists': typeof PrefixListsRouteWithChildren
   '/prefix-roles': typeof PrefixRolesRouteWithChildren
   '/prefixes': typeof PrefixesRouteWithChildren
@@ -4164,6 +4203,7 @@ export interface FileRoutesByFullPath {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
   '/device-roles/$id': typeof DeviceRolesIdRoute
@@ -4221,6 +4261,7 @@ export interface FileRoutesByFullPath {
   '/monitoring/performance': typeof MonitoringPerformanceRoute
   '/monitoring/policies': typeof MonitoringPoliciesRoute
   '/monitoring/settings': typeof MonitoringSettingsRoute
+  '/monitoring/snmp': typeof MonitoringSnmpRoute
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
@@ -4538,6 +4579,7 @@ export interface FileRoutesByFullPath {
   '/custom-field-groups/$id/edit': typeof CustomFieldGroupsIdEditRoute
   '/custom-fields/$id/edit': typeof CustomFieldsIdEditRoute
   '/dependency-media/$id/edit': typeof DependencyMediaIdEditRoute
+  '/device-library/packs/$id': typeof DeviceLibraryPacksIdRoute
   '/device-profiles/$id/edit': typeof DeviceProfilesIdEditRoute
   '/device-roles/$id/edit': typeof DeviceRolesIdEditRoute
   '/device-types/$id/edit': typeof DeviceTypesIdEditRoute
@@ -4642,6 +4684,8 @@ export interface FileRoutesByTo {
   '/config-drift': typeof ConfigDriftRoute
   '/confirmed': typeof ConfirmedRoute
   '/deploy-runs': typeof DeployRunsRoute
+  '/device-access': typeof DeviceAccessRoute
+  '/device-library': typeof DeviceLibraryRoute
   '/fiber': typeof FiberRoute
   '/fiber-cables': typeof FiberCablesRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -4655,6 +4699,7 @@ export interface FileRoutesByTo {
   '/neighbours': typeof NeighboursRoute
   '/notifications': typeof NotificationsRoute
   '/port-utilization': typeof PortUtilizationRoute
+  '/preferences': typeof PreferencesRoute
   '/reset-password': typeof ResetPasswordRoute
   '/saved-filters': typeof SavedFiltersRoute
   '/search': typeof SearchRoute
@@ -4739,6 +4784,7 @@ export interface FileRoutesByTo {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
   '/device-roles/$id': typeof DeviceRolesIdRoute
@@ -4796,6 +4842,7 @@ export interface FileRoutesByTo {
   '/monitoring/performance': typeof MonitoringPerformanceRoute
   '/monitoring/policies': typeof MonitoringPoliciesRoute
   '/monitoring/settings': typeof MonitoringSettingsRoute
+  '/monitoring/snmp': typeof MonitoringSnmpRoute
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
@@ -5113,6 +5160,7 @@ export interface FileRoutesByTo {
   '/custom-field-groups/$id/edit': typeof CustomFieldGroupsIdEditRoute
   '/custom-fields/$id/edit': typeof CustomFieldsIdEditRoute
   '/dependency-media/$id/edit': typeof DependencyMediaIdEditRoute
+  '/device-library/packs/$id': typeof DeviceLibraryPacksIdRoute
   '/device-profiles/$id/edit': typeof DeviceProfilesIdEditRoute
   '/device-roles/$id/edit': typeof DeviceRolesIdEditRoute
   '/device-types/$id/edit': typeof DeviceTypesIdEditRoute
@@ -5242,6 +5290,8 @@ export interface FileRoutesById {
   '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
   '/deploy-runs': typeof DeployRunsRoute
+  '/device-access': typeof DeviceAccessRoute
+  '/device-library': typeof DeviceLibraryRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
   '/devices': typeof DevicesRouteWithChildren
   '/discovery': typeof DiscoveryRouteWithChildren
@@ -5282,6 +5332,7 @@ export interface FileRoutesById {
   '/port-utilization': typeof PortUtilizationRoute
   '/power-feeds': typeof PowerFeedsRouteWithChildren
   '/power-panels': typeof PowerPanelsRouteWithChildren
+  '/preferences': typeof PreferencesRoute
   '/prefix-lists': typeof PrefixListsRouteWithChildren
   '/prefix-roles': typeof PrefixRolesRouteWithChildren
   '/prefixes': typeof PrefixesRouteWithChildren
@@ -5400,6 +5451,7 @@ export interface FileRoutesById {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-library_/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
   '/device-roles/$id': typeof DeviceRolesIdRoute
@@ -5457,6 +5509,7 @@ export interface FileRoutesById {
   '/monitoring_/performance': typeof MonitoringPerformanceRoute
   '/monitoring_/policies': typeof MonitoringPoliciesRoute
   '/monitoring_/settings': typeof MonitoringSettingsRoute
+  '/monitoring_/snmp': typeof MonitoringSnmpRoute
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
@@ -5774,6 +5827,7 @@ export interface FileRoutesById {
   '/custom-field-groups/$id_/edit': typeof CustomFieldGroupsIdEditRoute
   '/custom-fields/$id_/edit': typeof CustomFieldsIdEditRoute
   '/dependency-media/$id_/edit': typeof DependencyMediaIdEditRoute
+  '/device-library_/packs/$id': typeof DeviceLibraryPacksIdRoute
   '/device-profiles/$id_/edit': typeof DeviceProfilesIdEditRoute
   '/device-roles/$id_/edit': typeof DeviceRolesIdEditRoute
   '/device-types/$id_/edit': typeof DeviceTypesIdEditRoute
@@ -5904,6 +5958,8 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/dependency-media'
     | '/deploy-runs'
+    | '/device-access'
+    | '/device-library'
     | '/device-types'
     | '/devices'
     | '/discovery'
@@ -5944,6 +6000,7 @@ export interface FileRouteTypes {
     | '/port-utilization'
     | '/power-feeds'
     | '/power-panels'
+    | '/preferences'
     | '/prefix-lists'
     | '/prefix-roles'
     | '/prefixes'
@@ -6062,6 +6119,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-library/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
     | '/device-roles/$id'
@@ -6119,6 +6177,7 @@ export interface FileRouteTypes {
     | '/monitoring/performance'
     | '/monitoring/policies'
     | '/monitoring/settings'
+    | '/monitoring/snmp'
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
@@ -6436,6 +6495,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/$id/edit'
     | '/custom-fields/$id/edit'
     | '/dependency-media/$id/edit'
+    | '/device-library/packs/$id'
     | '/device-profiles/$id/edit'
     | '/device-roles/$id/edit'
     | '/device-types/$id/edit'
@@ -6540,6 +6600,8 @@ export interface FileRouteTypes {
     | '/config-drift'
     | '/confirmed'
     | '/deploy-runs'
+    | '/device-access'
+    | '/device-library'
     | '/fiber'
     | '/fiber-cables'
     | '/forgot-password'
@@ -6553,6 +6615,7 @@ export interface FileRouteTypes {
     | '/neighbours'
     | '/notifications'
     | '/port-utilization'
+    | '/preferences'
     | '/reset-password'
     | '/saved-filters'
     | '/search'
@@ -6637,6 +6700,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-library/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
     | '/device-roles/$id'
@@ -6694,6 +6758,7 @@ export interface FileRouteTypes {
     | '/monitoring/performance'
     | '/monitoring/policies'
     | '/monitoring/settings'
+    | '/monitoring/snmp'
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
@@ -7011,6 +7076,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/$id/edit'
     | '/custom-fields/$id/edit'
     | '/dependency-media/$id/edit'
+    | '/device-library/packs/$id'
     | '/device-profiles/$id/edit'
     | '/device-roles/$id/edit'
     | '/device-types/$id/edit'
@@ -7139,6 +7205,8 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/dependency-media'
     | '/deploy-runs'
+    | '/device-access'
+    | '/device-library'
     | '/device-types'
     | '/devices'
     | '/discovery'
@@ -7179,6 +7247,7 @@ export interface FileRouteTypes {
     | '/port-utilization'
     | '/power-feeds'
     | '/power-panels'
+    | '/preferences'
     | '/prefix-lists'
     | '/prefix-roles'
     | '/prefixes'
@@ -7297,6 +7366,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-library_/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
     | '/device-roles/$id'
@@ -7354,6 +7424,7 @@ export interface FileRouteTypes {
     | '/monitoring_/performance'
     | '/monitoring_/policies'
     | '/monitoring_/settings'
+    | '/monitoring_/snmp'
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
@@ -7671,6 +7742,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/$id_/edit'
     | '/custom-fields/$id_/edit'
     | '/dependency-media/$id_/edit'
+    | '/device-library_/packs/$id'
     | '/device-profiles/$id_/edit'
     | '/device-roles/$id_/edit'
     | '/device-types/$id_/edit'
@@ -7800,6 +7872,8 @@ export interface RootRouteChildren {
   DeliveriesRoute: typeof DeliveriesRouteWithChildren
   DependencyMediaRoute: typeof DependencyMediaRouteWithChildren
   DeployRunsRoute: typeof DeployRunsRoute
+  DeviceAccessRoute: typeof DeviceAccessRoute
+  DeviceLibraryRoute: typeof DeviceLibraryRoute
   DeviceTypesRoute: typeof DeviceTypesRouteWithChildren
   DevicesRoute: typeof DevicesRouteWithChildren
   DiscoveryRoute: typeof DiscoveryRouteWithChildren
@@ -7840,6 +7914,7 @@ export interface RootRouteChildren {
   PortUtilizationRoute: typeof PortUtilizationRoute
   PowerFeedsRoute: typeof PowerFeedsRouteWithChildren
   PowerPanelsRoute: typeof PowerPanelsRouteWithChildren
+  PreferencesRoute: typeof PreferencesRoute
   PrefixListsRoute: typeof PrefixListsRouteWithChildren
   PrefixRolesRoute: typeof PrefixRolesRouteWithChildren
   PrefixesRoute: typeof PrefixesRouteWithChildren
@@ -7910,6 +7985,7 @@ export interface RootRouteChildren {
   ComplianceRulesIdRoute: typeof ComplianceRulesIdRoute
   ComplianceRulesNewRoute: typeof ComplianceRulesNewRoute
   DashboardsIdRoute: typeof DashboardsIdRoute
+  DeviceLibraryBrowseRoute: typeof DeviceLibraryBrowseRoute
   DeviceProfilesIdRoute: typeof DeviceProfilesIdRoute
   DeviceProfilesNewRoute: typeof DeviceProfilesNewRoute
   DeviceRolesIdRoute: typeof DeviceRolesIdRoute
@@ -7927,6 +8003,7 @@ export interface RootRouteChildren {
   MonitoringPerformanceRoute: typeof MonitoringPerformanceRoute
   MonitoringPoliciesRoute: typeof MonitoringPoliciesRoute
   MonitoringSettingsRoute: typeof MonitoringSettingsRoute
+  MonitoringSnmpRoute: typeof MonitoringSnmpRoute
   NatRulesIdRoute: typeof NatRulesIdRoute
   PeopleIdRoute: typeof PeopleIdRoute
   PlanningBoardIdRoute: typeof PlanningBoardIdRoute
@@ -8027,6 +8104,7 @@ export interface RootRouteChildren {
   ClusterTypesIdEditRoute: typeof ClusterTypesIdEditRoute
   ClustersIdEditRoute: typeof ClustersIdEditRoute
   ComplianceRulesIdEditRoute: typeof ComplianceRulesIdEditRoute
+  DeviceLibraryPacksIdRoute: typeof DeviceLibraryPacksIdRoute
   DeviceProfilesIdEditRoute: typeof DeviceProfilesIdEditRoute
   DeviceRolesIdEditRoute: typeof DeviceRolesIdEditRoute
   EolProductsIdEditRoute: typeof EolProductsIdEditRoute
@@ -8295,6 +8373,20 @@ declare module '@tanstack/react-router' {
       path: '/deploy-runs'
       fullPath: '/deploy-runs'
       preLoaderRoute: typeof DeployRunsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-access': {
+      id: '/device-access'
+      path: '/device-access'
+      fullPath: '/device-access'
+      preLoaderRoute: typeof DeviceAccessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-library': {
+      id: '/device-library'
+      path: '/device-library'
+      fullPath: '/device-library'
+      preLoaderRoute: typeof DeviceLibraryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/device-types': {
@@ -8575,6 +8667,13 @@ declare module '@tanstack/react-router' {
       path: '/power-panels'
       fullPath: '/power-panels'
       preLoaderRoute: typeof PowerPanelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/preferences': {
+      id: '/preferences'
+      path: '/preferences'
+      fullPath: '/preferences'
+      preLoaderRoute: typeof PreferencesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/prefix-lists': {
@@ -9697,6 +9796,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DeviceDependenciesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/device-library_/browse': {
+      id: '/device-library_/browse'
+      path: '/device-library/browse'
+      fullPath: '/device-library/browse'
+      preLoaderRoute: typeof DeviceLibraryBrowseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/device-profiles/': {
       id: '/device-profiles/'
       path: '/device-profiles'
@@ -10332,6 +10438,13 @@ declare module '@tanstack/react-router' {
       path: '/monitoring/settings'
       fullPath: '/monitoring/settings'
       preLoaderRoute: typeof MonitoringSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/monitoring_/snmp': {
+      id: '/monitoring_/snmp'
+      path: '/monitoring/snmp'
+      fullPath: '/monitoring/snmp'
+      preLoaderRoute: typeof MonitoringSnmpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/nat-rules/': {
@@ -12020,6 +12133,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dependency-media/$id/edit'
       preLoaderRoute: typeof DependencyMediaIdEditRouteImport
       parentRoute: typeof DependencyMediaRoute
+    }
+    '/device-library_/packs/$id': {
+      id: '/device-library_/packs/$id'
+      path: '/device-library/packs/$id'
+      fullPath: '/device-library/packs/$id'
+      preLoaderRoute: typeof DeviceLibraryPacksIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/device-profiles/$id_/edit': {
       id: '/device-profiles/$id_/edit'
@@ -14264,6 +14384,8 @@ const rootRouteChildren: RootRouteChildren = {
   DeliveriesRoute: DeliveriesRouteWithChildren,
   DependencyMediaRoute: DependencyMediaRouteWithChildren,
   DeployRunsRoute: DeployRunsRoute,
+  DeviceAccessRoute: DeviceAccessRoute,
+  DeviceLibraryRoute: DeviceLibraryRoute,
   DeviceTypesRoute: DeviceTypesRouteWithChildren,
   DevicesRoute: DevicesRouteWithChildren,
   DiscoveryRoute: DiscoveryRouteWithChildren,
@@ -14304,6 +14426,7 @@ const rootRouteChildren: RootRouteChildren = {
   PortUtilizationRoute: PortUtilizationRoute,
   PowerFeedsRoute: PowerFeedsRouteWithChildren,
   PowerPanelsRoute: PowerPanelsRouteWithChildren,
+  PreferencesRoute: PreferencesRoute,
   PrefixListsRoute: PrefixListsRouteWithChildren,
   PrefixRolesRoute: PrefixRolesRouteWithChildren,
   PrefixesRoute: PrefixesRouteWithChildren,
@@ -14374,6 +14497,7 @@ const rootRouteChildren: RootRouteChildren = {
   ComplianceRulesIdRoute: ComplianceRulesIdRoute,
   ComplianceRulesNewRoute: ComplianceRulesNewRoute,
   DashboardsIdRoute: DashboardsIdRoute,
+  DeviceLibraryBrowseRoute: DeviceLibraryBrowseRoute,
   DeviceProfilesIdRoute: DeviceProfilesIdRoute,
   DeviceProfilesNewRoute: DeviceProfilesNewRoute,
   DeviceRolesIdRoute: DeviceRolesIdRoute,
@@ -14391,6 +14515,7 @@ const rootRouteChildren: RootRouteChildren = {
   MonitoringPerformanceRoute: MonitoringPerformanceRoute,
   MonitoringPoliciesRoute: MonitoringPoliciesRoute,
   MonitoringSettingsRoute: MonitoringSettingsRoute,
+  MonitoringSnmpRoute: MonitoringSnmpRoute,
   NatRulesIdRoute: NatRulesIdRoute,
   PeopleIdRoute: PeopleIdRoute,
   PlanningBoardIdRoute: PlanningBoardIdRoute,
@@ -14491,6 +14616,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClusterTypesIdEditRoute: ClusterTypesIdEditRoute,
   ClustersIdEditRoute: ClustersIdEditRoute,
   ComplianceRulesIdEditRoute: ComplianceRulesIdEditRoute,
+  DeviceLibraryPacksIdRoute: DeviceLibraryPacksIdRoute,
   DeviceProfilesIdEditRoute: DeviceProfilesIdEditRoute,
   DeviceRolesIdEditRoute: DeviceRolesIdEditRoute,
   EolProductsIdEditRoute: EolProductsIdEditRoute,

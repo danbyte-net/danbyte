@@ -475,7 +475,7 @@ class ModelPackViewSet(viewsets.GenericViewSet):
         row then goes on like any pack URL (check, then ``install``). With
         ``"auto": true`` it installs by itself once the check finds nothing
         to review (api.model_pack_install.auto_review); otherwise it waits
-        on Settings → Device library like any other."""
+        on DCIM → Device library like any other."""
         from . import model_pack_library as lib
 
         tenant = self._installer()

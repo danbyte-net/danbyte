@@ -83,7 +83,7 @@ function ModuleTypesPage() {
           {canAdd && canImport && (
             <Button size="sm" variant="outline" asChild>
               <Link
-                to="/settings/device-library/browse"
+                to="/device-library/browse"
                 search={{ tab: "types", kind: "module" }}
               >
                 Import from library

@@ -22503,7 +22503,7 @@ export type SharedCredentialKind =
   | "vmware"
   | "winrm_cert"
 
-/** A login shared by every host its scope matches (Settings → Credentials). */
+/** A login shared by every host its scope matches (DCIM → Device access). */
 export interface SharedCredential {
   id: string
   name: string

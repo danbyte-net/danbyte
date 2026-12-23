@@ -258,10 +258,9 @@ anything runs.
 
 ## Where your settings live
 
-Manage all your saved table layouts in one place under **User → Preferences →
-Table layouts**,
-where each table shows its current state with a **Reset** option. Tabs on
-detail pages remember their layout too, but are left out of that list.
+**Preferences → Display → Table layouts** lists the tables whose columns you
+changed, each with **Reset**. Tabs on detail pages remember their layout too, but
+are left out of that list.
 
 ## Shared defaults (administrators)
 

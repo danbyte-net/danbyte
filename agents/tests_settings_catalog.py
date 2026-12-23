@@ -13,7 +13,7 @@ from . import settings_catalog as cat
 
 ROOT = Path(settings.BASE_DIR)
 ROUTES = ROOT / "frontend" / "src" / "routes"
-LINK = re.compile(r'"(/settings(?:/[a-z-]+)*(?:\?[a-z=&]+)?(?:#[a-z0-9-]+)?)"')
+LINK = re.compile(r'"((?:/settings|/preferences|/device-library)(?:/[a-z-]+)*(?:\?[a-z=&]+)?(?:#[a-z0-9-]+)?)"')
 
 
 class FindTests(SimpleTestCase):

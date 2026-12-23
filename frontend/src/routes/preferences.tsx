@@ -1,0 +1,647 @@
+import {
+  createFileRoute,
+  useBlocker,
+  useNavigate,
+  useRouterState,
+  useSearch,
+} from "@tanstack/react-router"
+import type { ShouldBlockFn } from "@tanstack/react-router"
+import { Lock } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { ReactNode } from "react"
+import { toast } from "sonner"
+
+import { TABLES } from "@/lib/tables"
+import { api, type ColumnPrefSummary } from "@/lib/api"
+import {
+  PREFERENCE_TABS,
+  isPreferenceTab,
+  tabOfCard,
+} from "@/lib/preference-tabs"
+import type { PreferenceTab } from "@/lib/preference-tabs"
+import { setFilterPanel } from "@/lib/filter-panel"
+import { previewMenuLook, toSpacing, toStyle } from "@/lib/menu-look"
+import { useUserPrefs } from "@/lib/use-user-prefs"
+import { useTheme } from "@/components/theme-provider"
+import { useLinkPrefs } from "@/components/link-prefs-provider"
+import {
+  FormCheckbox,
+  FormColor,
+  FormCombobox,
+  FormSelect,
+} from "@/components/forms"
+import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { Button } from "@/components/ui/button"
+import { TwoFactorSection } from "@/components/two-factor-section"
+import { MyLoginsCard } from "@/components/logins/my-logins-card"
+import { PasswordSection } from "@/components/password-section"
+import { ApiTokensSection } from "@/components/api-tokens-section"
+import { SidebarCard } from "@/components/settings/sidebar-card"
+import { PictureCard } from "@/components/settings/picture-card"
+import { WorkingHoursCard } from "@/components/settings/working-hours-card"
+import { usePageTitle } from "@/lib/page-title"
+import { useCardLink } from "@/components/settings/use-card-link"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import {
+  SettingsCard,
+  SettingsDirtyContext,
+  SettingsGrid,
+  SettingsHeader,
+  cardAnchor,
+} from "@/components/settings/settings-card"
+import { apiErrorToast } from "@/lib/api-toast"
+import { useDateFormat } from "@/lib/datetime"
+import { useTimezoneOptions } from "@/lib/use-timezones"
+import { browserZone } from "@/lib/zones"
+import { LABEL_LANGUAGE_OPTIONS } from "@/components/site-map/vector-style"
+
+export const Route = createFileRoute("/preferences")({
+  validateSearch: (s: Record<string, unknown>): { tab?: PreferenceTab } =>
+    isPreferenceTab(s.tab) ? { tab: s.tab } : {},
+  component: PreferencesPage,
+})
+
+// One card per subject, each with its own Save (the site-settings shape),
+// instead of one tall Display card that saved every control as it changed.
+// A card's draft is only what you touched; Save sends those keys together.
+function PreferencesPage() {
+  // Unknown values still come through here, past the validation above.
+  const asked = (useSearch({ strict: false }) as { tab?: unknown }).tab
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const navigate = useNavigate()
+  // A link to a card opens the tab the card is under.
+  const tab = tabOfCard(hash) ?? (isPreferenceTab(asked) ? asked : "display")
+  useEffect(() => {
+    if (!tabOfCard(hash) || asked === tab) return
+    void navigate({
+      to: ".",
+      search: (prev: Record<string, unknown>) => ({ ...prev, tab }),
+      hash,
+      replace: true,
+    })
+  }, [hash, asked, tab, navigate])
+
+  // A tab stays mounted once opened, so what was typed in it is still there;
+  // its name says so.
+  const [opened, setOpened] = useState<PreferenceTab[]>([tab])
+  if (!opened.includes(tab)) setOpened([...opened, tab])
+  const [unsaved, setUnsaved] = useState<string[]>([])
+  const report = useCallback(
+    (card: string, dirty: boolean) =>
+      setUnsaved((was) =>
+        was.includes(card) === dirty
+          ? was
+          : dirty
+            ? [...was, card]
+            : was.filter((c) => c !== card)
+      ),
+    []
+  )
+  usePageTitle("Preferences")
+  useCardLink()
+  const leaving = useLeaveGuard(unsaved.length > 0)
+
+  const panels: Record<PreferenceTab, ReactNode> = {
+    profile: (
+      <SettingsGrid>
+        <PictureCard />
+        <WorkingHoursCard />
+        <TaskEmailsCard />
+      </SettingsGrid>
+    ),
+    display: (
+      <SettingsGrid>
+        <AppearanceCard />
+        <TablesCard />
+        <DatesCard />
+        <MapsCard />
+        <TableLayoutsCard />
+      </SettingsGrid>
+    ),
+    // Both over the full width: the editor and its preview sit side by side.
+    menu: (
+      <>
+        <NavigationCard />
+        <SidebarCard />
+      </>
+    ),
+    "sign-in": (
+      <SettingsGrid>
+        <PasswordSection />
+        <TwoFactorSection />
+        <MyLoginsCard />
+        <ApiTokensSection />
+      </SettingsGrid>
+    ),
+  }
+
+  return (
+    <div className="min-h-0 flex-1 overflow-auto p-4 lg:p-6">
+      <div data-settings-page className="space-y-6">
+        <SettingsHeader title="Preferences">
+          Only for your account.
+        </SettingsHeader>
+        <SegmentedTabs<PreferenceTab>
+          label="Preferences"
+          value={tab}
+          onValueChange={(v) =>
+            void navigate({
+              to: ".",
+              search: (prev: Record<string, unknown>) => ({
+                ...prev,
+                tab: v === "display" ? undefined : v,
+              }),
+            })
+          }
+          items={PREFERENCE_TABS.map((t) => ({
+            ...t,
+            count: unsaved.some((c) => tabOfCard(cardAnchor(c)) === t.value)
+              ? "Unsaved"
+              : null,
+          }))}
+        />
+        <SettingsDirtyContext.Provider value={report}>
+          {PREFERENCE_TABS.filter((t) => opened.includes(t.value)).map((t) => (
+            <div key={t.value} hidden={t.value !== tab} className="space-y-6">
+              {panels[t.value]}
+            </div>
+          ))}
+        </SettingsDirtyContext.Provider>
+        <LeaveGuardDialog
+          blocker={leaving}
+          description="Your changes are not saved."
+        />
+      </div>
+    </div>
+  )
+}
+
+/** Holds a link away from the page while a card has unsaved changes. Another
+ * tab is not away. */
+function useLeaveGuard(dirty: boolean) {
+  const ref = useRef(dirty)
+  ref.current = dirty
+  return useBlocker({
+    shouldBlockFn: useCallback<ShouldBlockFn>(
+      ({ current, next }) => ref.current && current.pathname !== next.pathname,
+      []
+    ),
+    enableBeforeUnload: () => ref.current,
+    withResolver: true,
+  })
+}
+
+/** A card's unsaved edits over the server values: `get` reads the draft
+ * first, `dirty` is true once a touched key differs, `save` sends the
+ * touched keys in one request and clears the draft when it lands. */
+function usePrefDraft() {
+  const { values, setPrefs, saving } = useUserPrefs()
+  const [draft, setDraft] = useState<Record<string, unknown>>({})
+  const get = (key: string) => (key in draft ? draft[key] : values[key])
+  const set = (key: string, value: unknown) =>
+    setDraft((d) => ({ ...d, [key]: value }))
+  const dirty = Object.keys(draft).some((k) => draft[k] !== values[k])
+  const save = () => setPrefs(draft, () => setDraft({}))
+  return { get, set, dirty, save, saving }
+}
+
+// The tenant default is the "auto" value for the date/time settings - see
+// auth_api.user_prefs (user override → tenant default → deployment default).
+const AUTO = "auto"
+
+const DATE_FORMAT_OPTIONS = [
+  { value: "YYYY-MM-DD", label: "2026-01-31 (ISO)" },
+  { value: "DD.MM.YYYY", label: "31.01.2026" },
+  { value: "DD/MM/YYYY", label: "31/01/2026" },
+  { value: "MM/DD/YYYY", label: "01/31/2026" },
+  { value: "DD MMM YYYY", label: "31 Jan 2026" },
+]
+
+// Theme and link styling live in the browser (providers, not server
+// preferences) and apply as you pick them, so this card has no Save.
+function AppearanceCard() {
+  const { mode, setMode } = useTheme()
+  const { linkIcons, setLinkIcons, linkColor, setLinkColor } = useLinkPrefs()
+  return (
+    <SettingsCard
+      title="Appearance"
+      description="Only for this browser. Saved right away."
+    >
+      <FormSelect
+        label="Theme"
+        value={mode}
+        onChange={(v) => {
+          if (v === "light" || v === "dark" || v === "system") setMode(v)
+        }}
+        options={[
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
+          { value: "system", label: "System" },
+        ]}
+      />
+      <FormCheckbox
+        label="Show an icon after links"
+        checked={linkIcons}
+        onChange={setLinkIcons}
+      />
+      <FormColor
+        label="Link color"
+        hint="Empty uses the text color."
+        value={linkColor}
+        onChange={setLinkColor}
+      />
+    </SettingsCard>
+  )
+}
+
+function TablesCard() {
+  const d = usePrefDraft()
+  const { values } = useUserPrefs()
+  const showFilters = d.get("show_filters") !== false
+  const floating = d.get("float_filters") === true
+  const filtersTouched = showFilters !== (values.show_filters !== false)
+  return (
+    <SettingsCard
+      title="Tables"
+      onSave={() => {
+        // This tab may show the opposite: it follows the new choice from here.
+        if (filtersTouched) setFilterPanel(null)
+        d.save()
+      }}
+      dirty={d.dirty}
+      saving={d.saving}
+    >
+      <FormSelect
+        label="Table density"
+        value={String(d.get("table_density") ?? "comfortable")}
+        onChange={(v) => v && d.set("table_density", v)}
+        options={[
+          { value: "comfortable", label: "Normal" },
+          { value: "compact", label: "Compact" },
+        ]}
+      />
+      <FormSelect
+        label="Default page size"
+        value={String(d.get("page_size") ?? 25)}
+        onChange={(v) => v && d.set("page_size", Number(v))}
+        // The same list the API accepts (auth_api.user_prefs.PAGE_SIZE_CHOICES);
+        // a value outside it fell through to a blank picker.
+        options={[10, 25, 50, 100, 250, 500, 1000, 2000].map((n) => ({
+          value: String(n),
+          label: `${n} rows`,
+        }))}
+      />
+      <FormCheckbox
+        label="Striped table rows"
+        checked={d.get("table_stripes") === true}
+        onChange={(v) => d.set("table_stripes", v)}
+      />
+      <FormCheckbox
+        label="Show filters over the table"
+        info="The table keeps its full width."
+        checked={floating}
+        onChange={(v) => d.set("float_filters", v)}
+      />
+      <FormCheckbox
+        label="Show filters when a list opens"
+        info="The Filters button or Shift+F shows and hides them."
+        checked={showFilters && !floating}
+        disabled={floating}
+        hint={
+          floating ? "Not used when filters are over the table." : undefined
+        }
+        onChange={(v) => d.set("show_filters", v)}
+      />
+    </SettingsCard>
+  )
+}
+
+function DatesCard() {
+  const d = usePrefDraft()
+  const timezoneOptions = useTimezoneOptions()
+  const timezone = String(d.get("timezone") ?? AUTO)
+  const { settings } = useDateFormat()
+  const autoZone = settings.one_timezone
+    ? "The zone everyone uses"
+    : `Zone of your computer (${browserZone()})`
+  return (
+    <SettingsCard
+      title="Dates and times"
+      description="Auto uses the default of the tenant."
+      onSave={d.save}
+      dirty={d.dirty}
+      saving={d.saving}
+    >
+      <FormSelect
+        label="Timestamps"
+        hint="Point at a relative time to see the exact time."
+        value={String(d.get("time_format") ?? "relative")}
+        onChange={(v) => v && d.set("time_format", v)}
+        options={[
+          { value: "relative", label: "How long ago (3h ago)" },
+          { value: "absolute", label: "Date and time" },
+        ]}
+      />
+      <FormSelect
+        label="Date format"
+        value={String(d.get("date_format") ?? AUTO)}
+        onChange={(v) => v && d.set("date_format", v)}
+        options={[
+          { value: AUTO, label: "Auto (tenant default)" },
+          ...DATE_FORMAT_OPTIONS,
+        ]}
+      />
+      <FormSelect
+        label="Clock"
+        value={String(d.get("time_style") ?? AUTO)}
+        onChange={(v) => v && d.set("time_style", v)}
+        options={[
+          { value: AUTO, label: "Auto (tenant default)" },
+          { value: "24h", label: "24-hour (14:30)" },
+          { value: "12h", label: "12-hour (2:30 PM)" },
+        ]}
+      />
+      <FormCombobox
+        label="Time zone"
+        info="Only needed to see times in another time zone."
+        value={timezone === AUTO ? null : timezone}
+        onChange={(v) => d.set("timezone", v ?? AUTO)}
+        noneLabel={autoZone}
+        placeholder={autoZone}
+        searchPlaceholder="Search time zones…"
+        options={timezoneOptions}
+      />
+    </SettingsCard>
+  )
+}
+
+function NavigationCard() {
+  const d = usePrefDraft()
+  const style = d.get("menu_style")
+  const spacing = d.get("menu_spacing")
+  // The menu is beside the setting: it follows the pick, and goes back when
+  // the page is left without saving.
+  useEffect(() => {
+    previewMenuLook({
+      ...(style === undefined ? {} : { style: toStyle(style) }),
+      ...(spacing === undefined ? {} : { spacing: toSpacing(spacing) }),
+    })
+    return () => previewMenuLook(null)
+  }, [style, spacing])
+  return (
+    <SettingsCard
+      title="Navigation"
+      onSave={d.save}
+      dirty={d.dirty}
+      saving={d.saving}
+    >
+      <div className="grid gap-3 lg:grid-cols-3">
+        <FormSelect
+          label="Start page"
+          value={String(d.get("landing_page") ?? "/")}
+          onChange={(v) => v && d.set("landing_page", v)}
+          options={[
+            { value: "/", label: "Dashboard" },
+            { value: "/prefixes", label: "Prefixes" },
+            { value: "/ips", label: "IP addresses" },
+            { value: "/devices", label: "Devices" },
+            { value: "/monitoring", label: "Monitoring" },
+            { value: "/alerts", label: "Alerts" },
+          ]}
+        />
+        <FormSelect
+          label="Menu style"
+          value={toStyle(style)}
+          onChange={(v) => v && d.set("menu_style", v)}
+          options={[
+            { value: "standard", label: "Standard" },
+            { value: "side", label: "Side panel" },
+          ]}
+        />
+        <FormSelect
+          label="Menu spacing"
+          value={toSpacing(spacing)}
+          onChange={(v) => v && d.set("menu_spacing", v)}
+          options={[
+            { value: "comfortable", label: "Normal" },
+            { value: "compact", label: "Compact" },
+          ]}
+        />
+      </div>
+      <FormCheckbox
+        label="Keep only one menu section open"
+        checked={d.get("nav_one_open") === true}
+        onChange={(v) => d.set("nav_one_open", v)}
+      />
+      <FormCheckbox
+        label="Ask before deleting"
+        checked={d.get("confirm_destructive") !== false}
+        onChange={(v) => d.set("confirm_destructive", v)}
+      />
+    </SettingsCard>
+  )
+}
+
+function MapsCard() {
+  const d = usePrefDraft()
+  return (
+    <SettingsCard
+      title="Maps"
+      onSave={d.save}
+      dirty={d.dirty}
+      saving={d.saving}
+    >
+      <FormSelect
+        label="Space map, IPv4"
+        info="The smallest prefix the space map shows."
+        value={String(d.get("space_map_v4_max") ?? 31)}
+        onChange={(v) => v && d.set("space_map_v4_max", Number(v))}
+        options={[
+          { value: "24", label: "/24" },
+          { value: "25", label: "/25" },
+          { value: "26", label: "/26" },
+          { value: "27", label: "/27" },
+          { value: "28", label: "/28" },
+          { value: "29", label: "/29" },
+          { value: "30", label: "/30" },
+          { value: "31", label: "/31 (full)" },
+        ]}
+      />
+      <FormSelect
+        label="Space map, IPv6"
+        info="The smallest prefix the space map shows."
+        value={String(d.get("space_map_v6_max") ?? 128)}
+        onChange={(v) => v && d.set("space_map_v6_max", Number(v))}
+        options={[
+          { value: "48", label: "/48" },
+          { value: "52", label: "/52" },
+          { value: "56", label: "/56" },
+          { value: "60", label: "/60" },
+          { value: "64", label: "/64" },
+          { value: "96", label: "/96" },
+          { value: "120", label: "/120" },
+          { value: "128", label: "/128 (full)" },
+        ]}
+      />
+      <FormSelect
+        label="Site map language"
+        info="The language of the names on the map."
+        value={String(d.get("map_label_language") ?? AUTO)}
+        onChange={(v) => v && d.set("map_label_language", v)}
+        options={[
+          { value: AUTO, label: "Auto (default)" },
+          ...LABEL_LANGUAGE_OPTIONS,
+        ]}
+      />
+    </SettingsCard>
+  )
+}
+
+function TaskEmailsCard() {
+  const d = usePrefDraft()
+  const on = (key: string) => d.get(key) !== false
+  return (
+    <SettingsCard
+      title="Task emails"
+      onSave={d.save}
+      dirty={d.dirty}
+      saving={d.saving}
+    >
+      <FormCheckbox
+        label="Assigned to me"
+        hint="Someone gives you a task"
+        checked={on("notify_task_assigned")}
+        onChange={(v) => d.set("notify_task_assigned", v)}
+      />
+      <FormCheckbox
+        label="New work for my team"
+        hint="Your team gets a task that nobody has taken"
+        checked={on("notify_task_queue")}
+        onChange={(v) => d.set("notify_task_queue", v)}
+      />
+      <FormCheckbox
+        label="Comments"
+        hint="On a task you created, work on or commented on"
+        checked={on("notify_task_comments")}
+        onChange={(v) => d.set("notify_task_comments", v)}
+      />
+      <FormCheckbox
+        label="@mentions"
+        hint="Someone writes your @name in a comment"
+        checked={on("notify_task_mentions")}
+        onChange={(v) => d.set("notify_task_mentions", v)}
+      />
+      <FormCheckbox
+        label="Daily list of my tasks"
+        hint="Every morning, if you have overdue or upcoming tasks"
+        checked={on("notify_task_due")}
+        onChange={(v) => d.set("notify_task_due", v)}
+      />
+      <FormCheckbox
+        label="Change sets"
+        hint="A change set waits for your approval, or yours is approved or sent back"
+        checked={on("notify_change_sets")}
+        onChange={(v) => d.set("notify_change_sets", v)}
+      />
+      <FormSelect
+        label="Site changes"
+        info="When a change at a site is approved, moved, live or cancelled. Also in the bell menu."
+        value={
+          d.get("notify_site_changes") === true
+            ? "all"
+            : d.get("notify_site_changes") === false
+              ? "never"
+              : "mine"
+        }
+        onChange={(v) =>
+          d.set("notify_site_changes", v === "mine" ? null : v === "all")
+        }
+        options={[
+          { value: "mine", label: "Sites I look after" },
+          { value: "all", label: "Sites I can change" },
+          { value: "never", label: "Never" },
+        ]}
+      />
+      <FormCheckbox
+        label="Deliveries"
+        hint="To or from a site you look after, also when late"
+        checked={on("notify_deliveries")}
+        onChange={(v) => d.set("notify_deliveries", v)}
+      />
+    </SettingsCard>
+  )
+}
+
+/** The tables whose columns somebody changed, each with its way back. The
+ * columns themselves are changed at the table. */
+function TableLayoutsCard() {
+  const qc = useQueryClient()
+  const summary = useQuery({
+    queryKey: ["col-prefs-bulk"],
+    queryFn: () =>
+      api<Record<string, ColumnPrefSummary>>("/api/prefs/columns/"),
+    staleTime: 60_000,
+  })
+  const reset = useMutation({
+    mutationFn: (tableId: string) =>
+      api(`/api/prefs/columns/${tableId}/`, { method: "DELETE" }),
+    onSuccess: (_d, tableId) => {
+      qc.invalidateQueries({ queryKey: ["col-prefs-bulk"] })
+      qc.invalidateQueries({ queryKey: ["col-pref", tableId] })
+      toast.success("Reset to default")
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+  const mine = TABLES.filter((t) => summary.data?.[t.id]?.has_user_row).sort(
+    (a, b) => a.label.localeCompare(b.label)
+  )
+  return (
+    <SettingsCard
+      title="Table layouts"
+      description="Tables with your own columns. You change them in the Columns menu of the table."
+      layout="flush"
+    >
+      {summary.isError ? (
+        <div className="p-4">
+          <QueryError error={summary.error} />
+        </div>
+      ) : summary.isPending ? (
+        <Loading />
+      ) : mine.length === 0 ? (
+        <p className="p-4 text-sm text-muted-foreground">
+          All tables have the default columns.
+        </p>
+      ) : (
+        <ul className="max-h-96 divide-y divide-border overflow-y-auto">
+          {mine.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 px-4 py-1.5">
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {t.label}
+                <span className="ml-2 text-[11px] text-muted-foreground">
+                  {t.area}
+                </span>
+              </span>
+              {summary.data[t.id].is_forced && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <Lock className="h-3 w-3" /> Locked by administrator
+                </span>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                disabled={summary.data[t.id].is_forced || reset.isPending}
+                onClick={() => reset.mutate(t.id)}
+              >
+                Reset
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingsCard>
+  )
+}

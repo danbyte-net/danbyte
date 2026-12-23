@@ -28,7 +28,7 @@ describe("catalog library import label", () => {
       expect(src).toContain(
         file === "rack-types.index.tsx"
           ? "<DeviceTypeImportDialog"
-          : 'to="/settings/device-library/browse"'
+          : 'to="/device-library/browse"'
       )
       expect(src).not.toMatch(/Import CSV/)
     })

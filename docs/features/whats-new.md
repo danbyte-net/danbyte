@@ -64,7 +64,7 @@ instead.
 
 | Where | Switch | Effect |
 |---|---|---|
-| Preferences → What's new | **Show what's new after updates** | Off, the dialog never opens by itself for you. The user menu still opens it. **Don't show after updates** in the dialog is the same switch. |
+| In the dialog | **Don't show after updates** | The dialog never opens by itself for you. The user menu still opens it. |
 | Settings → Updates → What's new | **Show what's new after updates** | Deployment-wide, on by default. Off, it opens by itself for nobody; the user menu still works. Needs the right to change update settings. |
 
 ## Writing a release's highlights

@@ -12,10 +12,7 @@ import { Switch } from "@/components/ui/switch"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SettingsCard } from "@/components/settings/settings-card"
-import {
-  useMarkWhatsNewSeen,
-  useWhatsNew,
-} from "@/components/whats-new/whats-new-dialog"
+import { useWhatsNew } from "@/components/whats-new/whats-new-dialog"
 
 /** Settings → Updates: the deployment switch. Same right as the other
  * update settings (the page is for deployment admins). */
@@ -117,54 +114,6 @@ export function PastHighlightsCard() {
             </div>
           ))}
         </div>
-      )}
-    </SettingsCard>
-  )
-}
-
-/** Your preferences: the per-user switch. */
-export function WhatsNewPrefCard() {
-  const state = useWhatsNew()
-  const mark = useMarkWhatsNewSeen()
-  const [show, setShow] = useState(true)
-  useEffect(() => {
-    if (state.data) setShow(!state.data.muted)
-  }, [state.data])
-  const dirty = !!state.data && show === state.data.muted
-  return (
-    <SettingsCard
-      title="What's new"
-      onSave={() =>
-        mark.mutate(
-          { muted: !show, advance: false },
-          { onSuccess: () => toast.success("Saved") }
-        )
-      }
-      dirty={dirty}
-      saving={mark.isPending}
-      footer={
-        <Button size="sm" variant="outline" onClick={() => openWhatsNew()}>
-          Show what&rsquo;s new
-        </Button>
-      }
-    >
-      {state.isPending ? (
-        <Loading />
-      ) : state.isError ? (
-        <div className="p-4">
-          <QueryError error={state.error} />
-        </div>
-      ) : (
-        <SwitchRow
-          id="whats-new-mine"
-          hint={
-            state.data.enabled
-              ? "The highlights open once after an update."
-              : "An administrator turned this off."
-          }
-          checked={show}
-          onChange={setShow}
-        />
       )}
     </SettingsCard>
   )

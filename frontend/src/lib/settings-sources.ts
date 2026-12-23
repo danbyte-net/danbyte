@@ -171,8 +171,11 @@ function walk(
 /** Every card on the settings pages, as the source has them. */
 export function sourceCards(): SourceCard[] {
   return SETTINGS_PAGES.flatMap((page) => {
-    const route = page.to.replace("/settings/", "")
-    const file = join(SRC, "routes", `settings.${route}.tsx`)
+    const file = join(
+      SRC,
+      "routes",
+      `${page.to.slice(1).replace("/", ".")}.tsx`
+    )
     const start = parse(file).units.get("Route")
     const out: SourceCard[] = []
     if (start) walk(file, start.node, page.key, null, out, new Set())
@@ -188,6 +191,8 @@ export function strayRoutes(): string[] {
     .filter((f) => {
       const to = `/settings/${f.slice(9, -4)}`
       if (f === "settings.index.tsx" || known.has(to)) return false
-      return !readFileSync(join(SRC, "routes", f), "utf8").includes("redirect(")
+      return !/redirect\(|forward\(/.test(
+        readFileSync(join(SRC, "routes", f), "utf8")
+      )
     })
 }

@@ -8,7 +8,7 @@ import { Rocket } from "lucide-react"
 import { api, type TenantSettings } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
-import { openSetupWizard } from "@/components/setup/setup-wizard"
+import { openSetupWizard } from "@/lib/setup-events"
 import { FormText } from "@/components/forms"
 import {
   SettingsCard,

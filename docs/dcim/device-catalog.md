@@ -206,7 +206,7 @@ optional.
     **Install pack…** on the Device types page installs a Danbyte
     [model pack](model-packs.md#installing-in-the-app): types with their 3D
     models, photos, photo ports and LEDs. It opens the same dialog as
-    **Settings → Device library**, and shows for users who may install packs.
+    **DCIM → Device library**, and shows for users who may install packs.
 
 ### Importing from the device library {#importing-from-the-netbox-devicetype-library}
 
@@ -630,7 +630,7 @@ can `PATCH`. The spreadsheet export carries the three settings; the file
 itself is never imported or exported. Library bundles and the NetBox
 library import don't carry models; a library YAML with a `model3d:` block
 imports without it, and a [model pack](model-packs.md) brings the files:
-installed under **Settings → Device library → 3D model packs**
+installed under **DCIM → Device library**
 ([installing in the app](model-packs.md#installing-in-the-app)) or with
 [`import_model_pack`](model-packs.md#importing-a-pack).
 

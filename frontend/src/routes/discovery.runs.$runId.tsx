@@ -337,7 +337,7 @@ function Summary({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm">
       <span>{r.summary}</span>
       {noCred && (
-        <Link to="/settings/credentials" className="link">
+        <Link to="/device-access" className="link">
           Shared credentials
         </Link>
       )}

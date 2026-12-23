@@ -127,8 +127,8 @@ local to a site. See [Prefixes → Prefix roles](prefix-crud.md#prefix-roles).
 ## Finding a setting
 
 **Settings** in the user menu opens the first page you may use: **General** for
-an administrator, **Email** for the local IT of a site. Everybody else has only
-[**Preferences**](#display-preferences).
+an administrator, **Email** for the local IT of a site. Everybody else has no Settings, only their
+own [**Preferences**](#display-preferences).
 
 The pages are grouped by what a setting is *about*, not by which administrator
 owns it.
@@ -161,7 +161,8 @@ or a field, and by the words people use for it. "logo" gives **Identity**,
 "warranty" gives **Support coverage**. Picking a result opens the page at the
 right tab and level, brings the card into view and marks it for a moment. Only
 what you may change is found. Users, groups, permissions, tags, statuses, custom
-fields and webhooks are found too, though they are in the main menu.
+fields, webhooks, SNMP profiles and sensors, shared logins, connect protocols and
+the device library are found too, though they are in the main menu.
 
 The [global search](search-and-macs.md) reaches the same list, so you can type
 "session timeout" from anywhere without opening Settings first.
@@ -185,16 +186,15 @@ in use, Danbyte warns you how many addresses reference it first.
 
 ## Display preferences
 
-Separately, your own **Preferences** page controls how Danbyte looks and
+**Preferences** in the user menu is a page of its own, for how Danbyte looks and
 behaves for you. Its cards are in tabs:
 
 | Tab | What is there |
 |---|---|
+| **Display** | *Appearance*, *Tables*, *Dates and times*, *Maps*, *Table layouts* |
 | **Profile** | *Picture*, *Working hours*, *Task emails* |
-| **Display** | *Appearance*, *Tables*, *Dates and times*, *Space map*, *Site map*, *What's new*, *Guides* |
 | **Menu** | *Navigation*, and *Sidebar*, which arranges your menu (see [below](#sidebar)) |
 | **Sign-in & keys** | *Password*, *Two-factor authentication*, *My logins*, *API tokens* |
-| **Table layouts** | Your column layout of every table |
 
 The settings search finds a card by name and opens its tab. Each card has its
 own **Save** button and shows *Unsaved changes* until you press it. What you
@@ -202,11 +202,10 @@ changed stays when you look at another tab, whose name then reads *Unsaved*, and
 leaving the page asks first. Only *Appearance* applies as you change it: theme
 and link styling live in the browser, not on your profile.
 
-*Table layouts* lists every table grouped by area, with a filter, where each table's layout comes from
-(*Customised*, *Preset: <name>* for a [layout preset](table-preferences.md#layout-presets-administrators)
-assigned to you, *Tenant default*, *Locked by admin* or *Default*), and a
-**Reset** per table to drop your own column layout back to the preset or
-tenant default.
+*Table layouts* lists the tables whose columns you changed, each with **Reset**: it
+goes back to the [preset](table-preferences.md#layout-presets-administrators) or
+default that applies to you. The columns themselves are changed in the **Columns**
+menu of the table.
 
 | Setting | What it does |
 |---|---|
@@ -225,9 +224,6 @@ tenant default.
 | **Floating filters** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
 | **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
 | **Confirm before deleting** | Whether delete actions ask for confirmation. |
-
-*Guides* has **Run setup again** and **Show getting started**: the
-[setup wizard and the getting-started list](onboarding.md), on demand.
 
 These are saved to your own profile, so they follow you and don't affect other
 users. Each acts as a personal override on top of the tenant default.

@@ -110,6 +110,8 @@ import {
   Zap,
   ListFilter,
   Shapes,
+  Cable,
+  Library,
 } from "lucide-react"
 
 import {
@@ -168,7 +170,7 @@ import { apiAll } from "@/lib/api-all"
 import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
 import { openWhatsNew } from "@/lib/whats-new"
-import { openGettingStarted } from "@/components/setup/checklist"
+import { openGettingStarted } from "@/lib/setup-events"
 import {
   closeAllTerminals,
   reloadsWithTerminals,
@@ -742,6 +744,12 @@ export const sections: NavSection[] = [
             objectType: "virtualchassis",
           },
           {
+            title: "Device access",
+            url: "/device-access",
+            icon: KeyRound,
+            anyOf: ["sharedcredential", "connectprotocol"],
+          },
+          {
             title: "Stations",
             url: "/stations",
             icon: CircuitBoard,
@@ -817,6 +825,12 @@ export const sections: NavSection[] = [
             url: "/platform-groups",
             icon: Layers,
             objectType: "platformgroup",
+          },
+          {
+            title: "Device library",
+            url: "/device-library",
+            icon: Library,
+            objectType: "devicetype",
           },
         ],
       },
@@ -1419,6 +1433,12 @@ export const sections: NavSection[] = [
             url: "/monitoring/policies",
             icon: SlidersHorizontal,
             anyOf: ["checktemplate", "checkassignment", "silence"],
+          },
+          {
+            title: "SNMP",
+            url: "/monitoring/snmp",
+            icon: Cable,
+            perm: "users.manage",
           },
           {
             title: "Settings",
@@ -2722,7 +2742,7 @@ export function UserMenu() {
           </DropdownMenuItem>
         )}
         <DropdownMenuItem asChild>
-          <Link to="/settings/preferences">
+          <Link to="/preferences">
             <SlidersHorizontal className="size-4" />
             Preferences
           </Link>

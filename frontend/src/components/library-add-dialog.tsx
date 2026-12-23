@@ -223,7 +223,7 @@ export function LibraryAddDialog({
               {maker && (
                 <Button size="sm" variant="outline" asChild>
                   <Link
-                    to="/settings/device-library/browse"
+                    to="/device-library/browse"
                     search={{ tab: "types", vendor: maker, kind: "module" }}
                     onClick={onClose}
                   >

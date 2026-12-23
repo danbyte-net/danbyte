@@ -87,7 +87,7 @@ function FindLink({ find }: { find: string }) {
   if (!find) return <span className="text-muted-foreground">No type fits</span>
   return (
     <Link
-      to="/settings/device-library/browse"
+      to="/device-library/browse"
       search={{ find }}
       className="link text-xs whitespace-nowrap"
     >

@@ -132,7 +132,7 @@ sites, must name at least one of them, and cannot set **All hosts**.
 ## Connect protocols
 
 A **connect protocol** is a launch-URL template. Manage the catalog under
-**Settings → Connect protocols**. Each has:
+**DCIM → Device access → Connect protocols**. Each has:
 
 - a **name** and **icon**,
 - a **URL template** with `{placeholders}` - `{host}`, `{username}`, `{port}`,

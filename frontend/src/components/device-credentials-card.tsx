@@ -250,7 +250,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
       cell: (r) => (
         <span className="inline-flex max-w-full items-center gap-1.5">
           {r.shared ? (
-            <Link to="/settings/credentials" className="link truncate">
+            <Link to="/device-access" className="link truncate">
               {r.name}
             </Link>
           ) : (

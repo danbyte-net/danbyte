@@ -785,7 +785,7 @@ describe("the import setup", () => {
       screen
         .getByRole("link", { name: "Find in the library" })
         .getAttribute("href")
-    ).toBe("/settings/device-library/browse?find=X9")
+    ).toBe("/device-library/browse?find=X9")
     const body = {
       tables: [{ table: "cmdb_ci_netgear", label: "Network gear", role: null }],
       assets: [

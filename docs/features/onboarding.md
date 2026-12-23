@@ -148,9 +148,8 @@ with the same rights its page needs.
 
 ## Showing them again
 
-- **Settings → Preferences → Display → Guides**: **Run setup again** and **Show getting
-  started**.
-- **Settings → Tenant → First-time setup**: **Re-run setup**.
+- **User menu → Getting started** opens the list, also after you dismissed it.
+- **Run setup again**, at the foot of that list, opens the setup.
 
 Running setup again shows the steps you may edit, filled with the current
 values. It is also how to look at the wizard on an install long past its

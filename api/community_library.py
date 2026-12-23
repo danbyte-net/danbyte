@@ -1,4 +1,4 @@
-"""Community device types in Settings → Device library → Browse library
+"""Community device types in DCIM → Device library → Browse library
 (docs/dcim/model-packs.md#community-types).
 
 The library publishes ``community.json`` next to its pack catalog: one row

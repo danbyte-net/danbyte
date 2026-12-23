@@ -654,7 +654,7 @@ export function buildCatalystModelColumns(): ColumnDef<
       enableHiding: false,
       cell: ({ row }) => (
         <Link
-          to="/settings/device-library/browse"
+          to="/device-library/browse"
           search={{ find: row.original.model }}
           className="link text-xs whitespace-nowrap"
         >

@@ -334,7 +334,7 @@ class Off:
 
 
 #: The switches everybody has for their own mails.
-OWN_MAILS = Off("/settings/preferences#task-emails", "Choose which mails you get",
+OWN_MAILS = Off("/preferences#task-emails", "Choose which mails you get",
                 "Settings, Preferences, Task emails")
 
 

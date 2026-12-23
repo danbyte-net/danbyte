@@ -26,7 +26,7 @@ so the interactive docs work on **airgapped** installs with no CDN access.
 
 ## Authenticating
 
-- **API token** - create one under **Settings → Preferences → Sign-in & keys → API tokens**, then
+- **API token** - create one under **Preferences → Sign-in & keys → API tokens**, then
   send it as a header: `Authorization: Token <key>`. In Swagger UI, click
   **Authorize** and paste the token. Every token is scoped to exactly one
   tenant and acts only there: it ignores the session's tenant switch and the

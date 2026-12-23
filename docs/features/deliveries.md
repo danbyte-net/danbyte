@@ -168,7 +168,7 @@ takes `tell_user_ids` and `tell_group_ids` on send.
 When nobody would be told, the Send dialog says so.
 
 Everybody told gets the [bell](planning.md#personal-emails-the-bell-mentions),
-and a mail unless *Deliveries* is off under **Settings → Preferences → Profile**. Nobody
+and a mail unless *Deliveries* is off under **Preferences → Profile**. Nobody
 is told about a delivery they may not view. The shared mailbox gets the facts
 only: sites, contents, date and carrier, with no serial numbers, tracking or
 link.

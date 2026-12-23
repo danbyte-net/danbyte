@@ -45,7 +45,7 @@ function PackLine({ id }: { id: string }) {
       </Badge>
       {s.label === "Needs review" && p && (
         <Link
-          to="/settings/device-library/packs/$id"
+          to="/device-library/packs/$id"
           params={{ id: p.id }}
           className="link text-xs whitespace-nowrap"
         >

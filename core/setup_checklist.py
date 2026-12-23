@@ -299,7 +299,7 @@ ITEMS: list[Item] = [
          "/sites/new", "organization/",
          visible=lambda c: c.can("site", "add"), done=_site),
     Item("packs", "Install device library packs", "Device types with photos and 3D models.",
-         "/settings/device-library", "dcim/model-packs/",
+         "/device-library", "dcim/model-packs/",
          visible=lambda c: c.may_install_packs, done=_packs),
     Item("netbox", "Import from NetBox", "Bring sites, prefixes and devices across.",
          "/import/netbox", "features/netbox-import/",

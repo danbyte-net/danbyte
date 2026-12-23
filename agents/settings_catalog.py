@@ -113,6 +113,13 @@ def card_url(card: dict, page: dict) -> str:
     return card.get("to") or f"{page['to']}#{anchor(card['label'])}"
 
 
+def _elsewhere_url(entry: dict) -> str:
+    """Where an entry outside Settings is; a window opens from the user menu."""
+    if not entry.get("to"):
+        return ""
+    return entry["to"] + (f"?tab={entry['tab']}" if entry.get("tab") else "")
+
+
 def find(query: str, limit: int = 8) -> list[dict]:
     """Settings matching ``query``, best first.
 
@@ -155,7 +162,7 @@ def find(query: str, limit: int = 8) -> list[dict]:
                 "setting": entry["label"],
                 "what": entry["description"],
                 "page": "the main menu",
-                "url": entry["to"],
+                "url": _elsewhere_url(entry),
                 "scopes": [],
             }))
 

@@ -350,7 +350,7 @@ export function DeviceSnmpCard({ deviceId }: { deviceId: string }) {
               <InfoTip>
                 Pick an SNMP profile (top right) and click “Poll now” to read
                 the device's live system facts. No profiles yet? Create one in
-                Settings → SNMP profiles.
+                Monitoring → SNMP.
               </InfoTip>
             )}
           </p>

@@ -7,6 +7,7 @@ import { cardAnchor } from "@/components/settings/settings-card"
 import { INTEGRATION_CARDS } from "@/components/settings/integration-catalog"
 import {
   SETTINGS_CARDS,
+  SETTINGS_ELSEWHERE,
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
   movedTo,
@@ -21,11 +22,13 @@ import type { HeldScopes } from "./settings-catalog"
 import before from "./settings-before.fixture.json"
 import { sourceCards, strayRoutes } from "./settings-sources"
 
+const routes = import.meta.glob("../routes/*.tsx")
+
 describe("settings catalog", () => {
   it("gives every page a group that exists", () => {
     const keys = new Set(SETTINGS_GROUPS.map((g) => g.key))
     for (const page of SETTINGS_PAGES) {
-      expect(keys, `${page.key} group`).toContain(page.group)
+      if (page.group) expect(keys, `${page.key} group`).toContain(page.group)
     }
   })
 
@@ -66,7 +69,7 @@ describe("settings catalog", () => {
       ...INTEGRATION_CARDS.map((c) => `integrations: ${c.label}`),
       "integrations: Plugins",
     ]
-    expect(inSource.length).toBeGreaterThan(110)
+    expect(inSource.length).toBeGreaterThan(100)
     expect(inCatalog.sort()).toEqual([...new Set(inSource)].sort())
   })
 
@@ -176,30 +179,50 @@ describe("what was there before", () => {
     const lost = Object.entries(before.words).filter(
       ([word, cards]) =>
         !cards.some((key) =>
-          searchSettings(ALL, word).some((h) => h.key === key)
+          searchSettings(ALL, word, () => true).some((h) => h.key === key)
         )
     )
     expect(lost).toEqual([])
   })
 
-  it("is reached at its old address", () => {
-    const at = (address: string) => {
-      const [path, hash] = address.split("#")
-      const now = SETTINGS_CARDS.find(
-        (c) => pageOf(c)?.to === path && cardAnchor(c.label) === hash
-      )
-      const to = movedTo(path, hash)
-      return (
-        now ??
-        SETTINGS_CARDS.find(
-          (c) => pageOf(c)?.to === to?.to && cardAnchor(c.label) === to?.hash
-        )
-      )?.key
+  /** Follows an address the way the router does: the redirects of its route,
+   * then the card link of the page (`use-card-link.ts`). */
+  const follow = async (address: string): Promise<string> => {
+    const [path, hash = ""] = address.split("#")
+    const route = routes[`../routes/${path.slice(1).replaceAll("/", ".")}.tsx`]
+    const { Route } = (await route()) as {
+      Route: { options: { beforeLoad?: (at: unknown) => void } }
     }
-    const wrong = Object.entries(before.addresses)
-      .map(([address, key]) => ({ address, key, leads: at(address) }))
-      .filter((x) => x.leads !== x.key)
+    try {
+      Route.options.beforeLoad?.({ location: { hash, search: {} } })
+    } catch (e) {
+      const { to, hash: at } = (e as { options: { to: string; hash?: string } })
+        .options
+      return at ? follow(`${to}#${at}`) : to
+    }
+    const moved = hash ? movedTo(path, hash) : undefined
+    return moved
+      ? follow(moved.hash ? `${moved.to}#${moved.hash}` : moved.to)
+      : address
+  }
+
+  it("is reached at its old address", async () => {
+    const wrong: string[] = []
+    for (const [address, key] of Object.entries(before.addresses)) {
+      const now = await follow(address)
+      const card = SETTINGS_CARDS.find((c) => c.key === key)
+      const left = SETTINGS_ELSEWHERE.find((e) => e.key === key)
+      const right = card
+        ? now === `${pageOf(card)?.to}#${cardAnchor(card.label)}`
+        : left?.to === now || !!left?.opens
+      if (!right) wrong.push(`${address} → ${now} (${key})`)
+    }
     expect(wrong).toEqual([])
+  })
+
+  it("has a page at every old address", async () => {
+    for (const path of before.pages)
+      expect(await follow(path), path).toMatch(/^\/[a-z]/)
   })
 })
 
@@ -207,14 +230,14 @@ describe("the way into Settings", () => {
   it("is a page the person may use", () => {
     const door = (held: HeldScopes) => {
       const page = settingsDoor(held)
-      expect(visiblePages(held)).toContain(page)
+      if (page.group) expect(visiblePages(held)).toContain(page)
       return page.key
     }
     expect(door(ALL)).toBe("branding")
     expect(door(TENANT)).toBe("branding")
     expect(door(SITE)).toBe("email")
     expect(door(PERSON)).toBe("preferences")
-    expect(visiblePages(PERSON)).toHaveLength(1)
+    expect(visiblePages(PERSON)).toHaveLength(0)
   })
 
   it("lets a tenant administrator to the table layouts, not the presets", () => {

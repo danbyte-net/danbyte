@@ -62,7 +62,8 @@ export interface SettingsPage {
   /** One line, shown under the label on the hub tile. */
   description: string
   to: string
-  group: SettingsGroupKey
+  /** None for Preferences: a page of its own, not in this menu. */
+  group?: SettingsGroupKey
   /** The levels its cards have, together: who holds one sees the page. */
   scopes: SettingsScope[]
   /** Extra words search should match, beyond label and description. */
@@ -108,10 +109,17 @@ export interface SettingsElsewhere {
   key: string
   label: string
   description: string
-  to: string
+  /** Its page, and the tab there. */
+  to?: string
+  tab?: string
+  /** Or the window it is, from the user menu. */
+  opens?: "whats-new" | "getting-started"
   keywords: string[]
-  /** "admin", or the object type one must be allowed to view. */
+  /** "admin", "nobody" in particular, or the object type one must be allowed
+   * to view. */
   needs: string
+  /** Addresses it had as a settings card. */
+  was?: string[]
 }
 
 /** The levels a person holds (`useSettingsScopes`). */
@@ -162,11 +170,11 @@ export const SETTINGS_PAGES: SettingsPage[] = catalog.pages.map((page) => ({
 
 export const SETTINGS_CARDS = catalog.cards as SettingsCardEntry[]
 
-export const SETTINGS_ELSEWHERE: SettingsElsewhere[] = catalog.elsewhere
+export const SETTINGS_ELSEWHERE = catalog.elsewhere as SettingsElsewhere[]
 
-/** What a person can reach, given the tiers they hold. */
+/** The pages of the Settings menu for somebody who holds these levels. */
 export function visiblePages(held: HeldScopes): SettingsPage[] {
-  return SETTINGS_PAGES.filter((p) => p.scopes.some((s) => held[s]))
+  return SETTINGS_PAGES.filter((p) => p.group && p.scopes.some((s) => held[s]))
 }
 
 /** The pages of each group that survive the gate, in catalog order. */
@@ -204,7 +212,7 @@ function levelsOf(card: SettingsCardEntry, held: HeldScopes): SettingsScope[] {
 export interface SettingsTarget {
   to: string
   hash?: string
-  search?: { scope: SettingsScope }
+  search?: { scope?: SettingsScope; tab?: string }
 }
 
 const targetOf = (
@@ -237,12 +245,27 @@ export function movedTo(
   pathname: string,
   hash: string
 ): SettingsTarget | undefined {
-  const card = SETTINGS_CARDS.find((c) =>
-    c.was?.includes(`${pathname}#${hash}`)
-  )
+  const address = `${pathname}#${hash}`
+  const card = SETTINGS_CARDS.find((c) => c.was?.includes(address))
   const page = card && pageOf(card)
-  return page && targetOf(card, page)
+  if (page) return targetOf(card, page)
+  const left = SETTINGS_ELSEWHERE.find((e) => e.was?.includes(address))
+  return left?.to ? elsewhereTarget(left.to, left.tab) : undefined
 }
+
+/** The window an old address of a card stands for. */
+export function opensAt(
+  pathname: string,
+  hash: string
+): SettingsElsewhere["opens"] {
+  return SETTINGS_ELSEWHERE.find((e) => e.was?.includes(`${pathname}#${hash}`))
+    ?.opens
+}
+
+const elsewhereTarget = (to: string, tab?: string): SettingsTarget => ({
+  to,
+  ...(tab ? { search: { tab } } : {}),
+})
 
 /* ── search ──────────────────────────────────────────────────────────────
  *
@@ -330,7 +353,9 @@ export interface SettingsHit {
   description: string
   /** The page a card is on; for a page, what it is about. */
   where: string
-  target: SettingsTarget
+  /** Where it is; absent for a window. */
+  target?: SettingsTarget
+  opens?: SettingsElsewhere["opens"]
 }
 
 /**
@@ -364,7 +389,8 @@ export function searchSettings(
         },
       })
   }
-  for (const page of visiblePages(held)) {
+  for (const page of SETTINGS_PAGES) {
+    if (!page.scopes.some((s) => held[s])) continue
     const score = scoreOf(page, query)
     if (score)
       found.push({
@@ -379,12 +405,22 @@ export function searchSettings(
       })
   }
   for (const e of SETTINGS_ELSEWHERE) {
-    if (e.needs === "admin" ? !held.tenant : !views(e.needs)) continue
+    const may =
+      e.needs === "nobody" ||
+      (e.needs === "admin" ? held.tenant : views(e.needs))
+    if (!may) continue
     const score = scoreOf(e, query)
     if (score)
       found.push({
         score,
-        hit: { ...e, where: e.description, target: { to: e.to } },
+        hit: {
+          key: e.key,
+          label: e.label,
+          description: e.description,
+          where: e.description,
+          target: e.to ? elsewhereTarget(e.to, e.tab) : undefined,
+          opens: e.opens,
+        },
       })
   }
   return found.sort((a, b) => b.score - a.score).map((f) => f.hit)

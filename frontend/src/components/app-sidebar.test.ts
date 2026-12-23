@@ -68,6 +68,7 @@ describe("app sidebar sections", () => {
         [
           "/devices",
           "/virtual-chassis",
+          "/device-access",
           "/stations",
           "/device-roles",
           "/dependency-media",
@@ -85,6 +86,7 @@ describe("app sidebar sections", () => {
           "/pluggables",
           "/platforms",
           "/platform-groups",
+          "/device-library",
         ],
       ],
       [
@@ -287,7 +289,12 @@ describe("sidebar active entry (#418)", () => {
       ],
       [
         "Setup",
-        ["/monitoring/policies", "/monitoring/settings", "/monitoring-engines"],
+        [
+          "/monitoring/policies",
+          "/monitoring/snmp",
+          "/monitoring/settings",
+          "/monitoring-engines",
+        ],
       ],
     ])
     const ids = sections.map((s) => s.id)

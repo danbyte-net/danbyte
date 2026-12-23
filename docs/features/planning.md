@@ -237,7 +237,7 @@ channels. The **bell** in the top bar always hears: assignments, team-queue
 arrivals, comments and @mentions appear there the moment they happen, with an
 unread badge; clicking a row opens the task and marks it read. **Personal
 mails** carry the same events - one message per recipient, each kind
-switchable off under **Settings → Preferences → Profile → Task emails**:
+switchable off under **Preferences → Profile → Task emails**:
 
 | Mail | When |
 |---|---|

@@ -705,7 +705,7 @@ validated again on save.
 
 ## Installing in the app
 
-**Settings → Device library → 3D model packs** lists the packs installed in
+**DCIM → Device library** lists the packs installed in
 the tenant, grouped under the [bundle](#bundles) they came from: name,
 version, licence, author, how many types they brought, and when and by whom
 they were installed. **Install pack…** adds one; the same button is on the
@@ -759,7 +759,7 @@ or install that stops (a worker restart) is marked failed after two hours.
 
 ### Browse the library {#browse-the-library}
 
-**Settings → Device library → Browse library** lists what the public device
+**DCIM → Device library → Browse library** lists what the public device
 library offers, read from its `packs.json` (the pack catalog,
 [`MODEL_PACK_CATALOG_URL`](../reference/settings.md#3d-model-packs-model_pack_))
 and the `catalog.json` and `community.json` next to it:
@@ -887,7 +887,7 @@ install dialog would have nothing in it to weigh:
 - for a bundle, all of that for every pack in it, and no problems of the
   bundle's own.
 
-Anything else stays **checked** and waits on **Settings → Device library**
+Anything else stays **checked** and waits on **DCIM → Device library**
 like a pack added by hand; `report.auto` is `{"state": "review", "reasons":
 […]}` with what holds it (*check errors*, *changes 3 existing types*,
 *needs generic-connectors*). Check warnings hold nothing: they stay in the
