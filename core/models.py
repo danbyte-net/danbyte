@@ -706,6 +706,22 @@ class DeploymentSettings(TimestampedModel):
         "it lets holders of the device 'connect' verb open a shell to a device "
         "through Danbyte. Sessions verify the host key and are audited.",
     )
+    # Every open session follows a change of these (monitoring.ssh_sessions).
+    ssh_terminal_per_person = models.PositiveIntegerField(
+        default=5, db_default=5, validators=[MinValueValidator(1), MaxValueValidator(50)],
+        help_text="Open sessions one person may have.")
+    ssh_terminal_total = models.PositiveIntegerField(
+        default=50, db_default=50, validators=[MinValueValidator(1), MaxValueValidator(1000)],
+        help_text="Open sessions on this Danbyte.")
+    ssh_terminal_idle_minutes = models.PositiveIntegerField(
+        default=30, db_default=30, validators=[MinValueValidator(1), MaxValueValidator(1440)],
+        help_text="End a session after this many minutes without input.")
+    ssh_terminal_max_minutes = models.PositiveIntegerField(
+        default=480, db_default=480, validators=[MinValueValidator(1), MaxValueValidator(10080)],
+        help_text="The longest a session lasts, in minutes.")
+    ssh_terminal_keep_minutes = models.PositiveIntegerField(
+        default=2, db_default=2, validators=[MaxValueValidator(10)],
+        help_text="Keep a session this many minutes for its page to come back. 0 = end it.")
 
     # ─── built-in discovery (#451) ─────────────────────────────────────────
     # The deployment switch while DANBYTE_DISCOVERY_ENABLED is unset; the

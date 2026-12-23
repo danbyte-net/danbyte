@@ -22,32 +22,42 @@ Security model (every point re-checked here, never trusted from the URL):
   authentication (no password reaches a spoofed host). A device with no recorded
   key requires an explicit ``accept_new=1`` (the UI's "accept new host" - TOFU
   with human confirmation), mirroring a normal SSH client.
-* **Audited.** Opening a session writes a ``connect`` audit entry.
+* **Audited.** Opening and ending a session each write an audit entry.
+
+This module picks the login and opens the SSH connection. From there the session
+is :mod:`monitoring.ssh_sessions`': its limits, its rights while it lives, its end.
 
 The socket protocol is small JSON frames both ways:
-  client→server: ``{"t":"i","d":"keystrokes"}`` · ``{"t":"r","cols":C,"rows":R}``
-  server→client: ``{"t":"o","d":"output"}`` · ``{"t":"ready"}`` ·
-                 ``{"t":"error","m":msg}`` · ``{"t":"exit","code":n}``
+  client→server: ``{"t":"i","d":"keystrokes"}`` · ``{"t":"r","cols":C,"rows":R}`` ·
+                 ``{"t":"k","k":stamp}`` · ``{"t":"keep"}`` · ``{"t":"end"}`` · ``{"t":"p"}``
+  server→client: ``{"t":"o","d":"output","k":stamp?}`` · ``{"t":"ready",…}`` ·
+                 ``{"t":"warn","why":"idle","left":s}`` · ``{"t":"error","m":msg}`` ·
+                 ``{"t":"end","m":reason,"code":…}`` · ``{"t":"p"}``
 """
 from __future__ import annotations
 
 import asyncio
-import json
+import contextlib
 import logging
 from urllib.parse import parse_qs
 
 import asyncssh
 from channels.db import database_sync_to_async
-from channels.generic.websocket import AsyncWebsocketConsumer
+
+from .ssh_sessions import (
+    Limits,
+    SshSession,
+    TerminalSocket,
+    _int,
+    key_of,
+    login_facts,
+    registry,
+    write_log,
+)
 
 log = logging.getLogger(__name__)
 
-# Guard rails. Connect must be quick; a session and an idle client are bounded so
-# a forgotten tab can't hold a device shell open forever.
 CONNECT_TIMEOUT = 12  # seconds to establish the SSH connection
-MAX_SESSION_SECONDS = 60 * 60  # hard cap on one terminal session
-IDLE_SECONDS = 15 * 60  # close after this long with no client input
-READ_CHUNK = 4096
 
 # WebSocket close codes (4000-4999 = application-defined).
 CLOSE_UNAUTH = 4401
@@ -55,19 +65,12 @@ CLOSE_FORBIDDEN = 4403
 CLOSE_BADREQ = 4400
 
 
-class SshTerminalConsumer(AsyncWebsocketConsumer):
-    # This is a point-to-point bridge - it never uses groups or channel-layer
-    # sends. Point at an unconfigured alias so ``get_channel_layer`` returns
-    # None and Channels doesn't run the Redis ``receive`` loop, whose ~5s socket
-    # timeout on an idle channel would otherwise kill the session.
-    channel_layer_alias = "ssh-terminal-none"
-
+class SshTerminalConsumer(TerminalSocket):
     _conn = None
     _proc = None
-    _reader_task = None
-    _guard_task = None
     _awaiting_auth = False
     _ctx = None
+    _place = None
 
     async def connect(self):
         kwargs = self.scope["url_route"]["kwargs"]
@@ -97,15 +100,17 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
             await self._fail(ctx["error"])
             return
 
-        self._last_input = asyncio.get_event_loop().time()
+        self._place, why = registry.take(user.id, ctx["limits"])
+        if why:
+            await self._fail(why, code="limit")
+            return
         self._ctx = ctx
         if ctx.get("interactive"):
             # The operator supplies their own login; wait for it before touching
             # the device, so no shared credential is involved.
             self._awaiting_auth = True
-            await self.send(
-                json.dumps({"t": "need_auth", "username": ctx.get("username", "")})
-            )
+            self.wait_for_hello()
+            await self.say({"t": "need_auth", "username": ctx.get("username", "")})
             return
         await self._start_session()
 
@@ -138,10 +143,25 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
             await self._fail(f"Could not connect: {exc}")
             return
 
-        await self._audit_connect(ctx)
-        await self.send(json.dumps({"t": "ready"}))
-        self._reader_task = asyncio.create_task(self._pump_output())
-        self._guard_task = asyncio.create_task(self._watchdog())
+        session = SshSession(
+            conn=self._conn, proc=self._proc, ctx=ctx, session_key=key_of(self.scope),
+            limits=ctx["limits"], place=self._place)
+        # The session has them from here, and the secret is done with.
+        self._conn = self._proc = self._place = self._ctx = None
+        try:
+            await write_log(session.about, "connect", login_facts(session.about))
+        except Exception:  # noqa: BLE001 - no shell that nobody can see was opened
+            log.exception("ssh terminal: the start could not be logged")
+            session.abandon()
+            await self._fail("The session could not be written to the change log.")
+            return
+        # Rights may have gone while the host was answering.
+        if not await session.ask_rights():
+            await self._fail(session.reason)
+            return
+        self.ssh = session
+        await session.attach(self)
+        session.begin()
 
     async def _open_ssh(self, ctx, cols, rows, accept_new):
         """Establish the SSH connection with host-key verification, then start an
@@ -183,100 +203,39 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
             term_type="xterm-256color", term_size=(cols, rows), encoding=None
         )
 
-    async def _pump_output(self):
-        """Device stdout → browser, until EOF or the process exits."""
-        try:
-            while True:
-                data = await self._proc.stdout.read(READ_CHUNK)
-                if not data:
-                    break
-                await self.send(
-                    json.dumps({"t": "o", "d": data.decode("utf-8", "replace")})
-                )
-        except (asyncssh.Error, OSError, asyncio.CancelledError):
-            pass
-        finally:
-            code = getattr(self._proc, "returncode", None)
-            try:
-                await self.send(json.dumps({"t": "exit", "code": code}))
-            except Exception:  # noqa: BLE001 - socket may already be gone
-                pass
-            await self.close()
-
-    async def _watchdog(self):
-        """Enforce the max-session and idle caps."""
-        loop = asyncio.get_event_loop()
-        start = loop.time()
-        try:
-            while True:
-                await asyncio.sleep(30)
-                now = loop.time()
-                if now - start > MAX_SESSION_SECONDS:
-                    await self._fail("Session time limit reached.", code="timeout")
-                    return
-                if now - self._last_input > IDLE_SECONDS:
-                    await self._fail("Disconnected due to inactivity.", code="idle")
-                    return
-        except asyncio.CancelledError:
-            pass
-
-    async def receive(self, text_data=None, bytes_data=None):
-        if not text_data:
-            return
-        try:
-            msg = json.loads(text_data)
-        except (ValueError, TypeError):
-            return
-        t = msg.get("t")
+    async def first(self, msg):
         # Interactive login: the operator's own username/password arrive once,
         # here, and are used only for this session - never stored or audited.
-        if self._awaiting_auth and t == "auth":
-            self._awaiting_auth = False
-            username = (msg.get("username") or self._ctx.get("username") or "").strip()
-            if not username:
-                await self._fail("A username is required.")
-                return
-            self._ctx["username"] = username
-            self._ctx["auth_kind"] = "password"
-            self._ctx["password"] = msg.get("password") or ""
-            await self._start_session()
+        if not self._awaiting_auth or msg.get("t") != "auth":
             return
-        if self._proc is None:
+        self._awaiting_auth = False
+        self.heard()
+        username = str(msg.get("username") or self._ctx.get("username") or "").strip()
+        if not username:
+            await self._fail("A username is required.")
             return
-        if t == "i":
-            self._last_input = asyncio.get_event_loop().time()
-            data = msg.get("d")
-            if isinstance(data, str):
-                self._proc.stdin.write(data.encode("utf-8"))
-        elif t == "r":
-            cols = _int(msg.get("cols"), 80)
-            rows = _int(msg.get("rows"), 24)
-            try:
-                self._proc.change_terminal_size(cols, rows)
-            except (asyncssh.Error, OSError):
-                pass
-
-    async def disconnect(self, code):
-        for task in (self._reader_task, self._guard_task):
-            if task is not None:
-                task.cancel()
-        if self._proc is not None:
-            try:
-                self._proc.close()
-            except Exception:  # noqa: BLE001
-                pass
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            except Exception:  # noqa: BLE001
-                pass
+        self._ctx["username"] = username
+        self._ctx["auth_kind"] = "password"
+        self._ctx["password"] = str(msg.get("password") or "")
+        await self._start_session()
 
     async def _fail(self, message, code=None):
-        try:
-            await self.send(json.dumps({"t": "error", "m": message, "code": code}))
-        except Exception:  # noqa: BLE001
-            pass
-        await self.close()
+        self._let_go()
+        await super()._fail(message, code)
+
+    async def disconnect(self, code):
+        self._let_go()
+        await super().disconnect(code)
+
+    def _let_go(self):
+        """What was opened and no session has taken over."""
+        registry.give_back(self._place)
+        self._place = None
+        for thing in (self._proc, self._conn):
+            if thing is not None:
+                with contextlib.suppress(Exception):
+                    thing.close()
+        self._proc = self._conn = None
 
     # ── DB / authz (all sync work runs in the DB thread) ─────────────────────
 
@@ -288,13 +247,13 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
         from django.contrib.auth.models import User
 
         from api.views import _get_active_tenant
-        from auth_api import rbac
         from core.models import DeploymentSettings
 
         from .models import DeviceCredential, SSHHostKey
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
-        if not DeploymentSettings.load().ssh_terminal_enabled:
+        settings = DeploymentSettings.load()
+        if not settings.ssh_terminal_enabled:
             return {"error": "The in-browser SSH terminal is disabled."}
         try:
             user = User.objects.get(pk=user_id)
@@ -308,20 +267,10 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
             return {"error": "No active tenant."}
 
         spec = _HOSTS[kind]
-        model = spec["model"]()
         noun = spec["noun"]
-        obj = (
-            model.objects.filter(pk=host_id, tenant_id=tenant.id).first()
-            if _is_uuid(host_id) else None
-        )
-        if obj is None:
-            return {"error": f"{noun.capitalize()} not found."}
-        # The capability verb AND plain view, both re-checked on this row (the
-        # row check is also where a site-scoped grant is enforced).
-        if not rbac.can_act_on(user, tenant, kind, "connect", obj):
-            return {"error": f"You do not have the connect permission for this {noun}."}
-        if not rbac.can_act_on(user, tenant, kind, "view", obj):
-            return {"error": f"You do not have access to this {noun}."}
+        obj, why = may_connect(user, tenant.id, kind, host_id)
+        if why:
+            return {"error": why}
 
         from audit.site_capture import entry_site_id
 
@@ -335,6 +284,9 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
             "user_id": user.id,
             "user_name": user.get_username(),
             "tenant_id": tenant.id,
+            "tenant_name": tenant.name,
+            "site_name": getattr(getattr(obj, "site", None), "name", ""),
+            "limits": Limits.of(settings),
             "host_kind": kind,
             "host_noun": noun,
             "host_id": str(obj.id),
@@ -351,6 +303,7 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
             # login, supplied over the socket after connect. Default the username
             # to their Danbyte account, but let them override it.
             ctx["interactive"] = True
+            ctx["login"] = "Typed login"
             ctx["port"] = 22
             ctx["username"] = user.get_username()
             return ctx
@@ -375,6 +328,9 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
         except SecretStoreError as exc:
             return {"error": str(exc)}
 
+        ctx["login"] = cred.name
+        ctx["login_ok"] = lambda: "" if DeviceCredential.objects.filter(
+            pk=cred.pk, tenant_id=tenant.id, **host_filter).exists() else "The login was removed."
         ctx["port"] = cred.port or 22
         ctx["username"] = cred.username or "root"
         if cred.kind == DeviceCredential.Kind.SSH_PASSWORD:
@@ -419,25 +375,31 @@ class SshTerminalConsumer(AsyncWebsocketConsumer):
                 },
             )
 
-    @database_sync_to_async
-    def _audit_connect(self, ctx):
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
 
-        ChangeLogEntry.objects.create(
-            tenant_id=ctx["tenant_id"],
-            user_id=ctx["user_id"],
-            user_name=ctx["user_name"],
-            action=ChangeAction.CONNECT,
-            object_type=_HOSTS[ctx["host_kind"]]["object_type"],
-            object_label=_HOSTS[ctx["host_kind"]]["label"],
-            object_id=ctx["host_id"],
-            object_repr=ctx["host_repr"],
-            object_site_id=ctx.get("site_id"),
-            changes={"connected": "ssh_terminal", "host": ctx["host"]},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+def may_connect(user, tenant_id, kind, host_id):
+    """``(host, why not)``. Asked when a session opens and for as long as it
+    lives (:func:`monitoring.ssh_sessions.why_not`)."""
+    from auth_api import rbac
+    from auth_api.permissions import user_tenants
+
+    spec = _HOSTS[kind]
+    noun = spec["noun"]
+    tenant = user_tenants(user).filter(pk=tenant_id).first()
+    if tenant is None:
+        return None, "You do not have access to this tenant."
+    host = (
+        spec["model"]().objects.filter(pk=host_id, tenant_id=tenant.id).first()
+        if _is_uuid(host_id) else None
+    )
+    if host is None:
+        return None, f"{noun.capitalize()} not found."
+    # The capability verb AND plain view, both re-checked on this row (the
+    # row check is also where a site-scoped grant is enforced).
+    if not rbac.can_act_on(user, tenant, kind, "connect", host):
+        return None, f"You do not have the connect permission for this {noun}."
+    if not rbac.can_act_on(user, tenant, kind, "view", host):
+        return None, f"You do not have access to this {noun}."
+    return host, ""
 
 
 class _ShimRequest:
@@ -464,14 +426,6 @@ def _is_uuid(value) -> bool:
     except (ValueError, TypeError, AttributeError):
         return False
     return True
-
-
-def _int(value, default):
-    try:
-        n = int(value)
-    except (TypeError, ValueError):
-        return default
-    return n if 0 < n <= 1000 else default
 
 
 def _device_host(device) -> str:

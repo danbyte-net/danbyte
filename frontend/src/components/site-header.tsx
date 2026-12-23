@@ -1,3 +1,4 @@
+import { TerminalsButton } from "@/components/terminal-sessions"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -114,6 +115,7 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
             />
           </div>
         )}
+        <TerminalsButton />
         <ChangeSetChip />
         <SearchPalette />
         <ChangeSetButton />

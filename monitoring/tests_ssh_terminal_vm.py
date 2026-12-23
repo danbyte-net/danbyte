@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from importlib import import_module
 from unittest import mock
 
 import asyncssh
 from channels.testing import WebsocketCommunicator
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APITestCase
@@ -37,6 +39,7 @@ from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import ConnectProtocol, DeviceCredential, SSHHostKey, StoredSecret
 from .ssh_terminal_consumer import SshTerminalConsumer
+from .tests_ssh_fake import signed_in
 
 SECRET = "vm-pw-s3cret"
 
@@ -159,13 +162,16 @@ class SshTerminalVmGateTests(TransactionTestCase):
         vm_id = vm_id or str(self.vm.id)
         cred_id = credential if credential is not None else str(self.cred.id)
         qs = query if query is not None else f"credential={cred_id}"
+        session = import_module(settings.SESSION_ENGINE).SessionStore(
+            signed_in(user, self.tenant))
+        session.load()
 
         async def run():
             comm = WebsocketCommunicator(
                 SshTerminalConsumer.as_asgi(), f"/ws/ssh/vm/{vm_id}/"
             )
             comm.scope["user"] = user
-            comm.scope["session"] = {"current_tenant_id": str(self.tenant.id)}
+            comm.scope["session"] = session
             comm.scope["url_route"] = {"kwargs": {"vm_id": vm_id}}
             comm.scope["query_string"] = qs.encode()
             accepted, _ = await comm.connect()
