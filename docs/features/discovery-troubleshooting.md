@@ -26,7 +26,7 @@ ones the run page shows.
 | **Running** | Hosts are being read. A run on Outposts stays running until each Outpost reported or its work expired; the run page counts the hosts still out. | Wait. A run that has not finished after 6 hours is given up as *Failed*. |
 | **OK** | Every host was read, or left alone on purpose (exempt, deny subnet, maintenance). | - |
 | **Partial** | Some hosts were read, some not. | Look at the host rows that are not *OK*. |
-| **Nothing read** | No host was logged in to, because each was left alone before a login - no credential, no accepted host key, no address, a blocked target. Nothing failed: there was nothing to read with. The summary line says why by reason (*61 without a credential*) and links to **Shared credentials** or **Review host keys**. | Give the hosts a login, accept their keys ([below](#nothing-read)). |
+| **Nothing read** | No host was logged in to, because each was left alone before a login - no credential, no accepted host key, no address, a blocked target. Nothing failed: there was nothing to read with. The summary line says why by reason (*61 without a credential*) and links to **Shared logins** or **Review host keys**. | Give the hosts a login, accept their keys ([below](#nothing-read)). |
 | **Failed** | Logins or scans were tried and none succeeded, or the run could not start: *The background workers are not reachable.*, *The run did not finish; given up.*, *The port list is not valid: …*, an nmap refusal. | Read **Messages** and the host rows. |
 | **Skipped** | The run did not go ahead, because something changed after it was queued: *Discovery is off.*, *The profile is disabled.*, *Record who authorised this profile before it runs.*, *Outside the profile's window.*, *The person who started it no longer has an account.*, *The person who started it may no longer run this profile.* A run on Outposts is also *Skipped* when no host could be handed to an Outpost. | Fix the reason and run again. |
 
@@ -40,14 +40,14 @@ already running, set to *An Outpost* without one, or Discovery is off.
 |---|---|---|
 | **Ready** | (Hosts tab only) Would be read on the next run. | - |
 | **OK** | Read. The row says how many packages, and how many were added, removed or changed; a service scan, how many ports were open. | - |
-| **Login refused** | The host refused the credential (*The host refused the credential.*, *The host refused the client certificate.*), or Danbyte could not use it (*The stored SSH key could not be loaded.*, *The credential holds no password or key.*). | Check the user name, the key on the host, the passphrase. A refused password stops there unless the shared credential has **Try the next if refused**. |
+| **Login refused** | The host refused the credential (*The host refused the login.*, *The host refused the client certificate.*), or Danbyte could not use it (*The stored SSH key could not be loaded.*, *The credential holds no password or key.*). | Check the user name, the key on the host, the passphrase. A refused password stops there unless the shared credential has **Try the next login if this one is refused**. |
 | **Host key not accepted** | *No accepted SSH host key.* - nobody accepted a key for this host yet; or *The host key does not match an accepted key.* - it presents another key than the accepted one. The presented key was recorded. | Review and accept it under **Host keys**. A key that differs from an accepted one: find out why (reinstall, rotation, interception) before accepting it on the host's **SSH host keys** panel. |
 | **Certificate not trusted** | WinRM: *The host's TLS certificate is not trusted for its name.* | [Below](#certificate-not-trusted). |
 | **Unreachable** | The connection failed (the row names the error), or *WinRM over HTTPS is not reachable.* | Check routing, the firewall, the port on the credential, and whether an [Outpost](discovery-outposts.md) should read it. |
 | **Timed out** | *No answer within 60 s.* - the host did not finish in the per-host timeout. On an Outpost: *The Outpost did not report back in time.* | Raise **Per-host timeout**; lower **Hosts at once** on a busy network. |
 | **Unsupported** | *No package reader for …* (a distribution without dpkg, rpm or apk), *The host has no readable os-release.* (and not Windows), *The host's os-release names no ID.*, or WinRM cannot run here. | See [supported distributions](discovery-packages.md#what-runs-on-the-host). |
 | **Failed** | The read started and could not finish: *The dpkg package list could not be read.*, *The host's answer is larger than 16 MB.*, *PowerShell could not read the inventory.*, *The host's answer is not JSON.*, *Its packages could not be stored.*, *WinRM refused the request.*, *The host answered with a redirect.*; on an Outpost *The Outpost's answer was refused: …* or *Not run: …*; in a scan *Not scanned.* or *Not in the nmap output.* | Read the message. For PowerShell, run the [script](discovery-windows.md#what-is-read) as the same account. |
-| **No credential** | *No login for this host on a transport that is on.*, *The credential has no user name.* (an SSH credential saved without one: add it), or *The credential's secret cannot be read.* | [Below](#no-credential). |
+| **No login** | *No login for this host on a transport that is on.*, *The login has no username.* (an SSH login saved without one: add it), or *The password or key of the login can't be read.* | [Below](#no-credential). |
 | **No address** | *No primary address.* (and no out-of-band address on a device), or the address is not valid. | Give the host a primary address. |
 | **Exempt** | The host, its address or a prefix around it is marked **Do not scan**. | Intended. Clear **Do not scan** to include it. |
 | **Deny subnet** | The address is in a discovery or monitoring deny subnet. | Intended. Edit the deny subnets. |
@@ -67,7 +67,7 @@ present. Open **Host keys**, check the fingerprints, **Accept N keys**, run
 again ([Getting started](discovery-getting-started.md#a5-accept-the-hosts-ssh-keys)).
 If the summary says *without a credential*, see the next section.
 
-### No credential
+### No login {#no-credential}
 
 The host has no login Danbyte may use:
 
@@ -176,7 +176,7 @@ tasks**; a previous run still open (one run per profile at a time).
 
 ### A switch is greyed out
 
-- **This deployment**: you are not a deployment admin, or
+- **All tenants**: you are not a deployment admin, or
   `DANBYTE_DISCOVERY_ENABLED` is set (*Locked … by the deployment*).
 - **WinRM over HTTPS**: *Forbidden by the deployment* or *Not available in
   this build* (hover for the reason).

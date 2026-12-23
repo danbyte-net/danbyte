@@ -101,7 +101,7 @@ def log_dir() -> Path | None:
 
 
 def stale_rollback_archives(keep: int) -> Item:
-    item = Item("Code rollback archives beyond the newest kept")
+    item = Item("Old copies of the code")
     archives = sorted(
         backup_dir().glob("code-pre-*.tgz"),
         key=lambda p: p.stat().st_mtime if p.exists() else 0,
@@ -113,7 +113,7 @@ def stale_rollback_archives(keep: int) -> Item:
 
 
 def stale_work_folders(now: float) -> Item:
-    item = Item("Abandoned backup and restore work folders")
+    item = Item("Files of interrupted backups and restores")
     base = backup_dir()
     candidates = list((base / ".work").glob("backup-*")) + list(base.glob("restore-*"))
     for p in candidates:
@@ -129,7 +129,7 @@ def stale_work_folders(now: float) -> Item:
 def stale_bundle(now: float) -> Item:
     from .upgrade import BUNDLE_UPLOAD, _upgrade_running
 
-    item = Item("Downloaded upgrade bundle")
+    item = Item("Downloaded release bundle")
     p = Path(BUNDLE_UPLOAD)
     try:
         old = now - p.stat().st_mtime > BUNDLE_KEEP_SECONDS
@@ -143,7 +143,7 @@ def stale_bundle(now: float) -> Item:
 def stale_upgrade_folders(now: float) -> Item:
     from .upgrade import UPGRADE_ROOTS, _upgrade_running
 
-    item = Item("Old upgrade work folders")
+    item = Item("Files of old upgrades")
     if _upgrade_running():
         return item
     for root in UPGRADE_ROOTS:
@@ -180,7 +180,7 @@ def _installed() -> set[tuple[str, str]]:
 def stale_wheels() -> Item:
     """Wheels no installed package came from. Only on a bundle install, which
     is the one with a wheelhouse; the next bundle brings its own."""
-    item = Item("Wheels from earlier releases")
+    item = Item("Python packages of old releases")
     wheels = Path(settings.BASE_DIR) / "vendor" / "wheels"
     if not wheels.is_dir():
         return item
@@ -198,7 +198,7 @@ def stale_wheels() -> Item:
 
 
 def stale_logs(days: int, now: float) -> Item:
-    item = Item("Rotated log files past the retention")
+    item = Item("Old log files")
     d = log_dir()
     if days <= 0 or d is None or not d.is_dir():
         return item
@@ -217,7 +217,7 @@ def stale_logs(days: int, now: float) -> Item:
 def _pre_upgrade_beyond(keep: int) -> Item:
     from backups.models import Backup
 
-    item = Item("Before-upgrade backups beyond the newest kept")
+    item = Item("Old upgrade backups")
     rows = list(
         Backup.objects.filter(kind="pre_upgrade", status="success", protected=False)
         .order_by("-finished_at", "-created_at")
@@ -255,13 +255,13 @@ def report() -> dict:
         "stale": [i.as_dict() for i in items],
         "stale_bytes": sum(i.bytes for i in items),
         "totals": [
-            {"label": "Backups folder", "path": str(backup_dir()),
+            {"label": "Backup folder", "path": str(backup_dir()),
              "bytes": _size(backup_dir())},
             {"label": "Log folder", "path": str(d) if d else "",
              "bytes": _size(d) if d else 0},
-            {"label": "Wheelhouse", "path": str(Path(settings.BASE_DIR) / "vendor" / "wheels"),
+            {"label": "Python packages", "path": str(Path(settings.BASE_DIR) / "vendor" / "wheels"),
              "bytes": _size(Path(settings.BASE_DIR) / "vendor" / "wheels")},
-            {"label": "Uploaded media", "path": str(settings.MEDIA_ROOT),
+            {"label": "Uploaded files", "path": str(settings.MEDIA_ROOT),
              "bytes": _size(Path(str(settings.MEDIA_ROOT)))},
         ],
     }

@@ -46,7 +46,7 @@ from .storage import StorageError, storage_kinds
 
 
 class DeploymentAdmin(permissions.BasePermission):
-    message = "Deployment admin required."
+    message = "Only administrators can manage backups."
 
     def has_permission(self, request, view):
         u = request.user
@@ -109,7 +109,7 @@ class BackupTargetViewSet(EditVersionMixin, viewsets.ModelViewSet):
                 if not accept:
                     return Response({
                         "ok": False, "confirm_host_key": True, "host_key": presented,
-                        "detail": f"Confirm the host key {presented['fingerprint']}.",
+                        "detail": f"Check the host key {presented['fingerprint']} and confirm it.",
                     })
                 from .sftp import normalize_fingerprint
 
@@ -128,7 +128,7 @@ class BackupTargetViewSet(EditVersionMixin, viewsets.ModelViewSet):
             return Response({"ok": False, "detail": str(exc)}, status=400)
         target.last_error = ""
         target.save(update_fields=["last_error", "updated_at"])
-        return Response({"ok": True, "detail": f"Wrote and removed a marker on {target.location}."})
+        return Response({"ok": True, "detail": f"Test file written and deleted on {target.location}."})
 
     @action(detail=True, methods=["post"])
     def scan(self, request, pk=None):

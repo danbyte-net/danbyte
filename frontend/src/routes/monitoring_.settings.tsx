@@ -31,7 +31,7 @@ function SettingsPage() {
                   to="/settings/monitoring"
                   search={{ scope: "deployment" }}
                 >
-                  Deployment settings
+                  For all tenants
                 </Link>
               </Button>
             )}

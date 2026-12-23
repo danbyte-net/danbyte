@@ -375,15 +375,15 @@ def digest_subject(data: dict) -> str:
         bits.append(f"{data['down']} down")
     if data["firing_total"]:
         bits.append(f"{data['firing_total']} alert{'s' if data['firing_total'] != 1 else ''}")
-    return f"{', '.join(bits) or 'All up'}: monitoring digest for {data['tenant'].name}"
+    return f"{', '.join(bits) or 'All up'}: monitoring summary for {data['tenant'].name}"
 
 
 def on_the_list(tenant_name: str) -> dict:
     """The foot of both digests."""
     return {
-        "why": f"This address is on the digest list of {tenant_name}.",
+        "why": f"This address gets the summary email of {tenant_name}.",
         "off": ek.Off("/settings/monitoring", "Change who gets it",
-                      "Settings, Monitoring, Email digest"),
+                      "Settings, Monitoring, Summary email"),
     }
 
 
@@ -395,11 +395,11 @@ def digest_mail(data: dict, *, name: str = "") -> ek.Composed:
         subject, "", ek.Part(_body_html(data), render_text(data)),
         path="/alerts" if firing else "/monitoring",
         action="See the open alerts" if firing else "Open monitoring",
-        kicker="Monitoring digest", name=name, preheader=(
+        kicker="Monitoring summary", name=name, preheader=(
             f"{data['total']} checks · "
             + (f"{data['reachable_pct']}% reachable · " if data["reachable_pct"] is not None else "")
             + f"{firing} firing alerts"),
-        title=f"Monitoring digest for {data['tenant'].name}", **on_the_list(data["tenant"].name))
+        title=f"Monitoring summary for {data['tenant'].name}", **on_the_list(data["tenant"].name))
 
 
 def _clock(tenant=None):

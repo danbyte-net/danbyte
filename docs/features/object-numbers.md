@@ -37,9 +37,9 @@ Cables also gained a free-form **`label`** field. A cable now
 renders by preference as its **label**, else **#`numid`**, else its UUID - so a
 cable never shows up as a bare UUID in a picker or a connection list.
 
-## The "Human-readable IDs" toggle
+## The "Object numbers" toggle
 
-**Settings → Branding & identity → Human-readable IDs** controls whether the UI surfaces
+**Settings → Branding & identity → Object numbers** controls whether the UI surfaces
 `numid` (the **Number** columns and fields). It's **on** by default.
 
 !!! note "The toggle is display-only"

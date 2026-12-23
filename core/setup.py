@@ -236,13 +236,13 @@ def setup_state(request):
     ten_part = {k: data[k] for k in TENANT_FIELDS if k in data}
     tenant = _tenant(request)
     if dep_part and not can_manage_deployment(request.user):
-        return Response({"detail": "Changing how this install reaches the internet takes "
-                                   "deployment admin rights."}, status=403)
+        return Response({"detail": "Only administrators can change how this "
+                                   "installation reaches the internet."}, status=403)
     if ten_part:
         if tenant is None:
             return Response({"detail": "No active tenant."}, status=400)
         if not can_manage_admin(request.user, tenant):
-            return Response({"detail": "Tenant admin required."}, status=403)
+            return Response({"detail": "Only tenant administrators can do this."}, status=403)
     # Validate both before writing either, so a bad field changes nothing.
     errors: dict = {}
     ser = changes = None

@@ -260,9 +260,8 @@ legend shows how many are *undocumented*, and the flag clears itself the
 moment a real cable is attached to the port. The cable dialog lists such a
 port as *marked connected* and lets you pick it, so documenting the cable
 needs no unmarking first. Faceplates and photo panels draw
-such a port dimmed by default; **Settings → Admin → Faceplates → Light up
-ports marked connected** makes them draw it lit, like a cabled one. The same
-card's **Show interface prefixes on rendered faceplates** prints the derived
+such a port dimmed by default; **Settings → Branding & identity → Faceplates → Show ports marked as connected like cabled ports** makes them draw it lit, like a cabled one. The same
+card's **Show the interface prefix** prints the derived
 prefix (`Ethernet1/`) in front of each port group; it is off by default
 because on a dense switch it pushes the panel past its card. Label slots you
 place yourself in the faceplate editor always show. **Port labels** prints
@@ -270,13 +269,13 @@ text inside each port's cage on the rendered faceplate, inside its marker on
 the photo panel, and on the port quads in the 3D room: the port's own label
 (the interface's *Label* field, `A01`, `SS`), the cable's label, the far-end
 device's name, or the far-end port's *label* (a port's name is never printed
-as a label) - and **Label colour** sets the text colour. The text is fitted to the marker and never leaves it, so a long
+as a label) - and **Label color** sets the text colour. The text is fitted to the marker and never leaves it, so a long
 label only gets smaller; five characters or fewer stay readable on a dense
 switch. On the rendered faceplate the port number stays, small, above the
 label. A device's **Port labels** field (Inherit / Shown / Hidden) overrides
 the deployment choice for that device - a patch panel wants them, a 48-port
 access switch may not - and an interface's **Hide label on faceplates**
-leaves that one marker blank, while its **Label colour** overrides the
+leaves that one marker blank, while its **Label color** overrides the
 deployment's colour for that port alone. On top of all that, the **Labels**
 switch in the Panel header (and **Port labels** in the 3D room's View menu)
 clears them off *your* screen only; it is remembered in the browser. Reserving works two ways: create
@@ -293,8 +292,7 @@ Wireless radios are physical ports and count too. Left out:
 - **Virtual interfaces** - SVIs, LAGs, loopbacks, tunnels and
   sub-interfaces: anything ticked *Virtual*, or of type Virtual, Bridge or
   LAG. The card says how many it left out (`12 virtual · not counted`).
-  **Settings → Component details → Port counting → Count virtual
-  interfaces** counts them, deployment-wide.
+  **Settings → Component details → Port counting → Count virtual interfaces as ports** counts them, deployment-wide.
 - **Rear ports**, always: a patch panel's rear is the back of the ports its
   front already counts, so a 24-port panel reads /24. The API still reports
   them, and the virtual interfaces, per kind.

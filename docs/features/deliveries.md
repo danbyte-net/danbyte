@@ -205,7 +205,7 @@ running.
 
 No rights are needed at the destination to send there. This is the one way a
 device or part leaves the sender's own sites. With **Settings → Separation →
-Sites may send to any site** off, sending also needs change on devices at the
+Every site can send to every other site** off, sending also needs change on devices at the
 destination.
 
 The site roles include deliveries: existing site editors can send and confirm

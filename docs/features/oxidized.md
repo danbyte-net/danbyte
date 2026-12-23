@@ -38,8 +38,7 @@ between any two versions.
 !!! warning "An internal Oxidized has to be allow-listed"
     Outbound goes through the SSRF guard, so a tenant-configured URL is never
     a way to reach internal services. Most Oxidized servers are on RFC1918: a
-    deployment admin adds the address under **Settings → Security → Outbound
-    connections** (or `DANBYTE_SSRF_ALLOWLIST`). Redirects are never followed.
+    deployment admin adds the address under **Settings → Security → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`). Redirects are never followed.
 
 The password is write-only: the API says whether one is set, never what it is.
 It is dropped when the URL moves to another host or the username changes, so a

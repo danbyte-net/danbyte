@@ -870,7 +870,7 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   the ring derived from member order when none is recorded. Kept in this
   browser and shared with the rack's 3D view. See
   [Virtual chassis → In 3D](../dcim/virtual-chassis.md#in-3d).
-- **Cable ways** (View menu, 3D, under Stacks): **Show**, **Ghost** or
+- **Cable routes** (View menu, 3D, under Stacks): **Show**, **Ghost** or
   **Hide** for the cables drawn along their [ways](../dcim/racks.md#cable-ways-3d)
   inside each rack, and **Fill** marks the racks' managers with a strip coloured by how
   full they are (indicative). A cable with a way leaves its rack by its roof or floor
@@ -1026,7 +1026,7 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   it stands still (none with reduced motion). The **Trace** card at the
   bottom left has **Fit**, which frames the whole path facing its ports,
   and **‹ ›** to step the camera from panel to panel. See
-  [Racks → Cable ways in 3D](../dcim/racks.md#cable-ways-3d).
+  [Racks → Cable routes in 3D](../dcim/racks.md#cable-ways-3d).
 - **Cables are real geometry**: each run renders as a lit tube whose jacket
   thickness follows its kind (power fatter than copper, copper fatter than
   fibre), leaves its port with a rounded bend into a corner channel just
@@ -3575,7 +3575,7 @@ lengths**:
 | **Slack** | 10 % | Added for dressing and termination. |
 | **Service loop** | 0 mm | Left coiled at each end. |
 | **Round up to** | 500 mm | Lengths round up to a multiple of this; 0 rounds to the millimetre. |
-| **Standalone port height** | 0 mm | Ports of a device on its own tile or in a cabinet. |
+| **Port height without a rack** | 0 mm | Ports of a device on its own tile or in a cabinet. |
 
 A run with no tray stays at the ports' height and climbs only between them.
 An end in a rack with a recorded [cable way](../dcim/racks.md#cable-way-lengths)
@@ -4567,7 +4567,7 @@ view's cells; a copy snapshot or a clone copies no routes.
 The detail panel a click opens has its own layouts - see
 [Panel layouts](#panel-layouts).
 
-**Settings → Floor plans → Tile popover** picks which rows the tile popover
+**Settings → Floor plans → Tile pop-up** picks which rows the tile popover
 shows, and in what order. A field with nothing to say for a given tile is skipped
 automatically - no rack utilization on a wall tile - so turning one on is safe
 everywhere. A cabinet has no units to fill, so on its tile **Utilization**
@@ -4610,7 +4610,7 @@ fetches the device's ports when the popover opens - which is why it is **off by
 default**: the standard popover answers entirely from data the plan has already
 loaded.
 
-The card is scoped. **Deployment default** is the list every tenant starts
+The card is scoped. **All tenants** is the list every tenant starts
 from; **This tenant** carries its own once you switch the card off inheriting,
 seeded from what it was inheriting so you edit the current look rather than a
 blank slate. Per-tile-type lists are supported too - pick a tile type or device

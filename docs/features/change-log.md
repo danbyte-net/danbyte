@@ -115,7 +115,7 @@ A change Danbyte derives from another one says why. The flows an
 [application flow requirement](application-flows.md#requirements) writes
 carry a **cause** - *Requirement 'WMS to Broker': WMS client installed on
 wms-07* - shown under the entry's changes, with the user and request of the
-change that triggered them, so the install and the flows it documented
+change that triggered them, so the installation and the flows it documented
 group together. The nightly sweep's entries read *nightly sweep* and are
 written by the system. Ordinary edits have no cause. The API returns it as
 `cause` on `/api/changelog/`. A reader who can't view every address, range
@@ -185,11 +185,11 @@ change to the object, so by default it is not logged, and an entry about a real
 change leaves those columns out. What a sync changes stays logged by
 **System**: a DHCP reservation that moved, a connection that was turned off.
 
-A company that wants a record of everything sets **Change log detail** to
-**Everything** under **Settings → Branding & identity**. Only a superuser can,
+A company that wants a record of everything sets **What to save** to
+**Changes and all syncs** under **Settings → Branding & identity**. Only a superuser can,
 and the switch is an entry itself.
 
-| | Changes (default) | Everything |
+| | Changes only (default) | Changes and all syncs |
 |---|---|---|
 | What people change | Yes | Yes |
 | What a sync changes on an object | Yes | Yes |
@@ -200,7 +200,7 @@ its filters; the download then has them too. In the API, add `routine=1` to
 `/api/changelog/`. They carry `routine: true`. Measured with the default
 intervals:
 
-| One of these, per day | Up to 0.21 | Changes | Everything |
+| One of these, per day | Up to 0.21 | Changes only | Changes and all syncs |
 |---|---|---|---|
 | PRTG connection, 400 groups | 1,008 entries, 85 MB | 0 | 1,008 entries, 0.6 MB |
 | Zabbix connection | 312 entries, 0.6 MB | 0 | 312 entries, 0.1 MB |
@@ -211,8 +211,8 @@ High-volume data such as individual check results is never in the change log.
 
 #### Entries of syncs from before 0.22
 
-They stay until a superuser removes them, with **Remove…** under **Settings →
-Updates → After this upgrade** or **Settings → Branding & identity**, or on the
+They stay until a superuser deletes them, with **Remove…** under **Settings →
+Updates → Steps after the upgrade** or **Settings → Branding & identity**, or on the
 server:
 
 ```bash
@@ -221,8 +221,7 @@ server:
 ```
 
 Only updates go that name no person and no cause, and whose every changed column
-is one the system keeps for itself. An entry that shows anything else stays. With
-**Everything**, only entries older than **Keep syncs for** go. It works in small
+is one the system keeps for itself. An entry that shows anything else stays. With **Changes and all syncs**, only entries older than **Keep sync entries for** go. It works in small
 steps while Danbyte is in use, and writes one entry that says how many went.
 
 The database reuses the space at once and gives most of it back to the disk.

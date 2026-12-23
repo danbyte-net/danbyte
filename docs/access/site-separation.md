@@ -7,7 +7,7 @@ users, while HQ (admins and users with cross-site grants) keeps full
 visibility and control.
 
 It's **off by default**. Turn it on under **Settings → Separation → Site separation**: the page
-opens on the install-wide default, and its **This tenant** scope carries the
+opens on the installation-wide default, and its **This tenant** scope carries the
 override.
 
 It is not needed for local IT that edits only its own site: the permissions
@@ -121,7 +121,7 @@ ergonomics on top:
 
 A [delivery](../features/deliveries.md) is the one way a device or part leaves
 the sender's own sites: local IT may send to any site of the tenant without
-rights there. **Settings → Separation → Sites may send to any site** turns this
+rights there. **Settings → Separation → Every site can send to every other site** turns this
 off, so sending then also needs change on devices at the destination. A
 delivery is a row of both its sites, so people at either side see it.
 
@@ -320,12 +320,12 @@ someone else's render, so export (config) templates are not local.
 
 ## Names of colleagues
 
-**Settings → Separation → Site separation → Names people see** decides whose
-names a person gets. It works with separation on or off, as the install-wide
+**Settings → Separation → Site separation → Users can see the names of** decides whose
+names a person gets. It works with separation on or off, as the installation-wide
 default or for one tenant.
 
 - **Everyone in the tenant** (the default).
-- **Only people who share a site.** Local IT sees the people who have rights at
+- **Users of the same site.** Local IT sees the people who have rights at
   one of their own sites. Everyone else is **Another user** with a grey icon:
   no name, picture, address or id, on the page or in the API.
 
@@ -355,7 +355,7 @@ site with nobody. They see the names above, and local IT sees them as Another
 user. Rights through a group count like rights of your own.
 
 A name you see leads to [that person's page](../features/people-pages.md);
-*Another user* doesn't. **Pages for people**, on the same card, turns the pages
+*Another user* doesn't. **User pages**, on the same card, turns the pages
 off for everybody but administrators.
 
 What to expect:
@@ -393,7 +393,7 @@ Not covered, because Danbyte cannot know who is meant or who reads it:
   detach the tenant from deployment defaults for sharing or UI policy.
 - Flipping the switch off restores the default behaviour exactly; nothing is
   migrated either way.
-- The companion switch **"Let site admins manage their site's settings"**
+- The companion switch **"Site administrators can change settings of their site"**
   unlocks the **This site** scope on **Settings → Email**: local IT overrides
   their site's mail relay (more groups later). A *site admin* is a site editor of that site, or
   anyone holding a `sitesettings` permission scoped to it - grantable to

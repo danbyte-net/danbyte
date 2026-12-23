@@ -333,7 +333,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
       {(canView || kept.length > 0) && (
         <Kind
           title={`This ${noun}`}
-          line="Kept on it, for everybody who may connect here."
+          line="Saved here, for everyone who may connect."
           rows={kept}
           columns={columns((r) => (
             <CredentialButtons
@@ -352,7 +352,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
                   variant="outline"
                   onClick={() => setAdding(true)}
                 >
-                  <Plus className="h-3.5 w-3.5" /> Add credential
+                  <Plus className="h-3.5 w-3.5" /> Add login
                 </Button>
               </OutsideGate>
             )
@@ -362,7 +362,7 @@ export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
       {(seesShared || shared.length > 0) && (
         <Kind
           title="Shared"
-          line="Kept once, for every machine it covers."
+          line="Saved once, for many hosts."
           rows={shared}
           columns={columns(() => null)}
         />
@@ -660,16 +660,14 @@ function CredentialForm({
     },
   })
 
-  const secretHint = isEdit
-    ? "Leave blank to keep the stored secret."
-    : undefined
+  const secretHint = isEdit ? "Leave empty to keep the saved value" : undefined
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? `Edit ${credential.name}` : "Add credential"}
+            {isEdit ? `Edit ${credential.name}` : "Add login"}{" "}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -810,7 +808,7 @@ function CredentialForm({
             writes="POST /api/monitoring/device-credentials/"
             onCancel={onClose}
             submitting={mutation.isPending}
-            submitLabel={isEdit ? "Save changes" : "Add credential"}
+            submitLabel={isEdit ? "Save changes" : "Add login"}
           />
         </form>
       </DialogContent>
@@ -834,10 +832,10 @@ function DeleteDialog({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["device-credentials"] })
       refreshLogins(qc)
-      toast.success("Credential deleted")
+      toast.success("Login deleted")
       onClose()
     },
-    onError: (e) => apiErrorToast(e, "Couldn't delete the credential"),
+    onError: (e) => apiErrorToast(e, "Could not delete the login"),
   })
   return (
     <AlertDialog
@@ -848,8 +846,8 @@ function DeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {credential?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This removes the reference. A managed secret is also deleted from
-            the store; an external one is left in place.
+            The password or key is deleted from the secret store too. If it is
+            in a store you manage yourself, it stays there.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

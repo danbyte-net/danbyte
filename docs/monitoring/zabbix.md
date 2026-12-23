@@ -61,8 +61,7 @@ be guessing, and named API tokens do not exist.
 !!! warning "An internal Zabbix has to be allow-listed"
     A tenant-configured URL is never a way to reach internal services, so
     outbound goes through the SSRF guard. Most Zabbix servers are on RFC1918,
-    so a deployment admin adds it under **Settings → Security → Outbound
-    connections** (or `DANBYTE_SSRF_ALLOWLIST`).
+    so a deployment admin adds it under **Settings → Security → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
 
 ## Hybrid by construction
 
@@ -358,7 +357,7 @@ comes back, so presence is the only honest question to ask.
 Turning the switch on needs *reveal* on SNMP profiles and asks to
 [prove it's you](../access/prove-its-you.md). When somebody without that changes the
 address, the token or the certificate check while it is on, nothing is sent until
-somebody who may presses **Send them again**, for the address the page shows
+somebody who may presses **Send logins to the new address**, for the address the page shows
 (`logins_held: false` with `logins_to` as it was read). Connections from
 before 0.22 go on unchanged.
 

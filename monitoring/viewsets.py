@@ -703,7 +703,7 @@ class DeviceCredentialViewSet(_TellsOnce, TenantScopedViewSet):
             return
         if not can_manage_deployment(self.request.user):
             raise PermissionDenied(
-                "Only a deployment administrator can point a credential at an "
+                "Only an administrator can point a login at an "
                 "external secret path."
             )
         # From here on what the store has at that path is sent for this login.
@@ -2679,7 +2679,7 @@ class _IsDeploymentAdminOnly(permissions.BasePermission):
     admin could upload/select the software distributed to every outpost
     (fleet RCE / supply-chain escalation)."""
 
-    message = "Deployment admin required."
+    message = "Only administrators can do this."
 
     def has_permission(self, request, view):
         from auth_api.permissions import can_manage_deployment

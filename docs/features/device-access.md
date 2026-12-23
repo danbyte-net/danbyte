@@ -18,9 +18,12 @@ both are gated on the **connect** permission for that type - *Devices* or
 *Virtual machines* (see [Permissions](permissions.md)). One does not imply the
 other.
 
-## Device credentials
+## Device logins {#device-credentials}
 
-A **device credential** links a device - or a virtual machine - to a login
+The API calls a login a *credential*: `/api/monitoring/device-credentials/` and
+`/api/monitoring/shared-credentials/`.
+
+A **device login** links a device - or a virtual machine - to a login
 secret. Add and manage them under **This device** on the
 **Logins** tab of a device or a VM (SSH password, SSH key, HTTPS
 login, Windows login, Proxmox API token, VMware login or WinRM certificate).
@@ -28,29 +31,29 @@ login, Windows login, Proxmox API token, VMware login or WinRM certificate).
 *WinRM certificate*, a client certificate and its private key (PEM) for
 [WinRM over HTTPS](discovery-windows.md#over-winrm). Windows login, Proxmox
 API token and VMware login are what PRTG's sensors get when a sensor profile
-sets credentials **on the device** with none picked (see
+sets logins **on the device** with none picked (see
 [PRTG](prtg.md#where-credentials-go)): Windows takes `DOMAIN\user` as the
 username, Proxmox `user@realm!tokenid` with the token secret as the password.
 
 An SSH password or SSH key needs a **Username**: nothing logs in as a
 guessed `root`. Other kinds may leave it blank.
 
-Each credential sources its secret one of two ways:
+Each login sources its secret one of two ways:
 
 - **Managed** (the default): you type the secret once and Danbyte stores it in
   the configured [secret store](../monitoring/certificates.md) - the local
   encrypted store **or** Vault (Vault KV holds the `{username, password}` /
   `{private_key}` JSON). Danbyte keeps only its own reference, always
   `device-credentials/<credential id>` inside the tenant's own folder; a
-  `secret_path` sent with a managed credential is ignored. Deleting the
-  credential - on its own, in bulk, or with its device or VM - deletes the
+  `secret_path` sent with a managed login is ignored. Deleting the
+  login - on its own, in bulk, or with its device or VM - deletes the
   secret too, as does turning it external.
 - **External**: you point at an existing path you manage yourself (e.g. a Vault
   path your team already populates). Danbyte reads it at use-time and stores
-  nothing; deleting the credential leaves your secret where it is. Only a **deployment administrator** can create an external
-  credential, turn a managed one external, or change an external path: the path
+  nothing; deleting the login leaves your secret where it is. Only an **administrator** can create an external
+  login, turn a managed one external, or change an external path: the path
   is read with the deployment's one store token, which every tenant shares, so
-  naming one is a deployment-level act. Anyone with *change* on the credential
+  naming one is a decision for the whole installation. Anyone with *change* on the login
   can still edit its name, username and port.
 
 An external path must be relative and slash-separated, with no `..`, empty or
@@ -61,7 +64,7 @@ inside Danbyte's own managed namespace of **any** tenant - on Vault that is
 local store a `device-credentials/`, `wireless-lans/`, `ipsec-profiles/`,
 `ipsec-ppks/`, `routing-keychains/`, `routing-rpki-caches/`, `fhrp-groups/`,
 `shared-credentials/`, `personal-logins/`, `csr/` or `issuer/` ref. Paths are compared after
-percent-decoding. A credential saved before these rules whose path breaks them
+percent-decoding. A login saved before these rules whose path breaks them
 is refused at reveal and connect time with the reason; one that follows them
 keeps working.
 
@@ -69,20 +72,20 @@ Either way the value is never returned in the API.
 
 - The value is returned only by the **reveal** action, which is gated on its own
   **reveal** permission (independent of *change* - being able to edit a
-  credential does not let you read its secret) and is written to the change log
-  of the credential and of its device or VM. The dialog says so, and links to
+  login does not let you read its secret) and is written to the change log
+  of the login and of its device or VM. The dialog says so, and links to
   the log, before anything is shown, and you
   [prove it's you](../access/prove-its-you.md) first.
-- SSH credentials (password or key) are what the in-browser terminal
+- SSH logins (password or key) are what the in-browser terminal
   authenticates with; the secret is fetched at connect time and never sent to
   the browser.
 
-## Shared credentials
+## Shared logins {#shared-credentials}
 
-A **shared credential** is one login for many hosts: "the ops account on
+A **shared login** is one login for many hosts: "the ops account on
 every Linux VM at HQ". Manage them under **Settings → Devices & polling →
-Credentials**. Each has a kind, user name (required for the SSH kinds)
-and port like a device credential, and its secret is held exactly the same way - managed or
+Logins**. Each has a kind, username (required for the SSH kinds)
+and port like a device login, and its secret is held exactly the same way - managed or
 external, write-only, in the secret store under
 `shared-credentials/<credential id>`, readable only through **reveal** with
 the *reveal* permission, change-logged without the value.
@@ -95,7 +98,7 @@ the *reveal* permission, change-logged without the value.
   list you filled in. A VM has no device type, so a set naming device types
   never matches a VM.
 - With every list empty it matches **nothing**, unless **All hosts** is on.
-  A shared credential never applies everywhere by accident.
+  A shared login never applies everywhere by accident.
 
 The dialog shows how many hosts the scope matches as you edit it
 (`POST /api/monitoring/shared-credentials/preview/`; a saved one answers
@@ -104,10 +107,10 @@ The dialog shows how many hosts the scope matches as you edit it
 ### Which login a host gets
 
 One rule, in `monitoring/credentials.py`, picks the logins for a host: its
-own device credentials, then a shared credential a consumer pinned, then the
-enabled shared credentials whose scope matches, lowest **Weight** first. At
+own device logins, then a shared login a consumer pinned, then the
+enabled shared logins whose scope matches, lowest **Weight** first. At
 most three are tried, and a refused password is followed by another only when
-its shared credential has **Try the next if refused** on. Today [Discovery](discovery-credentials.md#which-login-a-host-gets)
+its shared login has **Try the next login if this one is refused** on. Today [Discovery](discovery-credentials.md#which-login-a-host-gets)
 uses this rule, and documents it in full. In the SSH terminal a person picks one
 instead, among those that cover the machine.
 
@@ -115,18 +118,18 @@ instead, among those that cover the machine.
 
 Select devices or virtual machines in their list and press **Set login** to give
 them a shared login, besides its scope. It takes *change* on the login and on
-each machine. The login's dialog lists them under **Also given to**, where you
+each machine. The login's dialog lists them under **Also set on**, where you
 can take it away again, and the machine's **Logins** tab shows which shared
 logins cover it. In the API: `POST …/shared-credentials/<id>/hosts/` with
 `device_ids`, `virtual_machine_ids` and `remove`.
 
 ### Permissions
 
-Shared credentials are their own permission type (**Shared credentials**),
-with the **reveal** verb like device credentials, and **use**: sign in with it in
+Shared logins are their own permission type (**Shared logins**),
+with the **reveal** verb like device logins, and **use**: sign in with it in
 the SSH terminal, on the machines it covers, without reading it. A *use* grant
 limited to sites counts on machines at those sites. No built-in role has either. A person whose grant is
-limited to sites sees and changes only shared credentials scoped to those
+limited to sites sees and changes only shared logins scoped to those
 sites, must name at least one of them, and cannot set **All hosts**.
 
 ## Connect protocols
@@ -145,9 +148,9 @@ A fresh tenant starts with an editable **SSH / Telnet / RDP / HTTP / HTTPS**
 catalog; rename, edit, disable, or delete them and add your own freely.
 
 When you open **Connect** on a device, Danbyte fills the placeholders from the
-device (primary IP → OOB IP → name for `{host}`; a chosen credential's username
+device (primary IP → OOB IP → name for `{host}`; a chosen login's username
 for `{username}`). On a VM `{host}` is its primary IP, else its name, and the
-usernames come from the VM's own credentials. Danbyte then hands the result
+usernames come from the VM's own logins. Danbyte then hands the result
 to your operating system's protocol handler - so `ssh://…` opens your SSH
 client, `rdp://…` your remote-desktop client, and a web URL opens in a new
 tab. Each entry also offers **Copy URL**
@@ -172,8 +175,8 @@ has no device type, so the device-type half never matches it
 ## The in-browser SSH terminal
 
 The terminal opens a real SSH session to the device or VM and renders it in
-the browser. It is **off by default** - a deployment admin enables it under
-**Settings → Security → In-browser SSH terminal**, because bridging a browser to
+the browser. It is **off by default** - an administrator enables it under
+**Settings → Security → SSH terminal**, because bridging a browser to
 a device shell is a high-trust capability.
 
 When enabled, an **Open web terminal** entry appears in the **Connect** menu for
@@ -182,11 +185,11 @@ logins you may use there:
 
 - **Yours** - a [login of your own](personal-logins.md), saved once under your
   preferences. Only you can use it.
-- **This device** or **This virtual machine** - one of the SSH credentials on
+- **This device** or **This virtual machine** - one of the SSH logins on
   the machine's **Logins** tab, for everybody who may connect to it.
-- **Shared** - a [shared credential](#shared-credentials) that covers the
+- **Shared** - a [shared login](#shared-credentials) that covers the
   machine, for who holds *use* on it.
-- **Type a login** - a user name and password for this session only. They are
+- **Type a login** - a username and password for this session only. They are
   sent once over the WebSocket and never stored.
 
 Danbyte remembers what you used on each machine. When one login is the obvious
@@ -244,7 +247,7 @@ goes to the program in the terminal.
 
 ### Limits {#terminal-limits}
 
-Set beside the switch, under **Settings → Security → In-browser SSH terminal**.
+Set beside the switch, under **Settings → Security → SSH terminal**.
 A change also applies to open sessions, except the number of sessions, which
 counts when one is opened.
 
@@ -263,7 +266,7 @@ off.
 
 ### Open terminals, for administrators {#open-terminals}
 
-**Settings → Security → In-browser SSH terminal** lists the terminals that are
+**Settings → Security → SSH terminal** lists the terminals that are
 open now: the person, the machine, the login, since when, and the last input. A
 person's own open terminals are on the **Access** tab of
 [their page](people-pages.md).

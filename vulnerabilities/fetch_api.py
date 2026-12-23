@@ -30,7 +30,7 @@ from .identifiers import cpe_product
 from .models import CveProduct, VulnerabilitySettings
 
 _OFF = {"detail": "Vulnerability data is off."}
-_ADMIN = {"detail": "users.manage required."}
+_ADMIN = {"detail": "Only administrators can do this."}
 _PICKER = {"detail": "Needs change on platforms, device types or applications."}
 #: ``change`` on one of these in the active tenant opens the CPE search.
 PICKER_TYPES = ("platform", "devicetype", "application")

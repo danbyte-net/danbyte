@@ -155,7 +155,7 @@ the 3D room - by their heat over their cooling capacity, on the same scale,
 grey with *No data* where a rack has no capacity
 ([Color by](floor-plans.md#color-by)). The rack table under the plan gains a
 **Cooling** column, the tile popover a **Cooling** field (off by default,
-picked under **Settings → Floor plans → Tile popover**), and a rack's card
+picked under **Settings → Floor plans → Tile pop-up**), and a rack's card
 in the 3D room a **Cooling** row under **Power**. The figure refreshes with
 the plan's 30-second live state, which carries each rack tile's `cooling`.
 A site's [Capacity](../models/site.md#the-capacity-tab) tab measures by

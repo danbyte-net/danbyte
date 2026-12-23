@@ -17,7 +17,7 @@ All three list what will be made before anything is saved. It is all or
 nothing, and the choice, each group and its starting dashboard are in the
 [change log](../features/change-log.md).
 
-Groups are deployment-wide, so this takes a deployment administrator who may
+Groups are for all tenants, so this takes an administrator who may
 add groups, the same as making a group by hand. A tenant's own administrator
 does not get the step, the button or the tick box.
 
@@ -65,7 +65,7 @@ Active Directory) or a group your SSO provider asserts, for example
   another tenant's directory or provider never fills this tenant's groups.
 
 The sources offered are the ones you may manage on their settings page: the
-deployment directory and SSO providers take a deployment administrator, the
+deployment directory and SSO providers take an administrator, the
 tenant's own directory its administrator. A source that is not set up is not
 shown. A DN or group value maps to one group per source. Mappings that grant
 superuser stay on the settings page.

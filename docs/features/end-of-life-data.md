@@ -22,7 +22,7 @@ someone picks its product and cycle.
 
 ## Turn it on
 
-A deployment admin (`users.manage`) opens **Settings → General → End-of-life
+A deployment admin (`users.manage`) opens **Settings → Branding & identity → End-of-life
 data**:
 
 | Setting | Meaning |

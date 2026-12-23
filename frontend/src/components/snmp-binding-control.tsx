@@ -65,7 +65,7 @@ export function SnmpBindingControl({
   objectId,
   canEdit,
   inline = false,
-  "aria-label": ariaLabel = "SNMP credentials",
+  "aria-label": ariaLabel = "SNMP profile",
 }: {
   scope: SnmpBinding["scope"]
   objectId: string

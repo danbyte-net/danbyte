@@ -267,7 +267,7 @@ through rather than refusing them.
 | `API_LARGE_PAGE_THRESHOLD` | `API_LARGE_PAGE_THRESHOLD` | `1000` | A request whose `page_size` is above this is a large page. A positive whole number between `API_PAGE_SIZE` and `API_MAX_PAGE_SIZE`; unset, it is 1,000 kept within those two. |
 | `API_LARGE_PAGE_CONCURRENCY` | `API_LARGE_PAGE_CONCURRENCY` | `2` | Large pages one user, all of their tokens together, may have in flight at once. A positive whole number. |
 | `API_MAX_TOKENS_PER_USER` | `API_MAX_TOKENS_PER_USER` | `25` | Unexpired API tokens one user may hold. Creating one more answers 400 until one is revoked or expires; tokens a script run mints don't count. A positive whole number. |
-| `API_STRICT_QUERY_PARAMS` | `API_STRICT_QUERY_PARAMS` | on | A query parameter a list does not understand answers `400`, naming it and the parameters the list takes. `0`/`false`/`no`/`off` turns it off for the install: the list then answers as if the parameter were absent and names it in an `X-Danbyte-Unknown-Params` header. A request can still send `?strict=0` (or `?strict=1` when it is off). On since 0.20, off in 0.19 ([REST API](api.md#unknown-query-parameters)). |
+| `API_STRICT_QUERY_PARAMS` | `API_STRICT_QUERY_PARAMS` | on | A query parameter a list does not understand answers `400`, naming it and the parameters the list takes. `0`/`false`/`no`/`off` turns it off for the installation: the list then answers as if the parameter were absent and names it in an `X-Danbyte-Unknown-Params` header. A request can still send `?strict=0` (or `?strict=1` when it is off). On since 0.20, off in 0.19 ([REST API](api.md#unknown-query-parameters)). |
 
 A value that is not a positive whole number, a cap below the default page,
 or a threshold outside the default page and the cap stops the service at start with an error naming the setting, rather than
@@ -429,11 +429,11 @@ Every download also passes the outbound-request guard: the host must
 resolve to a public address (or one in `DANBYTE_SSRF_ALLOWLIST`). An
 airgapped install (*Disable update check*) downloads nothing; upload the
 `.zip` instead. Archives wait in `MEDIA_ROOT/model-packs/` between the check
-and the install, then are deleted; the folder is not served under `/media/`.
+and the installation, then are deleted; the folder is not served under `/media/`.
 
 ## Vulnerability data uploads (`DANBYTE_VULN_IMPORT_MAX_BYTES`)
 
-`DANBYTE_VULN_IMPORT_MAX_BYTES` is the largest file a deployment admin may
+`DANBYTE_VULN_IMPORT_MAX_BYTES` is the largest file an administrator may
 upload as [vulnerability data](../features/vulnerabilities.md#upload-airgapped-installs)
 (NVD feeds, OSV archives, Microsoft's monthly CVRF documents, KEV, EPSS), in bytes. The default is `536870912`
 (512 MB), which is also the shipped nginx `client_max_body_size`; raise both
@@ -575,7 +575,7 @@ In the app, not in the environment: **Settings → Separation**.
 
 | Setting | API field | Default | Who | What it does |
 | --- | --- | --- | --- | --- |
-| Pages for people | `people_pages` in the deployment and tenant settings | on | Administrators, per install or tenant | A person's name leads to [their page](../features/people-pages.md) for everybody who sees the name. Off: for administrators only. |
+| Pages for people | `people_pages` in the deployment and tenant settings | on | Administrators, per installation or tenant | A person's name leads to [their page](../features/people-pages.md) for everybody who sees the name. Off: for administrators only. |
 | Show when people were last seen | `show_last_seen` in the deployment settings | on | Superusers | Keeps one time per person, overwritten at most once a minute. Off: nothing is written and what was stored is deleted. |
 
 ## Outbound requests (SSRF guard)
@@ -594,7 +594,7 @@ link-local `169.254.0.0/16` (cloud metadata), ULA, site-local, multicast,
 documentation, benchmarking (`198.18.0.0/15`), `192.0.0.0/24`, `240.0.0.0/4`
 and the other IANA special-purpose ranges, plus every IPv6 form that carries
 one of those IPv4 addresses: IPv4-mapped `::ffff:0:0/96`, translated
-`::ffff:0:0:0/96`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and Teredo. This stops a tenant admin pointing a webhook (or a tenant SMTP
+`::ffff:0:0:0/96`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and Teredo. This stops a tenant administrator pointing a webhook (or a tenant SMTP
 relay) at internal services and reading the response back - critical for the
 cloud-hosted, multi-tenant deployments.
 
@@ -610,7 +610,7 @@ Operator-configured *deployment*-wide SMTP/LDAP hosts are trusted and
 not guarded (an operator may legitimately point them at an internal relay); only
 tenant-supplied hosts are checked. The SSO identity provider (OIDC issuer and
 the endpoints its discovery document names, SAML metadata URL) is set by a
-deployment admin and stays allowed on a private address, but each discovery
+administrator and stays allowed on a private address, but each discovery
 that resolves to one logs a warning on `danbyte.sso`; allow-listed addresses do
 not warn.
 
@@ -622,8 +622,8 @@ Environment=DANBYTE_SSRF_ALLOWLIST=192.168.0.0/24,10.1.2.3
 ```
 
 Comma-separated CIDRs/IPs whose resolved addresses are permitted. Empty by
-default (all internal addresses blocked). A deployment admin can keep the same
-list under Settings → Security → Outbound connections; tenant admins cannot
+default (all internal addresses blocked). An administrator can keep the same
+list under Settings → Security → Allowed internal addresses; tenant administrators cannot
 widen it. An allow-listed IPv4 range also covers its IPv4-mapped and NAT64
 forms. Allow-listing a translation prefix such as `64:ff9b::/96` does not open
 the internal IPv4 addresses inside it; list those separately. A server on a
@@ -679,7 +679,7 @@ CIDRs from this block. Outpost agents keep the permissive default regardless.
 ## Discovery
 
 [Discovery](../features/discovery.md) - package inventory and service scans -
-is off unless the deployment allows it **and** a tenant admin turns it on.
+is off unless the deployment allows it **and** a tenant administrator turns it on.
 Every variable that changes it, with defaults, accepted values and effect, is
 on [Discovery: settings](../features/discovery-settings.md#environment-variables):
 
@@ -716,9 +716,9 @@ uniformly and survives an app restart:
   `Cross-Origin-Opener-Policy` / `Cross-Origin-Resource-Policy: same-origin`.
 - An **enforced Content-Security-Policy** with `report-uri /api/csp-report/`.
   `connect-src` allows `raw.githubusercontent.com` and `api.github.com` so the
-  device-type import's *Fetch with my browser* option works, and
+  device-type import's *Download with my browser* option works, and
   `vector.openstreetmap.org` for the Site map's default vector tiles
-  (a different vector source in **Settings → Site map → Basemap** needs its
+  (a different vector source in **Settings → Site map → Street map** needs its
   host added here by hand). `worker-src 'self' blob:` lets MapLibre run its
   bundled tile worker. Everything else stays same-origin.
   The SPA loads only same-origin bundled assets (no external scripts/styles/
@@ -816,7 +816,7 @@ setting.
 The `EMAIL_*` env vars remain the fallback, but the SMTP server, credentials,
 and outbound-delivery options are normally configured at runtime under
 **Settings → Email** (`users.manage`). They live in the
-deployment-wide singleton `core.DeploymentSettings`; the SMTP password is
+for all tenants singleton `core.DeploymentSettings`; the SMTP password is
 Fernet-encrypted at rest. See
 [Notifications](../features/monitoring.md#notifications).
 
@@ -829,7 +829,7 @@ credentials, PSKs and keys, CSR and ACME keys - see
 Blank disables every feature that needs one. The Key Vault URL and sign-in
 endpoint must be `https://`. A Vault address must be `https://` too, unless
 **Allow plain HTTP** is on: then `http://` is accepted, and the token and
-every secret cross the network unencrypted. An install that already used an
+every secret cross the network unencrypted. An installation that already used an
 `http://` address has it switched on by the upgrade, so it keeps working.
 The store also refuses to connect when the saved address no longer passes
 this check. Switching stores moves nothing: each secret is read from the store

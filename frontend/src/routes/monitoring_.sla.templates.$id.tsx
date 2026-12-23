@@ -227,7 +227,7 @@ function Body({ t }: { t: SlaTemplate }) {
                 value: t.warning_pct ? fmtSla(Number(t.warning_pct)) : dash,
               },
               { label: "Period", value: PERIOD_LABEL[t.period] },
-              { label: "Timezone", value: t.timezone || "The tenant's" },
+              { label: "Time zone", value: t.timezone || "The tenant's" },
             ]}
           />
           <KvCard

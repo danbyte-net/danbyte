@@ -155,7 +155,7 @@ def collect_sync(address: str, *, port: int | None = None, timeout: float = 60.0
         return inv.InventoryResult(inv.UNSUPPORTED, why)
     if not certificate or not private_key:
         return inv.InventoryResult(inv.AUTH_FAILED,
-                                   "The credential holds no client certificate and key.")
+                                   "The login has no client certificate and key.")
     try:
         key = _plain_key(private_key, passphrase)
     except inv.InventoryError as exc:

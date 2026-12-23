@@ -153,7 +153,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         from api.reports.cover import HEX
 
         if not HEX.match(value or ""):
-            raise serializers.ValidationError("A colour as #rrggbb.")
+            raise serializers.ValidationError("Enter a color such as #1f6feb.")
         return value.lower()
 
     def validate_report_cover_horizon(self, value):
@@ -213,7 +213,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         if value is None:
             return None
         if not isinstance(value, list) or set(map(str, value)) - set(FIELDS):
-            raise serializers.ValidationError(f"Any of: {', '.join(FIELDS)}.")
+            raise serializers.ValidationError(f"Choose from: {', '.join(FIELDS)}.")
         return [f for f in FIELDS if f in value]
 
     def validate_document_extra_extensions(self, value):
@@ -302,9 +302,9 @@ def _tenant_or_403(request):
 
     tenant = _get_active_tenant(request)
     if tenant is None:
-        return None, Response({"detail": "No active tenant."}, status=400)
+        return None, Response({"detail": "Choose a tenant first."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return None, Response({"detail": "Tenant admin required."}, status=403)
+        return None, Response({"detail": "Only tenant administrators can do this."}, status=403)
     return tenant, None
 
 
@@ -513,7 +513,7 @@ def tenant_test_digest(request):
     )
     if not ok:
         return Response(
-            {"ok": False, "error": "No recipients (add some, or pass 'to')."},
+            {"ok": False, "error": "No recipients. Add an email address."},
             status=400,
         )
     return Response({"ok": True})

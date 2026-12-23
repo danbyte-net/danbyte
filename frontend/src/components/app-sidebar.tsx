@@ -2754,7 +2754,7 @@ export function UserMenu() {
           disabled={logout.isPending}
         >
           <LogOut className="size-4" />
-          Log out
+          Sign out
         </DropdownMenuItem>
         {info.data?.version && (
           <>

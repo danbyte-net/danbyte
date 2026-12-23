@@ -16,7 +16,7 @@ A4, built to print in black and white as well as colour:
 
 - **Header** - the name in bold, with role, site and rack position (or cluster
   for a VM) under it, the status pill, and the deployment name and generation
-  time in the corner. The login logo uploaded under Settings → General is
+  time in the corner. The sign-in page logo uploaded under Settings → Branding & identity is
   used when there is one.
 - **Elevations** - the device type's front and rear images as full-width
   strips right under the header, so the hardware is the first thing on the

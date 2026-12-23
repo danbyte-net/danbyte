@@ -93,7 +93,7 @@ class ChannelMailTests(Base):
         self.dep.public_base_url = ""
         self.dep.save()
         notify.send_test(self.channel)
-        self.assertIn("doesn't know its own address", mail.outbox[1].body)
+        self.assertIn("The address of Danbyte is not set", mail.outbox[1].body)
 
     def test_a_prefix_that_fills_up(self):
         from .utilization import prefix_about
@@ -122,15 +122,15 @@ class ChannelMailTests(Base):
         row = self._transition()
         type(row).objects.filter(pk=row.pk).update(at=AT)
         got = digest_mail(build_digest(self.tenant, AT - timedelta(days=1)))
-        self.assertEqual(got.subject, "1 alert: monitoring digest for Acme")
+        self.assertEqual(got.subject, "1 alert: monitoring summary for Acme")
         self.assertIn("23.12.2026 00:30 CET", got.text)
         self.assertIn("00:30", got.html)
         self.assertIn("https://d.example/alerts", got.text)
-        self.assertIn("on the digest list of Acme", got.text)
+        self.assertIn("the summary email of Acme", got.text)
 
     def test_the_certificate_digest_leads_to_a_page_that_exists(self):
         from .cert_digest import cert_summary, digest_mail
 
         got = digest_mail(cert_summary(self.tenant), "Acme", tenant=self.tenant)
-        self.assertEqual(got.subject, "None expiring: certificate digest for Acme")
+        self.assertEqual(got.subject, "None expiring: certificate summary for Acme")
         self.assertIn("https://d.example/certificates", got.text)

@@ -231,8 +231,8 @@ export function OutpostVersions() {
       <div>
         <h2 className="text-sm font-semibold">Outpost versions</h2>
         <p className="text-[13px] text-muted-foreground">
-          Builds this Danbyte instance serves - so airgapped hosts install
-          without reaching GitHub/PyPI. Enrolling an Outpost pins one.
+          Agent versions that Outposts can install from this Danbyte, also
+          without internet access.
         </p>
       </div>
 

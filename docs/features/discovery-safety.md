@@ -13,7 +13,7 @@ tenant narrowing.
 !!! info "Where to find it"
     - Profiles: **Monitoring → Discovery** (`/discovery`); each profile's
       **Hosts** (or **Addresses**) tab previews its scope.
-    - **Deny subnets**: the **Host discovery** section of **Monitoring →
+    - **Never scan these prefixes**: the **Host discovery** section of **Monitoring →
       Settings** (`/monitoring/settings`).
     - **Do not scan**: the edit form of a device, VM, IP address or prefix.
     - A monitoring policy's **Discovery** section: the policy's menu on
@@ -183,7 +183,7 @@ every address inside it, in its VRF.
 
 ### Deny subnets
 
-**Deny subnets** holds up to 500 CIDRs, one per line, in any VRF, that
+**Never scan these prefixes** holds up to 500 CIDRs, one per line, in any VRF, that
 nothing in the tenant's Discovery ever contacts. Tenant admins change them;
 whoever may view profiles reads them. The monitoring deny subnets apply as
 well, each in its own VRF.
@@ -281,7 +281,7 @@ Discovery profiles are the RBAC type **Discovery profiles** (slug
 | Read **Host discovery** (transports, nmap, deny subnets) | tenant admin, or *view* on Discovery profiles |
 | Change transports, nmap, deny subnets | tenant admin |
 | The tenant's **Discovery** switch | tenant admin |
-| **This deployment** | deployment admin; nobody while `DANBYTE_DISCOVERY_ENABLED` is set |
+| **All tenants** | deployment admin; nobody while `DANBYTE_DISCOVERY_ENABLED` is set |
 
 Accepting is checked on what is created, site scope included: a row you may
 not create is refused with the reason and nothing of it stays.

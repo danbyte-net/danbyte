@@ -15,7 +15,7 @@ and local logins; you can run any mix.
 
 ## How it works
 
-1. A deployment admin adds an **identity provider** under **Settings →
+1. An administrator adds an **identity provider** under **Settings →
    Identity providers (SSO)**.
 2. Each enabled provider shows a **Sign in with…** button on the login page.
 3. On sign-in, Danbyte reads the person's **email, username, and name** from the
@@ -35,7 +35,7 @@ what* and Danbyte decides *what that means*.
   are refused. Toggle it per provider.
 
 A JIT-created account is granted access to the provider's **tenant** (or the
-provider's *default tenant* when it's deployment-wide).
+provider's *default tenant* when it's for all tenants).
 
 ### Linking an existing account
 
@@ -57,9 +57,9 @@ Admin-role account, even one it is bound to: those reach every tenant.
 
 To give an existing administrator SSO, create the account without
 administrator rights (or take them away), let the person sign in through the
-deployment-wide provider once, then grant them - or let a superuser group
+for all tenants provider once, then grant them - or let a superuser group
 mapping grant superuser. When you replace a provider, delete the old one:
-accounts bound to a deleted provider can be linked again by a deployment-wide
+accounts bound to a deleted provider can be linked again by a for all tenants
 provider (never a tenant-scoped one).
 
 ## Add an OIDC provider (example: Microsoft Entra ID)
@@ -100,7 +100,7 @@ The default claim mapping (`preferred_username`, `email`, `given_name`,
 ## Hiding the local sign-in form
 
 When everyone signs in through SSO, the username/password form is noise. Turn
-on **Hide the local sign-in form** under **Settings → SSO** and the login page
+on **Hide username and password on the sign-in page** under **Settings → SSO** and the login page
 leads with the provider buttons instead; a **Sign in with a local account**
 link underneath reveals the form for the accounts that still need it.
 
@@ -138,7 +138,7 @@ accounts.
 SAML uses the same provider model, JIT provisioning, default group, and group
 mapping as OIDC. There are two ways to point Danbyte at the IdP:
 
-- **IdP metadata URL** (recommended): paste the IdP's federation-metadata URL and
+- **Metadata URL of the identity provider** (recommended): paste the IdP's federation-metadata URL and
   Danbyte fetches the **entity ID**, **SSO URL**, and **signing certificate(s)**
   from it on save - and re-reads them hourly, so the login keeps working when the
   IdP rotates its signing certificate. The fetch goes **directly to the IdP**
@@ -178,7 +178,7 @@ registration):
    want group mapping) are emitted.
 5. **SAML Certificates:** copy the **App Federation Metadata Url** - this is the
    easy path.
-6. In Danbyte, create a SAML provider, paste that URL into **IdP metadata URL**,
+6. In Danbyte, create a SAML provider, paste that URL into **Metadata URL of the identity provider**,
    and save. Danbyte fills the entity ID, SSO URL, and signing cert for you.
    Assign users/groups to the Enterprise Application in Entra and you're done.
 

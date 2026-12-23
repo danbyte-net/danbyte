@@ -846,7 +846,7 @@ const RULE_LABEL: Record<string, string> = {
   target_pct: "Target",
   warning_pct: "At risk below",
   period: "Period",
-  timezone: "Timezone",
+  timezone: "Time zone",
   service_hours: "Service hours",
   holiday_calendar_id: "Holidays",
   count_degraded_as: "Degraded counts as",

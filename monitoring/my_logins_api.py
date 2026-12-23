@@ -65,7 +65,7 @@ class LoginIn(serializers.Serializer):
     kind = serializers.ChoiceField(choices=Login.Kind.choices)
     username = serializers.RegexField(
         r"^[^\s\x00-\x1f]+$", max_length=255,
-        error_messages={"invalid": "A user name has no spaces."})
+        error_messages={"invalid": "A username has no spaces."})
     port = serializers.IntegerField(min_value=1, max_value=65535, required=False, allow_null=True)
     note = serializers.CharField(max_length=200, required=False, allow_blank=True)
     # Typed or pasted, kept as given. A failed check never quotes them.
@@ -156,7 +156,7 @@ class _Own(APIView):
         require_browser(request)
         self.tenant = _get_active_tenant(request)
         if self.tenant is None:
-            raise PermissionDenied("No active tenant.")
+            raise PermissionDenied("Choose a tenant first.")
         self.rules = own.rules()
 
     def out(self, login):
@@ -177,9 +177,9 @@ class _Own(APIView):
     def allowed(self, kind) -> None:
         mode = self.rules.personal_logins
         if mode == "off":
-            raise PermissionDenied("Personal logins are switched off here.")
+            raise PermissionDenied("An administrator turned off personal logins.")
         if mode == "keys" and kind != Login.Kind.SSH_KEY:
-            raise ValidationError({"kind": "Only SSH keys are allowed here."})
+            raise ValidationError({"kind": "Only SSH keys are allowed."})
 
     @staticmethod
     def keep(login, value) -> None:
@@ -239,7 +239,7 @@ class MyLogins(_Own):
         given = self.read()
         self.allowed(given["kind"])
         if own.mine(request.user, self.tenant).count() >= own.MAX_PER_PERSON:
-            raise ValidationError({"detail": "That is the most logins one person can keep."})
+            raise ValidationError({"detail": "You can't save more logins."})
         value = _value(given["kind"], given)
         try:
             with transaction.atomic():
@@ -271,16 +271,16 @@ class MyLogin(_Own):
             self.allowed(kind)
             replaces = any(given.get(k) for k in ("password", "private_key"))
             if kind != login.kind and not replaces:
-                raise ValidationError({"kind": "Another kind needs its password or key too."})
+                raise ValidationError({"kind": "If you change the kind, enter the password or key again."})
             if not replaces and self._moves(login, given):
                 # A kept password would go somewhere else.
                 require_proof(request, f"have {login.name} sent somewhere else")
             value = _value(kind, given) if replaces else None
             before = own.describe(login)
-            said = [label for field, label in (("username", "User name"), ("port", "Port"))
+            said = [label for field, label in (("username", "Username"), ("port", "Port"))
                     if field in given and given[field] != getattr(login, field)]
             if any(f in given for f, _rel, _slug in DEFAULTS):
-                said.append("Offered first at")
+                said.append("Use first on")
             for field in ("name", "username", "port", "note"):
                 if field in given:
                     setattr(login, field, given[field])
@@ -329,7 +329,7 @@ class ShowMyLogin(_Own):
     @method_decorator(sensitive_variables())
     def post(self, request, pk):
         if not self.rules.personal_login_show_own:
-            raise PermissionDenied("Saved logins can't be shown here. Replace it instead.")
+            raise PermissionDenied("Saved passwords can't be shown. Enter a new one instead.")
         login = self.the_login(pk)
         require_proof(request, f"see {login.name}")
         try:
@@ -380,7 +380,7 @@ class LoginsHere(_Own):
         host = spec["model"]().objects.filter(
             pk=pk, tenant=self.tenant).first() if is_uuid(pk) else None
         if host is None or not rbac.can_act_on(self.request.user, self.tenant, kind, "view", host):
-            raise NotFound("No such machine.")
+            raise NotFound("Host not found.")
         return kind, relation, host, bool(spec["address"](host))
 
     def answer(self, kind, host, reachable):
@@ -420,7 +420,7 @@ class LoginsHere(_Own):
         the machine still asks (``terminal_login``)."""
         kind, relation, host, reachable = self.machine()
         if self.rules.personal_logins == "off":
-            raise PermissionDenied("Personal logins are switched off here.")
+            raise PermissionDenied("An administrator turned off personal logins.")
         asked = request.data.get("login") if isinstance(request.data, dict) else None
         login = self.the_login(asked) if is_uuid(str(asked)) else None
         if login is None:
@@ -463,10 +463,10 @@ class WouldLock(APIView):
         if source == "tenant":
             tenant = _get_active_tenant(request)
             if tenant is None or not can_manage_admin(request.user, tenant):
-                raise PermissionDenied("Only an administrator sees this.")
+                raise PermissionDenied("Only administrators can see this.")
             row = TenantSettings.for_tenant(tenant)
         elif not can_manage_deployment(request.user):
-            raise PermissionDenied("Only an administrator sees this.")
+            raise PermissionDenied("Only administrators can see this.")
         elif source == "deployment":
             row = DeploymentSettings.load()
         else:
@@ -486,7 +486,7 @@ class _Person(APIView):
 
         tenant, person = person_or_404(request, who)
         if not can_manage_admin(request.user, tenant):
-            raise PermissionDenied("Only an administrator sees this.")
+            raise PermissionDenied("Only administrators can see this.")
         return tenant, person
 
 

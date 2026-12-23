@@ -213,10 +213,10 @@ def digest_mail(summary: dict, tenant_name: str, *, tenant=None,
     else:
         lead = "No certificate is expired, ends soon or changed. There is nothing to do."
     return ek.compose(
-        f"{_counts(d)}: certificate digest for {tenant_name}", lead,
+        f"{_counts(d)}: certificate summary for {tenant_name}", lead,
         ek.Part(_body_html(d, clock), render_text(d, tenant_name, clock)),
         path="/certificates", action="Open the certificates", kicker="Certificates",
-        name=name, title=f"Certificate digest for {tenant_name}",
+        name=name, title=f"Certificate summary for {tenant_name}",
         **on_the_list(tenant_name))
 
 

@@ -38,7 +38,7 @@ from .models import (
 )
 
 _OFF = {"detail": "Vulnerability data is off."}
-_ADMIN = {"detail": "users.manage required."}
+_ADMIN = {"detail": "Only administrators can do this."}
 _URL_FIELDS = ("nvd_url", "epss_url", "kev_url", "osv_url", "msrc_url")
 _BOOL_FIELDS = ("enabled", "sync_epss", "sync_kev", "sync_msrc")
 _SOURCES = tuple(k for k, _ in UPDATE_SOURCES)

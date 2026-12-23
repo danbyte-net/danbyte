@@ -689,7 +689,7 @@ site and cluster lists have two columns:
 - **Availability** - plain uptime over a time frame, from every check on the
   object's addresses, whether it is in an agreement or not. The frame is
   picked on the list's toolbar and remembered in your browser. It defaults to
-  the tenant's **Availability window**, set in the monitoring settings (24
+  the tenant's **Availability period**, set in the monitoring settings (24
   hours, 7/30/90 days, or month, quarter or year to date). Month, quarter and
   year to date start at midnight on the period's first day in the tenant's
   timezone. When part of the frame had no check results, the share that did

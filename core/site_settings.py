@@ -113,8 +113,8 @@ def _site_or_403(request, site_id):
     allowed = manageable_settings_sites(request.user, tenant)
     if allowed != "all" and site.pk not in allowed:
         return None, None, Response(
-            {"detail": "Site admin required (and the tenant must allow "
-                       "site-managed settings)."},
+            {"detail": "Only site administrators can change this, and only if "
+                       "the tenant allows it."},
             status=403,
         )
     return tenant, site, None

@@ -141,7 +141,7 @@ export function ChatPanel({
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {!configured ? (
               <EmptyState title="No model is configured">
-                A deployment admin connects one under{" "}
+                An administrator connects one under{" "}
                 <Link to="/settings/security" className="link">
                   Settings → Security
                 </Link>

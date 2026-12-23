@@ -101,7 +101,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         # delete the backup the upgrade had just made.
         if value < 1:
             raise serializers.ValidationError(
-                "Keep at least one: an upgrade prunes right after making its own."
+                "Keep at least 1 backup."
             )
         return value
 
@@ -109,7 +109,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         user = getattr(self.context.get("request"), "user", None)
         if (self.instance is None or value != self.instance.changelog_detail) and not getattr(
                 user, "is_superuser", False):
-            raise serializers.ValidationError("Only a superuser changes what is logged.")
+            raise serializers.ValidationError("Only a superuser can change this.")
         return value
 
     # Key Vault app-registration secret for the secret store (write-only).
@@ -264,7 +264,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         import ipaddress
 
         if not isinstance(value, list):
-            raise serializers.ValidationError("Must be a list of CIDRs.")
+            raise serializers.ValidationError("Enter a list of addresses.")
         cleaned = []
         for entry in value:
             entry = str(entry).strip()
@@ -287,7 +287,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         if not value:
             return ""
         if not value.startswith("https://"):
-            raise serializers.ValidationError("Tile URL must be https://.")
+            raise serializers.ValidationError("The tile URL must start with https://.")
         for ph in ("{z}", "{x}", "{y}"):
             if ph not in value:
                 raise serializers.ValidationError(
@@ -451,7 +451,7 @@ def _require_manage(request):
 @permission_classes([IsAuthenticated])
 def secret_store_providers_view(request):
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from django.core.exceptions import ImproperlyConfigured
 
     from monitoring.secret_store import secret_store_providers
@@ -492,7 +492,7 @@ def secret_store_providers_view(request):
 @permission_classes([IsAuthenticated])
 def deployment_settings(request):
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     ctx = {"request": request}
     if request.method == "PUT":
@@ -533,7 +533,7 @@ def deployment_end_all_sessions(request):
     after a suspected compromise or a permissions overhaul). This signs out the
     caller too. API tokens are unaffected. Deployment admins only."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from django.contrib.sessions.models import Session
 
     count = Session.objects.count()
@@ -579,7 +579,7 @@ def deployment_favicon(request):
     Pillow can't open as a raster image - which also rules out SVG, keeping a
     script-carrying SVG off the same-origin media path."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     ctx = {"request": request}
 
@@ -595,7 +595,7 @@ def deployment_favicon(request):
         return Response({"detail": "No favicon file provided."}, status=400)
     if upload.size > FAVICON_MAX_BYTES:
         return Response(
-            {"detail": "Favicon too large (max 1 MB)."}, status=400
+            {"detail": "The icon is too large. At most 1 MB."}, status=400
         )
     # Validate it's a real raster image (also rejects SVG - Pillow can't open
     # it - so no active content lands on the media origin).
@@ -606,7 +606,7 @@ def deployment_favicon(request):
         image.verify()
         if max(image.size) > FAVICON_MAX_DIM:
             return Response(
-                {"detail": f"Favicon too large (max {FAVICON_MAX_DIM}px)."},
+                {"detail": f"The icon is too large. At most {FAVICON_MAX_DIM} px."},
                 status=400,
             )
     except Exception:
@@ -646,7 +646,7 @@ def deployment_logo(request):
     SVG on the same-origin media path), just roomier size limits for a wide
     wordmark."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     ctx = {"request": request}
 
@@ -661,7 +661,7 @@ def deployment_logo(request):
     if not upload:
         return Response({"detail": "No logo file provided."}, status=400)
     if upload.size > LOGO_MAX_BYTES:
-        return Response({"detail": "Logo too large (max 2 MB)."}, status=400)
+        return Response({"detail": "The logo is too large. At most 2 MB."}, status=400)
     try:
         from PIL import Image
 
@@ -669,7 +669,7 @@ def deployment_logo(request):
         image.verify()
         if max(image.size) > LOGO_MAX_DIM:
             return Response(
-                {"detail": f"Logo too large (max {LOGO_MAX_DIM}px)."},
+                {"detail": f"The logo is too large. At most {LOGO_MAX_DIM} px."},
                 status=400,
             )
     except Exception:
@@ -869,7 +869,7 @@ class DeviceFieldVisibilitySerializer(serializers.Serializer):
 @permission_classes([IsAuthenticated])
 def device_field_visibility(request):
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         ser = DeviceFieldVisibilitySerializer(obj, data=request.data, partial=True)
@@ -1022,7 +1022,7 @@ class FloorplanPopoverSerializer(serializers.Serializer):
 def floorplan_popover(request):
     """Deployment-wide popover config - the default every tenant inherits."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         ser = FloorplanPopoverSerializer(obj, data=request.data, partial=True)
@@ -1201,7 +1201,7 @@ def topology_card_vocabulary() -> dict:
 def topology_card(request):
     """Deployment-wide topology card lines - the default every tenant inherits."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         ser = TopologyCardSerializer(obj, data=request.data, partial=True)
@@ -1250,7 +1250,7 @@ def clean_component_popover_fields(value) -> list:
 def component_popover(request):
     """Deployment-wide faceplate popover config (users.manage to change)."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         obj.component_popover_fields = clean_component_popover_fields(
@@ -1355,7 +1355,7 @@ def system_info(request):
     so the version + environment always render immediately, even when the
     release-repo check is slow, failing, or disabled (airgapped)."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from .version import system_info as _system_info
 
     return Response(_system_info())
@@ -1382,7 +1382,7 @@ def system_sbom(request):
     generated here, so it describes the build rather than a modified tree.
     Same gate as ``system_info``: exact versions are useful reconnaissance."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from django.http import FileResponse
 
     from danbyte import __version__
@@ -1420,7 +1420,7 @@ def upgrade_notes(request):
     """Operator steps the running version still needs (core/upgrade_notes.py).
     Network-free; deployment admins only."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from .upgrade_notes import payload
 
     return Response(payload(DeploymentSettings.load()))
@@ -1431,7 +1431,7 @@ def upgrade_notes(request):
 def upgrade_notes_ack(request):
     """Mark steps done: ``{"ids": [...]}`` or ``{"all": true}``."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from .upgrade_notes import acknowledge, payload
 
     dep = DeploymentSettings.load()
@@ -1455,7 +1455,7 @@ def system_updates(request):
     a cold cache answers ``checking`` and enqueues one background refresh, so
     a page load never waits on the release repo."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
 
     from . import update_check
     from .version import DEFAULT_RELEASE_REPO, compare_versions, is_newer, system_version
@@ -1516,7 +1516,7 @@ def system_updates(request):
 def deployment_test_email(request):
     """Send a test email to verify SMTP config. Accepts ``{"to": "..."}``."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from monitoring.notify import build_email_connection
 
     settings_obj = DeploymentSettings.load()
@@ -1547,7 +1547,7 @@ def deployment_test_email(request):
 def email_templates(request):
     """The templates a user can send a sample of, for the preview UI."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from core.email_samples import SAMPLES
 
     return Response({"templates": [
@@ -1568,7 +1568,7 @@ def email_template_html(request, key: str):
     from django.http import HttpResponse
 
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from core.email import inline_logo_for_preview
     from core.email_samples import TEMPLATE_KEYS, render_sample
 
@@ -1602,7 +1602,7 @@ def email_send_preview(request):
     """Render one template (or ``"all"``) with sample data and send it, using
     Danbyte's effective SMTP config, so an admin can see how the emails look."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from core.email import send_html_email
     from core.email_samples import TEMPLATE_KEYS, render_sample
 

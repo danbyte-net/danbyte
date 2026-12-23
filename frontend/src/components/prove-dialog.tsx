@@ -70,7 +70,7 @@ export function ProveDialogHost() {
     <Dialog open onOpenChange={(o) => !o && end("cancel")}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Prove it's you</DialogTitle>
+          <DialogTitle>Confirm it's you</DialogTitle>
           <DialogDescription>
             {q.to && (
               <span className="block break-words text-foreground">
@@ -152,7 +152,7 @@ function ProveBody({
     return (
       <p className="text-sm">
         This account has no password, authenticator or identity provider to
-        prove it's you with. Ask an administrator. {hint}
+        confirm it's you. Ask an administrator to add one. {hint}
       </p>
     )
   if (how === "sso")

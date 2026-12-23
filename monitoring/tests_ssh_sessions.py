@@ -302,8 +302,8 @@ class LifeTests(_Sessions):
 
         mine, everybody = self.run_(scene)
         self.assertEqual((mine["code"], everybody["code"]), ("limit", "limit"))
-        self.assertIn("2 open sessions", mine["m"])
-        self.assertIn("this Danbyte", everybody["m"])
+        self.assertIn("2 open terminals", mine["m"])
+        self.assertIn("Too many terminals", everybody["m"])
 
     def test_many_at_once_do_not_pass_the_limit(self):
         async def scene(_host):

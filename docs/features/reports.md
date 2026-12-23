@@ -129,7 +129,7 @@ Tick **Include cover page** for a title page of its own, at the report's
 paper size and orientation, with no running header or footer. The cover is
 a full-page background with white text on it:
 
-- at the top, the deployment's logo - the **Login-page logo** under
+- at the top, the deployment's logo - the **Logo on the sign-in page** under
   **Settings → Branding & identity** when one is uploaded, else the white
   Danbyte wordmark - over a thin translucent rule;
 - in the middle, the tenant's name in spaced capitals (or the
@@ -152,7 +152,7 @@ The top and the bottom of the background are darkened a little so the text
 reads on any background.
 
 **Background** picks this report's background: **Default** (the tenant's),
-or another of **Waves**, **Plain colour**, **Your upload** (when the tenant
+or another of **Waves**, **Plain color**, **Own image** (when the tenant
 has one) and **None** (white paper, dark text and the colour wordmark).
 Everything else is the tenant's, so every report in a tenant matches - see
 [Report cover settings](#report-cover-settings) below. Tenant admins see a
@@ -173,7 +173,7 @@ with a thumbnail that follows the choices as you make them:
 
 | Setting | Choices |
 |---|---|
-| Background | **Waves** (default): softly rolling waves fading into a dark horizon. **Plain colour**: the horizon colour. **Your upload**: the cover image. **None**: white paper. |
+| Background | **Waves** (default): softly rolling waves fading into a dark horizon. **Plain color**: the horizon colour. **Own image**: the cover image. **None**: white paper. |
 | Colours | **Horizon** (the darkest tone, and the plain background), **Wave** (moves the mid tones) and **Crest** (the light on the crests). **Presets** set all three: **Danbyte** (the default blue), then each colour family of the colour picker - its darkest shade for the horizon and its 600 shade for the waves. |
 | Cover image | A PNG, JPEG or SVG, at most 2 MB. **Upload…** replaces it, **Remove** deletes it. |
 
@@ -191,8 +191,7 @@ the same sanitiser as the drawing PDFs - scripts, event handlers, external
 references and DOCTYPEs are refused or dropped - and only the clean copy is
 kept. The image is stored with the tenant's settings, not in the media
 folder, so it is never served without a session; only tenant admins can
-upload, view or remove it. Removing it while the background is **Your
-upload** sets the background back to **Waves**.
+upload, view or remove it. Removing it while the background is **Own image** sets the background back to **Waves**.
 
 ## Topology report
 

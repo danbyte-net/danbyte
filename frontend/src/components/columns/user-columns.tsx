@@ -139,7 +139,7 @@ export function buildUserColumns(
     last_login: () =>
       timeAgoColumn<RBACUser>({
         id: "last_login",
-        header: "Last login",
+        header: "Last sign-in",
         get: (r) => r.last_login,
         align: "right",
       }),

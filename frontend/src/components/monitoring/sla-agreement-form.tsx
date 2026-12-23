@@ -522,7 +522,7 @@ export function SlaAgreementForm({
                 error={fieldErrors.holiday_calendar}
               />
               <FormText
-                label="Timezone"
+                label="Time zone"
                 value={tz}
                 onChange={setTz}
                 placeholder="Europe/Copenhagen"

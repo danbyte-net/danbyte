@@ -410,7 +410,7 @@ class UpgradeTests(_Base):
         self.assertTrue(note.check())  # the terminal is off
         DeploymentSettings.objects.update(ssh_terminal_enabled=True)
         self.assertFalse(note.check())
-        self.assertIn("1 machine has", note.says())
+        self.assertIn("1 host has", note.says())
         key = SSHHostKey.objects.create(
             tenant=self.tenant, device=self.cred.device, key_type="ssh-ed25519", public_key="x",
             fingerprint_sha256="SHA256:x", observed=True)

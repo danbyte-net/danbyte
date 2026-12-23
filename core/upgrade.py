@@ -832,7 +832,7 @@ def _refuse_if_containerized():
 def system_upgrade(request):
     """Kick off an upgrade to ``{version}`` (a release tag). users.manage only."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     version = (request.data.get("version") or "").strip()
     if not version:
         return Response({"detail": "version is required."}, status=400)
@@ -900,7 +900,7 @@ def system_upgrade_upload(request):
     """Upgrade from an uploaded offline bundle (danbyte-<ver>-linux-x86_64.tar.gz).
     For tarball installs that can't `git pull`. users.manage only."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     f = request.FILES.get("bundle")
     if not f:
         return Response({"detail": "bundle file is required."}, status=400)
@@ -950,7 +950,7 @@ def system_upgrade_upload(request):
 @permission_classes([IsAuthenticated])
 def system_upgrade_status(request):
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     return Response(_read_status())
 
 
@@ -1020,7 +1020,7 @@ def system_upgrade_cancel(request):
     upgrade is already running." (A dead/interrupted upgrade, or a lock left
     un-expirable by a missing status file, is the case this fixes.)"""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     if _upgrade_unfinished():
         return Response(
             {"detail": "An interrupted upgrade has not been recovered yet. It recovers "

@@ -430,7 +430,7 @@ by default (most new accounts there are local IT).
 ### Letting site editors invite their own viewers
 
 By default only an administrator can grant site access. If you turn on
-**Settings → General → Let site editors invite their own viewers**, a local site
+**Settings → Separation → Site access → Site administrators can give others read access to their site**, a local site
 editor gains an **Invite viewer** button on the **Access** tab of the site(s)
 they edit. They can grant **read-only** access to **their own site only** -
 nothing wider:
@@ -662,7 +662,7 @@ mapped directory groups, and then:
   are added to the account's profile at login and the first one becomes the
   home tenant, so the account lands in the right place and appears in that
   tenant's user list without an admin editing the record.
-- **Superuser.** Tick **Grants superuser** on a deployment-directory mapping
+- **Superuser.** Tick **Make members superusers** on a deployment-directory mapping
   and members of that directory group become superusers when they sign in -
   the same switch an SSO mapping has. Arming it needs the grant-superuser
   permission, it is not offered on a tenant directory, and a login never

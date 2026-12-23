@@ -338,7 +338,7 @@ function Summary({
       <span>{r.summary}</span>
       {noCred && (
         <Link to="/settings/credentials" className="link">
-          Shared credentials
+          Shared logins
         </Link>
       )}
       {noKey && (

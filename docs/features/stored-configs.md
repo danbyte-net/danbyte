@@ -96,7 +96,7 @@ stored version replaces the runner's.
 ## Retention {#retention}
 
 By default every version is kept. A tenant admin can set retention under
-**Settings → Tenant policy → Stored configs**:
+**Settings → Tenant policy → Saved device configs**:
 
 - **Keep for** - delete versions older than this many days (1-36500).
 - **Keep at most** - keep this many versions per device, newest first

@@ -60,8 +60,8 @@ monitoring [exec check](monitoring.md#check-types) switch does not apply.
 An ordinary account is enough: os-release, `dpkg-query`, `rpm -q` and the apk
 database are readable without root, and Danbyte never runs `sudo`. Give the
 account a key and nothing else it does not need. An SSH credential must
-name its **User name**: one saved without it is skipped (*The credential has
-no user name.*), never tried as `root`.
+name its **Username**: one saved without it is skipped (*The login has
+no username.*), never tried as `root`.
 
 ## Limits
 

@@ -79,7 +79,7 @@ class CertDigestTests(TestCase):
         self._binding(self._cert(3, seed="b"))
         html = render_html(cert_summary(self.tenant), self.tenant.name, "Danbyte")
         self.assertTrue(html.startswith("<!doctype html>"))
-        self.assertIn("Certificate digest", html)
+        self.assertIn("Certificate summary", html)
 
     def test_send_is_gated_by_flag_and_empty(self):
         # No cert content, flag off → nothing.
@@ -88,7 +88,7 @@ class CertDigestTests(TestCase):
         self.assertTrue(send_cert_digest(self.tenant, force=True,
                                          recipients=["a@b.com"]))
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("certificate digest", mail.outbox[0].subject.lower())
+        self.assertIn("certificate summary", mail.outbox[0].subject.lower())
 
     def test_scheduled_run_respects_enabled_and_recipients(self):
         self._binding(self._cert(3, seed="b"))

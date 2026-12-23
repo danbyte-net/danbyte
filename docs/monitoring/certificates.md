@@ -113,7 +113,7 @@ nothing to gain from polling it every five minutes.
     unreachable endpoint can't create a certificate record, can't refresh one,
     and can never make an old record look freshly healthy.
 
-The check needs **no credentials**. Any credential fields on the check template
+The check needs **no community or keys**. Any credential fields on the check template
 are ignored by this kind.
 
 ## Identity and renewal
@@ -701,7 +701,7 @@ Updates → Site certificate** (superusers). The card shows what `:443`
 presents right now - subject, names, expiry with a days-left pill, key,
 fingerprint - and offers the ways to replace it:
 
-- **Let's Encrypt / ACME** - one click for a public certificate: Let's
+- **Get from Let's Encrypt or ACME** - one click for a public certificate: Let's
   Encrypt is built in (the issuer is created on first use with the account
   email you give), or pick any issuer you added under [Issuers](#issuers-acme-automated-issuance).
   **HTTP-01** is answered by Danbyte itself at
@@ -718,10 +718,10 @@ fingerprint - and offers the ways to replace it:
   names need.
 - **Self-signed** - one click regenerates a pair for every name the site is
   reached as (what it serves now plus the public host), 825 days like the
-  installer's; *Self-signed with other names* takes a list. *Renew
+  installer's; *Self-signed for other names* takes a list. *Renew
   self-signed automatically* (on by default) regenerates it on the daily
   expiry sweep once it has under thirty days left.
-- **Upload a pair** - paste or pick the certificate, key and chain; the
+- **Upload certificate** - paste or pick the certificate, key and chain; the
   pair is checked (key matches, in date, chain appended for nginx) before
   anything is written.
 - **Watch <host> for expiry** adds the site to the watched endpoints of the
@@ -743,7 +743,7 @@ and from no other site on the same nginx; when nginx does not load that
 file, or its pair is a certificate tool's links (certbot's `live/`), nothing
 is written and the card says why - renew such a pair with that tool. The
 outcome lands in `/var/lib/danbyte-tls/applied.json` and the card shows it:
-*waiting for the host*, *applied*, or the failure. Without
+*waiting for the server*, *applied*, or the failure. Without
 the unit the card says so; `danbyte tls install deploy/nginx/certs/` from
 the [host console](../reference/danbyte-admin.md#tls) does the same by hand.
 
