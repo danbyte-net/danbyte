@@ -219,6 +219,31 @@ class AssignTests(_Local):
         self._refused(self._assign("manufacturers", self.maker, self.a), "site_id",
                       "No site (1 device type)")
 
+    def test_a_site_out_of_sight_is_not_named_when_an_entry_moves(self):
+        from api.models import Site
+        from auth_api.models import ObjectPermission
+
+        secret = Site.objects.create(tenant=self.tenant, name="Secret-site")
+        maker = Manufacturer.objects.create(tenant=self.tenant, name="Mx", slug="mx",
+                                            owning_site=secret)
+        Platform.objects.filter(pk=self.platform_b.pk).update(manufacturer=maker)
+        user = self._user("cat")
+        for types, actions, sites in ((["platform"], ["view", "change"], []),
+                                      (["site"], ["view"], [self.a])):
+            p = ObjectPermission.objects.create(name=str(types), object_types=types,
+                                                actions=actions)
+            p.users.add(user)
+            p.tenants.set([self.tenant])
+            p.sites.set(sites)
+        self._login(user)
+        url = f"/api/platforms/{self.platform_b.pk}/promote/"
+        said = self.client.post(url).content.decode()
+        self.assertIn("Mx (local to another site)", said)
+        self.assertNotIn("Secret-site", said)
+        user.is_superuser = True
+        user.save()
+        self.assertIn("Mx (local to Secret-site)", self.client.post(url).content.decode())
+
     def test_an_entry_goes_where_what_it_names_is_usable(self):
         maker_b = Manufacturer.objects.create(
             tenant=self.tenant, name="Mb", slug="mb", owning_site=self.b)

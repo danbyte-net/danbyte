@@ -885,8 +885,9 @@ class CatalogLocalityMixin:
         made global can't keep a manufacturer local to one site."""
         from . import local_use
 
-        if local_use.applies(_get_active_tenant(self.request)):
-            said = local_use.names_elsewhere(obj, site)
+        tenant = _get_active_tenant(self.request)
+        if local_use.applies(tenant):
+            said = local_use.names_elsewhere(obj, site, self.request.user, tenant)
             if said:
                 raise ValidationError({"site_id": said})
 
