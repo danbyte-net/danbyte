@@ -8,6 +8,7 @@ import json
 from importlib import import_module
 from unittest import mock
 
+import asyncssh
 from django.apps import apps
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
@@ -25,6 +26,7 @@ from auth_api.models import (
 )
 from auth_api.proof_testing import proved
 from core.models import DeploymentSettings
+from core.secret_routes import destination
 from discovery import tests_outposts as outposts
 from prtg.tests import test_registration as prtg_tests
 
@@ -142,6 +144,95 @@ class FirstKeyTests(_Review):
             return (await self.apart(self.upload, self.client, m)).status_code
 
         self.assertEqual(self.run_(scene, accept=False), 201)
+
+
+class AcceptingKeysTests(_Review):
+    """When it asks, what for, and for how long."""
+
+    def setUp(self):
+        super().setUp()
+        self.cred.delete()
+        self.grant(self.ann, ["sshhostkey", "ipaddress"], ["view", "add", "change"])
+
+    def upload_for(self, device, proof=None):
+        """A new key for ``device``; the answer."""
+        self.proof(ago=proof) if proof != "as is" else None
+        n = SSHHostKey.objects.count()
+        line = asyncssh.generate_private_key("ssh-ed25519").export_public_key().decode()
+        r = self.client.post(KEYS, {"device": str(device.pk), "public_key_line": line},
+                             format="json")
+        self.assertEqual(SSHHostKey.objects.count(), n + (r.status_code == 201))
+        return r
+
+    def test_any_check_that_signs_in_makes_it_ask(self):
+        """The key first, the check on that machine after: the other order."""
+        self.assertEqual(self.upload_for(self.device).status_code, 201)
+        SSHHostKey.objects.all().delete()
+        CheckTemplate.objects.create(tenant=self.tenant, name="shell", kind="ssh",
+                                     secret_params={"password": MARK})
+        r = self.upload_for(self.device)
+        self.assertEqual((r.status_code, r.json()["code"]), (403, "proof_required"))
+        self.assertEqual(r.json()["to"], f"accept the host key of {self.device.name}")
+
+    def test_one_proof_does_for_half_an_hour_of_keys_and_nothing_else(self):
+        self.shared()
+        self.grant(self.ann, ["sharedcredential"], ["view", "change", "reveal"])
+        row = self.shared(name="other", all_hosts=False)
+        self.assertEqual(self.upload_for(self.device, proof=0).status_code, 201)
+        self._age(29 * 60)
+        self.assertEqual(self.upload_for(self.device, proof="as is").status_code, 201)
+        url = f"/api/monitoring/shared-credentials/{row.pk}/"
+        for r in (self.client.patch(url, {"all_hosts": True}, format="json"),
+                  self.client.post(f"{url}reveal/")):
+            self.assertEqual((r.status_code, r.json()["code"]), (403, "proof_required"))
+        self._age(2 * 60)  # from when it was given, not from the last key
+        self.assertEqual(self.upload_for(self.device, proof="as is").status_code, 403)
+
+    def test_a_proof_no_key_was_accepted_on_lasts_as_long_as_any(self):
+        self.shared()
+        self.assertEqual(self.upload_for(self.device, proof=6 * 60).status_code, 403)
+
+    def _age(self, seconds):
+        from importlib import import_module as load
+
+        from django.conf import settings
+
+        session = load(settings.SESSION_ENGINE).SessionStore(self.key)
+        for key in ("proved", "proved_for_keys"):
+            if key in session:
+                session[key] = {**session[key], "at": session[key]["at"] - seconds}
+        session.save()
+
+    def test_in_the_terminal_as_well(self):
+        self.shared()
+        self.grant(self.ann, ["sharedcredential"], ["use"])
+        from .models import SharedCredential
+
+        choice = f"shared:{SharedCredential.objects.get().pk}"
+
+        async def scene(m):
+            await self.answer(choice, accept=m.fingerprint)
+            await self.apart(self._age, 20 * 60)
+            await self.apart(self.move)
+            return await self.answer(choice, accept=m.fingerprint)
+
+        self.assertEqual(self.run_(scene, accept=False)["t"], "ready")
+
+    def test_a_key_that_is_accepted_already_asks_nothing(self):
+        self.shared()
+        self.proof(ago=0)
+        line = asyncssh.generate_private_key("ssh-ed25519").export_public_key().decode()
+        body = {"device": str(self.device.pk), "public_key_line": line}
+        first = self.client.post(KEYS, body, format="json")
+        self.assertEqual(first.status_code, 201)
+        self._age(3600)
+        before = list(HostKeyAcceptance.objects.values())
+        self.assertEqual(self.client.post(KEYS, body, format="json").status_code, 200)
+        r = self.client.post(f"{KEYS}{first.json()['id']}/accept-observed/")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(list(HostKeyAcceptance.objects.values()), before)
+        self.move()
+        self.assertEqual(self.client.post(KEYS, body, format="json").status_code, 403)
 
 
 @override_settings(DISCOVERY_ENABLED=True)
@@ -371,6 +462,10 @@ class PrtgTests(prtg_tests._Plan):
         self.conn.refresh_from_db()
         return r
 
+    def let_go(self, client):
+        """The button, on a page opened just now."""
+        return self.patch(client, logins_held=False, logins_to=destination(self.conn))
+
     def test_an_operator_who_repoints_it_stops_the_sending(self):
         op = self.who()
         for body in (self.HERE, {"api_key": "other"}, {"verify_tls": False, "api_key": "z"}):
@@ -378,7 +473,7 @@ class PrtgTests(prtg_tests._Plan):
             self.conn.refresh_from_db()
             self.assertEqual(self.patch(op, **body).status_code, 200)
             self.assertTrue(self.conn.logins_held, body)
-        r = self.patch(op, logins_held=False)
+        r = self.let_go(op)
         self.assertEqual((r.status_code, r.json()["code"]), (403, "reveal_required"))
         # What isn't about where it goes changes nothing.
         type(self.conn).objects.update(logins_held=False)
@@ -407,16 +502,16 @@ class PrtgTests(prtg_tests._Plan):
         self.assertEqual(self.patch(boss, **self.HERE).status_code, 200)
         self.assertFalse(self.conn.logins_held)
         type(self.conn).objects.update(logins_held=True)
-        self.assertEqual(self.patch(boss, logins_held=False).status_code, 200)
+        self.assertEqual(self.let_go(boss).status_code, 200)
         self.assertFalse(self.conn.logins_held)
 
     def test_a_token_needs_the_switch(self):
         boss = self.who("reveal").user
         self.patch(token_of(boss, self.tenant), **self.HERE)
         self.assertTrue(self.conn.logins_held)
-        r = self.patch(token_of(boss, self.tenant), logins_held=False)
+        r = self.let_go(token_of(boss, self.tenant))
         self.assertEqual(r.json()["code"], "token_no_secrets")
-        r = self.patch(token_of(boss, self.tenant, reads_secrets=True), logins_held=False)
+        r = self.let_go(token_of(boss, self.tenant, reads_secrets=True))
         self.assertEqual(r.status_code, 200, r.content)
 
     def test_reveal_on_one_site_is_not_reveal_on_all(self):
@@ -426,6 +521,69 @@ class PrtgTests(prtg_tests._Plan):
                 tenant=self.tenant, name="Elsewhere"))
         self.patch(boss, **self.HERE)
         self.assertTrue(self.conn.logins_held or self.conn.url != self.HERE["url"])
+
+    def test_the_release_is_for_the_server_that_was_seen(self):
+        op, boss = self.who(), self.who("reveal")
+        self.patch(op, url="https://second.example", api_key="k")
+        seen = boss.get(self.url).json()["logins_to"]
+        self.assertIn("https://second.example", seen)
+        self.patch(op, **self.HERE)  # after the page was opened
+        for said in (seen, "", None):
+            r = self.patch(boss, logins_held=False, logins_to=said)
+            self.assertEqual((r.status_code, r.json()["code"]), (409, "moved"))
+            self.assertIn("https://mine.example", r.json()["detail"])
+            self.assertTrue(self.conn.logins_held)
+        # Nor does another switch let it go.
+        type(self.conn).objects.update(send_credentials=False)
+        self.conn.refresh_from_db()
+        self.assertEqual(self.patch(boss, send_credentials=True).status_code, 200)
+        self.assertTrue(self.conn.logins_held)
+        self.assertEqual(self.let_go(boss).status_code, 200)
+        self.assertFalse(self.conn.logins_held)
+
+    def _apply(self, client):
+        from prtg.client_v2 import PrtgV2Client
+
+        fast = lambda conn, **k: PrtgV2Client(  # noqa: E731
+            conn.v2_base, conn.api_key, write_gap=0, poll_seconds=0, parent_wait_seconds=2)
+        with mock.patch("prtg.client_v2.PrtgV2Client.for_connection", side_effect=fast), \
+                mock.patch("prtg.client.PAGE_GAP_SECONDS", 0):
+            client.post(f"{self.url}check-writes/")
+            return client.post("/api/prtg/changes/apply-object/", {"device": str(self.dev.pk)},
+                               format="json")
+
+    def _sent(self):
+        return json.dumps(self.fake.v2_calls, default=str) + json.dumps(
+            self.fake.device_settings, default=str)
+
+    def test_nor_with_a_sensor_added_to_a_device_it_has(self):
+        from prtg import sensor_kinds as sk
+        from prtg.models import PrtgPolicy
+
+        kind = next(k for k, v in sk.BY_VALUE.items() if v.needs == sk.WINDOWS)
+        win = prtg_tests.profile(self.conn, "Windows", (kind, {}, True))
+        win.credential_placement = {"windowsconnection": {"mode": "device"}}
+        win.save()
+        PrtgPolicy.objects.filter(connection=self.conn).update(profile=win)
+        type(self.conn).objects.update(send_credentials=False)
+        self.link(self.dev, "2082")
+        op = self.who()
+        here = {"url": self.fake.url, "api_v2_url": self.fake.v2_url,
+                "api_key": self.fake.api_key}
+        self.patch(op, **here)
+        self.assertTrue(self.conn.logins_held)
+        self._apply(op)
+        self.assertNotIn(MARK, self._sent())
+        # A hold that comes while a run is on its way counts too.
+        from prtg import writer
+
+        stale = type(self.conn).objects.get(pk=self.conn.pk)
+        stale.logins_held = False
+        w = mock.Mock(conn=stale, obj=self.dev)
+        self.assertIsNone(writer.send_credentials(w, "2082", mock.Mock()))
+        self.assertIsNone(writer.place_on_device(
+            w, "2082", {"placement": [{"mode": "device", "section": "windowsconnection"}]}))
+        self.assertFalse(w.v2.mock_calls + w.classic.mock_calls)
 
     def test_nothing_arrives_while_it_waits(self):
         from prtg.client_v2 import PrtgV2Client
@@ -464,6 +622,7 @@ class ZabbixTests(TestCase):
 
     who = PrtgTests.who
     patch = PrtgTests.patch
+    let_go = PrtgTests.let_go
 
     def test_the_same_rule(self):
         from zabbix.provision import sends_logins
@@ -472,10 +631,15 @@ class ZabbixTests(TestCase):
         self.assertEqual(self.patch(op, url="https://mine.example", token="t").status_code, 200)
         self.assertTrue(self.conn.logins_held)
         self.assertFalse(sends_logins(self.conn))
-        self.assertEqual(self.patch(op, logins_held=False).json()["code"], "reveal_required")
-        self.assertEqual(self.patch(token_of(boss.user, self.tenant), logins_held=False)
+        self.assertEqual(self.let_go(op).json()["code"], "reveal_required")
+        self.assertEqual(self.let_go(token_of(boss.user, self.tenant))
                          .json()["code"], "token_no_secrets")
-        self.assertEqual(self.patch(boss, logins_held=False).status_code, 200)
+        r = self.patch(boss, logins_held=False, logins_to="https://zabbix.corp.example")
+        self.assertEqual((r.status_code, r.json()["code"]), (409, "moved"))
+        stale = type(self.conn).objects.get(pk=self.conn.pk)
+        stale.logins_held = False  # as a sync that began before the hold has it
+        self.assertFalse(sends_logins(stale))
+        self.assertEqual(self.let_go(boss).status_code, 200)
         self.assertTrue(sends_logins(self.conn))
         type(self.conn).objects.update(send_snmp_credentials=False)
         r = self.patch(op, send_snmp_credentials=True)
@@ -548,6 +712,20 @@ class OutpostTests(outposts.AuthMixin, APITestCase, outposts.OutpostBase):
         DeviceCredential.objects.all().delete()
         r = self.token.post(f"/api/monitoring/engines/{self.remote.pk}/enroll/")
         self.assertEqual(r.status_code, 200)
+
+    def test_the_first_login_says_that_outposts_get_it(self):
+        """One enrolled before anything was kept asked nobody."""
+        DeviceCredential.objects.all().delete()
+        url = "/api/monitoring/snmp-profiles/"
+        make = lambda name, **kw: self.token.post(  # noqa: E731
+            url, {"name": name, "slug": name, "version": "v2c", **kw}, format="json").json()
+        secret = {"secret_params": {"community": "c"}}
+        self.assertNotIn("notice", make("a", **secret), "none is enrolled")
+        SnmpProfile.objects.all().delete()
+        self.token.post(f"/api/monitoring/engines/{self.remote.pk}/enroll/")
+        self.assertNotIn("notice", make("b"), "nothing secret in it")
+        self.assertIn("far", make("c", **secret)["notice"])
+        self.assertNotIn("notice", make("d", **secret), "once")
 
     def test_another_secret_store(self):
         """It is given every login kept from then on."""

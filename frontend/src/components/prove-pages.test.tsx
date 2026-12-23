@@ -97,10 +97,14 @@ describe("the question who is there", () => {
         <ProveDialogHost />
       </QueryClientProvider>
     )
-    askForProof("You can type a login instead.").catch(() => {})
+    askForProof({
+      to: "use AD admin",
+      hint: "You can type a login instead.",
+    }).catch(() => {})
     expect(
       await screen.findByText(/auth_time claim\. You can type a login instead/)
     ).toBeTruthy()
+    expect(screen.getByText("To use AD admin.")).toBeTruthy()
   })
 })
 

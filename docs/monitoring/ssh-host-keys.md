@@ -44,9 +44,10 @@ until somebody accepts it again. Drift is still measured by the key alone.
 | Add the first key of a machine nothing signs in to | *add* on SSH host keys |
 | Add any other key, accept an observed one, or accept a key again for another address | *change* on SSH host keys |
 
-Something could sign in to a machine when it has an SSH login of its own, when an
-SSH check with a login runs against it, or when the tenant shares any SSH login. A
-person is then asked to [prove it's them](../access/prove-its-you.md). An API token
+Something could sign in to a machine when it has an SSH login of its own, or when the
+tenant shares any SSH login or has any SSH check with a login. A person is then asked
+to [prove it's them](../access/prove-its-you.md), once per half hour of accepting
+keys. A key that is accepted already asks nothing. An API token
 always has to be allowed to read stored secrets, also to delete a key.
 
 !!! warning "As strong as reading the logins"

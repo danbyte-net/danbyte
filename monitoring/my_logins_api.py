@@ -214,7 +214,7 @@ class MyLogin(_Own):
                 raise ValidationError({"kind": "Another kind needs its password or key too."})
             if not replaces and self._moves(login, given):
                 # A kept password would go somewhere else.
-                require_proof(request)
+                require_proof(request, f"have {login.name} sent somewhere else")
             value = _value(kind, given) if replaces else None
             before = own.describe(login)
             said = [label for field, label in (("username", "User name"), ("port", "Port"))
@@ -270,7 +270,7 @@ class ShowMyLogin(_Own):
         if not self.rules.personal_login_show_own:
             raise PermissionDenied("Saved logins can't be shown here. Replace it instead.")
         login = self.the_login(pk)
-        require_proof(request)
+        require_proof(request, f"see {login.name}")
         try:
             value = own.read(login, request.user)
         except own.LoginProblem as exc:

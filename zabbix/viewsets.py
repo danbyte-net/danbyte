@@ -6,6 +6,7 @@ merely inert.
 """
 from __future__ import annotations
 
+from django.db import transaction
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -16,7 +17,7 @@ from api.models import Device, IPAddress
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
-from core.secret_routes import decides, goes_elsewhere, may_send_on
+from core.secret_routes import decides, goes_elsewhere, may_send_on, release
 from integrations.toggles import IntegrationToggleMixin, integration_enabled
 from monitoring.external.queue import ChangeQueueMixin
 from monitoring.models import SnmpProfile
@@ -48,23 +49,28 @@ class ZabbixConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
 
     def perform_create(self, serializer):
         if serializer.validated_data.get("send_snmp_credentials"):
-            decides(self.request, tenant=self._tenant_or_403(), reveals=(SnmpProfile,))
+            decides(self.request, "send stored logins to Zabbix",
+                    tenant=self._tenant_or_403(), reveals=(SnmpProfile,))
         super().perform_create(serializer)
 
     def perform_update(self, serializer):
         """As a PRTG connection's (``prtg.viewsets``)."""
         conn, new = serializer.instance, serializer.validated_data
         elsewhere = goes_elsewhere(conn, new, urls=("url",), secret="token")
-        starts = (new.get("send_snmp_credentials") and not conn.send_snmp_credentials) or (
-            conn.logins_held and new.get("logins_held") is False)
-        if new.get("logins_held"):
-            new.pop("logins_held")
-        if starts:
-            decides(self.request, tenant=conn.tenant, reveals=(SnmpProfile,))
-            new["logins_held"] = False
-        elif elsewhere and conn.send_snmp_credentials and not conn.logins_held:
-            new["logins_held"] = not may_send_on(self.request, conn.tenant, (SnmpProfile,))
-        super().perform_update(serializer)
+        again = conn.logins_held and new.get("logins_held") is False
+        new.pop("logins_held", None)  # only set here
+        with transaction.atomic():
+            if again:
+                release(self.request, conn, (SnmpProfile,))
+                new["logins_held"] = False
+            if new.get("send_snmp_credentials") and not conn.send_snmp_credentials:
+                decides(self.request, "send stored logins to Zabbix",
+                        tenant=conn.tenant, reveals=(SnmpProfile,))
+            elif elsewhere and not again and conn.send_snmp_credentials and not conn.logins_held:
+                new["logins_held"] = not may_send_on(
+                    self.request, conn.tenant, (SnmpProfile,),
+                    "go on sending stored logins to Zabbix")
+            super().perform_update(serializer)
 
     @action(detail=False, methods=["get"])
     def defaults(self, request):

@@ -1183,7 +1183,10 @@ copy keeps the original's interface - and need PRTG 26.2.120 or later.
     somebody who can't do that, or by an API token that may not read stored secrets,
     the change is saved and no login is sent any more: the connection says
     **Stored logins: Not sent**, with **Send them again** for who may. In the API
-    that is `logins_held`. Connections from before 0.22 go on unchanged.
+    that is `logins_held`. The page shows where they would go; the button is refused
+    when somebody changed that in the meantime. To release it through the API, send
+    `logins_held: false` with `logins_to` as it was read (`409` with the code `moved`
+    when it is another one). Connections from before 0.22 go on unchanged.
 
 With **Send credentials** on, a device Danbyte creates gets the credentials
 Danbyte holds for it, as device settings with inheritance off, through

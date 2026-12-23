@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { ApiError, api } from "@/lib/api"
+import { toast } from "sonner"
+
+import { ApiError, api, setNoticeHandler } from "@/lib/api"
 import { setProofAsker } from "@/lib/prove"
 import type { ProofQuestion } from "@/lib/prove"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -34,10 +36,14 @@ export function ProveDialogHost() {
   const [q, setQ] = useState<ProofQuestion | null>(null)
   useEffect(() => {
     setProofAsker(setQuestion)
+    setNoticeHandler((text) => toast.info(text, { duration: 15_000 }))
     function setQuestion(next: ProofQuestion) {
       setQ(next)
     }
-    return () => setProofAsker(null)
+    return () => {
+      setProofAsker(null)
+      setNoticeHandler(null)
+    }
   }, [])
   if (!q) return null
   const end = (how: "done" | "cancel") => {
@@ -50,7 +56,12 @@ export function ProveDialogHost() {
         <DialogHeader>
           <DialogTitle>Prove it's you</DialogTitle>
           <DialogDescription>
-            It counts for five minutes, in this browser only.
+            {q.to && (
+              <span className="block break-words text-foreground">
+                To {q.to}.
+              </span>
+            )}
+            {q.counts || "It counts for five minutes, in this browser only."}
           </DialogDescription>
         </DialogHeader>
         <ProveBody

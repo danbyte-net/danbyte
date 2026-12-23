@@ -61,7 +61,10 @@ FALLBACK_GROUP = "Danbyte"
 
 
 def sends_logins(conn: ZabbixConnection) -> bool:
-    return conn.send_snmp_credentials and not conn.logins_held
+    """Asked of the database: a sync goes on for a while with the connection
+    it started with."""
+    return ZabbixConnection.objects.filter(
+        pk=conn.pk, send_snmp_credentials=True, logins_held=False).exists()
 
 
 def _client(conn: ZabbixConnection) -> ZabbixClient:

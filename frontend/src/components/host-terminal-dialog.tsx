@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { TerminalSquare, TriangleAlert } from "lucide-react"
 
+import type { ProofReason } from "@/lib/api"
 import type { ConnectHost } from "@/lib/connect-host"
 import { useLoginChoices, whose } from "@/lib/logins"
 import type { HostKeyQuestion as Question } from "@/lib/logins"
@@ -170,7 +171,10 @@ function TerminalOpener({
       if (got.code === "proof_required" && !proved) {
         // Once, and then on with what was asked for.
         try {
-          await askForProof("You can type a login instead.")
+          await askForProof({
+            ...(got.frame as ProofReason | undefined),
+            hint: "You can type a login instead.",
+          })
         } catch (err) {
           if (!alive.current) return
           setMessage(err instanceof ProofCancelled ? "" : got.message)

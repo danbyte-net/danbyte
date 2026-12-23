@@ -10,37 +10,49 @@ import { Button } from "@/components/ui/button"
  * who may not send stored logins on: none goes out until somebody who may says
  * so (core/secret_routes.py). */
 export function loginsHeldRow(
-  held: boolean,
+  conn: { logins_held: boolean; logins_to: string },
   url: string,
   queryKey: string
 ): KvRow[] {
-  return held
+  return conn.logins_held
     ? [
         {
           label: "Stored logins",
-          value: <LoginsHeld url={url} queryKey={queryKey} />,
+          value: (
+            <LoginsHeld to={conn.logins_to} url={url} queryKey={queryKey} />
+          ),
         },
       ]
     : []
 }
 
-function LoginsHeld({ url, queryKey }: { url: string; queryKey: string }) {
+function LoginsHeld({
+  to,
+  url,
+  queryKey,
+}: {
+  to: string
+  url: string
+  queryKey: string
+}) {
   const qc = useQueryClient()
   const go = useMutation({
     mutationFn: () =>
       api(url, {
         method: "PATCH",
-        body: JSON.stringify({ logins_held: false }),
+        // What this page showed: the server refuses when it is another one.
+        body: JSON.stringify({ logins_held: false, logins_to: to }),
       }),
-    onSuccess: () => {
-      toast.success("Stored logins are sent again")
-      void qc.invalidateQueries({ queryKey: [queryKey] })
-    },
+    onSuccess: () => toast.success("Stored logins are sent again"),
     onError: (err) => apiErrorToast(err),
+    onSettled: () => qc.invalidateQueries({ queryKey: [queryKey] }),
   })
   return (
     <span className="flex flex-wrap items-center gap-2 whitespace-normal">
-      <span>Not sent: the address or key changed.</span>
+      <span>
+        Not sent: the address or key changed. It goes to{" "}
+        <span className="font-mono text-xs break-all">{to}</span> now.
+      </span>
       <Button
         size="sm"
         variant="outline"

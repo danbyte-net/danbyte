@@ -144,6 +144,21 @@ def signs_in(secret_params) -> bool:
     return any((secret_params or {}).get(k) for k in ("password", "private_key"))
 
 
+def places_of(key, address: str, ports=None) -> list[tuple[str, int]]:
+    """Where accepting ``key`` now would make it count."""
+    host = key.host
+    places = {(address, p) for p in ports or Reach(host.tenant).ports(host)} if address else set()
+    return sorted(places | set(_checked(host)))
+
+
+def accepted_already(key) -> bool:
+    """Whether accepting ``key`` once more would change nothing: then there is
+    nothing to ask, or to do."""
+    places = places_of(key, address_of(key.host))
+    have = {(bare(a.address), a.port) for a in key.acceptances.all() if not a.checks_only}
+    return key.uploaded and bool(places) and have >= set(places)
+
+
 def accept(key, *, address: str = "", ports=None, by=None, log: bool = False) -> bool:
     """Let ``key`` count at ``address`` (the machine's present one) and
     ``ports`` (those its logins use), and where SSH checks sign in to it. False
@@ -215,17 +230,18 @@ def for_check(resolved, ip) -> None:
 
 def logins_could_go(hosts) -> bool:
     """Whether a kept login would follow a key accepted for one of ``hosts``:
-    it has one of its own, a check signs in to it, or the tenant shares any. Any,
-    and not one that covers it: what a shared login covers is a tag or a site
-    away, and moving one of those asks nothing."""
-    from .models import DeviceCredential, SharedCredential
+    it has one of its own, or the tenant shares any, or has any SSH check that
+    signs in. Any, and not one that is about this machine: what a shared login
+    covers is a tag or a site away, a check one assignment, and those ask
+    nothing."""
+    from .models import CheckTemplate, DeviceCredential, SharedCredential
 
-    ids = [h.pk for h in hosts]
-    return SharedCredential.objects.filter(
-        tenant__in={h.tenant_id for h in hosts}, kind__in=SSH_KINDS).exists() \
+    ids, tenants = [h.pk for h in hosts], {h.tenant_id for h in hosts}
+    return SharedCredential.objects.filter(tenant__in=tenants, kind__in=SSH_KINDS).exists() \
         or DeviceCredential.objects.filter(
             Q(device__in=ids) | Q(virtual_machine__in=ids), kind__in=SSH_KINDS).exists() \
-        or any(_checked(h) for h in hosts)
+        or any(signs_in(t.secret_params)
+               for t in CheckTemplate.objects.filter(tenant__in=tenants, kind="ssh"))
 
 
 def needs_change(tenant, host) -> bool:
@@ -242,12 +258,19 @@ def guard(request, hosts) -> None:
     """Before a person or a token says a key is the right one: whoever does
     decides where the logins kept for these machines go
     (:mod:`core.secret_routes`). A token has to be allowed to, login or not: one
-    may be kept there tomorrow."""
-    from auth_api.prove import in_browser
+    may be kept there tomorrow. A person's proof lasts half an hour for this."""
+    from auth_api import prove
     from core.secret_routes import decides
 
-    if not in_browser(request) or logins_could_go(hosts):
-        decides(request)
+    first = next(iter(hosts))
+    name = getattr(first, "name", "") or bare(getattr(first, "ip_address", ""))
+    to = f"accept the host key of {name}" if len(hosts) == 1 else "accept these host keys"
+    if not prove.in_browser(request):
+        decides(request, to)
+    elif logins_could_go(hosts):
+        if not prove.proved_for_keys(request.session, request.user.pk):
+            raise prove.asks(to, prove.KEYS_COUNT)
+        prove.used_for_keys(request.session, request.user.pk)
 
 
 class Accepters:
