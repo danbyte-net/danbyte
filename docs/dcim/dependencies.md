@@ -155,7 +155,7 @@ be local to a site, like the other catalogs.
   between the cards, in their medium's colour and line style, with the
   redundancy group on the line; right-click a card → **What if this fails?**
   rings what goes down with it. See
-  [Topology → Dependencies](../features/topology.md#dependencies).
+  [Topology → Dependencies](../features/topology/layers.md#dependencies).
 - **Site map** - **Display → Layers → Dependencies** draws a line between
   two devices with their own coordinates, and one per site pair and medium
   for the rest. See [Site map → Dependencies](../features/site-map.md#dependencies).

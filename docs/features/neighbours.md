@@ -62,7 +62,7 @@ that reports the neighbour.
 
 ## Add this device {#add}
 
-**Add**, here, on the [topology map](topology.md#unknown-neighbours) or on the
+**Add**, here, on the [topology map](topology/layers.md#unknown-neighbours) or on the
 switch's SNMP tab, opens the device form filled in: the name, the site of the
 switch, the serial number when CDP gives one, and the device type when exactly
 one type has the model the neighbour names. The domain is left off the name

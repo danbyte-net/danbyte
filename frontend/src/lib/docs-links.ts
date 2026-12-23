@@ -89,7 +89,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/floorplans/stacks": "features/floor-plans/floors/",
   "/floor-tile-types": "features/floor-plans/equipment/#open-a-tile-type",
   "/site-map": "features/site-map/",
-  "/topology": "features/topology/#topology-views-list",
+  "/topology": "features/topology/views/#topology-views-list",
   "/topology/map": "features/topology/",
   "/interfaces": "dcim/interfaces/",
   "/cables": "dcim/cabling/",

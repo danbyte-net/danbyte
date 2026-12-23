@@ -558,7 +558,7 @@ dashed **ghost** edge appears (and a "N LLDP links" chip in the header). LLDP
 neighbours are matched to devices by [MAC, address and
 name](neighbours.md#matching), so links show up even before you've reconciled a
 name. Neighbours that are no device can be drawn too: see
-[Unknown neighbours](topology.md#unknown-neighbours).
+[Unknown neighbours](topology/layers.md#unknown-neighbours).
 
 A [virtual chassis](../dcim/virtual-chassis.md) answers as one box: every
 member's table lists the whole stack's neighbours, and a neighbour names the

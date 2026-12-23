@@ -110,7 +110,15 @@ nav = [
       { "The 3D room" = "features/floor-plans/3d.md" },
       { "Snapshots, copies and export" = "features/floor-plans/export.md" },
     ] },
-    { "Topology" = "features/topology.md" },
+    { "Topology" = [
+      "features/topology.md",
+      { "The diagram" = "features/topology/diagram.md" },
+      { "Make your own map" = "features/topology/build.md" },
+      { "Saved views" = "features/topology/views.md" },
+      { "Circuits, neighbours and dependencies" = "features/topology/layers.md" },
+      { "Routing and VLANs" = "features/topology/routing.md" },
+      { "Export" = "features/topology/export.md" },
+    ] },
   ] },
   { "Circuits" = "features/circuits.md" },
   { "Facilities" = [
@@ -226,6 +234,7 @@ nav = [
       { "Discovery" = "features/discovery-api.md" },
       { "Floor plans" = "reference/api/floor-plans.md" },
       { "Monitoring" = "reference/api/monitoring.md" },
+      { "Topology" = "reference/api/topology.md" },
     ] },
     { "Settings in Danbyte" = "reference/app-settings.md" },
     { "Settings on the server" = "reference/settings.md" },
@@ -247,6 +256,7 @@ nav = [
       { "Synced objects" = "architecture/synced-objects.md" },
       { "Tenants and VRFs" = "architecture/tenant-vrf.md" },
       { "Tenant settings" = "architecture/tenant-settings.md" },
+      { "Topology" = "architecture/topology.md" },
     ] },
     { "Data model" = [
       { "Data model" = "architecture/data-model.md" },

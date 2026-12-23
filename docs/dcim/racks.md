@@ -1129,7 +1129,7 @@ It needs **view** on racks (a 403 without), and the rack must be one you can
 see: another tenant's, or one outside the sites you are limited to, is a
 404. The SVG is checked and limited exactly as the topology's is - the same
 sanitizer and size, text and render limits (see
-[PDF export API](../features/topology.md#pdf-export-api)) - and the same
+[PDF export API](../reference/api/topology.md#pdf-export-api)) - and the same
 one PDF at a time per user and two at a time across the server count every
 drawing's PDFs together.
 

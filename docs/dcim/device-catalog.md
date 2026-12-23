@@ -1043,7 +1043,7 @@ Fit keeps the photo inside the pane, a percentage draws it at that fraction of
 its natural pixels - and the device page's photo panel follows. The topology
 Diagram draws photos at rack width unless the device, its type or its role
 sets **Topology photo size** to *Own size*; then it uses this saved size, else
-the upload size (see [Photo nodes](../features/topology.md#photo-nodes)).
+the upload size (see [Photo nodes](../features/topology/diagram.md#photo-nodes)).
 
 **Calibration.** A photo can also say how big it really is: two guides at
 known points across it - its edges, or any two features a known distance

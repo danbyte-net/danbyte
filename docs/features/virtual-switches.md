@@ -125,7 +125,7 @@ end. The ⓘ beside the title sums this up.
 
 The second bar has **Copy link** and **Export** - PNG, SVG, PDF, Print and
 draw.io, drawn the way the topology page's [Logical
-export](topology.md#export) is.
+export](topology/export.md) is.
 
 Switches, networks and the topology are populated when **Sync virtual switches
 & networks** is enabled on a source; you can also create switches by hand.

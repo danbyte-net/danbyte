@@ -362,7 +362,7 @@ The lines on a device card in the topology diagram.
 | **All devices** | Which lines, and in which order. | The built-in list |
 | **Device roles** | A role can have lines of its own, or only the name. | As all devices |
 
-More: [Card lines](../features/topology.md#card-lines).
+More: [Card lines](../features/topology/diagram.md#card-lines).
 
 ### Street map {#devices-street-map}
 

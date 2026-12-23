@@ -112,7 +112,7 @@ With **Rail order differs**, two buttons fix it either way:
   2D and in 3D, with the station's name on a tab that opens it.
 - **Topology.** A station is one card, its controller's, with a
   *Line-2-PLC · 6 modules* line; **Display ▸ Station modules** draws the
-  modules apart. See [PLC stations](../features/topology.md#plc-stations).
+  modules apart. See [PLC stations](../features/topology/diagram.md#plc-stations).
 - **Search** finds stations by name, description and controller, and a
   device by its station's name.
 

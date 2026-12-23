@@ -286,7 +286,7 @@ terminations the way the [Topology](topology.md) Diagram draws a map,
 Detailed with Elbow lines.
 
 - Each end is a **card**. A device's card is the one the Topology page
-  draws: its role's color and its [card lines](topology.md#card-lines). A
+  draws: its role's color and its [card lines](topology/diagram.md#card-lines). A
   VM's is a neutral card that says *Virtual machine*. The end's role -
   **Hub**, **Spoke** or **Peer** - is the pill in the card's corner; while
   a device is down, the monitoring pill takes its place if the card lines
@@ -304,7 +304,7 @@ Clicking a card opens its device (or VM). A device you may not view shows
 its name only. **Legend** keys the roles, the monitoring pill and the
 Tunnel line. **Export** saves the map as PNG, SVG, PDF or draw.io, or
 prints it, titled after the tunnel, with every line linking back to it
-(see [Export](topology.md#export)). The map fills in as you add
+(see [Export](topology/export.md)). The map fills in as you add
 terminations on the **Terminations** tab; until then it says *No
 terminations yet.*
 

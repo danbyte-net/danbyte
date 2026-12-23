@@ -351,7 +351,7 @@ site, location, type and plate size; the date, the Danbyte version and
 `Page 1 / 1` - and nothing in the request changes it. It needs view on
 cabinets (a 403 without), and another tenant's cabinet, or one outside the
 sites you are limited to, is a 404. The SVG is checked and limited as the
-[topology's PDF](../features/topology.md#pdf-export-api) is, and the same
+[topology's PDF](../reference/api/topology.md#pdf-export-api) is, and the same
 one PDF at a time per user and two across the server count every drawing's
 PDFs together. `?print=1` answers `{"url":
 "/api/cabinets/{id}/export/pdf/<token>/"}` instead: the PDF for five

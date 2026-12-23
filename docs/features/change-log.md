@@ -93,7 +93,7 @@ peer group) shows by name, as a single edit does.
 A saved topology view's layout can run to megabytes, so its entries summarise
 it - the top-level parts that changed and the size before and after - rather
 than copying the whole layout. Its name still diffs as usual. See
-[saved views](topology.md#saved-views).
+[saved views](topology/views.md).
 
 ### Events and a machine's logins
 

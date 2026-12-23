@@ -28,7 +28,7 @@ sync links a VM to an existing host device by node name without setting that
 device's cluster): `GET /api/devices/?cluster=<id>`. Before 0.20 the device
 list ignored `cluster`, so the Hosts tab counted and listed every device.
 
-On the [Topology](topology.md#grouped-clusters) Diagram, **Display ▸ Group
+On the [Topology](topology/diagram.md#grouped-clusters) Diagram, **Display ▸ Group
 clusters** draws a cluster's hosts (the same devices) as one card with its
 name and host count, its cables counted per neighbour, and opens it into a
 frame round the hosts the way a virtual chassis stacks. A host that is also

@@ -32,7 +32,7 @@ blank by default (Danbyte seeds none), and blank draws the neutral card.
 - A **provider network** takes its provider's color unless it sets its own
   on its edit page ("blank uses the provider's") - useful when one carrier
   sells you two services you want apart.
-- On the [topology](topology.md#provider-networks) the network's card is
+- On the [topology](topology/layers.md#provider-networks) the network's card is
   filled with the color, its text black or white to read on it, like a
   role-colored device card; the legend keys each color, by the provider's
   name or, for a network with its own, the network's. The SVG, PDF, PNG and
@@ -101,7 +101,7 @@ A WAN of several sites on one carrier service - each site's circuit with its
 A side at the site and its Z side on the carrier's MPLS network - draws on
 the maps as hub and spoke, the provider network in the middle:
 
-- the [topology](topology.md#provider-networks) draws the network as a card
+- the [topology](topology/layers.md#provider-networks) draws the network as a card
   of its own - in its [color](#provider-colors), when it has one - and a line to it from the device each circuit's site end is
   cabled to (through patch panels), or - grouped by site or location - from
   that device's card; grouped by site, an end that is not cabled still draws
@@ -117,7 +117,7 @@ circuits and provider networks, and only for circuits at sites they may view.
 
 A circuit with **both** ends on your own sites - side A cabled to a port on
 one router, side Z to a port on another - is drawn on the
-[topology](topology.md#circuits-between-sites) as one dashed line between
+[topology](topology/layers.md#circuits-between-sites) as one dashed line between
 the two devices, named by its circuit id and in its type's colour (else its
 status's). The cables are walked through patch panels. Grouped by site or
 location it is a line between the two cards when the devices are in

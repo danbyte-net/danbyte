@@ -41,7 +41,7 @@ self-service opt-in/out), **view credits** (on SLA agreements - see the
 costs](support-coverage.md#cost)),
 **set default**
 (on topology views - choose the [view Topology opens
-with](topology.md#default-view) for the tenant; tenant admins can without it,
+with](topology/views.md#default-view) for the tenant; tenant admins can without it,
 and its row limits say which views), **view config** (on devices and on virtual
 machines, each its own grant - read the
 [configuration backups from Oxidized](oxidized.md#who-can-read-a-config);
