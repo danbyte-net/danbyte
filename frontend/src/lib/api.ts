@@ -3269,7 +3269,12 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The end-of-life cycle; derived from the version unless set by hand. */
   cycle: string
   cycle_manual: boolean
-  service: { id: string; name: string } | null
+  service: {
+    id: string
+    name: string
+    protocol: ServiceProtocol
+    ports: number[]
+  } | null
   release_date: string | null
   end_of_support: string | null
   /** End-of-life status of the (application, cycle); null while off. */
@@ -9550,6 +9555,15 @@ export interface Service {
   monitored: boolean
   /** Ports actually scheduled now. 0 with monitored=true → no target IP yet. */
   check_count: number
+  /** What answers on it. */
+  software: { id: string; name: string; version: string }[]
+  /** Where it came from and when a scan last saw its port. `closed`: the
+   * last scan did not find the port open. */
+  seen: {
+    source: "manual" | "discovery"
+    last_seen: string | null
+    closed: boolean
+  }
   description: string
   tags: Tag[]
   custom_fields: Record<string, unknown>
@@ -15240,7 +15254,7 @@ export interface BackgroundRun {
 
 export interface BackgroundRunDetail extends BackgroundRun {
   /** The first failed rows; a bulk edit or delete names the object it left. */
-  issues: { row: number; error: string; name?: string }[]
+  issues: { row: number; error: string; name?: string; id?: string }[]
 }
 
 const RUNS = "/api/background-runs/"
@@ -22563,6 +22577,7 @@ export interface ObservedService {
 export type FindingKind =
   | "service"
   | "software"
+  | "join"
   | "cpe"
   // From the package inventory (#451).
   | "platform"
@@ -22631,7 +22646,17 @@ export interface DiscoveryFinding {
   packages?: FindingPackageEvidence[]
   confidence: ServiceConfidence
   ignored: boolean
+  /** Whether the reader may accept it. */
+  can_accept: boolean
   evidence: FindingEvidence[]
+}
+
+/** `POST /api/discovery/findings/accept/`. */
+export interface FindingsAccepted {
+  created: { finding: string; kind: FindingKind; accepted: string }[]
+  /** Findings whose object was there already. */
+  already: string[]
+  refused: { id: string; title: string; reason: string }[]
 }
 
 export interface FindingsPage extends Paginated<DiscoveryFinding> {

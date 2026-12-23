@@ -496,7 +496,9 @@ class InstalledSoftwareSerializer(
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_service(self, obj):
-        return _ref(obj.service)
+        svc = obj.service
+        return None if svc is None else {
+            **_ref(svc), "protocol": svc.protocol, "ports": svc.ports or []}
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_group(self, obj):

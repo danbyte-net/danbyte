@@ -137,7 +137,16 @@ export function ServicesPane({
       // The shared service columns, rendered plainly: this pane's own edit
       // dialog is the way into a row, so name / IP aren't links here.
       ...buildServiceColumns<Service>({
-        include: ["name", "ports", "ip", "monitored", "description"],
+        include: [
+          "name",
+          "ports",
+          "ip",
+          "software",
+          "monitored",
+          "source",
+          "last_seen",
+          "description",
+        ],
         linked: false,
       }),
       {

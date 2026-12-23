@@ -10,7 +10,7 @@ class DiscoveryConfig(AppConfig):
     def ready(self):
         from vulnerabilities import products
 
-        from . import packages, signals
+        from . import findings_runs, packages, signals  # noqa: F401 - registers the run
 
         # Inventoried packages are tracked products of the vulnerability
         # store (fetch and keep their advisories), with their hosts' releases.

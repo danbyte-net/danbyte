@@ -221,6 +221,7 @@ reason. **Addresses** has one row per address, with its open-port count;
 banner and the product named.
 
 On **Findings**, **Accept** creates what a row proposes (*Add service*, *Add
-software*, *Map to CPE*), and **Ignore** hides it until the evidence changes
+software*, *Link to service*, *Map to CPE*), for one row or everything selected,
+and **Ignore** hides it until the evidence changes
 ([Findings](service-discovery.md#findings)). A banner never creates a CVE
 match: for CVEs, run a package inventory on the host.

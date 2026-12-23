@@ -58,6 +58,7 @@ describe("service scan columns", () => {
     expect(Object.values(FINDING_KIND_LABELS)).toEqual([
       "Add service",
       "Add software",
+      "Link to service",
       "Map to CPE",
       "Set platform",
       "Add application",

@@ -10,6 +10,7 @@ observed services need ``ipaddress`` view.
 ``discovery/findings/``          GET: proposals to review
 ``discovery/findings/accept/``   POST: create what the findings propose
                                  (*add* or *change* on it)
+``discovery/findings/take-back/`` POST: remove what accepted findings made
 ``discovery/findings/ignore/``   POST: hide findings until the evidence
                                  changes, or show them again
 """
@@ -17,7 +18,6 @@ from __future__ import annotations
 
 import uuid
 
-from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -29,9 +29,10 @@ from rest_framework.response import Response
 
 from auth_api import rbac
 
-from . import findings, gate, inventory_findings
+from . import accepting, findings, findings_runs, gate, inventory_findings
 from .api import _paginate, _ref, _visible_hosts_q, _visible_profiles
 from .models import (
+    AcceptedFinding,
     FindingDecision,
     HostOsFact,
     InventoryFindingDecision,
@@ -40,7 +41,7 @@ from .models import (
 )
 
 MAX_IDS = 500
-ALL_KINDS = (*findings.KINDS, *inventory_findings.KINDS)
+ALL_KINDS = accepting.ALL_KINDS
 
 
 def _need_ip_view(request, tenant):
@@ -101,14 +102,6 @@ def _uuid_param(request, name):
         return uuid.UUID(raw)
     except ValueError:
         raise ValidationError({name: "Not a valid id."}) from None
-
-
-def _is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
 
 
 def observations(request, tenant):
@@ -203,6 +196,10 @@ def _public(row: dict) -> dict:
     return {k: v for k, v in row.items() if k != "evidence_key"}
 
 
+def _wants(request, name) -> bool:
+    return (request.query_params.get(name) or "").strip().lower() in ("true", "1")
+
+
 @extend_schema(summary="Discovery findings to review", tags=["discovery"],
                responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
 @api_view(["GET"])
@@ -212,15 +209,19 @@ def discovery_findings(request):
     ``cpe`` (``discovery.findings``, with ``ipaddress`` view), and from the
     package inventory: ``platform``, ``application`` and ``link``
     (``discovery.inventory_findings``, with ``installedsoftware`` view).
-    Filters as observed services, plus ``kind`` and ``ignored`` (``true``:
-    ignored ones too). ``totals`` counts the open ones by kind."""
+    Filters as observed services, plus ``kind``, ``ignored`` (``true``:
+    ignored ones too) and ``acceptable`` (``true``: only those the caller may
+    accept). Each row says whether they may (``can_accept``). ``totals`` counts
+    the open ones by kind."""
     tenant = gate.require(request)
     p = request.query_params
     kinds = [k for k in (p.get("kind") or "").split(",") if k]
     if any(k not in ALL_KINDS for k in kinds):
         raise ValidationError({"kind": f"One of: {', '.join(ALL_KINDS)}."})
-    show_ignored = (p.get("ignored") or "").strip().lower() in ("true", "1")
-    rows = _all_rows(request, tenant, include_ignored=show_ignored)
+    rows = _all_rows(request, tenant, include_ignored=_wants(request, "ignored"))
+    accepting.mark_acceptable(request.user, tenant, rows)
+    if _wants(request, "acceptable"):
+        rows = [r for r in rows if r["can_accept"]]
     totals = {k: sum(1 for r in rows if r["kind"] == k and not r["ignored"])
               for k in ALL_KINDS}
     if kinds:
@@ -230,32 +231,21 @@ def discovery_findings(request):
     return resp
 
 
-def _ids(request) -> list[str]:
+def _ids(request, most=MAX_IDS) -> list[str]:
     data = request.data if isinstance(request.data, dict) else {}
     ids = data.get("ids")
-    if not isinstance(ids, list) or not ids or len(ids) > MAX_IDS \
+    if not isinstance(ids, list) or not ids or len(ids) > most \
             or not all(isinstance(i, str) and len(i) < 200 for i in ids):
-        raise ValidationError({"ids": f"A list of 1 to {MAX_IDS} finding ids."})
+        raise ValidationError({"ids": f"A list of 1 to {most} finding ids."})
     return ids
 
 
-def _inventory_host(tenant, row):
-    from api.models import Device, VirtualMachine
-
-    model = Device if row["host"]["kind"] == "device" else VirtualMachine
-    return model.objects.filter(tenant=tenant, pk=row["host"]["id"]).first()
-
-
-def _accept_inventory(request, tenant, fid, row) -> dict:
-    kind = row["kind"]
-    if kind == "platform":
-        host = _inventory_host(tenant, row)
-        if host is None:
-            raise inventory_findings.Refused("Not found.")
-        return inventory_findings.accept_platform(request, tenant, row, host)
-    if kind == "application":
-        return inventory_findings.accept_application(request, tenant, row)
-    return inventory_findings.accept_link(request, tenant, row)
+def accept_now(request, tenant, ids) -> dict:
+    """Accept ``ids`` with what the caller may see of either kind."""
+    services, inventory = _may(request, tenant)
+    return accepting.accept(
+        request, tenant, ids, services=services,
+        inventory_q=_visible_hosts_q(request, tenant) if inventory else None)
 
 
 @extend_schema(summary="Accept discovery findings", tags=["discovery"],
@@ -264,71 +254,66 @@ def _accept_inventory(request, tenant, fid, row) -> dict:
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def discovery_findings_accept(request):
-    """``{ids: [...]}`` of findings: ``service:`` and ``software:`` create the
-    Service, or the install (and its application when the tenant has none of
-    that name); ``platform:`` puts the host on the platform (creating and
-    mapping it as proposed); ``application:`` creates the application with
-    its package names; ``link:`` sets an application's package names. Each a
-    normal change-logged object. Needs *add* on what is created and *change*
-    on what is changed, site scope included; a row the caller may not
-    create is refused and nothing of it stays. ``cpe:`` findings are
-    accepted through ``POST /api/vulnerabilities/mappings/bulk-create/``.
-    Answers ``created`` (``[{finding, kind, id, name}]``) and ``refused``
-    (``[{id, reason}]``)."""
+    """``{ids: [...]}`` of findings of any kind, accepted in the order they need
+    each other (``discovery.accepting``): ``platform:`` puts the host on the
+    platform (creating and mapping it as proposed); ``application:`` creates
+    the application with its package names; ``link:`` sets an application's
+    package names; ``service:`` creates the Service; ``software:`` the install
+    (and its application when the tenant has none of that name), linked to the
+    service of the same port; ``join:`` links an install and a service that are
+    both there; ``cpe:`` creates the product mapping. Each a normal
+    change-logged object. Needs *add* on what is created and *change* on what
+    is changed, site scope included; a row the caller may not create is refused
+    and nothing of it stays.
+
+    Answers ``created`` (``[{finding, kind, id, name, accepted}]``),
+    ``already`` (ids whose object was there) and ``refused`` (``[{id, title,
+    reason}]``). With ``background: true`` a list of more than 200 goes to a
+    background run: ``202`` with ``run``."""
     tenant = gate.require(request)
+    _may(request, tenant)
+    background = isinstance(request.data, dict) and request.data.get("background") is True
+    ids = _ids(request, findings_runs.MAX_IDS if background else MAX_IDS)
+    if background and len(ids) > findings_runs.DIRECT_IDS:
+        return findings_runs.hand_over(request, tenant, ids)
+    return Response(accept_now(request, tenant, ids))
+
+
+def accepted_rows(request, tenant):
+    """Accepted findings on hosts the caller may view, and those that are
+    about no single host."""
     services, inventory = _may(request, tenant)
+    kinds = [*(findings.KINDS if services else ()),
+             *(inventory_findings.KINDS if inventory else ())]
+    qs = AcceptedFinding.objects.filter(tenant=tenant, kind__in=kinds)
+    hosts = _visible_hosts_q(request, tenant)
+    if hosts:  # empty: every host
+        qs = qs.filter(Q(device__isnull=True, virtual_machine__isnull=True) | hosts)
+    return qs.select_related("device", "virtual_machine")
+
+
+@extend_schema(summary="Take accepted findings back", tags=["discovery"],
+               request=OpenApiTypes.OBJECT,
+               responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def discovery_findings_take_back(request):
+    """``{ids: [...], ignore: true|false}`` with the ``accepted`` ids an accept
+    answered: remove what each made. Something changed since, or used by
+    something else, is left alone. ``ignore`` (default true) leaves the
+    finding ignored. Needs *delete* on what goes and *change* on what was
+    changed. Answers ``done`` and ``refused`` (``[{id, reason}]``)."""
+    tenant = gate.require(request)
     ids = _ids(request)
-    user = request.user
-    visible, current = {}, set()
-    if services:
-        oids = [i.split(":", 1)[1] for i in ids if ":" in i and _is_uuid(i.split(":", 1)[1])]
-        visible = {str(o.pk): o for o in findings.visible_observations(
-            request, tenant).filter(pk__in=oids)}
-        current = {r["id"] for r in _rows(request, tenant, include_ignored=True)}
-    inv = {}
-    if inventory and any(i.partition(":")[0] in inventory_findings.KINDS for i in ids):
-        inv = {r["id"]: r for r in _inventory_rows(request, tenant, include_ignored=True)}
-    created, refused = [], []
-    for fid in ids:
-        kind, _sep, oid = fid.partition(":")
-        if kind == "cpe":
-            refused.append({"id": fid, "reason": "Map products through the vulnerability "
-                                                 "mappings bulk create."})
-            continue
-        if kind in inventory_findings.KINDS:
-            row = inv.get(fid)
-            if row is None:
-                refused.append({"id": fid, "reason": "Not found."})
-                continue
-            try:
-                with transaction.atomic():
-                    made = _accept_inventory(request, tenant, fid, row)
-            except inventory_findings.Refused as exc:
-                refused.append({"id": fid, "reason": str(exc)})
-                continue
-            created.append({"finding": fid, **made})
-            continue
-        o = visible.get(oid)
-        if kind not in ("service", "software") or o is None or fid not in current:
-            refused.append({"id": fid, "reason": "Not found."})
-            continue
-        slug = "service" if kind == "service" else "installedsoftware"
-        if not user.is_superuser and not rbac.has_action(user, tenant, slug, "add"):
-            refused.append({"id": fid, "reason": f"{slug}.add required."})
-            continue
-        try:
-            with transaction.atomic():
-                made = (findings.accept_service if kind == "service"
-                        else findings.accept_software)(request, tenant, o)
-        except findings.Refused as exc:
-            refused.append({"id": fid, "reason": str(exc)})
-            continue
-        created.append({"finding": fid, **made})
-    return Response({"created": created, "refused": refused})
-
-
-#: What ignoring an inventory finding needs: what accepting it needs.
-INVENTORY_NEEDS = {"application": ("application", "add"), "link": ("application", "change")}
+    ignore = request.data.get("ignore", True)
+    if not isinstance(ignore, bool):
+        raise ValidationError({"ignore": "true or false."})
+    records = accepted_rows(request, tenant).filter(
+        pk__in=[i for i in ids if accepting.is_uuid(i)], undone_at__isnull=True)
+    out = accepting.take_back(request.user, tenant, records, ignore=ignore)
+    known = {*out["done"], *(r["id"] for r in out["refused"])}
+    out["refused"] += [{"id": i, "reason": accepting.NOT_THERE} for i in ids if i not in known]
+    return Response(out)
 
 
 @extend_schema(summary="Ignore discovery findings", tags=["discovery"],
@@ -356,8 +341,6 @@ def discovery_findings_ignore(request):
     wanted = {e["observed_id"] for fid in ids if fid in rows for e in rows[fid]["evidence"]}
     obs = {str(o.pk): o for o in findings.visible_observations(request, tenant).filter(
         pk__in=list(wanted))} if wanted else {}
-    needs = {"service": ("service", "add"), "software": ("installedsoftware", "add"),
-             "cpe": ("application", "change"), **INVENTORY_NEEDS}
     done, refused = [], []
     now = timezone.now()
     for fid in ids:
@@ -366,16 +349,18 @@ def discovery_findings_ignore(request):
             refused.append({"id": fid, "reason": "Not found."})
             continue
         if row["kind"] == "platform":
-            slug = "device" if row["host"]["kind"] == "device" else "virtualmachine"
-            host = _inventory_host(tenant, row)
+            slug = accepting.host_slug(row)
+            host = findings.row_host(tenant, row)
             if host is None or not (user.is_superuser or rbac.can_act_on(
                     user, tenant, slug, "change", host)):
-                refused.append({"id": fid, "reason": f"{slug}.change required."})
+                refused.append({"id": fid, "reason": "You need permission to change "
+                                                     f"{row['host']['name']}."})
                 continue
         else:
-            slug, verb = needs[row["kind"]]
-            if not user.is_superuser and not rbac.has_action(user, tenant, slug, verb):
-                refused.append({"id": fid, "reason": f"{slug}.{verb} required."})
+            if not user.is_superuser and not rbac.has_action(
+                    user, tenant, *accepting.NEEDS[row["kind"]]):
+                refused.append({"id": fid, "reason": "You need permission to "
+                                                     f"{accepting.WHAT[row['kind']]}."})
                 continue
         if row["kind"] in inventory_findings.KINDS:
             if ignore:

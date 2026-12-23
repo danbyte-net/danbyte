@@ -49,6 +49,7 @@ export const SOURCE_LABELS: Record<ObservedService["source"], string> = {
 export const FINDING_KIND_LABELS: Record<FindingKind, string> = {
   service: "Add service",
   software: "Add software",
+  join: "Link to service",
   cpe: "Map to CPE",
   platform: "Set platform",
   application: "Add application",
@@ -265,6 +266,8 @@ function proposalText(f: DiscoveryFinding): string {
       .join(" ")
   if (f.kind === "application" || f.kind === "link")
     return p.application?.name ?? p.application_name ?? ""
+  if (f.kind === "join")
+    return `${[p.application?.name, p.version].filter(Boolean).join(" ")} to ${p.name}`
   if (f.kind === "software")
     return [p.application?.name ?? p.application_name, p.version]
       .filter(Boolean)
@@ -309,7 +312,13 @@ function inventoryNote(f: DiscoveryFinding): string {
  * proposed, how sure, from what, the evidence (the elastic column), when.
  * Actions stay pinned at the right edge. */
 export function buildFindingColumns(
-  opts: { actions?: (f: DiscoveryFinding) => React.ReactNode } = {}
+  opts: {
+    actions?: (f: DiscoveryFinding) => React.ReactNode
+    /** Why a finding was not accepted, by its id. */
+    reasons?: ReadonlyMap<string, string>
+    /** Drop columns: a host's own page leaves `host` out. */
+    omit?: string[]
+  } = {}
 ): ColumnDef<DiscoveryFinding, unknown>[] {
   const cols: ColumnDef<DiscoveryFinding, unknown>[] = [
     selectionColumn<DiscoveryFinding>(),
@@ -397,6 +406,11 @@ export function buildFindingColumns(
               </TruncatedText>
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
+            {opts.reasons?.has(f.id) && (
+              <span className="text-xs whitespace-normal text-destructive">
+                {opts.reasons.get(f.id)}
+              </span>
+            )}
           </span>
         )
       },
@@ -539,5 +553,5 @@ export function buildFindingColumns(
       meta: { label: "Actions" },
     })
   }
-  return cols
+  return cols.filter((c) => !opts.omit?.includes(c.id ?? ""))
 }

@@ -28,6 +28,8 @@ urlpatterns = [
     path("discovery/findings/", findings_api.discovery_findings, name="discovery-findings"),
     path("discovery/findings/accept/", findings_api.discovery_findings_accept,
          name="discovery-findings-accept"),
+    path("discovery/findings/take-back/", findings_api.discovery_findings_take_back,
+         name="discovery-findings-take-back"),
     path("discovery/findings/ignore/", findings_api.discovery_findings_ignore,
          name="discovery-findings-ignore"),
     path("devices/<uuid:pk>/packages/", api.device_packages, name="device-packages"),

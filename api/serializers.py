@@ -9819,6 +9819,11 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
     # Ports actually scheduled right now - 0 with monitored=True means no target
     # IP yet (set the service's IP or the parent's primary IP).
     check_count = serializers.SerializerMethodField()
+    # What answers on it, for a caller who may see installed software.
+    software = serializers.SerializerMethodField()
+    # Where it came from and when a scan last saw its port (discovery.seen):
+    # ``source`` (manual, discovery), ``last_seen``, ``closed``.
+    seen = serializers.SerializerMethodField()
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_device(self, obj):
@@ -9835,6 +9840,33 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
         ip = obj.ip_address
         return {"id": str(ip.id), "ip_address": ip.ip_address} if ip else None
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_software(self, obj):
+        request = self.context.get("request")
+        if request is None:
+            return []
+        if "_sees_software" not in self.context:
+            from auth_api import rbac
+
+            self.context["_sees_software"] = request.user.is_superuser or rbac.has_action(
+                request.user, obj.tenant, "installedsoftware", "view")
+        if not self.context["_sees_software"]:
+            return []
+        return [{"id": str(i.pk), "name": i.application.name, "version": i.version}
+                for i in obj.installed_software.all()]
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_seen(self, obj):
+        # One read for the page, on its first row.
+        known = self.context.setdefault("_service_seen", {})
+        if obj.pk not in known:
+            from discovery.seen import of_services
+
+            page = self.parent.instance if self.parent is not None else None
+            page = page if isinstance(page, list) and obj in page else [obj]
+            known.update(of_services(obj.tenant, page))
+        return known[obj.pk]
+
     def get_check_count(self, obj) -> int:
         # Prefetched in ServiceViewSet.get_queryset - len() avoids a per-row query.
         return len(obj.check_assignments.all())
@@ -9845,7 +9877,7 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
                   "protocol_ports",
                   "device", "device_id", "virtual_machine", "virtual_machine_id",
                   "ip_address", "ip_address_id", "monitored", "check_count",
-                  "description",
+                  "software", "seen", "description",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "check_count", "created_at", "updated_at"]
 

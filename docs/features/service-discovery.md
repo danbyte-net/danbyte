@@ -210,18 +210,33 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
 |---|---|---|---|
 | **Add service** | the address's device or VM has no service on that port, and the scan recognised the service or the product | a service on the host, on that address and port | *add* on services, on that host |
 | **Add software** | a fingerprint named a product and the host has no install of an application of that name | an [installed software](applications.md) row, source *Discovery*, at the banner's version - and the application when the tenant has none of that name | *add* on installed software; *add* on applications, not limited to sites, for a new one |
-| **Map to CPE** | vulnerability data is on, the product has a CPE guess, and the tenant's application of that name has no product mapping and no CPE or package URL template | a [product mapping](vulnerabilities.md#map-your-products), through the vulnerability data's own bulk create | *change* on the application |
+| **Link to service** | the host has that software and a service on that port, and the software names no service | the link between the two | *change* on installed software |
+| **Map to CPE** | vulnerability data is on, the product has a CPE guess, and the tenant's application of that name has no product mapping and no CPE or package URL template | a [product mapping](vulnerabilities.md#map-your-products) | *change* on the application |
 
 - Everything accepted is an ordinary object, in the change log as you.
   Permissions are checked on what is created, site scope included; a row you
   may not create is refused with the reason and nothing of it stays.
 - An existing install is never changed: a banner's version never overwrites
   one someone recorded or a package inventory keeps.
-- Tick several rows of the same proposal and press **Accept N · kind** to
-  accept them together.
+- Select rows of any kind and press **Accept 12**. They are taken in the order
+  they need each other: an application before the software that is installed, a
+  service before the software that answers on it. What can't be accepted stays
+  selected, with the reason on its row. More than 200 go to a background run.
+- **Undo** in the message after an accept removes what it made. Something a user
+  changed since, or that is used elsewhere by now, stays.
+- Software and service of the same port are linked when either is accepted, also
+  when the other was there before. The *Service* column of the software then shows
+  `ssh tcp/22`, and the service shows the software with its version. Only when it
+  is clear: the product answers on one port of the host, and there is one service
+  on that port and one install of the application. A link that is there is never
+  changed. Software read by a package inventory has no port of its own; it is
+  linked when a service scan sees the same product on a port.
+- Services and software show their **Source** and when they were **Last seen**.
+  When a later scan finds the port closed, the service stays and shows *Not seen
+  since* with the date. Danbyte never removes it.
 - **Ignore** hides a finding until the observation changes (its service
   name, product, version or CPE); **Show ignored** lists them again, and
-  **Show** on a row brings it back. Ignoring needs what accepting needs.
+  **Show again** on a row brings it back. Ignoring needs what accepting needs.
 - An open port on an address with no device or VM, or a port nothing
   recognised, proposes nothing; it shows under **Open ports** only.
 

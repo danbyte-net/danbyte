@@ -7,7 +7,7 @@ import { SortHeader, selectionColumn } from "@/components/data-table"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
-import { timeAgoColumn } from "@/components/cells/time-ago"
+import { TimeCell, timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
@@ -25,13 +25,58 @@ function formatProtocolPorts(svc: Service): string {
   return `${svc.protocol.toUpperCase()} ${svc.ports.join(", ")}`
 }
 
+/** What answers on a service, linked to the Software tab of its host. */
+export function ServiceSoftware({ service }: { service: Service }) {
+  if (service.software.length === 0) return dash
+  const text = service.software
+    .map((i) => [i.name, i.version].filter(Boolean).join(" "))
+    .join(", ")
+  if (service.device)
+    return (
+      <Link
+        to="/devices/$id"
+        params={{ id: service.device.id }}
+        search={{ tab: "software" }}
+        className="link whitespace-nowrap"
+      >
+        {text}
+      </Link>
+    )
+  if (service.virtual_machine)
+    return (
+      <Link
+        to="/virtual-machines/$id"
+        params={{ id: service.virtual_machine.id }}
+        search={{ tab: "software" }}
+        className="link whitespace-nowrap"
+      >
+        {text}
+      </Link>
+    )
+  return <span className="whitespace-nowrap">{text}</span>
+}
+
+/** When a scan last saw the port open; a badge once it was closed. */
+export function ServiceSeen({ seen }: { seen: Service["seen"] }) {
+  if (!seen.last_seen) return dash
+  if (!seen.closed) return <TimeCell iso={seen.last_seen} />
+  return (
+    <Badge variant="warning" className="gap-1 whitespace-nowrap">
+      Not seen since <TimeCell iso={seen.last_seen} />
+    </Badge>
+  )
+}
+
 export type ServiceColumnId =
   | "numid"
   | "name"
   | "ports"
   | "parent"
   | "ip"
+  | "software"
   | "monitored"
+  | "source"
+  | "last_seen"
   | "description"
   | "updated"
 
@@ -41,7 +86,10 @@ const CANONICAL_ORDER: ServiceColumnId[] = [
   "ports",
   "parent",
   "ip",
+  "software",
   "monitored",
+  "source",
+  "last_seen",
   "description",
   "updated",
 ]
@@ -183,6 +231,41 @@ export function buildServiceColumns<T extends Service = Service>(
           </Badge>
         )
       },
+    }),
+    software: () => ({
+      id: "software",
+      accessorFn: (r) => r.software.map((i) => i.name).join(", "),
+      header: ({ column }) => <SortHeader column={column} label="Software" />,
+      cell: ({ row }) => <ServiceSoftware service={row.original} />,
+      meta: { label: "Software" },
+    }),
+    source: () => ({
+      id: "source",
+      accessorFn: (r) => r.seen.source,
+      header: ({ column }) => <SortHeader column={column} label="Source" />,
+      cell: ({ row }) => (
+        <Badge variant="secondary">
+          {row.original.seen.source === "discovery" ? "Discovery" : "Manual"}
+        </Badge>
+      ),
+      meta: {
+        label: "Source",
+        facet: {
+          kind: "enum",
+          label: "Source",
+          get: (r: T) => r.seen.source,
+          formatValue: (v) => ({
+            label: v === "discovery" ? "Discovery" : "Manual",
+          }),
+        },
+      },
+    }),
+    last_seen: () => ({
+      id: "last_seen",
+      accessorFn: (r) => r.seen.last_seen ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Last seen" />,
+      cell: ({ row }) => <ServiceSeen seen={row.original.seen} />,
+      meta: { label: "Last seen" },
     }),
     description: () => ({
       id: "description",

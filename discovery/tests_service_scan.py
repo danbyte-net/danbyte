@@ -28,7 +28,7 @@ from monitoring.models import (
     MonitoringDenySubnet,
     SSHHostKey,
 )
-from vulnerabilities.models import VulnerabilityMatch, VulnerabilitySettings
+from vulnerabilities.models import ProductMapping, VulnerabilityMatch, VulnerabilitySettings
 
 from . import runner, services
 from .models import (
@@ -664,7 +664,7 @@ class ApiTests(ApiBase):
         r = self.client.get("/api/discovery/findings/")
         kinds = sorted(f["kind"] for f in r.data["results"])
         self.assertEqual(kinds, ["service", "service", "software", "software"])
-        self.assertEqual(r.data["totals"], {"service": 2, "software": 2, "cpe": 0,
+        self.assertEqual(r.data["totals"], {"service": 2, "software": 2, "join": 0, "cpe": 0,
                                             "platform": 0, "application": 0, "link": 0})
         ev = r.data["results"][0]["evidence"][0]
         self.assertEqual((ev["port"], ev["source"], ev["confidence"]), (22, "danbyte", "high"))
@@ -692,7 +692,8 @@ class ApiTests(ApiBase):
         self.assertEqual(len(row["evidence"]), 2)
         r = self.client.post("/api/discovery/findings/accept/", {"ids": [row["id"]]},
                              format="json")
-        self.assertEqual(r.data["created"], [])
+        self.assertEqual([c["kind"] for c in r.data["created"]], ["cpe"])
+        self.assertEqual(ProductMapping.objects.get(tenant=self.tenant).product, "openssh")
 
     def test_accept_creates_change_logged_objects(self):
         self.login(self.su)
@@ -709,10 +710,10 @@ class ApiTests(ApiBase):
         for t, pk in (("api.service", svc.pk), ("api.installedsoftware", inst.pk)):
             self.assertTrue(ChangeLogEntry.objects.filter(object_type=t,
                                                           object_id=str(pk)).exists(), t)
-        # Accepted once: the findings are gone, a second accept is refused.
+        # Accepted once: the findings are gone, a second accept has nothing to do.
         r = self.client.post("/api/discovery/findings/accept/", {"ids": ids}, format="json")
-        self.assertEqual(r.data["created"], [])
-        self.assertEqual(len(r.data["refused"]), 2)
+        self.assertEqual((r.data["created"], r.data["refused"]), ([], []))
+        self.assertCountEqual(r.data["already"], ids)
 
     def test_accept_needs_add_on_the_created_object_and_site(self):
         ids = [f"service:{self.obs[0].pk}", f"service:{self.obs[1].pk}"]
@@ -736,7 +737,7 @@ class ApiTests(ApiBase):
         self.member("inst", {"ipaddress": ["view"], "installedsoftware": ["add", "view"]})
         fid = f"software:{self.obs[0].pk}"
         r = self.client.post("/api/discovery/findings/accept/", {"ids": [fid]}, format="json")
-        self.assertIn("application.add", r.data["refused"][0]["reason"])
+        self.assertIn("add the application OpenSSH", r.data["refused"][0]["reason"])
         self.assertFalse(Application.objects.filter(tenant=self.tenant).exists())
 
     def test_ignore_is_remembered_until_the_evidence_changes(self):
