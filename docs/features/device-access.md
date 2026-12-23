@@ -9,7 +9,7 @@ on it. Two independent pieces do this:
 
 - **Connect protocols** - user-defined launch buttons (`ssh://`, `telnet://`,
   `rdp://`, a web UI, or any custom scheme) that hand off to an app on your
-  machine.
+  host.
 - **The in-browser SSH terminal** - an opt-in shell to the device or VM,
   brokered by Danbyte, that runs in the browser.
 
@@ -90,19 +90,22 @@ external, write-only, in the secret store under
 `shared-credentials/<credential id>`, readable only through **reveal** with
 the *reveal* permission, change-logged without the value.
 
-**Scope** decides which hosts it is for:
+In its dialog, two parts say which hosts it is used on:
 
-- **Devices** and **Virtual machines** say which kinds of host it applies to.
-- **Roles**, **Device types**, **Platforms**, **Sites** and **Tags** each
-  narrow it: a host matches when it has one of the picked values in *every*
-  list you filled in. A VM has no device type, so a set naming device types
-  never matches a VM.
-- With every list empty it matches **nothing**, unless **All hosts** is on.
-  A shared login never applies everywhere by accident.
+- **Hosts**: the **Devices** and **Virtual machines** you pick one by one.
+- **And all hosts that match**: **Roles**, **Device types**, **Platforms**,
+  **Sites** and **Tags**. A host matches when it has one of the picked values in
+  *every* list you filled in; an empty list then says **Any**. **Kind of host**
+  narrows it to devices or virtual machines. A VM has no device type, so a list
+  of device types never matches a VM.
 
-The dialog shows how many hosts the scope matches as you edit it
-(`POST /api/monitoring/shared-credentials/preview/`; a saved one answers
-`GET …/<id>/matches/`).
+With nothing chosen the fields say **None** and the login is used nowhere. **All
+hosts** uses it everywhere. A shared login never does that by accident.
+
+The dialog says on how many hosts it is used as you edit it. Press the number for
+their names (`POST /api/monitoring/shared-credentials/preview/`; a saved one answers
+`GET …/<id>/matches/`). Hosts you may not see are not in the number. A login that is
+used nowhere says **No hosts** in the list, with **Add hosts**.
 
 ### Which login a host gets
 
@@ -112,23 +115,36 @@ enabled shared logins whose scope matches, lowest **Weight** first. At
 most three are tried, and a refused password is followed by another only when
 its shared login has **Try the next login if this one is refused** on. Today [Discovery](discovery-credentials.md#which-login-a-host-gets)
 uses this rule, and documents it in full. In the SSH terminal a person picks one
-instead, among those that cover the machine.
+instead, among those that cover the host.
 
-### Machines given one by one
+### Use one on a host {#machines-given-one-by-one}
 
-Select devices or virtual machines in their list and press **Set login** to give
-them a shared login, besides its scope. It takes *change* on the login and on
-each machine. The login's dialog lists them under **Also set on**, where you
-can take it away again, and the machine's **Logins** tab shows which shared
-logins cover it. In the API: `POST …/shared-credentials/<id>/hosts/` with
-`device_ids`, `virtual_machine_ids` and `remove`.
+There are three ways to use a shared login on a host that no rule covers:
+
+- **Use a shared login** on the **Logins** tab of the device or virtual machine.
+- **Devices** and **Virtual machines** in the dialog of the login.
+- **Set login** in the device or virtual machine list, for the ones you selected.
+
+Each takes *change* on the login and on every host you add or remove, and
+[confirms it's you](../access/prove-its-you.md) before a host is added. The change log
+of the host and of the login says it.
+
+The **Logins** tab says under each shared login why it is there: **Set on this
+device**, or **By** the role, site, platform, tag or device type of its rule. **Stop
+using here** takes away one that was set by hand. When a rule covers the host too,
+the login stays, and Danbyte says so.
+
+In the API: `POST …/shared-credentials/<id>/hosts/` with `device_ids`,
+`virtual_machine_ids` and `remove`, or `device_ids` and `virtual_machine_ids` on the
+login itself. There the list is the whole list, and hosts you can't see stay in it.
+`GET …/shared-credentials/?device=<id>` has the reasons in `why`.
 
 ### Permissions
 
 Shared logins are their own permission type (**Shared logins**),
 with the **reveal** verb like device logins, and **use**: sign in with it in
-the SSH terminal, on the machines it covers, without reading it. A *use* grant
-limited to sites counts on machines at those sites. No built-in role has either. A person whose grant is
+the SSH terminal, on the hosts it covers, without reading it. A *use* grant
+limited to sites counts on hosts at those sites. No built-in role has either. A person whose grant is
 limited to sites sees and changes only shared logins scoped to those
 sites, must name at least one of them, and cannot set **All hosts**.
 
@@ -186,16 +202,16 @@ logins you may use there:
 - **Yours** - a [login of your own](personal-logins.md), saved once under your
   preferences. Only you can use it.
 - **This device** or **This virtual machine** - one of the SSH logins on
-  the machine's **Logins** tab, for everybody who may connect to it.
+  the host's **Logins** tab, for everybody who may connect to it.
 - **Shared** - a [shared login](#shared-credentials) that covers the
-  machine, for who holds *use* on it.
+  host, for who holds *use* on it.
 - **Type a login** - a username and password for this session only. They are
   sent once over the WebSocket and never stored.
 
-Danbyte remembers what you used on each machine. When one login is the obvious
+Danbyte remembers what you used on each host. When one login is the obvious
 one, **Connect** offers it as **Terminal as …** and one press is enough. The
 obvious one is the login of your own you
-[picked for the machine](personal-logins.md#on-one-machine), else what you used
+[picked for the host](personal-logins.md#on-one-machine), else what you used
 there last, else one of your own offered first there by tag, device type,
 role or site, else the only one there is. **Use this login here from now on** picks one of your own.
 
@@ -209,7 +225,7 @@ Security properties, enforced server-side on every session:
   tenant, the *connect* permission and view access on that specific device or
   VM (a grant limited to sites must cover its site).
 - **The password stays on the server** - it is read from the secret store only
-  after the machine showed a host key that is trusted for this login, used to
+  after the host showed a host key that is trusted for this login, used to
   sign in, and forgotten. It never reaches the browser, and it is tried once, so
   a wrong one doesn't lock the account.
 - **Connects only to the host's own recorded address** - a device's primary IP,
@@ -218,7 +234,7 @@ Security properties, enforced server-side on every session:
   addresses are usually private, so the outbound address policy that guards
   webhooks and integrations is not applied here; the recorded-address rule is
   the guard, the same for devices and VMs.
-- **Host key verified** - see [which machine a login goes to](#which-machine-a-login-goes-to).
+- **Host key verified** - see [which host a login goes to](#which-machine-a-login-goes-to).
 - **Audited** - opening and ending a session are recorded in the change log of
   the device or VM: who, to which address, with which login, how long, and why
   it ended. What was typed or shown is never recorded.
@@ -267,18 +283,18 @@ off.
 ### Open terminals, for administrators {#open-terminals}
 
 **Settings → Security → SSH terminal** lists the terminals that are
-open now: the person, the machine, the login, since when, and the last input. A
+open now: the person, the host, the login, since when, and the last input. A
 person's own open terminals are on the **Access** tab of
 [their page](people-pages.md).
 
 **End** closes one at once. A **Reason** is optional; the person sees it in the
-terminal. The machine's change log has the end, the reason and who did it.
+terminal. The host's change log has the end, the reason and who did it.
 
 - Who manages this Danbyte sees every tenant's. A tenant administrator sees and
   ends only those of their own tenant, on the Access tab.
 - Somebody's own login is listed as **Personal login**, one typed on the spot as
   **Typed login**, without the name in it.
-- A machine you may not view is listed without its name, and a login you may not
+- A host you may not view is listed without its name, and a login you may not
   view without its name and account.
 
 `GET /api/terminal-sessions/` (`?user=<id>`) returns the list;
@@ -288,42 +304,42 @@ back by itself, and open terminals are not affected.
 
 A program that prints without end is slowed down to what the browser can show.
 
-### Which machine a login goes to
+### Which host a login goes to
 
-A machine that isn't what it says it is could collect the password sent to it.
+A host that isn't what it says it is could collect the password sent to it.
 Danbyte looks at the [SSH host key](../monitoring/ssh-host-keys.md) first, and
 sends nothing until that is settled:
 
 | Login | The key is accepted for this address and port | Nobody accepted a key here | Another key than the accepted one |
 |---|---|---|---|
-| On the machine, or shared | Connects | Somebody who may change SSH host keys can accept it on the spot, for everybody. Others are refused, and told who can | Refused |
+| On the host, or shared | Connects | Somebody who may change SSH host keys can accept it on the spot, for everybody. Others are refused, and told who can | Refused |
 | Your own | Asks you once | Asks you once | Refused |
 | Typed | Connects | Asks you once | Refused |
 
-**A key is accepted for an address and a port**, not for the machine whatever
-becomes of it. Give the machine another address, or its login another port, and
+**A key is accepted for an address and a port**, not for the host whatever
+becomes of it. Give the host another address, or its login another port, and
 the key has to be accepted there again.
 
 The question shows the address, the key type and the fingerprint. Your answer is
 yours alone and holds for that login, that address and that key: when the
-machine's address or key is another one, you are asked again, for a typed login
-too. So nobody who may edit the machine decides where your password goes.
+host's address or key is another one, you are asked again, for a typed login
+too. So nobody who may edit the host decides where your password goes.
 
 Saying yes with a kept login, your own or one for everybody, asks you to
 [prove it's you](../access/prove-its-you.md) and then connects. So does using a
 login of your own, about [once in twelve hours](../access/prove-its-you.md#how-often).
 If you have nothing to prove it with, type the login instead.
 
-A refused machine that really was reinstalled gets its new key accepted on its
+A refused host that really was reinstalled gets its new key accepted on its
 **Certificates** tab, where the key it showed is listed as observed.
 
 !!! warning "Upgrading to 0.22"
     Until 0.21 a key that was only *observed* was good enough, and anybody who
     could connect could accept a new one. A stored login now needs an
-    **accepted** key. Keys accepted before are kept for the address each machine
+    **accepted** key. Keys accepted before are kept for the address each host
     has at the moment of the upgrade. Accept the keys you know in one go from
     [Discovery](discovery-credentials.md#reviewing-host-keys), or on each
-    machine's **Certificates** tab.
+    host's **Certificates** tab.
 
 Sessions run from the Danbyte server. The terminal is not relayed through an
 [Outpost](../monitoring/outposts.md), for devices or VMs, so the server needs

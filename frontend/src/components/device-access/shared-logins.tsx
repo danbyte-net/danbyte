@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { KeyRound } from "lucide-react"
 import { toast } from "sonner"
 
@@ -10,12 +11,15 @@ import type {
   SharedCredentialKind,
   SharedCredentialMatches,
 } from "@/lib/api"
-import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { KeptBy } from "@/components/kept-by"
-import { NamedHosts } from "@/components/logins/set-login"
+import { Loading } from "@/components/loading"
+import { Group, Searched } from "@/components/logins/host-fields"
+import { sharedLoginMoved } from "@/components/logins/set-login"
+import { QueryError } from "@/components/query-error"
 import { RevealSecret, secretParts } from "@/components/reveal-secret"
 import { ProofCancelled, proven } from "@/lib/prove"
+import type { Named } from "@/lib/logins"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import {
@@ -34,18 +38,21 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { IdMultiSelect } from "@/components/cells/id-multi-select"
-import type { IdOption } from "@/components/cells/id-multi-select"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { DataTable } from "@/components/data-table"
 import {
   buildSharedCredentialColumns,
   SHARED_CREDENTIAL_KINDS as KINDS,
 } from "@/components/columns/shared-credential-columns"
 import {
-  Field,
   FormCheckbox,
   FormFooter,
   FormRow,
+  FormSection,
   FormSelect,
   FormText,
   FormTextarea,
@@ -54,7 +61,7 @@ import {
 import { ListPageShell } from "@/components/list-page-shell"
 
 // Shared credentials (#451): one login for every host its scope matches,
-// tried after a host's own device credential. The secret is write-only and
+// tried after a host's own login. The secret is write-only and
 // lives in the secret store, as a device credential's does.
 
 const URL = "/api/monitoring/shared-credentials/"
@@ -152,55 +159,27 @@ export function SharedLogins() {
   )
 }
 
-type Scope = {
-  role_ids: string[]
-  device_type_ids: string[]
-  platform_ids: string[]
-  site_ids: string[]
-  tag_ids: string[]
+/** What a rule can ask of a host. */
+type Lists = Record<
+  "roles" | "device_types" | "platforms" | "sites" | "tags",
+  Named[]
+>
+type Kinds = "both" | "devices" | "vms"
+const HOST_KINDS = [
+  { value: "both", label: "Devices and virtual machines" },
+  { value: "devices", label: "Devices only" },
+  { value: "vms", label: "Virtual machines only" },
+]
+const NO_LISTS: Lists = {
+  roles: [],
+  device_types: [],
+  platforms: [],
+  sites: [],
+  tags: [],
 }
-const EMPTY_SCOPE: Scope = {
-  role_ids: [],
-  device_type_ids: [],
-  platform_ids: [],
-  site_ids: [],
-  tag_ids: [],
-}
-
-function usePicker(key: string, url: string, open: boolean, color = false) {
-  return useQuery({
-    queryKey: [key, "picker"],
-    queryFn: () =>
-      apiAll<{ id: string; name?: string; model?: string; color?: string }>(
-        url
-      ),
-    enabled: open,
-    select: (d): IdOption[] =>
-      d.results.map((o) => ({
-        id: o.id,
-        name: o.name || o.model || "",
-        ...(color ? { color: o.color || null } : {}),
-      })),
-  })
-}
-
-function useOptions(open: boolean) {
-  const roles = usePicker(
-    "device-roles",
-    "/api/device-roles/?picker=1",
-    open,
-    true
-  )
-  const deviceTypes = usePicker(
-    "device-types",
-    "/api/device-types/?picker=1",
-    open
-  )
-  const platforms = usePicker("platforms", "/api/platforms/?picker=1", open)
-  const sites = usePicker("sites", "/api/sites/?picker=1", open)
-  const tags = usePicker("tags", "/api/tags/", open, true)
-  return { roles, deviceTypes, platforms, sites, tags }
-}
+const ids = (rows: Named[]) => rows.map((r) => r.id)
+const named = (rows: { id: string; name: string; color?: string }[]) =>
+  rows.map((r) => ({ id: r.id, name: r.name, color: r.color ?? "" }))
 
 function CredentialDialog({
   credential,
@@ -225,12 +204,30 @@ function CredentialDialog({
   const [weight, setWeight] = useState("100")
   const [enabled, setEnabled] = useState(true)
   const [fallThrough, setFallThrough] = useState(false)
-  const [devices, setDevices] = useState(true)
-  const [vms, setVms] = useState(true)
+  const [kinds, setKinds] = useState<Kinds>("both")
   const [allHosts, setAllHosts] = useState(false)
-  const [scope, setScope] = useState<Scope>(EMPTY_SCOPE)
+  const [lists, setLists] = useState<Lists>(NO_LISTS)
+  const [devices, setDevices] = useState<Named[]>([])
+  const [vms, setVms] = useState<Named[]>([])
   const [description, setDescription] = useState("")
-  const opts = useOptions(open)
+  // The ones it was set on by hand, as far as one sees them.
+  const byHand = useQuery({
+    queryKey: ["shared-credentials", credential?.id, "hosts"],
+    queryFn: () =>
+      api<{ hosts: { kind: string; id: string; name: string }[] }>(
+        `${URL}${credential!.id}/hosts/`
+      ),
+    enabled: open && !!credential?.named_hosts,
+    gcTime: 0,
+  })
+  const reading = byHand.isFetching || byHand.isError
+  useEffect(() => {
+    const hosts = byHand.data?.hosts
+    if (!open || !hosts) return
+    const of = (kind: string) => named(hosts.filter((h) => h.kind === kind))
+    setDevices(of("device"))
+    setVms(of("virtualmachine"))
+  }, [open, byHand.data])
 
   useEffect(() => {
     if (!open) return
@@ -247,28 +244,41 @@ function CredentialDialog({
     setWeight(String(c?.weight ?? 100))
     setEnabled(c?.enabled ?? true)
     setFallThrough(c?.fall_through ?? false)
-    setDevices(c?.applies_to_devices ?? true)
-    setVms(c?.applies_to_vms ?? true)
+    setKinds(
+      !c || c.applies_to_devices === c.applies_to_vms
+        ? "both"
+        : c.applies_to_devices
+          ? "devices"
+          : "vms"
+    )
     setAllHosts(c?.all_hosts ?? false)
-    setScope(
+    setLists(
       c
         ? {
-            role_ids: c.role_ids,
-            device_type_ids: c.device_type_ids,
-            platform_ids: c.platform_ids,
-            site_ids: c.site_ids,
-            tag_ids: c.tag_ids,
+            roles: named(c.scope.roles),
+            device_types: named(c.scope.device_types),
+            platforms: named(c.scope.platforms),
+            sites: named(c.scope.sites),
+            tags: named(c.scope.tags),
           }
-        : EMPTY_SCOPE
+        : NO_LISTS
     )
+    setDevices([])
+    setVms([])
     setDescription(c?.description ?? "")
   }, [open, credential, reset])
 
   const scopeBody = {
-    ...scope,
+    role_ids: ids(lists.roles),
+    device_type_ids: ids(lists.device_types),
+    platform_ids: ids(lists.platforms),
+    site_ids: ids(lists.sites),
+    tag_ids: ids(lists.tags),
     all_hosts: allHosts,
-    applies_to_devices: devices,
-    applies_to_vms: vms,
+    applies_to_devices: kinds !== "vms",
+    applies_to_vms: kinds !== "devices",
+    device_ids: ids(devices),
+    virtual_machine_ids: ids(vms),
   }
   const preview = useQuery({
     queryKey: ["shared-credentials", "preview", scopeBody],
@@ -307,7 +317,7 @@ function CredentialDialog({
       )
     },
     onSuccess: (c) => {
-      qc.invalidateQueries({ queryKey: ["shared-credentials"] })
+      sharedLoginMoved(qc)
       toast.success(isEdit ? `Updated ${c.name}` : `Created ${c.name}`)
       onOpenChange(false)
     },
@@ -317,11 +327,14 @@ function CredentialDialog({
     },
   })
 
-  const set = (k: keyof Scope) => (v: string[]) =>
-    setScope((s) => ({ ...s, [k]: v }))
+  const set = (k: keyof Lists) => (v: Named[]) =>
+    setLists((l) => ({ ...l, [k]: v }))
+  // One list filled in makes a rule, and the empty ones then ask nothing.
+  // Without any there is no rule, so an empty list is no host.
+  const rule = Object.values(lists).some((l) => l.length > 0)
+  const empty = rule ? "Any" : "None"
   const keep =
     isEdit && credential.secret_set ? "Leave empty to keep the saved value" : ""
-  const m = preview.data?.count
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -414,71 +427,101 @@ function CredentialDialog({
           <KeptBy
             store={credential?.secret_set ? credential.secret_provider : ""}
           />
-          <Field
-            label="Hosts"
-            group
-            error={fieldErrors.site_ids}
-            info="A host must match every list you fill in. In one list, any of the values is enough. Without lists, no host matches."
+          <FormSection
+            title="Hosts"
+            info="Used on the hosts you pick here, and on all hosts that match below."
           >
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-x-4 gap-y-2">
-                <FormCheckbox
-                  label="Devices"
-                  checked={devices}
+            {reading ? (
+              byHand.isError ? (
+                <QueryError error={byHand.error} />
+              ) : (
+                <Loading />
+              )
+            ) : (
+              <FormRow>
+                <Searched
+                  kind="device"
+                  value={devices}
                   onChange={setDevices}
+                  placeholder="None"
+                  error={fieldErrors.device_ids}
                 />
-                <FormCheckbox
-                  label="Virtual machines"
-                  checked={vms}
+                <Searched
+                  kind="virtualmachine"
+                  value={vms}
                   onChange={setVms}
+                  placeholder="None"
+                  error={fieldErrors.virtual_machine_ids}
                 />
-                <FormCheckbox
-                  label="All hosts"
-                  checked={allHosts}
-                  onChange={setAllHosts}
-                />
-              </div>
+              </FormRow>
+            )}
+          </FormSection>
+          <FormSection
+            title="And all hosts that match"
+            info="A host must match every list you fill in. In one list, any of the values is enough."
+          >
+            <FormCheckbox
+              label="All hosts"
+              checked={allHosts}
+              onChange={setAllHosts}
+            />
+            {!allHosts && (
+              <>
+                <FormRow>
+                  <Group
+                    what="device-roles"
+                    value={lists.roles}
+                    onChange={set("roles")}
+                    placeholder={empty}
+                    error={fieldErrors.role_ids}
+                  />
+                  <Searched
+                    kind="devicetype"
+                    value={lists.device_types}
+                    onChange={set("device_types")}
+                    placeholder={empty}
+                    error={fieldErrors.device_type_ids}
+                  />
+                </FormRow>
+                <FormRow>
+                  <Group
+                    what="platforms"
+                    value={lists.platforms}
+                    onChange={set("platforms")}
+                    placeholder={empty}
+                    error={fieldErrors.platform_ids}
+                  />
+                  <Group
+                    what="sites"
+                    value={lists.sites}
+                    onChange={set("sites")}
+                    placeholder={empty}
+                    error={fieldErrors.site_ids}
+                  />
+                </FormRow>
+              </>
+            )}
+            <FormRow>
               {!allHosts && (
-                <>
-                  <ScopeSelect
-                    label="Roles"
-                    options={opts.roles.data}
-                    value={scope.role_ids}
-                    onChange={set("role_ids")}
-                  />
-                  <ScopeSelect
-                    label="Device types"
-                    options={opts.deviceTypes.data}
-                    value={scope.device_type_ids}
-                    onChange={set("device_type_ids")}
-                  />
-                  <ScopeSelect
-                    label="Platforms"
-                    options={opts.platforms.data}
-                    value={scope.platform_ids}
-                    onChange={set("platform_ids")}
-                  />
-                  <ScopeSelect
-                    label="Sites"
-                    options={opts.sites.data}
-                    value={scope.site_ids}
-                    onChange={set("site_ids")}
-                  />
-                  <ScopeSelect
-                    label="Tags"
-                    options={opts.tags.data}
-                    value={scope.tag_ids}
-                    onChange={set("tag_ids")}
-                  />
-                </>
+                <Group
+                  what="tags"
+                  value={lists.tags}
+                  onChange={set("tags")}
+                  placeholder={empty}
+                  error={fieldErrors.tag_ids}
+                />
               )}
-              <p className="text-xs text-muted-foreground">
-                {m === undefined
-                  ? "Matches …"
-                  : `Matches ${m} ${m === 1 ? "host" : "hosts"}`}
-              </p>
-            </div>
-          </Field>
+              {(allHosts || rule) && (
+                <FormSelect
+                  label="Kind of host"
+                  value={kinds}
+                  onChange={(v) => v && setKinds(v as Kinds)}
+                  options={HOST_KINDS}
+                />
+              )}
+            </FormRow>
+            <HostCount said={preview.data} />
+          </FormSection>
           <FormRow>
             <FormText
               label="Weight"
@@ -502,9 +545,6 @@ function CredentialDialog({
               />
             </div>
           </FormRow>
-          {isEdit && credential.named_hosts > 0 && (
-            <NamedHosts credentialId={credential.id} />
-          )}
           <FormTextarea
             label="Description"
             value={description}
@@ -514,6 +554,7 @@ function CredentialDialog({
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
+            disabled={reading}
             submitLabel={isEdit ? "Save" : "Create"}
           />
         </form>
@@ -522,27 +563,51 @@ function CredentialDialog({
   )
 }
 
-function ScopeSelect({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string
-  options: IdOption[] | undefined
-  value: string[]
-  onChange: (v: string[]) => void
-}) {
+/** On how many hosts it is used, and which. */
+function HostCount({ said }: { said: SharedCredentialMatches | undefined }) {
+  if (!said) return <p className="text-xs text-muted-foreground">Counting…</p>
+  const { count, sample } = said
+  if (!count)
+    return (
+      <p className="text-xs text-muted-foreground">
+        Not used on any host yet. Choose hosts above, or All hosts.
+      </p>
+    )
   return (
-    <div className="space-y-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <IdMultiSelect
-        options={options ?? []}
-        value={value}
-        onChange={onChange}
-        placeholder="Any"
-        searchPlaceholder={`Search ${label.toLowerCase()}…`}
-      />
+    <div className="text-xs text-muted-foreground">
+      Used on{" "}
+      <Popover>
+        <PopoverTrigger asChild>
+          <button type="button" className="link font-medium">
+            {count.toLocaleString()} host{count === 1 ? "" : "s"}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-72 p-0">
+          <ul className="max-h-64 divide-y divide-border overflow-y-auto text-sm">
+            {sample.map((h) => (
+              <li key={h.id} className="truncate px-3 py-1.5">
+                <Link
+                  to={
+                    h.kind === "device"
+                      ? "/devices/$id"
+                      : "/virtual-machines/$id"
+                  }
+                  params={{ id: h.id }}
+                  target="_blank"
+                  className="link"
+                >
+                  {h.name}
+                </Link>
+              </li>
+            ))}
+            {count > sample.length && (
+              <li className="px-3 py-1.5 text-muted-foreground">
+                and {(count - sample.length).toLocaleString()} more
+              </li>
+            )}
+          </ul>
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }

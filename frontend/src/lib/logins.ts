@@ -119,6 +119,8 @@ export interface LoginsHere extends LoginChoices {
   /** Logins of one's own can be used here. */
   own: boolean
   may_connect: boolean
+  /** They may change this host, so they may set a shared login on it. */
+  may_give: boolean
 }
 
 const hereUrl = (host: ConnectHost) =>

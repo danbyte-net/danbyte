@@ -384,6 +384,8 @@ class LoginsHere(_Own):
         return kind, relation, host, bool(spec["address"](host))
 
     def answer(self, kind, host, reachable):
+        from auth_api import rbac
+
         from . import terminal_login
         from .ssh_terminal_consumer import may_connect
 
@@ -405,7 +407,9 @@ class LoginsHere(_Own):
             "own": own_on, "may_connect": connects,
             "may_save": own_on and secret_store_enabled(),
             "keys_only": self.rules.personal_logins == "keys",
-            "logins": logins, "best": got["best"], "why": got["why"]})
+            "logins": logins, "best": got["best"], "why": got["why"],
+            # Whether they may give it a shared login, as far as this host goes.
+            "may_give": rbac.can_act_on(user, self.tenant, kind, "change", host)})
 
     @extend_schema(tags=["me"], request=None, responses=OpenApiTypes.OBJECT,
                    summary="The logins Connect offers you on one machine, and which one is yours")
