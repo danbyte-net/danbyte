@@ -2,10 +2,11 @@
 icon: lucide/settings-2
 ---
 
-# Settings
+# Settings on the server {#settings}
 
-All settings live in `danbyte/settings.py`. Most are driven by env vars with
-sensible dev defaults.
+What is set on the server: `danbyte/settings.py` and the environment (`.env`), with
+sensible dev defaults. What you set in Danbyte itself is under
+[Settings in Danbyte](app-settings.md).
 
 ## Database (Postgres-only)
 
@@ -164,7 +165,7 @@ from these variables (`danbyte/redis_conf.py`):
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | The server when neither of the above is set. |
 | `REDIS_USERNAME` | - | An ACL user (Redis 6+). Without it the password is the `default` user's (`requirepass`). |
 | `REDIS_PASSWORD` | - | The password. Unset: no `AUTH`, as before. |
-| `RQ_WORKERS` | `8` (Docker: `4`) | Worker processes. A quarter of them, at least one from two workers up, never takes background work; see [Jobs](../features/jobs.md#workers-that-are-kept-free). **Settings → Updates → Services** sets it on a systemd install. |
+| `RQ_WORKERS` | `8` (Docker: `4`) | Worker processes. A quarter of them, at least one from two workers up, never takes background work; see [Jobs](../features/jobs.md#workers-that-are-kept-free). [**Settings → Updates → Services**](app-settings.md#install-services) sets it on a systemd install. |
 | `RQ_REDIS_DB` | `0` | The database the job queues use; a second install on the same Redis picks a spare one. |
 
 **Which wins.** The server comes from `REDIS_URL`, else `REDIS_SOCKET`, else
@@ -392,7 +393,7 @@ too, so the scheduler alone is not enough:
     systemctl --user restart danbyte-scheduler danbyte-web
     ```
 
-    Or **Restart Danbyte** under **Settings → Updates → Services**.
+    Or **Restart Danbyte** under [**Settings → Updates → Services**](app-settings.md#install-services).
 
 === "Docker"
 
@@ -595,12 +596,12 @@ sandbox.
 
 ## People's pages and last seen
 
-In the app, not in the environment: **Settings → Sites & people**.
+In the app, not in the environment: [**Settings → Sites & people**](app-settings.md#people) ([every setting](app-settings.md#people)).
 
 | Setting | API field | Default | Who | What it does |
 | --- | --- | --- | --- | --- |
-| Pages for people | `people_pages` in the deployment and tenant settings | on | Administrators, per installation or tenant | A person's name leads to [their page](../features/people-pages.md) for everybody who sees the name. Off: for administrators only. |
-| Show when people were last seen | `show_last_seen` in the deployment settings | on | Superusers | Keeps one time per person, overwritten at most once a minute. Off: nothing is written and what was stored is deleted. |
+| **Site separation → User pages** | `people_pages` in the deployment and tenant settings | on | Administrators, per installation or tenant | A person's name leads to [their page](../features/people-pages.md) for everybody who sees the name. Off: for administrators only. |
+| **Last seen → Show when users were last active** | `show_last_seen` in the deployment settings | on | Superusers | Keeps one time per person, overwritten at most once a minute. Off: nothing is written and what was stored is deleted. |
 
 ## Outbound requests (SSRF guard)
 
@@ -742,7 +743,7 @@ uniformly and survives an app restart:
   `connect-src` allows `raw.githubusercontent.com` and `api.github.com` so the
   device-type import's *Download with my browser* option works, and
   `vector.openstreetmap.org` for the Site map's default vector tiles
-  (a different vector source in **Settings → Devices & maps → Site map → Street map** needs its
+  (a different vector source in [**Settings → Devices & maps → Site map → Street map**](app-settings.md#devices-street-map) needs its
   host added here by hand). `worker-src 'self' blob:` lets MapLibre run its
   bundled tile worker. Everything else stays same-origin.
   The SPA loads only same-origin bundled assets (no external scripts/styles/
@@ -826,7 +827,7 @@ built from that URL, never from the request's `Host` header.
 interchangeable.
 
 The mail is sent by the RQ `default` queue, so it needs `danbyte-workers`
-running. Changing your own password (Preferences → Sign-in & keys → Password) needs no
+running. Changing your own password ([Preferences → Sign-in & keys → Password](app-settings.md#prefs-password)) needs no
 setting.
 
 ## Secrets
@@ -835,18 +836,18 @@ setting.
 |---|---|---|---|
 | `DJANGO_SECRET_KEY` | env | `dev-key-change-in-prod` | env var, rotated |
 | `DB_PASSWORD` | env | `danbyte` | env var, rotated |
-| Email creds | **DB (UI)** or env | console backend | Settings → Email (encrypted) |
+| Email creds | **DB (UI)** or env | console backend | [Settings → Email → Delivery → Mail server](app-settings.md#email-server) (encrypted) |
 
 The `EMAIL_*` env vars remain the fallback, but the SMTP server, credentials,
 and outbound-delivery options are normally configured at runtime under
-**Settings → Email** (`users.manage`). They live in the
-for all tenants singleton `core.DeploymentSettings`; the SMTP password is
+[**Settings → Email → Delivery → Mail server**](app-settings.md#email-server) and [**Settings → Network → Notification
+channels**](app-settings.md#network-proxy) (`users.manage`). They live in the singleton `core.DeploymentSettings`; the SMTP password is
 Fernet-encrypted at rest. See
 [Notifications](../features/monitoring.md#notifications).
 
 ### The secret store
 
-**Settings → Security → Secret store** (`secrets_provider` on
+[**Settings → Security → Secret store**](app-settings.md#security-secrets) (`secrets_provider` on
 `DeploymentSettings`) picks where Danbyte files the secrets it manages -
 credentials, PSKs and keys, CSR and ACME keys - see
 [The secret store](../monitoring/certificates.md#the-secret-store-for-issuance-keys).
@@ -958,7 +959,7 @@ read. To replace a key without losing a stored secret:
 
 Backups made before the rotation are encrypted under the old key: keep a copy
 of it for as long as you keep those archives, and put it back in the list
-(after the current key) to restore one. **Settings → Security** shows how many
+(after the current key) to restore one. [**Settings → Security → Secret store**](app-settings.md#security-secrets) shows how many
 keys are configured, never the keys themselves. A custom
 `MONITORING_SECRETS_BACKEND` without rotate support is refused by the command.
 

@@ -196,15 +196,15 @@ scheduler. Each check resolves how often it runs from its own interval and a
 | **Always on** | Runs regardless of the global switch. |
 | **Off** | Doesn't run. |
 
-The global switch and default interval live in the Monitoring settings (see
-[The Monitoring dashboard](#the-monitoring-dashboard)).
+The global switch and default interval are under
+**Settings → Monitoring → Checks → Schedule**.
 
 ### Check frequency
 
 How often a policy-driven check runs resolves in two levels:
 
-1. **Global default** - the *Default check interval* in Monitoring settings.
-   Every policy-based check uses this unless something more specific overrides
+1. **Global default** - the *Default check interval* under **Settings → Monitoring → Checks →
+   Schedule**. Every policy-based check uses this unless something more specific overrides
    it.
 2. **Per-scope override** - on **Monitoring → Policies**, each row
    (prefix, device, device type, device role) has a **Frequency** picker in its
@@ -251,7 +251,7 @@ minutes is.
 
 The floors are 200 ms for ICMP and 1 s for anything that opens a
 connection; a timeout longer than the interval is brought down to it.
-**Checks** in the monitoring settings caps how many the lane runs
+**Checks under a minute** under **Settings → Monitoring → Checks → Schedule** caps how many the lane runs
 for the tenant (500 by default; 0 turns it off) - the rest, and every fast
 check whenever the lane is not running, run on the minute beat at the
 check's ordinary interval, which is why a fast check still carries one. The
@@ -756,7 +756,7 @@ days. The factor defaults to 3 and the floor depends on the kind:
 | HTTP, SSH, Telnet, SNMP, TLS | 50 ms |
 
 Both the factor (`spike_factor`) and the per-kind floors (`spike_floor_ms`)
-are monitoring settings. A new check has no baseline, so it records no spikes
+are set per tenant, only through the API (`/api/monitoring/settings/`). A new check has no baseline, so it records no spikes
 for its first hour. A daily record's spikes are the sum of its hourly
 records', each hour against its own baseline.
 
@@ -840,7 +840,7 @@ each page has at most one row of tabs:
 | **Performance** | `/monitoring/performance` | Explore, Latency |
 | **Discovery** | `/discovery` | Profiles, Findings, Open ports - see [The Discovery tab](#the-discovery-tab) |
 | *Setup:* **Policies** | `/monitoring/policies` | one per scope - see [Where checks apply](#where-checks-apply) |
-| *Setup:* **Settings** | `/monitoring/settings` | - see [The Settings tab](#the-settings-tab) |
+| *Setup:* **Settings** | `/settings/monitoring` | - see [The Settings tab](#the-settings-tab) |
 | *Setup:* **Engines** | `/monitoring-engines` | - see [Outposts](../monitoring/outposts.md) |
 
 Each entry shows only to those who could use the page: Status, Checks, SLAs,
@@ -862,7 +862,7 @@ to, with its filters, the policy scope and a settings `#anchor`:
 | `?view=explore`, `latency` | `/monitoring/performance`, the same tab |
 | `?view=sla` | `/monitoring/sla` |
 | `?view=configuration&scope=…` | `/monitoring/policies?scope=…` |
-| `?view=settings#…` | `/monitoring/settings#…` |
+| `?view=settings#…` | `/settings/monitoring#…` |
 | `?view=discovery` | `/discovery` |
 
 ### Status
@@ -1006,7 +1006,7 @@ or schedules a scan.
 
 ### The Settings tab
 
-**Monitoring → Settings** in the menu opens **Settings → Monitoring**
+**Monitoring → Settings** in the menu opens [**Settings → Monitoring**](../reference/app-settings.md#monitoring)
 (`/settings/monitoring`; `/monitoring/settings` leads there). It is for users with
 `users.manage`. Every card has its own **Save**, which sends only what you changed.
 
@@ -1044,8 +1044,8 @@ suggestions used before 0.17, with the same default.
 
 ### Flapping {#flapping}
 
-A check that goes bad **Flapping after (failures)** times (5) within the **Flap window**
-(30 minutes) is **flapping** - and that is something the check *is*, not a
+A check that goes bad **Flapping after (failures)** times (5) in the time set under
+**Within (minutes)** (30) is **flapping** - and that is something the check *is*, not a
 list you have to ask for. The state shows as a **Flapping** pill beside the
 status badge wherever the status is: the prefix, device and VM lists, the
 address's summary and Monitoring tab (one pill per check), the device's
@@ -1066,12 +1066,12 @@ flagging it again - a confirmation means something, and the flag re-arms
 only on new evidence. Confirming needs `ipaddress.change` on the address.
 
 A tenant that would rather not be asked turns on **End flapping automatically** in
-the monitoring settings: a flagged check then clears itself once it has been
-quiet for **Quiet for** minutes (30) and is under the threshold. Off by
+**Settings → Monitoring → Alerts → Flapping**: a flagged check then clears itself once
+it has been quiet for **Stable for (minutes)** (30) and is under the threshold. Off by
 default.
 
-Two things keep expected churn out: exclude whole IP statuses (the
-DHCP-scope escape hatch, in settings) or tick **Ignore flapping** on one
+Two things keep expected churn out: exclude whole IP statuses (the DHCP-scope
+escape hatch, **Never flapping with this status** on the same card) or tick **Ignore flapping** on one
 known-noisy address - neither is ever flagged, and either clears a flag
 already raised. That is different from confirming: confirming clears the
 flag once, ignoring stops it being raised at all. An address
@@ -1167,7 +1167,7 @@ alerts. Counting matches the device page's
 (including ports *marked connected* without a documented cable) or
 *Planned*-reserved ports over the counted ports - physical interfaces and
 front ports, plus virtual interfaces when **Count virtual interfaces as ports** is on
-(Settings → Devices & maps → Devices → Port pop-up). Rear ports never count. A device with no
+([Settings → Devices & maps → Devices → Port pop-up](../reference/app-settings.md#devices-port-popup)). Rear ports never count. A device with no
 counted port has no fill level, so threshold rules skip it, while **no ports
 at all** still means no interface, front port or rear port of any kind. When
 virtual interfaces are left out and the device has some, the message says
@@ -1270,8 +1270,8 @@ instead of one for every device behind it.
   incident folds into that device's, without a message.
 
 **Hold.** A device whose upstreams have not been confirmed up waits
-before its alert is sent - by default up to 60 seconds, **Hold** under
-Settings → Monitoring → Alerting - while those upstreams are checked again
+before its alert is sent - by default up to 60 seconds, **Hold alerts for** under
+**Settings → Monitoring → Alerts → Alerting** - while those upstreams are checked again
 (the check runs on the next dispatch, at most once a minute per upstream,
 on the built-in engine; an Outpost or external monitor answers on its own
 schedule). In the default mode (**Hold when: Upstream unconfirmed**) the
@@ -1318,7 +1318,7 @@ core-1* chip. A device's overview says *Explained by core-1* while it is.
 The dashboard's *Firing alerts* and the email digest count unexplained
 alerts and add *+N explained*; the API counts every alert.
 
-**The switch.** **Find the root cause** (Settings → Monitoring → Alerting)
+**The switch.** **Find the root cause** (**Settings → Monitoring → Alerts → Alerting**)
 is on by default and does nothing until dependencies exist. Off, or with no
 dependencies, alerts go out exactly as before. Anything that goes wrong
 while classifying sends the alert as usual.
@@ -1486,14 +1486,14 @@ from the check batch, batched from the minute beat, so neither needs a new timer
 ### Email and outbound delivery (deployment-wide)
 
 Mail server and outbound options are a **single deployment-wide setting**, edited
-under **Settings → Email** by an administrator (users with the manage
-permission). Email channels all deliver through this one server.
+under **Settings → Email → Delivery → Mail server** by an administrator (users with
+the manage permission). Email channels all deliver through this one server.
 
 | Setting | What it controls |
 |---|---|
-| **Email enabled** | Master switch for email channels. |
-| **Mail server / port / security** | The mail server and `none` / `starttls` / `ssl`. |
-| **SMTP username / password** | Auth (the password is encrypted at rest and write-only). |
+| **Send email** | Master switch for email channels. |
+| **Mail server**, **Port**, **Security** | The mail server and `none` / `starttls` / `ssl`. |
+| **Username**, **Password** | Auth (the password is encrypted at rest and write-only). |
 | **Sender** | The From header on alert emails. |
 | **Timeout** | How long to wait for outbound webhook POSTs. |
 | **HTTP proxy** | Optional HTTP(S) proxy for outbound webhooks. |
@@ -1525,12 +1525,12 @@ exception: while the address is not set, an [invite or password
 link](permissions.md) an administrator sends uses the address of their own
 browser, if `ALLOWED_HOSTS` names it. Otherwise it is refused, with the reason.
 
-A **Send test email** action confirms the mail settings work. A misconfigured
+**Send test** checks that the mail settings work. A misconfigured
 or unreachable SMTP host fails fast (a bounded connection timeout,
 `EMAIL_SMTP_TIMEOUT`, default 10s) and returns the SMTP error, rather than
 hanging the request.
 
-**Templates.** A **Templates** card on Settings → Email shows every email
+**Preview.** **Settings → Email → Preview → Email preview** shows every email
 Danbyte sends, over fifty of them, rendered with example data exactly as a
 recipient sees it: without buttons while [Address of Danbyte](#danbytes-address)
 is not set. Pick one to see
@@ -1563,8 +1563,8 @@ own locked-down headers.
 Every email shares one layout: a document, not a marketing card. White,
 black ink, hairlines, bold for emphasis, and colour only where something
 needs acting on - a red critical count, a red *Down*; a warning is bold, an
-*Up* is plain. The header carries the deployment's logo: the **login logo**
-uploaded under Settings → General when there is one, else
+*Up* is plain. The header carries the deployment's logo: the **Logo on the
+sign-in page** from [**Settings → General → Identity**](../reference/app-settings.md#general-identity) when there is one, else
 Danbyte's own. It is embedded in the mail itself as an inline image (not a
 `data:` URI, which Gmail and Outlook strip), so it shows on a laptop with no
 access to the site. SVG logos are skipped - mail clients do not draw them;
@@ -1617,7 +1617,8 @@ table: `state`, `search`, `ordering`, `page` and `page_size`.
 ## Auto-discovery and cleanup
 
 Two **opt-in** background jobs manage the IP lifecycle of monitored subnets. Both
-default off and are controlled from **Settings → Monitoring**.
+default off and are controlled from **Settings → Monitoring → Discovery → Address
+discovery**.
 
 ### Address discovery {#address-discovery}
 
@@ -1625,7 +1626,7 @@ Not to be confused with **host discovery** - [package inventory and service
 scans](discovery.md), which log in to devices and VMs or connect to their
 ports under an authorised profile. Address discovery logs in
 nowhere and only finds which addresses answer a ping. The two sit side by
-side under **Settings → Monitoring → Discovery** and have separate switches and backends.
+side under [**Settings → Monitoring → Discovery**](../reference/app-settings.md#monitoring) and have separate switches and backends.
 
 When enabled, Danbyte periodically ICMP-sweeps the prefixes you've enrolled and
 records the responders it finds as new IPs.
@@ -1659,7 +1660,7 @@ Without the right to change it, they say what to ask your administrator for:
 
 | The button says | What to do |
 |---|---|
-| off in settings | Turn on **Find new addresses** under **Address discovery** |
+| off in settings | Turn on **Find new addresses** under **Settings → Monitoring → Discovery → Address discovery** |
 | no addresses | Turn auto-discover off for the prefix |
 | prefix too large | Raise the largest prefix allowed there, or discover its child prefixes |
 | not allowed | Change the deny subnet that covers it, under **Monitoring → Policies → Prefix deny** |
@@ -1702,18 +1703,17 @@ exclusion rather than the host being gone.
 
 ## Settings
 
-Most day-to-day options live in the per-tenant settings on the Monitoring
-dashboard. A few deployment-level options (concurrency limits, the secret key for
+Most day-to-day options live under **Settings → Monitoring** ([the cards](#the-settings-tab)). A few deployment-level options (concurrency limits, the secret key for
 credential encryption, default global interval and switch, exec-check enablement
 and plugin directory, retention windows) are set by an administrator - see
-[Reference → Settings](../reference/settings.md#monitoring).
+[Settings on the server](../reference/settings.md#monitoring).
 
 Check history is high-volume (hundreds of thousands of raw results per day on a
 busy install), so Danbyte automatically prunes old results (default **30 days**,
 `MONITORING_RESULT_RETENTION_DAYS`) and old status-change records (default 365
 days, kept longer as an audit timeline) on a schedule. The same daily prune
 ages learned MACs and ARP entries by each tenant's
-[Forget MACs unseen for](#mac-tracking) setting. The rolled-up per-check
+[Delete MACs not seen for](#mac-tracking) setting. The rolled-up per-check
 state, the status-change timeline and the [rollups](#rollups) carry the
 long-term story; raw results only need to cover the sparkline/history windows.
 
@@ -1779,8 +1779,8 @@ Each certificate digest covers, per tenant:
   expiry.
 - **Recent changes** - endpoints now serving a different certificate than before.
 
-Enable it under **Settings → Email → Delivery → Summary email → Certificate
-digest**. It runs on the same cadence as the monitoring digest (the scheduler's daily
+Enable it under **Settings → Email → Delivery → Summary email → Send a separate email about
+certificates**. It runs on the same cadence as the monitoring digest (the scheduler's daily
 `digest` job) but is gated by its own flag and tracked separately, so a
 tenant can run one, both, or neither. Recipients default to the digest
 recipients; set **Recipients for certificates** to send it elsewhere (e.g. a

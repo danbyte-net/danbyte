@@ -503,8 +503,8 @@ the tenant's SSH Outposts. Reactivating the tenant lets the same token back in.
   checks stalled"** banner appears on the Monitoring pages, and the tenant's
   notification channels get an *engine unreachable* event (and a *recovered*
   event when it comes back). Engines with no assigned checks never alert.
-  The window is configurable per tenant (#129): **Outpost offline after N
-  minutes** in Monitoring settings, 0 = the automatic 3× rule.
+  The window is configurable per tenant (#129): **Outpost offline after** under
+  [**Settings → Monitoring → Checks → Schedule**](../reference/app-settings.md#monitoring-schedule), 0 = the automatic 3× rule.
 
     A **driver engine** - Zabbix - has no agent phoning home. It is *seen*
     each time it reaches the system it answers through, and the automatic

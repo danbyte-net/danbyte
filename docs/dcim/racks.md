@@ -516,12 +516,12 @@ the rack's 3D view with the cable's way lit.
 - A way someone sets is *manual*: it is never replaced. An automatic one
   follows the cable's ends.
 
-**Propose or record.** Settings → Devices & maps → Floor plans → **Cable routes**, per
-tenant: *Propose* (the default) shows the worked-out way on the cable until
+**Suggest or save.** [**Settings → Devices & maps → Floor plans → Cable routes**](../reference/app-settings.md#devices-cable-routes), per
+tenant: *Suggest* (the default) shows the worked-out way on the cable until
 someone accepts it, and it counts (Pathways tab, lengths) only then.
-*Save the route* records it when the cable is made or its ends
+*Save* records it when the cable is made or its ends
 change; when the ends change again, an automatic way is worked out again.
-In Propose mode an accepted automatic way whose proposal changes goes back
+With *Suggest* an accepted automatic way whose proposal changes goes back
 to Proposed.
 
 Every writer of cable ends counts, not only the cable form and the API: a
@@ -710,8 +710,8 @@ the cables along their ways:
 `manage.py propose_cable_ways --tenant <slug> [--rack <name or id>]
 [--cable <id>]` prints the way it would propose for each cable with an end
 in those racks, its length and reasons; nothing is written without
-`--apply`, which records them (Record automatically) or stores them as
-proposals to accept (Propose). Manual and dismissed ways are kept.
+`--apply`, which records them (**Save**) or stores them as
+proposals to accept (**Suggest**). Manual and dismissed ways are kept.
 
 ## Rack elevations
 
@@ -822,7 +822,7 @@ one request while the Overview is open (the
   hardware marker wears its part's status and a module bay its occupancy.
   Where the device is polled over SNMP, a port also wears its **live dot**.
 - **Hover** a port for the device page's hover card - the fields set under
-  **Settings → Devices & maps → Devices → Port pop-up**, including **Far end**: the device and
+  [**Settings → Devices & maps → Devices → Port pop-up**](../reference/app-settings.md#devices-port-popup), including **Far end**: the device and
   port its cable reaches, named only when you can view that device.
 - **Click** a cabled port to open the trace of its run in a dialog; a free
   port opens its own page, and a click between ports opens the device, as

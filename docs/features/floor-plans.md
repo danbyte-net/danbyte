@@ -169,7 +169,7 @@ pixels. The 3D room hands the GPU a picture no larger than it can hold.
 
 Pick **Map** or **Satellite** and **Capture**. The browser renders the box
 from the deployment's tile server (the Site map's own, or the self-hosted
-one in [Settings → Devices & maps → Site map](site-map.md#tile-server)) and uploads it; the
+one in [Settings → Devices & maps → Site map → Raster tiles](site-map.md#map-tiles-read-this-before-heavy-use)) and uploads it; the
 server never fetches tiles. When the browser can't read the tiles the
 dialog says so and nothing changes.
 
@@ -3570,7 +3570,7 @@ The rules are this tenant's, under **Settings → Devices & maps → Floor plans
 
 | Setting | Default | |
 |---|---|---|
-| **Slack** | 10 % | Added for dressing and termination. |
+| **Extra length** | 10 % | Added for dressing and termination. |
 | **Service loop** | 0 mm | Left coiled at each end. |
 | **Round up to** | 500 mm | Lengths round up to a multiple of this; 0 rounds to the millimetre. |
 | **Port height without a rack** | 0 mm | Ports of a device on its own tile or in a cabinet. |

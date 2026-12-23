@@ -77,8 +77,8 @@ The list is built from what the list's rows actually contain (see
 `GET /api/list-fields/` in the [API reference](../reference/api.md)), so a field
 added to a list later appears here on its own - nobody maintains a list of
 columns per table. It never adds data: you only see fields the list already
-sends to you. Device fields an administrator has switched off (**Settings →
-Devices & maps → Devices → Device fields**, e.g. airflow and cluster) are not offered, and neither are
+sends to you. Device fields an administrator has switched off ([**Settings →
+Devices & maps → Devices → Device fields**](../reference/app-settings.md#devices-fields), e.g. airflow and cluster) are not offered, and neither are
 fields with nothing to show in a cell - internal flags, sets of figures, and
 counts the detail page computes for one object only.
 
@@ -304,7 +304,7 @@ default that applies to them; the menu names the preset that supplies it
 
 Only deployment administrators can create, change, assign or reset presets, and
 see the card; everyone else only receives them. The two other cards on
-**Settings → Tables & menu**, *Table layouts* and *Menu*, are for
+[**Settings → Tables & menu**](../reference/app-settings.md#tables), *Table layouts* and *Menu*, are for
 tenant administrators too. A preset belongs to its tenant: it can only be given to
 that tenant's users, and it never applies in another tenant.
 

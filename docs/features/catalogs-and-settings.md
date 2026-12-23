@@ -132,23 +132,25 @@ own [**Preferences**](#display-preferences).
 
 The pages are ordered by what a setting is *about*, not by who may change it.
 You see the pages and cards that you may change.
+[Settings in Danbyte](../reference/app-settings.md) lists every setting with its
+default, its level and who may change it.
 
 | Group | Page | Tabs and cards |
 |---|---|---|
-| | **General** | *Identity*, *Date & time*, *Object numbers*, *Report cover*, *Document file types* |
-| | **Email** | **Delivery**: *Mail server*, *Summary email*. **Preview** |
-| | **Tables & menu** | *Table layouts*, *Layout presets*, *Menu* |
-| | **Devices & maps** | **Devices**, **Floor plans**, **Topology**, **Site map** |
-| Access | **Sign-in** | **LDAP**, **Single sign-on** |
-| | **Security** | *Sessions*, *Confirm it's you*, *SSH terminal*, *Personal logins*, *API tokens and saved passwords*, *Secret store* |
-| | **Sites & people** | *Site separation*, *Site access*, *Deliveries*, *Last seen* |
-| | **Changes** | *Approval rules*, *Changes by tokens, scripts and assistants* |
-| Operations | **Monitoring** | **Checks**, **Alerts**, **Discovery**, **SNMP** ([the cards](monitoring.md#the-settings-tab)) |
-| | **Vulnerabilities & lifecycle** | *Vulnerability data*, *priority* and *notifications*, *End-of-life data*, *Support coverage* |
-| | **Integrations** | **Integrations**, **Assistant**, **Plugins** |
-| This installation | **Network** | *Address of Danbyte*, *Site certificate*, *Notification channels*, *Allowed internal addresses* |
-| | **Updates** | *Release source*, *Releases*, *Versions*, *Services* and more |
-| | **Backups & retention** | **Backups**, **Retention**: *Change log*, *Disk cleanup* |
+| | [**General**](../reference/app-settings.md#general) | *Identity*, *Date & time*, *Object numbers*, *Report cover*, *Document file types* |
+| | [**Email**](../reference/app-settings.md#email) | **Delivery**: *Mail server*, *Summary email*. **Preview** |
+| | [**Tables & menu**](../reference/app-settings.md#tables) | *Table layouts*, *Layout presets*, *Menu* |
+| | [**Devices & maps**](../reference/app-settings.md#devices) | **Devices**, **Floor plans**, **Topology**, **Site map** |
+| Access | [**Sign-in**](../reference/app-settings.md#sign-in) | **LDAP**, **Single sign-on** |
+| | [**Security**](../reference/app-settings.md#security) | *Sessions*, *Confirm it's you*, *SSH terminal*, *Personal logins*, *API tokens and saved passwords*, *Secret store* |
+| | [**Sites & people**](../reference/app-settings.md#people) | *Site separation*, *Site access*, *Deliveries*, *Last seen* |
+| | [**Changes**](../reference/app-settings.md#changes) | *Approval rules*, *Changes by tokens, scripts and assistants* |
+| Operations | [**Monitoring**](../reference/app-settings.md#monitoring) | **Checks**, **Alerts**, **Discovery**, **SNMP** ([the cards](monitoring.md#the-settings-tab)) |
+| | [**Vulnerabilities & lifecycle**](../reference/app-settings.md#lifecycle) | *Vulnerability data*, *priority* and *notifications*, *End-of-life data*, *Support coverage* |
+| | [**Integrations**](../reference/app-settings.md#integrations) | **Integrations**, **Assistant**, **Plugins** |
+| This installation | [**Network**](../reference/app-settings.md#network) | *Address of Danbyte*, *Site certificate*, *Notification channels*, *Allowed internal addresses* |
+| | [**Updates**](../reference/app-settings.md#updates) | *Release source*, *Releases*, *Versions*, *Services* and more |
+| | [**Backups & retention**](../reference/app-settings.md#backups) | **Backups**, **Retention**: *Change log*, *Disk cleanup* |
 
 Until 0.22 many of these were on other pages. Their old addresses and names still
 lead to them. A page asks before you leave it with changes you did not save.
@@ -197,6 +199,12 @@ it: the SPA builds the menu and both searches from it, and the assistant
 answers "where do I change X" from the same file. A test fails when a card has
 no entry there, when an entry has no card, or when a field can't be found.
 
+A card with a page in these docs links to it: the book beside its name, from `docs`
+in its entry. Every card is also on [Settings in Danbyte](../reference/app-settings.md).
+`frontend/src/lib/docs-settings.test.ts` fails when that list lacks a card or a field,
+when the docs name a setting by a page, tab or card that isn't there, and when a link
+from the app has no page or anchor in the docs.
+
 ## Managing the catalogs
 
 Both catalogs work the same way: a list page (filterable by their flags), plus
@@ -230,17 +238,17 @@ menu of the table.
 | Setting | What it does |
 |---|---|
 | **Theme** | Light, dark or system (follow the operating system) - applied immediately. The top bar's toggle flips between light and dark. |
-| **Table density** | Comfortable or compact rows. |
-| **Page size** | How many rows per page in tables - 10 to 2000. |
+| **Table density** | Normal or compact rows. |
+| **Default page size** | How many rows per page in tables - 10 to 2000. |
 | **Timestamps** | Relative ("3h ago") or absolute in tables - the exact form is always on hover. |
 | **Date format** | How calendar dates render: ISO (`2026-01-31`), `31.01.2026`, `01/31/2026`, `31 Jan 2026`, … |
 | **Clock** | 24-hour (`14:30`) or 12-hour (`2:30 PM`). Chart axes, time pickers and service hours follow it too, whatever the browser's language. |
 | **Time zone** | Left alone, times are shown in the zone of your own computer, also when you travel. Pick a zone (e.g. `Europe/Copenhagen`) to see them in that one instead. The list comes from the server's own time zone database; renamed zones (`Europe/Kiev` → `Europe/Kyiv`) are converted on save. |
 | **Start page** | Where Danbyte opens right after you log in. |
 | **Menu style** | *Standard*, one scrolling list, or [*Side panel*](#side-panel): the sections in one column and the pages of one section in a second. The menu follows the pick at once; **Save** keeps it. |
-| **Menu spacing** | *Comfortable*, or *Compact* to bring the entries of the menu closer together, so more of a long section fits. The menu follows the pick at once; **Save** keeps it. The text stays the same size, and the menu folded to icons is the same in both. |
+| **Menu spacing** | *Normal*, or *Compact* to bring the entries of the menu closer together, so more of a long section fits. The menu follows the pick at once; **Save** keeps it. The text stays the same size, and the menu folded to icons is the same in both. |
 | **Keep only one menu section open** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
-| **Striped rows** | Alternating row shading; on by default. |
+| **Striped table rows** | Alternating row shading; on by default. |
 | **Show filters over the table** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
 | **Show filters when a list opens** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
 | **Ask before deleting** | Whether delete actions ask for confirmation. |

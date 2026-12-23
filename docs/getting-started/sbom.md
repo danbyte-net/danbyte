@@ -22,7 +22,7 @@ manage in Danbyte.
 | In the app | **Settings → Updates → Versions → Download SBOM** |
 
 The in-app download is `GET /api/system/sbom/`. It needs the same permission
-as the rest of **Settings → Updates**: a superuser or a global
+as the rest of [**Settings → Updates**](../reference/app-settings.md#updates): a superuser or a global
 `users.manage` grant. It returns the file the release shipped as
 `danbyte-<version>.cdx.json` (`application/vnd.cyclonedx+json`).
 

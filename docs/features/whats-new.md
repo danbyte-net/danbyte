@@ -23,7 +23,7 @@ first-time setup is open or due. It shows:
 - several missed releases one under the other, each under its version, the
   newest first,
 - for deployment admins with [post-upgrade steps](../getting-started/upgrading.md#after-an-upgrade)
-  still to do, one line with their count linking to **Settings → Updates**,
+  still to do, one line with their count linking to [**Settings → Updates**](../reference/app-settings.md#updates),
 - **Full release notes**, the release's page on the configured release repo
   (hidden while the install is airgapped),
 - **Don't show after updates** and **Close**.

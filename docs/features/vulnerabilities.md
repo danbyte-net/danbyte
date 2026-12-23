@@ -95,7 +95,7 @@ A deployment admin (`users.manage` without tenant narrowing) opens
 `PATCH /api/vulnerabilities/settings/`). The card has:
 
 - **Enabled** and the **Source**. Under the source, one line says
-  what it needs: *Upload* - nothing reaches the internet; *Server* - the
+  what it needs: *File import* - nothing reaches the internet; *Server* - the
   server reaches NVD, OSV, FIRST and CISA; *Browser* - an admin's browser
   fetches NVD, EPSS and OSV on **Sync now** and the server stays offline.
 - In server mode: the **NVD API key** (a password field; it shows *Set*
@@ -107,8 +107,7 @@ A deployment admin (`users.manage` without tenant narrowing) opens
 - How many records are stored, how many of Microsoft's months (the newest,
   when one was last read), the last run (status, who started it, what it
   stored, its error) and **Refresh now** in server mode.
-- **Import file** with the **What is in the file** (NVD records, OSV advisories,
-  Microsoft month, CISA KEV, EPSS scores). The run is followed until it ends. In upload mode the
+- **Import file** with the **What is in the file** (NVD records, OSV advisories, Microsoft updates, CISA KEV, EPSS scores). The run is followed until it ends. In upload mode the
   card lists the `curl` commands from [Upload](#upload-airgapped-installs).
 
 The card saves only the fields you changed; a blank key field keeps the

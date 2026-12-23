@@ -258,7 +258,7 @@ theirs. The Learned list needs view on MAC addresses as well.
 
 Every MAC shows its **vendor**, resolved from the address prefix:
 
-- The **IEEE OUI registry** - loaded under **Settings → Monitoring → MAC vendors** from a CSV: the
+- The **IEEE OUI registry** - loaded under **Settings → Monitoring → SNMP → MAC vendors** from a CSV: the
   [maclookup.app database](https://maclookup.app/downloads/csv-database) or the
   IEEE `oui.csv` / `mam.csv` / `oui36.csv`. Fetch it by URL or upload the
   file. **Download with my browser** (on by default for an airgapped

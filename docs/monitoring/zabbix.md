@@ -17,7 +17,7 @@ surface work over it unchanged.
 
 ## Turning it on
 
-1. **Settings → Integrations → Zabbix monitoring**. Off by default, per tenant,
+1. **Settings → Integrations → Integrations → Zabbix monitoring**. Off by default, per tenant,
    like every other integration. Switching it on reveals the **Zabbix** page
    under *Integrations* in the sidebar; switching it off hides the page and
    404s the API, so a disabled integration is invisible rather than merely
@@ -61,7 +61,7 @@ be guessing, and named API tokens do not exist.
 !!! warning "An internal Zabbix has to be allow-listed"
     A tenant-configured URL is never a way to reach internal services, so
     outbound goes through the SSRF guard. Most Zabbix servers are on RFC1918,
-    so a deployment admin adds it under **Settings → Network → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
+    so a deployment admin adds it under [**Settings → Network → Allowed internal addresses**](../reference/app-settings.md#network-allowed) (or `DANBYTE_SSRF_ALLOWLIST`).
 
 ## Hybrid by construction
 

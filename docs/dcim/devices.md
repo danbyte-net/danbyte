@@ -574,7 +574,7 @@ fields** rather than custom fields:
 | **Latitude / Longitude** | Geographic coordinates of the device.                                                              |
 
 **Visibility is admin-controlled.** Each field can be turned on or off
-deployment-wide from **Admin → Settings → Devices & maps → Devices → Device fields** (requires
+deployment-wide from **Settings → Devices & maps → Devices → Device fields** (requires
 `users.manage`), so the device form and Overview only show the fields your
 administrator has enabled:
 

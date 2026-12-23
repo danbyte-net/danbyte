@@ -51,8 +51,8 @@ Active Directory) or a group your SSO provider asserts, for example
 - **Map it** on the site's **Access** tab under **Directory groups**: **Add
   mapping**, pick the source, the site's group or Head office, and type the DN
   or the SSO group value. **Set up local IT** and the setup step also take a
-  directory group per row, made in the same save. Under LDAP and single sign-on
-  settings these are ordinary [group mappings](../features/permissions.md#company-directory-ldap-active-directory).
+  directory group per row, made in the same save. Under [**Settings → Sign-in**](../reference/app-settings.md#sign-in)
+  these are ordinary [group mappings](../features/permissions.md#company-directory-ldap-active-directory).
 - **How it syncs.** At every sign-in the person's Danbyte groups are replaced
   by the groups their directory or SSO groups map to. In the North and South
   groups, they edit both sites; in the Head office group, every site. Out of a

@@ -335,7 +335,7 @@ Type **@** to name somebody. The list has people who can see the set. A new
 comment reaches, by bell and mail, whoever wrote or was named in one before,
 worked on the set or decided on it, and while it waits, those who can approve it.
 It mails the same person at most once in ten minutes; the bell has the rest. The
-mails follow the change-set preference under **Preferences → Profile**. Somebody
+mails follow the change-set preference under [**Preferences → Profile → Task emails**](../reference/app-settings.md#prefs-task-emails). Somebody
 named in an edit is told then; nobody else hears of an edit.
 
 Names follow [whose names people see](../access/local-it.md#whose-names-they-see),
@@ -458,8 +458,8 @@ is told.
 
 They may have no right to see change sets. Then the message and the calendar show
 its name, the sites they may see, the time and the expected impact, and no more:
-keep names of what is secret out of the set's name. **Preferences →
-Profile → Site changes** turns it off or widens it.
+keep names of what is secret out of the set's name. [**Preferences →
+Profile → Task emails → Site changes**](../reference/app-settings.md#prefs-task-emails) turns it off or widens it.
 
 ### Planned time
 

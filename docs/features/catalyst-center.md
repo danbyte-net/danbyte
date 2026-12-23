@@ -22,10 +22,10 @@ nothing: where a controller lacks a newer call, Danbyte uses the older one.
 
 ## Before you start
 
-1. A tenant admin turns on **Catalyst Center** under **Settings →
-   Integrations**. It is off by default.
+1. A tenant admin turns on **Settings → Integrations → Integrations →
+   Catalyst Center**. It is off by default.
 2. Most controllers have an internal address. A deployment admin adds it under
-   **Settings → Network → Allowed internal addresses** (or
+   [**Settings → Network → Allowed internal addresses**](../reference/app-settings.md#network-allowed) (or
    `DANBYTE_SSRF_ALLOWLIST`), as for
    [the other integrations](external-sync.md#internal-hosts-and-the-outbound-allowlist).
 3. Danbyte must trust the controller's certificate, and the address must be the
