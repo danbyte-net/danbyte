@@ -227,7 +227,7 @@ status marked **Planned** - all or nothing, through the same checks as
 use it; none is created for you.
 
 A cable with an end in a rack gets a **Way** card on its page: the rack's
-[pathways](racks.md#cable-ways) it runs along, proposed from where its
+[pathways](racks/cables.md#cable-ways) it runs along, proposed from where its
 ports are, to accept, change or dismiss, and the length that adds up from
 its ways and its floor-plan route.
 

@@ -607,7 +607,7 @@
       "scopes": ["tenant"],
       "tab": "devices",
       "was": ["/settings/tenant#rack-capacity"],
-      "docs": "dcim/racks/#rack-elevations"
+      "docs": "dcim/racks/#capacity"
     },
     {
       "key": "devices.saved-configs",
@@ -843,7 +843,7 @@
       ],
       "fields": ["When Danbyte finds a route"],
       "tab": "floor-plans",
-      "docs": "dcim/racks/#cable-ways"
+      "docs": "dcim/racks/cables/#cable-ways"
     },
     {
       "key": "sign-in.providers",

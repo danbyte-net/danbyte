@@ -1462,7 +1462,7 @@ pack import ([Changed by hand](pluggables.md#changed-by-hand)).
 ## Rack kits {#rack-kits}
 
 Danbyte builds every rack from its own data - height in U, rail width,
-outer width and depth, rail depth and its [Look](racks.md#look) - so a
+outer width and depth, rail depth and its [Look](racks/elevation.md#look) - so a
 pack doesn't carry one model per rack size. It carries a **rack kit**: one
 style of rack as named parts, which the 3D view assembles to each rack
 (the export spec §14).
@@ -1504,7 +1504,7 @@ The kit's model holds every part as a named object, modelled in place for a
 | `channel:0u:<left\|right>:<front\|rear>` | An empty: a 0U channel. A side-mounted 0U device (a vertical PDU) is seated on it - its back on the empty, facing the empty's +Z - in place of where Danbyte puts it without a kit. |
 | `pdu:bracket` | A child of a `channel:0u:` empty: the bar a seated 0U device hangs on, drawn behind each one, as long as it. |
 
-The import also reads the kit's [pathways](racks.md#pathways) (spec §14
+The import also reads the kit's [pathways](racks/cables.md#pathways) (spec §14
 v1.13), stored with the kit (`pathways` on `/api/rack-kits/`) and given to
 every rack built from it:
 
@@ -1516,8 +1516,8 @@ every rack built from it:
 
 A `path` without its sizes, or an entry without `danbyte_w` / `danbyte_h`,
 is noted on import and by the checker. The 3D views draw each shown
-manager in its [place](racks.md#pathways) and the cables along it
-([In 3D](racks.md#cable-ways-3d)); `brush:*` meshes come with their roof or
+manager in its [place](racks/cables.md#pathways) and the cables along it
+([In 3D](racks/cables.md#cable-ways-3d)); `brush:*` meshes come with their roof or
 base and are not noted. Any other name with a `:` is
 noted on import.
 
@@ -1625,7 +1625,7 @@ model3d:
 ```
 
 Their origin is a device's: the front of the ears. A rack's
-[blanking fill](racks.md#look) draws the blanking parts in its empty units,
+[blanking fill](racks/elevation.md#look) draws the blanking parts in its empty units,
 put in from the front: the ears' back on the front rail's face, two empty
 units taking a `BLANK-2U`.
 Cable managers and shelves are imported and listed on the Pluggables page;
@@ -1635,7 +1635,7 @@ inner channel is recorded with it (`pathway` on `/api/accessory-types/`).
 
 A **vertical** cable manager such as `CM-VERT-2POST` is `kind:
 cable-manager` with `u_height: 0`: it takes no units. It is a model a
-rack's or rack type's vertical [pathway](racks.md#pathways) can be (its
+rack's or rack type's vertical [pathway](racks/cables.md#pathways) can be (its
 **Model**), which then takes its type and inner size from it.
 
 ```yaml

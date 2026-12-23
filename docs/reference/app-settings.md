@@ -237,7 +237,7 @@ The colors for the use of space, power and ports: on racks, floor plans and the 
 | **Amber above** | Percent. | 80 |
 | **Red above** | Percent. Must be higher than amber. | 95 |
 
-More: [Rack elevations](../dcim/racks.md#rack-elevations).
+More: [Capacity](../dcim/racks.md#capacity).
 
 ### Saved device configs {#devices-saved-configs}
 
@@ -348,7 +348,7 @@ Which rack pathways a cable goes through.
 |---|---|---|
 | **When Danbyte finds a route** | **Suggest**: the route counts after someone accepts it. **Save**: it is saved when both ends are set. A route you set yourself is never changed. | Suggest |
 
-More: [Cable ways](../dcim/racks.md#cable-ways).
+More: [Cable ways](../dcim/racks/cables.md#cable-ways).
 
 ### Card lines {#devices-card-lines}
 

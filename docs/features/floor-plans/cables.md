@@ -114,4 +114,4 @@ Cables you may not see aren't drawn. A tray shows how many are hidden.
 
 - [Cables between floors](floors.md#risers)
 - [Cable schedule](export.md#cable-schedule)
-- [Cable ways inside a rack](../../dcim/racks.md#cable-ways)
+- [Cable ways inside a rack](../../dcim/racks/cables.md#cable-ways)

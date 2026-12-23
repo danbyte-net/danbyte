@@ -216,7 +216,7 @@ A rack carries its `role`, `status`, `u_height`, `u_used` and `u_pct` (units
 in use, as a percentage), `power` (with `supply`: `feed`, `pdu_rating` or
 null), `cooling` (its heat against its cooling capacity), `ports`,
 `panel_ports` and `device_count` - the figures its own
-[rack page](../dcim/racks.md#api-a-floor-plans-racks-and-their-ports) gives
+[rack page](../reference/api/racks.md) gives
 it. `totals` add these up, with the number of `racks` and `devices`; under
 `power`, `pdu_rating` and `no_supply` count the racks whose supply is only
 their PDUs' rating, or that have no supply figure at all; under `cooling`,

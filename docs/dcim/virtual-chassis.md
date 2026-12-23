@@ -140,7 +140,7 @@ card refreshes after a cable, port or reservation change anywhere.
 
 ## In 3D {#in-3d}
 
-A rack's [3D view](racks.md#the-rack-in-3d) and the floor plan's
+A rack's [3D view](racks/elevation.md#the-rack-in-3d) and the floor plan's
 [3D room](../features/floor-plans/3d.md) draw a stack's
 **stack cables** between the members drawn with their 3D model:
 

@@ -126,7 +126,7 @@ the plate and in the cabinet's 3D view.
 icon): **Labels** hides the device names (and, in Names, the rail labels);
 **Ports** (Images and Render) draws the live ports - off, Images shows the
 bare photos and Render each type's plain drawing, as on a
-[rack's elevation](racks.md#live-ports-on-the-elevation), whose Ports tick is
+[rack's elevation](racks/elevation.md#live-ports-on-the-elevation), whose Ports tick is
 the same one. **−** and **+** zoom, starting fitted to the column (Render
 starts larger) and scrolling when the plate grows wider; **Export** saves
 the plate as a file or prints it (see [Export](#export)). The mode, zoom,

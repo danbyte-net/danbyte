@@ -83,7 +83,11 @@ nav = [
       { "Device library" = "dcim/model-packs.md" },
     ] },
     { "Racks & cabinets" = [
-      { "Racks" = "dcim/racks.md" },
+      { "Racks" = [
+        "dcim/racks.md",
+        { "Elevation and 3D" = "dcim/racks/elevation.md" },
+        { "Cables in the rack" = "dcim/racks/cables.md" },
+      ] },
       { "Cabinets" = "dcim/cabinets.md" },
     ] },
     { "Connections" = [
@@ -243,6 +247,7 @@ nav = [
       { "Monitoring" = "reference/api/monitoring.md" },
       { "Topology" = "reference/api/topology.md" },
       { "Device catalog" = "reference/api/device-catalog.md" },
+      { "Racks" = "reference/api/racks.md" },
     ] },
     { "Settings in Danbyte" = "reference/app-settings.md" },
     { "Settings on the server" = "reference/settings.md" },
@@ -266,6 +271,7 @@ nav = [
       { "Tenant settings" = "architecture/tenant-settings.md" },
       { "Topology" = "architecture/topology.md" },
       { "Device catalog" = "architecture/device-catalog.md" },
+      { "Racks" = "architecture/racks.md" },
     ] },
     { "Data model" = [
       { "Data model" = "architecture/data-model.md" },

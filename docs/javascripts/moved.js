@@ -250,6 +250,23 @@ const MOVED = {
     "re-stamping-a-module": "dcim/device-catalog/modules/#re-stamping-a-module",
     "suggested-modules": "dcim/device-catalog/modules/#suggested-modules",
   },
+  "dcim/racks/": {
+    "look": "dcim/racks/elevation/#look",
+    "pathways": "dcim/racks/cables/#pathways",
+    "pathways-elevation": "dcim/racks/cables/#pathways-elevation",
+    "cable-ways": "dcim/racks/cables/#cable-ways",
+    "how-a-way-is-proposed": "architecture/racks/#cable-ways",
+    "cable-way-lengths": "dcim/racks/cables/#cable-way-lengths",
+    "permissions-and-api": "reference/api/racks/#cable-ways",
+    "cable-ways-3d": "dcim/racks/cables/#cable-ways-3d",
+    "rack-elevations": "dcim/racks/elevation/",
+    "export": "dcim/racks/elevation/#export",
+    "live-ports-on-the-elevation": "dcim/racks/elevation/#live-ports-on-the-elevation",
+    "the-rack-in-3d": "dcim/racks/elevation/#the-rack-in-3d",
+    "api-a-floor-plans-racks-and-their-ports": "reference/api/racks/",
+    "api-port-state-and-3d-geometry": "reference/api/racks/",
+    "api-the-elevation-as-a-pdf": "reference/api/racks/#api-the-elevation-as-a-pdf",
+  },
 }
 
 function followMoved() {
