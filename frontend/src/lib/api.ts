@@ -11840,6 +11840,8 @@ export interface ChangeLogEntry {
   /** Why a derived write happened ("Requirement 'WMS to Broker': install
    * added on wms-07"); blank for ordinary edits. */
   cause?: string
+  /** A sync or a poll: nothing changed on the object itself. */
+  routine?: boolean
   /** Full row snapshots - only present on the detail endpoint. Pre is null
    * for a create, post is null for a delete. */
   pre_change?: Record<string, unknown> | null
@@ -12434,6 +12436,10 @@ export interface DeploymentSettings {
   changelog_retention_days: number
   /** Of the entries about who may do what. */
   access_log_retention_days: number
+  /** Of the entries of syncs and polls. */
+  routine_log_retention_days: number
+  /** "everything" also logs each sync and poll. */
+  changelog_detail: "changes" | "everything"
   /** Before-upgrade backups and code rollback archives kept, each. */
   upgrade_backups_keep: number
   /** Days rotated log files are kept; 0 = forever. */

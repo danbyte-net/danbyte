@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DataTable, SortHeader } from "@/components/data-table"
+import { FormCheckbox } from "@/components/forms"
 import { FilterRail } from "@/components/filter-rail"
 import { ListPageShell } from "@/components/list-page-shell"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -43,6 +44,7 @@ export const Route = createFileRoute("/audit-log")({
     action?: string
     type?: string
     via?: string
+    syncs?: string
     user?: string
     q?: string
     page?: number
@@ -51,11 +53,12 @@ export const Route = createFileRoute("/audit-log")({
       action?: string
       type?: string
       via?: string
+      syncs?: string
       user?: string
       q?: string
       page?: number
     } = {}
-    for (const k of ["action", "type", "via", "user", "q"] as const) {
+    for (const k of ["action", "type", "via", "syncs", "user", "q"] as const) {
       if (typeof s[k] === "string" && s[k]) out[k] = s[k] as string
     }
     const page = Number(s.page)
@@ -123,6 +126,7 @@ function AuditLogPage() {
   const [type] = useUrlText("type", "all")
   const [via] = useUrlEnum("via", "all", ["all", "ui", "api", "system"])
   const [user] = useUrlText("user")
+  const syncs = useUrlText("syncs")[0] === "show"
   const [search] = useUrlText("q", "", { replace: true })
   const [page, setPage] = useUrlInt("page", 1, { min: 1 })
   const drop = (v: string, dflt: string) => (v === dflt ? undefined : v)
@@ -131,6 +135,8 @@ function AuditLogPage() {
   const setType = (v: string) =>
     patch({ type: drop(v, "all"), page: undefined })
   const setVia = (v: string) => patch({ via: drop(v, "all"), page: undefined })
+  const setSyncs = (on: boolean) =>
+    patch({ syncs: on ? "show" : undefined, page: undefined })
   const setUser = (v: string) => patch({ user: drop(v, ""), page: undefined })
   const setSearch = (v: string) =>
     patch({ q: drop(v, ""), page: undefined }, { replace: true })
@@ -146,11 +152,12 @@ function AuditLogPage() {
   if (type === "access") params.set("access", "1")
   else if (type !== "all") params.set("object_type", type)
   if (via !== "all") params.set("via", via)
+  if (syncs) params.set("routine", "1")
   if (user.trim()) params.set("user", user.trim())
   if (search.trim()) params.set("search", search.trim())
 
   const q = useQuery({
-    queryKey: ["changelog", action, type, via, user, search, page],
+    queryKey: ["changelog", action, type, via, syncs, user, search, page],
     queryFn: () => api<Paginated<ChangeLogEntry>>(`/api/changelog/?${params}`),
     placeholderData: keepPreviousData,
   })
@@ -267,6 +274,12 @@ function AuditLogPage() {
                 </SelectContent>
               </Select>
             </div>
+            <FormCheckbox
+              label="Show syncs"
+              info="Each sync and poll. They are recorded when Change log detail is on Everything."
+              checked={syncs}
+              onChange={setSyncs}
+            />
           </FilterRail>
         }
         search={{
