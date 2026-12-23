@@ -79,6 +79,8 @@ def run_json(run, request=None) -> dict:
         "kind": run.kind,
         "title": run.title,
         "object_type": run.object_type,
+        #: The one object it works on, when it is about one.
+        "object_id": run.params.get("object_id") or "",
         "dry_run": bool(run.params.get("dry_run")),
         #: An import that first looks at every row is doing that now.
         "checking": bool(run.params.get("checking")),

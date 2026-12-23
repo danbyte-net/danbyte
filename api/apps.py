@@ -38,7 +38,9 @@ class ApiConfig(AppConfig):
         # A live view following an area keeps its crop when the area goes.
         floor_plan_snapshots.connect_signals()
         io.register_builtins()
-        from . import bulk_runs, io_runs  # noqa: F401 - register their background runs
+        from . import bulk_runs, io_runs, renumber_runs  # noqa: F401 - register their runs
+
+        renumber_runs.connect_signals()
 
         # A contact linked to an account follows its name and email.
         from . import contact_people

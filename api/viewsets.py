@@ -1369,8 +1369,10 @@ class PrefixViewSet(
         """Move this prefix, everything inside it and the references to it
         into ``new_prefix`` (same family and length, same VRF). ``dry_run``
         (default true) returns the preview; false applies it in one
-        transaction. See api/renumber.py for what moves."""
+        transaction. With ``background`` a large one becomes a background run
+        (``202``). See api/renumber.py for what moves."""
         from . import renumber as rn
+        from . import renumber_runs
 
         prefix = self.get_object()
         body = request.data or {}
@@ -1382,12 +1384,9 @@ class PrefixViewSet(
         tenant = self._tenant_or_403()
         try:
             if dry_run:
-                plan = rn.build_plan(prefix, body.get("new_prefix"),
-                                     viewer=rn.Viewer(request.user, tenant))
-                blocked = rn.blockers(plan, request.user, tenant)
-                if blocked:
-                    raise rn.RenumberError(
-                        "You can't change " + "; ".join(blocked) + ".", status=403)
+                plan = rn.checked_plan(prefix, body.get("new_prefix"), request.user, tenant)
+            elif run := renumber_runs.hand_over(request, prefix, body, tenant):
+                return run
             else:
                 plan = rn.apply_plan(prefix, body.get("new_prefix"), request.user, tenant)
         except rn.RenumberError as exc:

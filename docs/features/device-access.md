@@ -261,6 +261,27 @@ out or changed your password, your account was deactivated, you may no longer
 connect to or view the host, its login was removed, or the terminal was switched
 off.
 
+### Open terminals, for administrators {#open-terminals}
+
+**Settings → Security → In-browser SSH terminal** lists the terminals that are
+open now: the person, the machine, the login, since when, and the last input. A
+person's own open terminals are on the **Access** tab of
+[their page](people-pages.md).
+
+**End** closes one at once. A **Reason** is optional; the person sees it in the
+terminal. The machine's change log has the end, the reason and who did it.
+
+- Who manages this Danbyte sees every tenant's. A tenant administrator sees and
+  ends only those of their own tenant, on the Access tab.
+- Somebody's own login is listed as **Personal login**, one typed on the spot as
+  **Typed login**, without the name in it.
+- A machine you may not view is listed without its name.
+
+`GET /api/terminal-sessions/` (`?user=<id>`) returns the list;
+`POST /api/terminal-sessions/<ref>/end/` with an optional `reason` ends one. Both
+answer 503 when the WebSocket process or Redis can't be reached. The list comes
+back by itself, and open terminals are not affected.
+
 A program that prints without end is slowed down to what the browser can show.
 
 ### Which machine a login goes to

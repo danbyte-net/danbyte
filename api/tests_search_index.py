@@ -375,5 +375,5 @@ class RoleNameTests(_Base):
                 mock.patch.object(search_index, "_reindex") as rewrite:
             self.role.name = "Edge"
             self.role.save()
-        queued.assert_called_once_with("api.devicerole", self.role.pk)
+        queued.assert_called_once_with("api.devicerole", [self.role.pk])
         rewrite.assert_not_called()

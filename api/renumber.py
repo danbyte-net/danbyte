@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import BooleanField, Q
 from django.db.models.expressions import RawSQL
 
@@ -162,6 +162,10 @@ class _Shift:
         except ValueError:
             return False
         return n.version == self.old.version and n.overlaps(self.old)
+
+    def on(self, *fields):
+        """Whether a row has the old space in one of ``fields``."""
+        return lambda obj: any(self.touches(getattr(obj, f)) for f in fields)
 
     def json(self, value):
         """``value`` with every string that is an address inside the old
@@ -360,21 +364,18 @@ def build_plan(prefix: Prefix, raw_new, *, lock: bool = False,
     plan = Plan(prefix=prefix, old=old, new=new)
     viewer = viewer or Viewer(None, None)
 
-    def locked(qs):
-        return qs.select_for_update(of=("self",)) if lock else qs
+    def locked(qs, hit=None):
+        """``hit``: for a query wider than the space. Only the rows it is true
+        for are locked, so the rest of the tenant can be edited meanwhile."""
+        if not lock:
+            return qs
+        if hit is not None:
+            qs = qs.filter(pk__in=[o.pk for o in qs if hit(o)])
+        return qs.select_for_update(of=("self",))
 
     # ── conflicts in the new space ─────────────────────────────────────
     in_vrf = Q(tenant_id=tenant_id) & _vrf_q("vrf", vrf_id)
-    first = _inside(Prefix.objects.filter(in_vrf), "cidr", new, cast=True).first()
-    if first:
-        if viewer.sees("prefix", first):
-            raise RenumberError(f"{first.cidr} already exists inside {new}.")
-        raise RenumberError(f"A prefix you can't view already exists inside {new}.")
-    first = _inside(IPAddress.objects.filter(in_vrf), "ip_address", new).first()
-    if first:
-        if viewer.sees("ipaddress", first):
-            raise RenumberError(f"The address {first.ip_address} already exists inside {new}.")
-        raise RenumberError(f"An address you can't view already exists inside {new}.")
+    in_the_way = _in_the_way(viewer, new, in_vrf)
     for net, what in ((new, "overlaps {net}"), (old, "crosses the edge of {net}")):
         ranges = IPRange.objects.filter(in_vrf).annotate(_rn_ov=RawSQL(
             '"api_iprange"."start_address" <= %s::inet AND '
@@ -389,7 +390,11 @@ def build_plan(prefix: Prefix, raw_new, *, lock: bool = False,
                 continue
             name = (f"The IP range {r.start_address}–{r.end_address}"
                     if viewer.sees("iprange", r) else "An IP range you can't view")
-            raise RenumberError(f"{name} " + what.format(net=net) + ".")
+            in_the_way.append(f"{name} " + what.format(net=net) + ".")
+            if len(in_the_way) >= NAMED:
+                break
+    if in_the_way:
+        raise RenumberError(" ".join(in_the_way))
 
     # ── prefixes ───────────────────────────────────────────────────────
     tree = list(locked(_inside(
@@ -472,6 +477,38 @@ def build_plan(prefix: Prefix, raw_new, *, lock: bool = False,
     _observed(plan, sh, tenant_id, global_table)
     plan.linked = _linked(plan, tree_ids, moved_ip_ids, moved_range_ids)
     return plan
+
+
+#: Rows in the way that are named; the others are counted.
+NAMED = 5
+
+
+def _in_the_way(viewer: Viewer, new, in_vrf) -> list[str]:
+    """What is already in the new space, in sentences."""
+    out = []
+    for kind, qs, attr, one, many in (
+        ("prefix", _inside(Prefix.objects.filter(in_vrf), "cidr", new, cast=True), "cidr",
+         "prefix", "prefixes"),
+        ("ipaddress", _inside(IPAddress.objects.filter(in_vrf), "ip_address", new),
+         "ip_address", "address", "addresses"),
+    ):
+        total = qs.count()
+        if not total:
+            continue
+        seen = viewer.visible(kind, first := list(qs.order_by("pk")[:200]))
+        named = sorted((str(getattr(o, attr)) for o in first if o.pk in seen),
+                       key=ipaddress.ip_interface)[:NAMED]
+        left = total - len(named)
+        if not named:
+            out.append(f"A{'n' if one == 'address' else ''} {one} you can't view already exists "
+                       f"inside {new}." if total == 1 else
+                       f"{total:,} {many} you can't view already exist inside {new}.")
+            continue
+        said = ", ".join(named) + (f" and {left:,} more" if left else "")
+        said = f"The address {said}" if total == 1 and one == "address" else (
+            f"The {many} {said}" if total > 1 else said)
+        out.append(f"{said} already exist{'s' if total == 1 else ''} inside {new}.")
+    return out
 
 
 def _keep(plan: Plan, kind: str, obj, value: str, detail: str, reason: str) -> None:
@@ -617,7 +654,7 @@ def _routing(plan, sh, tenant_id, vrf_id, tree_ids, locked):
     # Static routes: the destination is in the route's table, the next hop in
     # the next-hop VRF when one is set.
     for r in locked(StaticRoute.objects.filter(tenant_id=tenant_id)
-                    .select_related("device", "virtual_machine")):
+                    .select_related("device", "virtual_machine"), sh.on("prefix", "next_hop")):
         values, shown = {}, {}
         moved = sh.net(r.prefix)
         if moved and r.vrf_id == vrf_id:
@@ -633,14 +670,15 @@ def _routing(plan, sh, tenant_id, vrf_id, tree_ids, locked):
     _text_changes(
         plan, sh, "bgpsession",
         locked(BGPSession.objects.filter(tenant_id=tenant_id).select_related(
-            "instance__device", "instance__virtual_machine")),
+            "instance__device", "instance__virtual_machine"), sh.on("remote_address")),
         ["remote_address"], label=lambda s: s.name or _owner(s.instance),
         match=lambda s: s.instance.vrf_id == vrf_id,
     )
 
     # EIGRP summaries: the instance's table.
     for itf in locked(EIGRPInterface.objects.filter(instance__tenant_id=tenant_id)
-                      .select_related("instance")):
+                      .select_related("instance"),
+                      lambda i: any(map(sh.touches, i.summary_addresses or []))):
         if itf.instance.vrf_id != vrf_id:
             continue
         cur = list(itf.summary_addresses or [])
@@ -654,7 +692,7 @@ def _routing(plan, sh, tenant_id, vrf_id, tree_ids, locked):
     # Prefix-list lines: the IPAM link says which tree line it is; a text-only
     # line has no VRF and follows only in the global table.
     for rule in locked(PrefixListRule.objects.filter(prefix_list__tenant_id=tenant_id)
-                       .select_related("prefix_list")):
+                       .select_related("prefix_list"), sh.on("prefix")):
         moved = sh.net(rule.prefix)
         if not moved:
             continue
@@ -681,18 +719,20 @@ def _routing(plan, sh, tenant_id, vrf_id, tree_ids, locked):
          lambda c: c.name),
     ]
     for qs, kind, fields, mode, label in vrfless:
-        _text_changes(plan, sh, kind, locked(qs), fields, label=label, mode=mode,
+        _text_changes(plan, sh, kind, locked(qs, sh.on(*fields)), fields, label=label, mode=mode,
                       match=lambda _o: global_table, reason=no_vrf)
     if global_table:
         _text_changes(
             plan, sh, "bgpinstance",
             locked(BGPInstance.objects.filter(tenant_id=tenant_id, vrf__isnull=True)
-                   .select_related("device", "virtual_machine", "asn")),
+                   .select_related("device", "virtual_machine", "asn"),
+                   sh.on("vpn_nexthop_export")),
             ["vpn_nexthop_export"], label=str,
         )
         _text_changes(
             plan, sh, "ldpinstance",
-            locked(LDPInstance.objects.filter(tenant_id=tenant_id).select_related("device")),
+            locked(LDPInstance.objects.filter(tenant_id=tenant_id).select_related("device"),
+                   sh.on("transport_address")),
             ["transport_address"], label=str,
         )
 
@@ -716,7 +756,7 @@ def _monitoring(plan, sh, tenant_id, vrf_id, locked):
     _text_changes(
         plan, sh, "monitoringdenysubnet",
         locked(MonitoringDenySubnet.objects.filter(tenant_id=tenant_id, **(
-            {"vrf__isnull": True} if vrf_id is None else {"vrf_id": vrf_id}))),
+            {"vrf__isnull": True} if vrf_id is None else {"vrf_id": vrf_id})), sh.on("cidr")),
         ["cidr"], mode="net", label=lambda d: d.description[:80] or "",
     )
     for qs, kind, fields, label in (
@@ -727,7 +767,7 @@ def _monitoring(plan, sh, tenant_id, vrf_id, locked):
         (WatchedEndpoint.objects.filter(tenant_id=tenant_id), "watchedendpoint",
          ["host"], lambda e: str(e)),
     ):
-        _text_changes(plan, sh, kind, locked(qs), fields, label=label,
+        _text_changes(plan, sh, kind, locked(qs, sh.on(*fields)), fields, label=label,
                       match=lambda _o: global_table, reason=no_vrf)
 
 
@@ -992,9 +1032,49 @@ def _audited_labels() -> set[str]:
     return {label.lower() for label in AUDITED_MODELS + list(_DYNAMIC_AUDITED)}
 
 
-def apply_plan(prefix: Prefix, raw_new, user, tenant) -> Plan:
+def _meanwhile(plan: Plan) -> None:
+    """Refuse when somebody put something in either space since the plan was
+    made: it would be left at the old numbers, or sit among the new ones."""
+    prefix = plan.prefix
+    in_vrf = Q(tenant_id=prefix.tenant_id) & _vrf_q("vrf", prefix.vrf_id)
+    ours: dict[str, set] = {}
+    for c in plan.changes:
+        ours.setdefault(c.kind, set()).add(c.obj.pk)
+    for kind, model, column, cast in (("prefix", Prefix, "cidr", True),
+                                      ("ipaddress", IPAddress, "ip_address", False),
+                                      ("iprange", IPRange, "start_address", False)):
+        rows = model.objects.filter(in_vrf)
+        there = set(_inside(rows, column, plan.new, cast=cast).values_list("pk", flat=True))
+        left = _inside(rows, column, plan.old, cast=cast).exists()
+        if left or there - ours.get(kind, set()):
+            raise RenumberError(f"Something was saved in {plan.old if left else plan.new} "
+                                "meanwhile. Nothing was changed. Try again.")
+
+
+def size_of(prefix: Prefix) -> int:
+    """How many prefixes and addresses are in it: what a renumber's length
+    depends on, at the price of a count."""
+    net = prefix.network
+    if net is None:
+        return 0
+    in_vrf = Q(tenant_id=prefix.tenant_id) & _vrf_q("vrf", prefix.vrf_id)
+    return (_inside(Prefix.objects.filter(in_vrf), "cidr", net, cast=True).count()
+            + _inside(IPAddress.objects.filter(in_vrf), "ip_address", net).count())
+
+
+def checked_plan(prefix: Prefix, raw_new, user, tenant, *, lock: bool = False) -> Plan:
+    """The plan, once ``user`` may change everything in it."""
+    plan = build_plan(prefix, raw_new, lock=lock, viewer=Viewer(user, tenant))
+    if blocked := blockers(plan, user, tenant):
+        raise RenumberError("You can't change " + "; ".join(blocked) + ".", status=403)
+    return plan
+
+
+def apply_plan(prefix: Prefix, raw_new, user, tenant, *, tick=None, wait_ms=None) -> Plan:
     """Renumber in one transaction: lock, re-plan, check, write, journal.
-    Raises :class:`RenumberError` and rolls everything back on any refusal."""
+    Raises :class:`RenumberError` and rolls everything back on any refusal.
+    ``tick(done)`` is called for every object; ``wait_ms`` is how long to wait
+    for a row somebody else is saving."""
     from audit import context as audit_context
     from audit.bulk import log_bulk_update
     from audit.models import JournalEntry, JournalKind
@@ -1003,11 +1083,11 @@ def apply_plan(prefix: Prefix, raw_new, user, tenant) -> Plan:
     from . import search_index
 
     with transaction.atomic():
+        if wait_ms is not None:
+            with connection.cursor() as cur:
+                cur.execute("SELECT set_config('lock_timeout', %s, true)", [f"{int(wait_ms)}ms"])
         root = Prefix.objects.select_for_update().get(pk=prefix.pk)
-        plan = build_plan(root, raw_new, lock=True, viewer=Viewer(user, tenant))
-        blocked = blockers(plan, user, tenant)
-        if blocked:
-            raise RenumberError("You can't change " + "; ".join(blocked) + ".", status=403)
+        plan = checked_plan(root, raw_new, user, tenant, lock=True)
         cause = f"Renumbered {plan.old} to {plan.new}"
         audited = _audited_labels()
         order = list(KINDS)
@@ -1016,7 +1096,9 @@ def apply_plan(prefix: Prefix, raw_new, user, tenant) -> Plan:
         # everybody else waits for the space.
         with (audit_context.cause(cause), batch_memo.batch_memo(),
               search_index.deferred()):
-            for c in sorted(plan.changes, key=lambda c: order.index(c.kind)):
+            for n, c in enumerate(sorted(plan.changes, key=lambda c: order.index(c.kind))):
+                if tick is not None:
+                    tick(n)
                 obj = c.obj
                 if obj._meta.label_lower not in audited:
                     log_bulk_update([obj], {}, per_row={obj.pk: dict(c.values)})
@@ -1040,6 +1122,7 @@ def apply_plan(prefix: Prefix, raw_new, user, tenant) -> Plan:
                     raise RenumberError(
                         f"{KINDS[c.kind][0]} {c.label or obj.pk}: {exc}"
                     ) from None
+            _meanwhile(plan)
             JournalEntry.objects.create(
                 tenant_id=root.tenant_id,
                 created_by=user if getattr(user, "pk", None) else None,

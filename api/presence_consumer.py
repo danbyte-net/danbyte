@@ -14,6 +14,7 @@ from asgiref.sync import async_to_sync
 from channels.generic.websocket import JsonWebsocketConsumer
 
 from auth_api.avatars import avatar_for
+from auth_api.socket_auth import StillAllowed
 from core import presence
 
 VALID_MODES = {"viewing", "editing"}
@@ -24,7 +25,7 @@ def _display_name(user) -> str:
     return full or user.get_username()
 
 
-class PresenceConsumer(JsonWebsocketConsumer):
+class PresenceConsumer(StillAllowed, JsonWebsocketConsumer):
     group = None
     last_sent = None
 
@@ -59,14 +60,22 @@ class PresenceConsumer(JsonWebsocketConsumer):
             return
         self.user = user
         self.tenant = tenant
+        self.opened()
         self.group = presence.group_name(self.tenant_id, self.object_type, self.object_id)
         async_to_sync(self.channel_layer.group_add)(self.group, self.channel_name)
         self.accept()
         self._beat()
         self._broadcast()
 
+    def may(self):
+        from .presence_views import may_see_presence
+
+        return may_see_presence(self.user, self.tenant, self.object_type, self.object_id)
+
     def receive_json(self, content, **kwargs):
         t = content.get("type")
+        if not self.still_allowed():
+            return
         if t == "mode":
             m = content.get("mode")
             if m in VALID_MODES:
@@ -110,6 +119,9 @@ class PresenceConsumer(JsonWebsocketConsumer):
     # Group event → push who else is here to this client, as this user may
     # see them.
     def presence_refresh(self, event):
+        # Also without a word from the page: this names colleagues (#615).
+        if not self.still_allowed():
+            return
         from .presence_views import presence_payload
 
         payload = presence_payload(self.user, self.tenant, self.object_type, self.object_id)

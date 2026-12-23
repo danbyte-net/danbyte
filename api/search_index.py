@@ -797,17 +797,20 @@ def write_deferred(pending: dict) -> None:
     for item in pending.values():
         if isinstance(item, _Gone):
             gone.setdefault(item.model, []).append(item.pk)
-        elif not callable(item):
+        elif not isinstance(item, _Renamed):
             by_model.setdefault(type(item), []).append(item.pk)
     for model, pks in gone.items():
         unindex_rows(model, pks)
     for model, pks in by_model.items():
         reindex_rows(model, pks)
+    renamed: dict = {}
     for item in pending.values():
-        if callable(item):
-            # A rename's dependents (_on_related_save), after the commit: they
-            # can be thousands, and a queued rewrite must read the new name.
-            transaction.on_commit(item)
+        if isinstance(item, _Renamed):
+            renamed.setdefault(item.label, []).append(item.pk)
+    for label, pks in renamed.items():
+        # After the commit: the dependents can be thousands, and a queued
+        # rewrite must read the new name.
+        transaction.on_commit(lambda label=label, pks=pks: _cascade(label, pks))
 
 
 def _on_save(sender, instance, **kwargs):
@@ -836,6 +839,14 @@ class _Gone:
     """A row that was deleted while entries were being collected."""
 
     model: type
+    pk: object
+
+
+@dataclass(frozen=True)
+class _Renamed:
+    """A row whose name changed: what points at it is to be rewritten."""
+
+    label: str
     pk: object
 
 
@@ -928,9 +939,15 @@ def _on_related_pre_save(sender, instance, raw=False, using=None, update_fields=
         instance._search_names = _names_of(sender, row)
 
 
-def reindex_dependents(label: str, pk, *, inline_max: int | None = None) -> int:
-    """Rewrite the entries of every row pointing at ``label``/``pk``; the
-    number of rows written. Fan-outs above ``inline_max`` go to the queue."""
+def reindex_dependents(label: str, pks, *, inline_max: int | None = None) -> int:
+    """Rewrite the entries of every row pointing at one of ``label``/``pks`` (or
+    a single key); the number of rows written. Fan-outs above ``inline_max``
+    go to the queue."""
+    if not isinstance(pks, (list, tuple)):
+        pks = [pks]
+    if len(pks) > _CHUNK:
+        return sum(reindex_dependents(label, pks[i:i + _CHUNK], inline_max=inline_max)
+                   for i in range(0, len(pks), _CHUNK))
     try:
         related = apps.get_model(label)
     except LookupError:
@@ -940,23 +957,23 @@ def reindex_dependents(label: str, pk, *, inline_max: int | None = None) -> int:
     there = []
     for slug, attname in _cascade_links().get(related, []):
         model = apps.get_model(SPECS[slug].model)
-        rows = model._default_manager.filter(**{attname: pk})
+        rows = model._default_manager.filter(**{f"{attname}__in": pks})
         found = rows[: (inline_max or 0) + 1].count()
         if inline_max is not None and found > inline_max:
-            _enqueue_dependents(label, pk)
+            _enqueue_dependents(label, pks)
             return 0
         if found:
             there.append((slug, model, attname))
-    return sum(_reindex(slug, SPECS[slug], model, **{attname: pk})
+    return sum(_reindex(slug, SPECS[slug], model, **{f"{attname}__in": pks})
                for slug, model, attname in there)
 
 
-def _enqueue_dependents(label: str, pk) -> None:
+def _enqueue_dependents(label: str, pks) -> None:
     def go():
         try:
             import django_rq
 
-            django_rq.get_queue("low").enqueue(reindex_dependents, label, str(pk),
+            django_rq.get_queue("low").enqueue(reindex_dependents, label, [str(p) for p in pks],
                                                job_timeout=3600)
         except Exception:  # noqa: BLE001 - the nightly rebuild catches up
             logger.warning("search index: could not queue the rewrite after a rename",
@@ -965,11 +982,11 @@ def _enqueue_dependents(label: str, pk) -> None:
     transaction.on_commit(go)
 
 
-def _cascade(label: str, pk) -> None:
+def _cascade(label: str, pks) -> None:
     try:
-        reindex_dependents(label, pk, inline_max=_CASCADE_INLINE)
+        reindex_dependents(label, pks, inline_max=_CASCADE_INLINE)
     except Exception:  # noqa: BLE001 - the index must not break a save
-        logger.exception("search index: failed to rewrite the rows of %s %s", label, pk)
+        logger.exception("search index: failed to rewrite the rows of %s %s", label, pks[:5])
 
 
 def _on_related_save(sender, instance, created=False, **kwargs):
@@ -986,10 +1003,9 @@ def _on_related_save(sender, instance, created=False, **kwargs):
     label = instance._meta.label_lower
     pending = _deferred.get()
     if pending is not None:
-        pending[("cascade", label, str(instance.pk))] = (
-            lambda label=label, pk=instance.pk: _cascade(label, pk))
+        pending[("cascade", label, str(instance.pk))] = _Renamed(label, instance.pk)
         return
-    _cascade(label, instance.pk)
+    _cascade(label, [instance.pk])
 
 
 def connect_signals() -> None:

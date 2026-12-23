@@ -26,6 +26,10 @@ same people the pickers leave out - appear as a
 person icon with the same ring: "Another user is editing". Several of them are
 one icon with a number. Danbyte does not send you their name, picture or id.
 
+The names stop within 20 seconds after you sign out, your account is deactivated,
+or you may no longer view the object. The page doesn't ask again until you reload
+it.
+
 On an edit page, the line beside the title says who else is editing. When they
 save, it says so and offers **Reload**.
 

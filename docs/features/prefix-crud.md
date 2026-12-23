@@ -232,8 +232,25 @@ The preview lists every change, grouped by kind, as old → new; badges count
 each kind, and the **linked** badges count records that point at a moved
 prefix or address and follow it without an edit. **Left unchanged** lists
 everything that carries an address inside the prefix but is not rewritten,
-with the reason. **Renumber** asks once more, then writes it all in one
-change: if any part is refused, nothing moves.
+with the reason. When something in the new network is in the way, the dialog
+names the first five and counts the rest. **Renumber** asks once more, then
+writes it all in one change: if any part is refused, nothing moves.
+
+### Large prefixes {#renumbering-a-large-prefix}
+
+With more than 500 prefixes and addresses, the renumber runs in the
+[background](import-export.md). The dialog counts along; close it
+and it goes on, open it again to see how far it is, and you get a notification at
+the end. 20,000 addresses take about two minutes.
+
+- It is still one change. **Cancel**, a refusal or a server that stops halfway
+  leaves every old number in place. After a stop of the server it starts over by
+  itself.
+- Your rights are checked again when it starts to work, and so is everything in
+  the way.
+- Meanwhile, saving anything in the old or the new network answers *This address
+  space is being renumbered right now.* Everything can still be read, and the rest
+  of the tenant can be edited as always.
 
 What moves, by the difference between the new and old network:
 

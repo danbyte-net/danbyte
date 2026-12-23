@@ -10,6 +10,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { PersonLogins } from "@/components/logins/person-logins"
 import { KvCard, dash } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
+import { OpenTerminals } from "@/components/open-terminals"
 import { QueryError } from "@/components/query-error"
 import { WriteModeBadge } from "@/components/write-mode"
 
@@ -71,6 +72,10 @@ export function PersonAccessTab({ person }: { person: PersonPage }) {
         />
       </Section>
       <PersonLogins person={person} />
+      <OpenTerminals
+        userId={person.id}
+        heading={(title, table) => <Section title={title}>{table}</Section>}
+      />
     </div>
   )
 }
