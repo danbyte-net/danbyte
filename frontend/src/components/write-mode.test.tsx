@@ -22,7 +22,7 @@ it("offers three modes with a line each, and not more than the tenant allows", (
   const onChange = vi.fn()
   render(
     <WriteModeChoice
-      label="What it may do"
+      label="Changes"
       value="read"
       onChange={onChange}
       most="propose"

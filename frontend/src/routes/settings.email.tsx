@@ -85,43 +85,41 @@ function TemplatesCard() {
       ),
     onSuccess: (r) =>
       toast.success(
-        `Sent ${r.sent?.length ?? 0} preview email${
-          (r.sent?.length ?? 0) === 1 ? "" : "s"
-        } to ${r.to}`
+        `Sent ${r.sent?.length ?? 0} example email${(r.sent?.length ?? 0) === 1 ? "" : "s"} to ${r.to}`
       ),
     onError: (err) => apiErrorToast(err),
   })
 
   return (
     <SettingsCard
-      title="Templates"
-      description="Every email Danbyte sends, rendered with example data exactly as a recipient sees it. Send one to yourself to check it in a real mail client."
+      title="Email preview"
+      description="Every email Danbyte sends, with example data."
       layout="plain"
     >
       <div className="grid gap-3">
         {list.length > 0 && current && (
           <div className="max-w-md">
             <FormCombobox
-              label="Mail"
+              label="Email"
               value={current}
               onChange={setKey}
               options={list.map((t) => ({
                 value: t.key,
                 label: `${t.group}: ${t.label}`,
               }))}
-              searchPlaceholder="Search mails…"
-              emptyText="No mail found."
+              searchPlaceholder="Search emails…"
+              emptyText="No emails."
             />
           </div>
         )}
         {current && <EmailPreviewFrame key={current} template={current} />}
         <div className="flex flex-wrap items-end gap-2">
-          <Field label="Recipient" className="min-w-64 flex-1">
+          <Field label="Send to" className="min-w-64 flex-1">
             <Input
               type="email"
               value={to}
               onChange={(e) => setTo(e.target.value)}
-              placeholder="you@acme.com (defaults to your account email)"
+              placeholder="you@acme.com"
               className="font-mono text-[13px]"
             />
           </Field>
@@ -131,7 +129,7 @@ function TemplatesCard() {
             onClick={() => current && send.mutate(current)}
             disabled={send.isPending || !enabled || !current}
           >
-            {send.isPending ? "Sending…" : "Send this one"}
+            {send.isPending ? "Sending…" : "Send this email"}
           </Button>
           <Button
             type="button"
@@ -143,9 +141,7 @@ function TemplatesCard() {
           </Button>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Subjects are prefixed with{" "}
-          <span className="font-mono">[Preview]</span>. Uses the relay for the
-          scope you are in.
+          The subject starts with <span className="font-mono">[Preview]</span>.
         </p>
       </div>
     </SettingsCard>

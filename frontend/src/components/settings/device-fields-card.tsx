@@ -18,16 +18,20 @@ const FIELDS: {
   hint?: string
 }[] = [
   { key: "comments", label: "Comments" },
-  { key: "location", label: "Location" },
-  { key: "cluster", label: "Cluster", hint: "The cluster a device runs" },
-  { key: "airflow", label: "Airflow" },
+  { key: "location", label: "Location", hint: "Location inside the site" },
+  { key: "cluster", label: "Cluster", hint: "Cluster the device belongs to" },
+  {
+    key: "airflow",
+    label: "Airflow",
+    hint: "Front to back, back to front, and so on",
+  },
   {
     key: "cooling_method",
     label: "Cooling method",
-    hint: "When it differs from the device type",
+    hint: "If it differs from the device type",
   },
-  { key: "latitude", label: "Latitude" },
-  { key: "longitude", label: "Longitude" },
+  { key: "latitude", label: "Latitude", hint: "For the site map" },
+  { key: "longitude", label: "Longitude", hint: "For the site map" },
 ]
 
 const URL = "/api/deployment/device-fields/"
@@ -81,7 +85,7 @@ export function DeviceFieldsCard() {
   return (
     <LevelCard<Fields>
       title="Device fields"
-      description="Fields shown on devices and in the device form. A hidden field keeps its values."
+      description="Fields on the device page and in the device form. A hidden field keeps its values."
       group="device_fields"
       stores={stores}
     >

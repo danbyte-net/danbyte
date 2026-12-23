@@ -141,8 +141,7 @@ function PreferencesPage() {
   return (
     <div className="space-y-6">
       <SettingsHeader title="Preferences">
-        Your account - how Danbyte looks for you, your sign-in, and your keys.
-        These apply to you only, not the whole tenant.
+        Only for your account.
       </SettingsHeader>
       <SegmentedTabs<PreferenceTab>
         label="Preferences"
@@ -172,7 +171,7 @@ function PreferencesPage() {
       </SettingsDirtyContext.Provider>
       <LeaveGuardDialog
         blocker={leaving}
-        description="Your preferences have unsaved changes."
+        description="Your changes are not saved."
       />
     </div>
   )
@@ -227,7 +226,7 @@ function AppearanceCard() {
   return (
     <SettingsCard
       title="Appearance"
-      description="Applies as you change it - this browser only."
+      description="Only for this browser. Saved right away."
     >
       <FormSelect
         label="Theme"
@@ -242,14 +241,13 @@ function AppearanceCard() {
         ]}
       />
       <FormCheckbox
-        label="Show link icon on linked objects"
-        hint="Adds a small chain glyph after links so clickable references stand out. Off keeps links as plain text that only underline on hover."
+        label="Show an icon after links"
         checked={linkIcons}
         onChange={setLinkIcons}
       />
       <FormColor
-        label="Link colour"
-        hint="Colour used for links. Leave empty to keep them the same colour as text (underline on hover). Pick a hue if you want links to stand out - an accessibility aid."
+        label="Link color"
+        hint="Empty uses the text color."
         value={linkColor}
         onChange={setLinkColor}
       />
@@ -266,7 +264,6 @@ function TablesCard() {
   return (
     <SettingsCard
       title="Tables"
-      description="Rows, paging, shading and filters on every list."
       onSave={() => {
         // This tab may show the opposite: it follows the new choice from here.
         if (filtersTouched) setFilterPanel(null)
@@ -280,7 +277,7 @@ function TablesCard() {
         value={String(d.get("table_density") ?? "comfortable")}
         onChange={(v) => v && d.set("table_density", v)}
         options={[
-          { value: "comfortable", label: "Comfortable" },
+          { value: "comfortable", label: "Normal" },
           { value: "compact", label: "Compact" },
         ]}
       />
@@ -301,17 +298,19 @@ function TablesCard() {
         onChange={(v) => d.set("table_stripes", v)}
       />
       <FormCheckbox
-        label="Floating filters"
-        info="The Filters button on a list, or Shift+F, opens the filters over the table instead of beside it, so the table keeps its full width."
+        label="Show filters over the table"
+        info="The table keeps its full width."
         checked={floating}
         onChange={(v) => d.set("float_filters", v)}
       />
       <FormCheckbox
-        label="Show filters by default"
-        info="The Filters button on a list, or Shift+F, shows and hides them for all lists in that browser tab."
+        label="Show filters when a list opens"
+        info="The Filters button or Shift+F shows and hides them."
         checked={showFilters && !floating}
         disabled={floating}
-        hint={floating ? "Not used while filters float" : undefined}
+        hint={
+          floating ? "Not used when filters are over the table." : undefined
+        }
         onChange={(v) => d.set("show_filters", v)}
       />
     </SettingsCard>
@@ -324,24 +323,24 @@ function DatesCard() {
   const timezone = String(d.get("timezone") ?? AUTO)
   const { settings } = useDateFormat()
   const autoZone = settings.one_timezone
-    ? "The same as everybody"
-    : `Your computer's (${browserZone()})`
+    ? "The zone everyone uses"
+    : `Zone of your computer (${browserZone()})`
   return (
     <SettingsCard
       title="Dates and times"
-      description="Auto follows the tenant default."
+      description="Auto uses the default of the tenant."
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}
     >
       <FormSelect
         label="Timestamps"
-        hint="How dates show in tables - exact form is always on hover"
+        hint="Point at a relative time to see the exact time."
         value={String(d.get("time_format") ?? "relative")}
         onChange={(v) => v && d.set("time_format", v)}
         options={[
-          { value: "relative", label: "Relative (3h ago)" },
-          { value: "absolute", label: "Absolute (date & time)" },
+          { value: "relative", label: "How long ago (3h ago)" },
+          { value: "absolute", label: "Date and time" },
         ]}
       />
       <FormSelect
@@ -365,7 +364,7 @@ function DatesCard() {
       />
       <FormCombobox
         label="Time zone"
-        info="Pick one only to see times in another zone than your computer's."
+        info="Only needed to see times in another time zone."
         value={timezone === AUTO ? null : timezone}
         onChange={(v) => d.set("timezone", v ?? AUTO)}
         noneLabel={autoZone}
@@ -393,15 +392,13 @@ function NavigationCard() {
   return (
     <SettingsCard
       title="Navigation"
-      description="Where you land and how the menu looks."
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}
     >
       <div className="grid gap-3 lg:grid-cols-3">
         <FormSelect
-          label="Landing page"
-          hint="Where Danbyte opens right after you log in"
+          label="Start page"
           value={String(d.get("landing_page") ?? "/")}
           onChange={(v) => v && d.set("landing_page", v)}
           options={[
@@ -427,20 +424,18 @@ function NavigationCard() {
           value={toSpacing(spacing)}
           onChange={(v) => v && d.set("menu_spacing", v)}
           options={[
-            { value: "comfortable", label: "Comfortable" },
+            { value: "comfortable", label: "Normal" },
             { value: "compact", label: "Compact" },
           ]}
         />
       </div>
       <FormCheckbox
-        label="One menu category open at a time"
-        hint="Opening a category in the sidebar closes the others"
+        label="Keep only one menu section open"
         checked={d.get("nav_one_open") === true}
         onChange={(v) => d.set("nav_one_open", v)}
       />
       <FormCheckbox
-        label="Confirm before deleting"
-        hint="Show a confirmation step on destructive actions"
+        label="Ask before deleting"
         checked={d.get("confirm_destructive") !== false}
         onChange={(v) => d.set("confirm_destructive", v)}
       />
@@ -453,7 +448,6 @@ function SiteMapCard() {
   return (
     <SettingsCard
       title="Site map"
-      description="Applies to vector basemaps."
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}
@@ -463,7 +457,7 @@ function SiteMapCard() {
         value={String(d.get("map_label_language") ?? AUTO)}
         onChange={(v) => v && d.set("map_label_language", v)}
         options={[
-          { value: AUTO, label: "Auto (deployment default)" },
+          { value: AUTO, label: "Auto (default)" },
           ...LABEL_LANGUAGE_OPTIONS,
         ]}
       />
@@ -476,7 +470,7 @@ function SpaceMapCard() {
   return (
     <SettingsCard
       title="Space map"
-      description="The deepest subnet the prefix map draws, per family."
+      description="The smallest prefix the space map shows."
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}
@@ -521,50 +515,49 @@ function TaskEmailsCard() {
   return (
     <SettingsCard
       title="Task emails"
-      description="Personal mails about tasks and deliveries - each kind can be switched off on its own."
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}
     >
       <FormCheckbox
         label="Assigned to me"
-        hint="Someone puts you on a task"
+        hint="Someone gives you a task"
         checked={on("notify_task_assigned")}
         onChange={(v) => d.set("notify_task_assigned", v)}
       />
       <FormCheckbox
-        label="My team's queue"
-        hint="A task lands on one of your teams and nobody has claimed it"
+        label="New work for my team"
+        hint="Your team gets a task that nobody has taken"
         checked={on("notify_task_queue")}
         onChange={(v) => d.set("notify_task_queue", v)}
       />
       <FormCheckbox
         label="Comments"
-        hint="A comment on a task you created, work on, or commented on"
+        hint="On a task you created, work on or commented on"
         checked={on("notify_task_comments")}
         onChange={(v) => d.set("notify_task_comments", v)}
       />
       <FormCheckbox
         label="@mentions"
-        hint="Someone @names you in a task comment"
+        hint="Someone writes your @name in a comment"
         checked={on("notify_task_mentions")}
         onChange={(v) => d.set("notify_task_mentions", v)}
       />
       <FormCheckbox
-        label="Daily work reminder"
-        hint="Each morning: your overdue and upcoming tasks - only sent when you have some"
+        label="Daily list of my tasks"
+        hint="Every morning, if you have overdue or upcoming tasks"
         checked={on("notify_task_due")}
         onChange={(v) => d.set("notify_task_due", v)}
       />
       <FormCheckbox
         label="Change sets"
-        hint="One waits for your approval, or yours was approved or sent back"
+        hint="A change set waits for your approval, or yours is approved or sent back"
         checked={on("notify_change_sets")}
         onChange={(v) => d.set("notify_change_sets", v)}
       />
       <FormSelect
-        label="Changes at sites"
-        info="A change at a site is approved, gets another time, is live or is called off. By mail and the bell."
+        label="Site changes"
+        info="When a change at a site is approved, moved, live or cancelled. Also in the bell menu."
         value={
           d.get("notify_site_changes") === true
             ? "all"
@@ -576,14 +569,14 @@ function TaskEmailsCard() {
           d.set("notify_site_changes", v === "mine" ? null : v === "all")
         }
         options={[
-          { value: "mine", label: "At the sites I look after" },
-          { value: "all", label: "At every site I can change" },
+          { value: "mine", label: "Sites I look after" },
+          { value: "all", label: "Sites I can change" },
           { value: "never", label: "Never" },
         ]}
       />
       <FormCheckbox
         label="Deliveries"
-        hint="Sent to, late at, or answered by a site you look after"
+        hint="To or from a site you look after, also when late"
         checked={on("notify_deliveries")}
         onChange={(v) => d.set("notify_deliveries", v)}
       />
@@ -611,7 +604,7 @@ function TableLayoutsSection() {
     onSuccess: (_d, tableId) => {
       qc.invalidateQueries({ queryKey: ["col-prefs-bulk"] })
       qc.invalidateQueries({ queryKey: ["col-pref", tableId] })
-      toast.success("Reset to tenant default")
+      toast.success("Reset to default")
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -637,10 +630,8 @@ function TableLayoutsSection() {
       title="Table layouts"
       description={
         <>
-          Reorder and show/hide columns from the{" "}
-          <span className="font-medium">Columns</span> menu on each table. Your
-          choices are saved per table - there's nothing to save here. Reset one
-          to fall back to the tenant default.
+          Change the columns in the <span className="font-medium">Columns</span>{" "}
+          menu of each table. Reset uses the tenant default again.
         </>
       }
     >
@@ -652,11 +643,11 @@ function TableLayoutsSection() {
           className="h-8 max-w-xs"
         />
         <span className="text-[11px] text-muted-foreground">
-          {total} of {TABLES.length}
+          {total} of {TABLES.length} tables
         </span>
       </div>
       {groups.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing matches.</p>
+        <p className="text-sm text-muted-foreground">No tables found.</p>
       ) : (
         <div className="columns-[24rem] gap-4">
           {groups.map(([area, list]) => (
@@ -685,10 +676,10 @@ function TableLayoutsSection() {
 }
 
 const SOURCE_LABEL: Record<string, string> = {
-  user: "Customised",
+  user: "Your own",
   preset: "Preset",
   default: "Tenant default",
-  tenant_forced: "Locked by admin",
+  tenant_forced: "Locked by administrator",
   none: "Default",
 }
 

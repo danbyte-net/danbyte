@@ -38,6 +38,8 @@ export const Route = createFileRoute("/settings/snmp")({
 type Version = "v1" | "v2c" | "v3"
 
 /** The params this form edits; the rest ride along untouched. */
+const KEEP = "Leave empty to keep the saved value"
+
 const FORM_PARAMS = [
   "username",
   "auth_proto",
@@ -155,7 +157,7 @@ function SnmpProfilesPage() {
           })
     },
     onSuccess: () => {
-      toast.success(editingId ? "SNMP profile updated" : "SNMP profile created")
+      toast.success(editingId ? "Saved" : "SNMP profile created")
       qc.invalidateQueries({ queryKey: ["snmp-profiles"] })
       reset()
     },
@@ -179,14 +181,15 @@ function SnmpProfilesPage() {
     return <p className="text-sm text-muted-foreground">Loading…</p>
   if (!canManage)
     return (
-      <p className="text-sm text-muted-foreground">Tenant admin required.</p>
+      <p className="text-sm text-muted-foreground">
+        Only tenant administrators can open this page.
+      </p>
     )
 
   return (
     <div className="max-w-5xl space-y-6">
       <SettingsHeader title="SNMP profiles">
-        Reusable SNMP credentials for polling device facts. When editing, leave
-        a key blank to keep the existing one.
+        SNMP settings that many devices can use.
       </SettingsHeader>
 
       <SettingsCard title="Profiles" layout="flush">
@@ -196,9 +199,7 @@ function SnmpProfilesPage() {
           </div>
         )}
         {profiles.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            No profiles yet - create one below.
-          </p>
+          <p className="p-4 text-sm text-muted-foreground">No profiles yet.</p>
         ) : (
           <ul className="divide-y divide-border">
             {profiles.map((p) => (
@@ -213,7 +214,7 @@ function SnmpProfilesPage() {
                 <Badge variant="secondary">{p.version}</Badge>
                 {p.is_default && <Badge variant="success">default</Badge>}
                 {!p.has_secrets && (
-                  <Badge variant="destructive">no credentials</Badge>
+                  <Badge variant="destructive">no community or keys</Badge>
                 )}
                 <div className="ml-auto flex items-center gap-1">
                   <Button
@@ -309,9 +310,7 @@ function SnmpProfilesPage() {
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field
-                  label={editingId ? "Auth key (blank = keep)" : "Auth key"}
-                >
+                <Field label="Auth key" hint={editingId ? KEEP : undefined}>
                   <Input
                     type="password"
                     value={authKey}
@@ -332,11 +331,7 @@ function SnmpProfilesPage() {
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field
-                  label={
-                    editingId ? "Privacy key (blank = keep)" : "Privacy key"
-                  }
-                >
+                <Field label="Privacy key" hint={editingId ? KEEP : undefined}>
                   <Input
                     type="password"
                     value={privKey}
@@ -346,12 +341,12 @@ function SnmpProfilesPage() {
               </div>
             </div>
           ) : (
-            <Field label={editingId ? "Community (blank = keep)" : "Community"}>
+            <Field label="Community" hint={editingId ? KEEP : undefined}>
               <Input
                 type="password"
                 value={community}
                 onChange={(e) => setCommunity(e.target.value)}
-                placeholder="public"
+                placeholder={editingId ? undefined : "public"}
               />
             </Field>
           )}
@@ -360,8 +355,8 @@ function SnmpProfilesPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <Field
-              label="Per-VLAN MAC tables"
-              info="Some agents keep one MAC table per VLAN; Auto reads them when the agent lists them."
+              label="MAC table per VLAN"
+              info="Some switches have one MAC table for each VLAN. Auto reads them if the switch lists them."
             >
               <Select
                 value={perVlan}
@@ -385,7 +380,7 @@ function SnmpProfilesPage() {
             label="Default profile"
             checked={isDefault}
             onChange={setIsDefault}
-            hint="Used when a device poll doesn't name a profile."
+            hint="Used for devices without their own profile."
           />
 
           <div className="flex justify-end gap-2">

@@ -115,7 +115,7 @@ describe("FieldScopeRow", () => {
     const onSelect = vi.fn()
     render(<FieldScopeRow active onSelect={onSelect} label="Core" custom />)
     const row = screen.getByRole("button")
-    expect(row.textContent).toBe("CoreCustom")
+    expect(row.textContent).toBe("CoreOwn")
     expect(row.getAttribute("aria-current")).toBe("true")
     fireEvent.click(row)
     expect(onSelect).toHaveBeenCalled()

@@ -22,7 +22,7 @@ class FindTests(SimpleTestCase):
 
     def test_the_words_people_use(self):
         for query, setting in (
-                ("logo", "Identity"), ("proxy", "Outbound delivery"),
+                ("logo", "Identity"), ("proxy", "Notification channels"),
                 ("where do I change the logo", "Identity"),
                 ("who may approve change sets", "Change sets"),
                 ("change log", "Change log"), ("warranty", "Support coverage"),
@@ -75,5 +75,5 @@ class LinkTests(SimpleTestCase):
                     self.assertIsNotNone(card, "no such card")
                     if level:
                         self.assertIn(level, card["scopes"])
-        self.assertIn("/settings/monitoring#email-digest", seen)
+        self.assertIn("/settings/monitoring#summary-email", seen)
         self.assertGreater(len(seen), 10)

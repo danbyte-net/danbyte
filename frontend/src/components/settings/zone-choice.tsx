@@ -35,17 +35,17 @@ export function ZoneChoice({
           )
         }
         options={[
-          { value: "own", label: "Each person's own" },
-          { value: "one", label: "One zone for everybody" },
+          { value: "own", label: "Each user's own" },
+          { value: "one", label: "One for everyone" },
         ]}
-        info="Each person's own is the zone of their computer. Somebody who picked a zone under Preferences keeps it either way."
+        info="The time zone of the user's computer. Under Preferences, a user can choose another time zone."
       />
       <FormCombobox
         label={one ? "Time zone" : "Time zone for reports"}
         info={
           one
-            ? "Pages, mails and reports all use it. Times say whose they are to anybody whose computer is in another zone."
-            : "For what no one person reads: scheduled reports, digests and mails to a channel. Also for somebody who never opened Danbyte in a browser."
+            ? "For pages, emails and reports. A time shows its zone if the computer of the user is in another one."
+            : "For scheduled reports, summary emails and notification channels, and for users who never opened Danbyte in a browser."
         }
         value={value.display_timezone || null}
         onChange={(v) => onChange({ display_timezone: v ?? "" })}

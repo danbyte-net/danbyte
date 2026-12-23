@@ -73,7 +73,9 @@ function TenantGeneralPage() {
   if (isLoading) return <Loading />
   if (!canManage)
     return (
-      <p className="text-sm text-muted-foreground">Tenant admin required.</p>
+      <p className="text-sm text-muted-foreground">
+        Only tenant administrators can open this page.
+      </p>
     )
   if (q.isError) return <QueryError error={q.error} />
   if (!form) return <Loading />
@@ -86,18 +88,15 @@ function TenantGeneralPage() {
   const server = q.data
   return (
     <div className="max-w-5xl space-y-4">
-      <SettingsHeader title="Tenant policy">
-        Rules for this tenant. A card left on its deployment default follows
-        whatever a deployment admin sets.
-      </SettingsHeader>
+      <SettingsHeader title="Tenant policy" />
 
       <SettingsCard
         title="First-time setup"
-        description="Run the setup wizard again with this tenant's current choices."
-        layout="plain"
+        description="Your current settings are kept."
+        layout="flush"
         footer={
           <Button type="button" variant="outline" onClick={openSetupWizard}>
-            <Rocket className="h-3.5 w-3.5" /> Re-run setup
+            <Rocket className="h-3.5 w-3.5" /> Run setup again
           </Button>
         }
       >
@@ -120,7 +119,7 @@ function TenantGeneralPage() {
 
       <SettingsCard
         title="Rack capacity"
-        description="Where space, power and port fill turns amber and red."
+        description="Colors for the use of space, power and ports."
         layout="plain"
         onSave={() =>
           save.mutate(
@@ -138,13 +137,12 @@ function TenantGeneralPage() {
             Number(form.capacity_critical_pct) !== server.capacity_critical_pct)
         }
         saving={save.isPending}
-        saveLabel="Save rack capacity"
       >
         <div className="grid gap-4 sm:max-w-md sm:grid-cols-2">
           <FormText
-            label="Warning level"
+            label="Amber above"
             hint="%"
-            info="Racks, the rack page, floor plans and the site Capacity tab colour a figure amber above this share."
+            info="On racks, floor plans and the Capacity tab of a site."
             type="number"
             min={1}
             max={99}
@@ -152,9 +150,9 @@ function TenantGeneralPage() {
             onChange={(v) => set("capacity_warn_pct", v === "" ? 0 : Number(v))}
           />
           <FormText
-            label="Critical level"
+            label="Red above"
             hint="%"
-            info="Red above this share. Must be above the warning level."
+            info="Must be higher than amber."
             type="number"
             min={2}
             max={100}
@@ -168,7 +166,7 @@ function TenantGeneralPage() {
 
       <SettingsCard
         title="Support coverage"
-        description="When a device's support or warranty reads as Expiring."
+        description="When support or warranty shows as Expiring."
         layout="plain"
         onSave={() =>
           save.mutate({
@@ -180,13 +178,12 @@ function TenantGeneralPage() {
           Number(form.coverage_warning_days) !== server.coverage_warning_days
         }
         saving={save.isPending}
-        saveLabel="Save support coverage"
       >
         <div className="grid gap-4 sm:max-w-md sm:grid-cols-2">
           <FormText
-            label="Warning window"
+            label="Warn before the end"
             hint="days"
-            info="Coverage that ends within this many days reads as Expiring, and its contracts are announced to their channels."
+            info="Notification channels get a message then too."
             type="number"
             min={1}
             max={730}
@@ -200,7 +197,7 @@ function TenantGeneralPage() {
 
       <SettingsCard
         title="Document file types"
-        description="File types documents may have besides the built-in ones."
+        description="Which other file types users can upload as documents."
         layout="plain"
         onSave={() =>
           save.mutate({ document_extra_extensions: parseExtensions(extText) })
@@ -211,12 +208,11 @@ function TenantGeneralPage() {
             (server.document_extra_extensions ?? []).join(",")
         }
         saving={save.isPending}
-        saveLabel="Save file types"
       >
         <div className="grid gap-4 sm:max-w-md">
           <FormText
-            label="Extra extensions"
-            info={`Comma-separated. Built in: ${(server?.document_builtin_extensions ?? []).join(", ")}. Executables, scripts, HTML and SVG are never allowed.`}
+            label="Extra file types"
+            info={`Separate with commas. Always allowed: ${(server?.document_builtin_extensions ?? []).join(", ")}. Never allowed: programs, scripts, HTML and SVG.`}
             placeholder="dwg, bin"
             mono
             value={extText}
@@ -226,8 +222,7 @@ function TenantGeneralPage() {
       </SettingsCard>
 
       <SettingsCard
-        title="Stored configs"
-        description="How long stored device config versions are kept."
+        title="Saved device configs"
         layout="plain"
         onSave={() =>
           save.mutate({
@@ -243,13 +238,12 @@ function TenantGeneralPage() {
               server.config_retention_versions)
         }
         saving={save.isPending}
-        saveLabel="Save retention"
       >
         <div className="grid gap-4 sm:max-w-md sm:grid-cols-2">
           <FormText
-            label="Keep for"
+            label="Delete after"
             hint="days"
-            info="Versions older than this are deleted each night. Empty keeps them all. A device's newest version is always kept."
+            info="Empty keeps all. The newest version of a device is never deleted."
             type="number"
             min={1}
             max={36500}
@@ -260,9 +254,9 @@ function TenantGeneralPage() {
             }
           />
           <FormText
-            label="Keep at most"
+            label="Versions per device"
             hint="versions"
-            info="Per device, the newest first. Empty keeps them all."
+            info="Older versions are deleted. Empty keeps all."
             type="number"
             min={1}
             max={10000}

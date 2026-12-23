@@ -38,7 +38,7 @@ def admin_mail(about: About):
         ek.facts([(r[0], r[1](clock) if callable(r[1]) else r[1], *r[2:]) for r in about.facts]),
         path=about.path, action=about.action, kicker=about.kicker,
         why="This address is on the installation's digest list.",
-        off=ek.Off("/settings/monitoring#email-digest", "Change who gets it",
+        off=ek.Off("/settings/monitoring#summary-email", "Change who gets it",
                    "Settings, Monitoring, Email digest"))
 
 

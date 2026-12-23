@@ -559,6 +559,69 @@ grid at full width, not in it. A page with more than about eight cards splits
 into `SegmentedTabs` by subject, with the tab in the address: give each card its
 `tab` in `lib/settings-catalog.json`, so search and links to `#card` open it.
 
+## Words
+
+Every text a person reads must sound like a network engineer said it, and be easy
+for a reader who learned English at school. Read a new text aloud once. If you
+have to read it again, write it again. `frontend/src/lib/wording.test.ts` fails
+for the words in the second column that must not come back in the settings.
+
+### One word per thing
+
+| Write | Not | Meaning |
+|---|---|---|
+| installation | deployment, install, instance | this Danbyte as a whole |
+| All tenants, This tenant, This site | Deployment, deployment-wide | the levels a setting has |
+| Danbyte server | host, "here" | the computer Danbyte runs on |
+| default, own settings | inherit, override | a level uses the settings above it, or its own |
+| administrator, tenant administrator, site administrator, superuser | deployment admin, site editor, operator, `users.manage` | who may do something |
+| user, someone, everyone | person, people, somebody, everybody | who has an account |
+| sign in, sign out, sign-in page | log in, log out, authenticate | opening Danbyte |
+| login: shared login, personal login | credential, stored login | what opens a device or VM: username with a password or key |
+| password or key | stored secret | what is secret, in a sentence |
+| host | machine | a device or VM that Danbyte signs in to or scans |
+| permission | grant, right, verb | what a user may do |
+| email, mail server, summary email | mail, relay, transport, digest | |
+| identity provider, LDAP | IdP, directory | where users sign in |
+| without internet access | airgapped, offline install | |
+| pop-up | popover | what shows when you point at something |
+| prefix | subnet, CIDR block | an IP network |
+| time zone, color | timezone, colour | |
+| release bundle | bundle, tarball | the upgrade file; a config bundle and a 3D pack are other things |
+| Empty uses …, Leave empty to keep the saved value | blank, unchanged | an empty field |
+| delete, remove | prune, clear, drop, forget | deleted is gone; removed is only off a list |
+
+The API and the code keep their names: a login is a `credential` there, and "All
+tenants" is `deployment`. "Inherit" stays for a value an object takes from another
+object, such as a device from its role. Network and Danbyte words stay as they are:
+tenant, site, change set, Outpost, faceplate, stale, flapping, trunk, SVI, LAG.
+
+### Ten rules
+
+1. **A label names the thing, or says what "on" does.** It is clear without the page.
+   "People may show their own" → "Users can see their own saved passwords"
+2. **Help only when the label is not enough.** Never repeat the title.
+   "Identity: What this install calls itself." → "Identity"
+3. **"It", "one", "them" and "here" have their noun close before them.**
+   "An older one has to be typed again" → "The user must then enter the password or key again."
+4. **One idea per sentence, at most 20 words, at most three sentences.** No dash between
+   sentences, no parentheses that explain.
+   "When off, logins only try the deployment directory (if any)." → "Off uses the LDAP server for all tenants, if there is one."
+5. **Say what happens.** No images, no "X, not Y", no "whatever the …".
+   "Entries here punch specific holes" → "Everyone who can add a webhook or import can then reach these addresses."
+6. **Use the word list,** and page names exactly as on the screen.
+   "Settings → This site section" → "Settings → Email → This site"
+7. **A number shows its unit, and the help says what 0 or empty means.**
+   "Stale after N scans" → "Stale after failed checks", with "0 = never."
+8. **Say what "off" does, or what goes wrong,** when a user can't guess it. The danger first.
+   "Off = only pre-created users may sign in." → "Off: only users who already have an account can sign in."
+9. **Never explain how the page or the code works.** No permission codes or class names.
+   "You need the users.manage permission" → "Only administrators can open this page."
+10. **A button is a verb, and the dialog and the toast use the same verb.** In a settings card
+    the button is "Save" (its `aria-label` has the title of the card) and the toast "Saved".
+    Sentence case. "…" is one character, for something that runs or opens a dialog.
+    "Regenerate", "Opening…" → "Create", "Creating…"
+
 ## The action ribbon
 
 A page header's buttons follow one order everywhere (#507) - source of truth

@@ -149,20 +149,22 @@ describe("MonitoringSettingsForm - MAC tracking", () => {
       </QueryClientProvider>
     )
     expect(await screen.findByText("MAC tracking")).toBeTruthy()
-    expect(numberField("MACs shown per port").value).toBe("4")
-    expect(numberField("Uplink above").value).toBe("4")
-    expect(numberField("Forget MACs unseen for").value).toBe("30")
+    expect(numberField("MAC addresses shown per port").value).toBe("4")
+    expect(numberField("Uplink if more than").value).toBe("4")
+    expect(numberField("Delete MACs not seen for").value).toBe("30")
 
-    fireEvent.change(numberField("MACs shown per port"), {
+    fireEvent.change(numberField("MAC addresses shown per port"), {
       target: { value: "0" },
     })
-    fireEvent.change(numberField("Uplink above"), { target: { value: "8" } })
-    fireEvent.change(numberField("Forget MACs unseen for"), {
+    fireEvent.change(numberField("Uplink if more than"), {
+      target: { value: "8" },
+    })
+    fireEvent.change(numberField("Delete MACs not seen for"), {
       target: { value: "14" },
     })
     fireEvent.click(
       screen.getByRole("checkbox", {
-        name: /LLDP switch neighbours mark uplinks/,
+        name: /Ports with a switch as LLDP neighbour are uplinks/,
       })
     )
     fireEvent.click(
@@ -319,10 +321,10 @@ describe("MonitoringSettingsForm - accessible names (#461)", () => {
     expect(await screen.findByText("MAC tracking")).toBeTruthy()
     // The fields axe flagged: NumberFields and a CadenceSelect.
     expect(
-      screen.getByRole("spinbutton", { name: "Stale after N scans" })
+      screen.getByRole("spinbutton", { name: "Stale after failed checks" })
     ).toBeTruthy()
     expect(
-      screen.getByRole("spinbutton", { name: "MACs shown per port" })
+      screen.getByRole("spinbutton", { name: "MAC addresses shown per port" })
     ).toBeTruthy()
     expect(
       screen.getByRole("combobox", { name: /^Default check interval/ })
@@ -401,14 +403,16 @@ describe("MonitoringSettingsForm - discovery", () => {
       .getAllByRole("switch")
       .map((s) => s.getAttribute("aria-label"))
     for (const n of [
-      "This deployment",
+      "All tenants",
       "SSH key login",
       "SSH password login",
       "WinRM over HTTPS",
       "nmap",
     ])
       expect(names).toContain(n)
-    expect(screen.getByRole("textbox", { name: "Deny subnets" })).toBeTruthy()
+    expect(
+      screen.getByRole("textbox", { name: "Never scan these prefixes" })
+    ).toBeTruthy()
   })
 })
 
@@ -426,10 +430,10 @@ describe("MonitoringSettingsForm - root cause", () => {
       </QueryClientProvider>
     )
     const box = await screen.findByRole("checkbox", {
-      name: "Root-cause alerting",
+      name: "Find the root cause",
     })
     expect(box.getAttribute("data-state")).toBe("checked")
-    const hold = screen.getByRole("spinbutton", { name: "Hold" })
+    const hold = screen.getByRole("spinbutton", { name: "Hold alerts for" })
     fireEvent.change(hold, { target: { value: "90" } })
     expect(screen.getByRole("combobox", { name: /^Hold when/ })).toBeTruthy()
     fireEvent.click(
@@ -448,6 +452,8 @@ describe("MonitoringSettingsForm - root cause", () => {
     })
     // Off hides the hold.
     fireEvent.click(box)
-    expect(screen.queryByRole("spinbutton", { name: "Hold" })).toBeNull()
+    expect(
+      screen.queryByRole("spinbutton", { name: "Hold alerts for" })
+    ).toBeNull()
   })
 })

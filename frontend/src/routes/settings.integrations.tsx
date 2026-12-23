@@ -67,9 +67,9 @@ function IntegrationsSettingsPage() {
       if (data.discovery_enabled && deploymentOffRef.current)
         toast.warning("Discovery is on for this tenant", {
           description:
-            "The deployment does not allow it yet. A deployment admin turns it on under Monitoring → Settings → Host discovery.",
+            "It is off for the installation. An administrator turns it on under Monitoring → Settings → Host discovery.",
         })
-      else toast.success("Integration settings saved")
+      else toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -83,7 +83,7 @@ function IntegrationsSettingsPage() {
   if (!canManage)
     return (
       <p className="text-sm text-muted-foreground">
-        Tenant admin access is required to change integration settings.
+        Only tenant administrators can open this page.
       </p>
     )
 
@@ -100,10 +100,8 @@ function IntegrationsSettingsPage() {
   return (
     <div className="max-w-5xl space-y-4">
       <SettingsHeader title="Integrations">
-        What Danbyte talks to and what it is allowed to change, plus the plugins
-        installed on this deployment. Everything is off until you turn it on - a
-        disabled integration hides its pages and stops its scheduled syncs for
-        this tenant.
+        Turning an integration off hides its pages and stops its syncs for this
+        tenant.
       </SettingsHeader>
 
       {query.isLoading && (
@@ -132,13 +130,13 @@ function IntegrationsSettingsPage() {
                     <span className="inline-flex items-center gap-1">
                       <Badge variant="warning" className="whitespace-nowrap">
                         {deploymentLocked
-                          ? "Locked off by the deployment"
-                          : "Off for this deployment"}
+                          ? "Off, set on the server"
+                          : "Off for all tenants"}
                       </Badge>
                       <InfoTip>
                         {deploymentLocked
-                          ? "DANBYTE_DISCOVERY_ENABLED in the server environment turns discovery off for every tenant."
-                          : "A deployment admin allows discovery under Monitoring → Settings → Host discovery."}
+                          ? "DANBYTE_DISCOVERY_ENABLED on the Danbyte server turns discovery off for all tenants."
+                          : "An administrator turns it on under Monitoring → Settings → Host discovery."}
                       </InfoTip>
                     </span>
                   ) : card.preview ? (

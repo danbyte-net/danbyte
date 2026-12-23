@@ -96,7 +96,9 @@ describe("a card with levels", () => {
     const box = await tick()
     expect(box.getAttribute("aria-checked")).toBe("true")
     expect(box.closest("fieldset")?.disabled).toBe(true)
-    expect(screen.getByText("Uses the settings for all tenants.")).toBeTruthy()
+    expect(
+      screen.getByText("Off uses the settings for all tenants.")
+    ).toBeTruthy()
 
     // Own settings start as what counted; only then can they change.
     fireEvent.click(screen.getByRole("switch", { name: "Own settings" }))

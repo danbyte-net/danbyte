@@ -79,7 +79,6 @@ function IdentityCard() {
   return (
     <SettingsCard
       title="Identity"
-      description="What this install calls itself."
       onSave={() =>
         save.mutate({
           key: "identity",
@@ -90,13 +89,12 @@ function IdentityCard() {
       }
       dirty={name !== data.deployment_name}
       saving={savingKey === "identity"}
-      saveLabel="Save identity"
     >
       <Field
-        label="Deployment name"
+        label="Name"
         hint={
-          "The app name - shown in the sidebar header, the browser tab title, " +
-          'and the login page. Blank = "Danbyte".'
+          "Shown in the sidebar, the browser tab and on the sign-in page. " +
+          'Empty uses "Danbyte".'
         }
       >
         <Input
@@ -138,7 +136,7 @@ function FaceplatesCard() {
   return (
     <SettingsCard
       title="Faceplates"
-      description="How the drawn faceplates and photo panels colour their ports."
+      description="How ports look on drawn front and rear panels and on photos."
       onSave={() =>
         save.mutate({
           key: "faceplates",
@@ -157,19 +155,18 @@ function FaceplatesCard() {
         portLabelColor !== (data.faceplate_port_label_color || "#ffffff")
       }
       saving={savingKey === "faceplates"}
-      saveLabel="Save faceplates"
     >
       <FormCheckbox
-        label="Light up ports marked connected"
+        label="Show ports marked as connected like cabled ports"
         checked={lit}
         onChange={setLit}
-        hint="A port with an undocumented cable draws like a cabled one."
+        hint="For ports that are in use but have no cable in Danbyte."
       />
       <FormCheckbox
-        label="Show interface prefixes on rendered faceplates"
+        label="Show the interface prefix"
         checked={groupLabels}
         onChange={setGroupLabels}
-        hint="The Ethernet1/ label in front of each port group. Off keeps dense panels inside their card."
+        hint="The text before each port group, such as Ethernet1/. Long prefixes can make the panel wider than its card."
       />
       <div className="grid gap-3 @md:grid-cols-2">
         <FormSelect
@@ -178,10 +175,10 @@ function FaceplatesCard() {
           onChange={(v) => setPortLabels((v ?? "") as PortLabelSource)}
           noneLabel="Off"
           options={PORT_LABEL_SOURCES}
-          hint="Printed inside each port marker on drawn faceplates, photo panels and the 3D room. Five characters or fewer read best. A device can force it on or off; a port can opt out."
+          hint="Shown inside each port, also in the 3D room. Up to 5 characters fit well. A device or a port can have its own choice."
         />
         <FormColor
-          label="Label colour"
+          label="Label color"
           value={portLabelColor}
           onChange={(v) => setPortLabelColor(v || "#ffffff")}
           allowEmpty={false}
@@ -238,7 +235,7 @@ function MacVendorsCard() {
       qc.invalidateQueries({ queryKey: ["oui-status"] })
       qc.invalidateQueries({ queryKey: ["macs"] })
     },
-    onError: (e) => apiErrorToast(e, "Import failed to start"),
+    onError: (e) => apiErrorToast(e, "Could not start the import"),
   })
 
   const fetchUrl = async () => {
@@ -257,7 +254,7 @@ function MacVendorsCard() {
       start.mutate(fd)
     } catch {
       toast.error(
-        "The browser couldn't download that URL (blocked by the source or CORS). Download the file and use Upload CSV."
+        "Your browser could not download this file. Download it yourself and use Upload CSV."
       )
     } finally {
       setDownloading(false)
@@ -271,11 +268,11 @@ function MacVendorsCard() {
   return (
     <SettingsCard
       title="MAC vendors"
-      description="The IEEE OUI registry that turns a MAC prefix into a vendor. Load it from a CSV (maclookup.app or the IEEE oui.csv) - it is not bundled, and air-gapped installs upload the file."
+      description="Shows the vendor of a MAC address. Import the IEEE list as a CSV file, for example from maclookup.app."
     >
       <p className="text-sm">
         <span className="num font-medium">{status.data?.prefixes ?? 0}</span>{" "}
-        prefixes loaded
+        vendor prefixes loaded
         {last && (
           <span className="text-muted-foreground">
             {" "}
@@ -305,7 +302,7 @@ function MacVendorsCard() {
         }}
       />
       <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-        <Field label="Fetch from URL">
+        <Field label="Download from URL">
           <Input
             placeholder="https://maclookup.app/downloads/csv-database/get-db"
             value={url}
@@ -319,7 +316,7 @@ function MacVendorsCard() {
           disabled={!url.trim() || running || start.isPending || downloading}
           onClick={() => void fetchUrl()}
         >
-          {downloading ? "Downloading..." : "Fetch"}
+          {downloading ? "Downloading…" : "Download"}
         </Button>
         <Button
           writes="POST /api/oui/import/"
@@ -331,10 +328,10 @@ function MacVendorsCard() {
         </Button>
       </div>
       <FormCheckbox
-        label="Fetch through the browser"
+        label="Download with my browser"
         checked={fetchInBrowser}
         onChange={setViaBrowser}
-        hint="Your browser downloads the CSV and posts it, so the server never needs internet. On by default for an airgapped install."
+        hint="For a server without internet access. On by default when update checks are off."
       />
     </SettingsCard>
   )
@@ -359,7 +356,7 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
       body.append("logo", file)
       await api("/api/deployment/logo/", { method: "POST", body })
       refresh()
-      toast.success("Logo updated")
+      toast.success("Logo saved")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -373,7 +370,7 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
       await api("/api/deployment/logo/", { method: "DELETE" })
       refresh()
       setConfirming(false)
-      toast.success("Logo reset to the Danbyte default")
+      toast.success("Logo reset")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -383,8 +380,8 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
 
   return (
     <Field
-      label="Login-page logo"
-      hint="Shown above the sign-in form. A wide transparent PNG works best; max 2 MB. Blank = the Danbyte logo."
+      label="Logo on the sign-in page"
+      hint="Wide PNG with transparent background, at most 2 MB."
     >
       <div className="flex items-center gap-3">
         <img
@@ -427,8 +424,8 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
       <ResetBrandingDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Reset the login-page logo?"
-        description="This removes the uploaded logo and restores the bundled Danbyte one. You can upload it again."
+        title="Reset the sign-in page logo?"
+        description="Your logo is deleted and the Danbyte logo is shown."
         pending={busy === "reset"}
         onConfirm={() => void reset()}
       />
@@ -456,7 +453,7 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
       body.append("favicon", file)
       await api("/api/deployment/favicon/", { method: "POST", body })
       refresh()
-      toast.success("Favicon updated")
+      toast.success("Icon saved")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -470,7 +467,7 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
       await api("/api/deployment/favicon/", { method: "DELETE" })
       refresh()
       setConfirming(false)
-      toast.success("Favicon reset to the Danbyte default")
+      toast.success("Icon reset")
     } catch (e) {
       apiErrorToast(e)
     } finally {
@@ -480,8 +477,8 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
 
   return (
     <Field
-      label="Browser-tab icon"
-      hint="Shown in the browser tab and bookmarks. A small square PNG or ICO works best; max 1 MB. Blank = the Danbyte icon."
+      label="Browser tab icon"
+      hint="Small square PNG or ICO, at most 1 MB."
     >
       <div className="flex items-center gap-3">
         <img
@@ -524,8 +521,8 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
       <ResetBrandingDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Reset the browser-tab icon?"
-        description="This removes the uploaded icon and restores the bundled Danbyte one. You can upload it again."
+        title="Reset the browser tab icon?"
+        description="Your icon is deleted and the Danbyte icon is shown."
         pending={busy === "reset"}
         onConfirm={() => void reset()}
       />

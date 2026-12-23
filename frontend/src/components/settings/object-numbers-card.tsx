@@ -13,6 +13,12 @@ export function ObjectNumbersCard() {
   return (
     <LevelCard<Numbers>
       title="Object numbers"
+      description={
+        <>
+          A short number on every object, such as{" "}
+          <span className="num">#27</span>. Each tenant counts from 1.
+        </>
+      }
       group="human_ids"
       stores={stores}
     >
@@ -21,7 +27,7 @@ export function ObjectNumbersCard() {
           label="Show object numbers"
           checked={f.value.human_ids_enabled}
           onChange={(v) => f.set("human_ids_enabled", v)}
-          hint="A short number such as #27 beside each object. Each tenant counts from 1. Off hides the numbers and keeps them."
+          hint="Off hides the numbers. They are not deleted."
         />
       )}
     </LevelCard>

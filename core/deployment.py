@@ -312,9 +312,23 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Only a superuser may change this.")
         return value
 
+    def _whole_window(self, attrs):
+        """A start without an end would be ignored (core.auto_upgrade), and
+        updates would run at any time."""
+        names = ("update_window_start", "update_window_end")
+        if not any(n in attrs for n in names):
+            return
+        given = [attrs.get(n, getattr(self.instance, n, "")) or "" for n in names]
+        start, end = (v.strip() for v in given)
+        if start and not end:
+            raise serializers.ValidationError({names[1]: "Fill in an end too."})
+        if end and not start:
+            raise serializers.ValidationError({names[0]: "Fill in a start too."})
+
     def validate(self, attrs):
         attrs = ask_one_timezone(super().validate(attrs))
         require_smtp_password(self.instance, attrs)
+        self._whole_window(attrs)
         stored = (self.instance.secrets or {}) if self.instance else {}
         # The release token only ever goes to api.github.com, whatever the
         # repository says; these two go to the address beside them.

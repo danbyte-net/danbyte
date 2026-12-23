@@ -64,7 +64,8 @@ const CF_MODELS = ["device"] as const
 
 /** Which list a card uses, first hit wins - the same words as the device
  * form's Card lines. */
-const CARD_LINE_ORDER = "Device, then view, then role, then All devices."
+const CARD_LINE_ORDER =
+  "If several match: device, then view, then role, then All devices."
 
 type Mode = "inherit" | "custom"
 
@@ -93,9 +94,7 @@ function TopologySettingsPage() {
       <SettingsHeader
         title="Topology"
         badge={<InfoTip>{CARD_LINE_ORDER}</InfoTip>}
-      >
-        What a Diagram card shows
-      </SettingsHeader>
+      />
       <CardLinesCard />
     </div>
   )
@@ -338,7 +337,6 @@ function CardLines({ tier, aside }: { tier: Tier; aside: ReactNode }) {
       onSave={() => save.mutate(cur)}
       dirty={dirty}
       saving={save.isPending}
-      saveLabel="Save"
       footer={
         <>
           <Button
@@ -351,7 +349,7 @@ function CardLines({ tier, aside }: { tier: Tier; aside: ReactNode }) {
               setKept({})
             }}
           >
-            Discard
+            Undo changes
           </Button>
           {isGlobal && overriding && (
             <Button
@@ -414,8 +412,8 @@ function CardLines({ tier, aside }: { tier: Tier; aside: ReactNode }) {
               value={overriding ? "custom" : "inherit"}
               onValueChange={setMode}
               items={[
-                { value: "inherit", label: "Inherit" },
-                { value: "custom", label: "Custom" },
+                { value: "inherit", label: "Use default" },
+                { value: "custom", label: "Own lines" },
               ]}
             />
           )}
@@ -448,7 +446,7 @@ function CardLines({ tier, aside }: { tier: Tier; aside: ReactNode }) {
             meta={meta}
             groups={groups}
             available={available}
-            empty="The card shows just the device name."
+            empty="Only the name of the device is shown."
             max={data.max_fields}
           />
         </div>

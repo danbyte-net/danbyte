@@ -12,10 +12,10 @@ export function DeliveriesCard() {
     <LevelCard<Deliveries> title="Deliveries" stores={stores}>
       {(f) => (
         <FormCheckbox
-          label="Sites can send equipment to any site"
+          label="Every site can send to every other site"
           checked={f.value.sites_may_send}
           onChange={(v) => f.set("sites_may_send", v)}
-          hint="Off: the sender also needs permission to change devices at the destination."
+          info="Off: the sender must also be allowed to change devices at the site that receives them."
         />
       )}
     </LevelCard>

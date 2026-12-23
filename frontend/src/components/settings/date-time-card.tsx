@@ -34,7 +34,7 @@ export function DateTimeCard() {
   return (
     <LevelCard<DateTime>
       title="Date & time"
-      description="Users can choose their own under Preferences."
+      description="How dates and times are shown. Users can choose their own."
       group="datetime"
       stores={stores}
     >

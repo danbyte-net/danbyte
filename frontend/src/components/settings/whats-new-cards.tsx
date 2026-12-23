@@ -40,7 +40,7 @@ export function WhatsNewDeploymentCard() {
       void qc.invalidateQueries({ queryKey: WHATS_NEW_KEY })
       toast.success("Saved")
     },
-    onError: (e: unknown) => apiErrorToast(e, "Save failed"),
+    onError: (e: unknown) => apiErrorToast(e, "Could not save"),
   })
   return (
     <SettingsCard
@@ -60,7 +60,7 @@ export function WhatsNewDeploymentCard() {
       ) : (
         <SwitchRow
           id="whats-new-deployment"
-          hint="Off, nobody gets the dialog by itself; the user menu still opens it."
+          hint="Off: users can still open it from the user menu."
           checked={on}
           onChange={setOn}
         />
@@ -160,7 +160,7 @@ export function WhatsNewPrefCard() {
           hint={
             state.data.enabled
               ? "The highlights open once after an update."
-              : "Turned off for this install."
+              : "An administrator turned this off."
           }
           checked={show}
           onChange={setShow}

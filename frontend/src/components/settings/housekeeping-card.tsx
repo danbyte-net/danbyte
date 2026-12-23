@@ -67,8 +67,8 @@ export function HousekeepingCard() {
   const rows = (report.data?.stale ?? []).filter((r) => r.count > 0)
   return (
     <SettingsCard
-      title="Housekeeping"
-      description="Upgrade leftovers and old logs. Cleaned every night and after each upgrade."
+      title="Disk cleanup"
+      description="Deletes old upgrade files and logs every night and after each upgrade."
       onSave={() =>
         save.mutate({
           key: "housekeeping",
@@ -83,11 +83,10 @@ export function HousekeepingCard() {
         days !== String(data.log_retention_days)
       }
       saving={savingKey === "housekeeping"}
-      saveLabel="Save housekeeping"
     >
       <Field
-        label="Upgrade backups kept"
-        hint="Before-upgrade backups and code rollback archives, newest first."
+        label="Upgrade backups to keep"
+        hint="Backups of the database and of the code. At least 1."
       >
         <Input
           type="number"
@@ -97,10 +96,7 @@ export function HousekeepingCard() {
           className="w-40"
         />
       </Field>
-      <Field
-        label="Rotated logs kept (days)"
-        hint="Older rotated log files are deleted. 0 = keep forever."
-      >
+      <Field label="Delete logs after (days)" hint="0 keeps them.">
         <Input
           type="number"
           min={0}
@@ -113,10 +109,10 @@ export function HousekeepingCard() {
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm">
             {report.isLoading
-              ? "Loading..."
+              ? "Loading…"
               : rows.length
                 ? `${formatBytes(report.data?.stale_bytes ?? 0)} can be freed`
-                : "Nothing stale."}
+                : "Nothing to clean up"}
           </span>
           <Button
             writes="POST /api/backups/housekeeping/"
@@ -125,7 +121,7 @@ export function HousekeepingCard() {
             disabled={run.isPending || rows.length === 0}
             onClick={() => run.mutate()}
           >
-            {run.isPending ? "Cleaning up..." : "Clean up now"}
+            {run.isPending ? "Cleaning up…" : "Clean up now"}
           </Button>
         </div>
         {rows.length > 0 && (

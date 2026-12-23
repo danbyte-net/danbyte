@@ -31,13 +31,13 @@ export function useLocksLogins(source: Source, id?: string) {
       setChecking(false)
     }
   }
-  const who = asked?.n === 1 ? "1 person" : `${asked?.n ?? 0} people`
+  const who = asked?.n === 1 ? "1 user" : `${asked?.n ?? 0} users`
   const dialog = (
     <ConfirmDialog
       open={!!asked}
       onOpenChange={(o) => !o && setAsked(null)}
-      title={`Lock the logins of ${who}?`}
-      description="Their accounts would be checked somewhere else, or over a less safe connection. Each has to type their own logins again before they can use them."
+      title={`Save and lock the saved logins of ${who}?`}
+      description="These users will sign in through another server or a less safe connection. They must enter their saved logins again."
       confirmLabel="Save and lock"
       onConfirm={() => {
         asked?.go()

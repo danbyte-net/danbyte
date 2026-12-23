@@ -30,16 +30,16 @@ export function SiteSeparationCard() {
       {(f) => (
         <>
           <FormCheckbox
-            label="Enhanced site separation"
+            label="Offer users only their own sites in forms"
             checked={f.value.enhanced_site_separation}
             onChange={(v) => f.set("enhanced_site_separation", v)}
-            hint="For users with permissions at some sites only. They pick from their own sites, new objects go there, and objects without a site are read-only for them."
+            hint="For users who can change only some sites. New objects get their site. What they can see does not change."
           />
           <FormCheckbox
-            label="Site administrators can change their site's settings"
+            label="Site administrators can change settings of their site"
             checked={f.value.allow_site_settings}
             onChange={(v) => f.set("allow_site_settings", v)}
-            hint="They get Settings → Email with a mail server for their site."
+            hint="Site administrators are users who can edit the site or have the site settings permission. They can set the mail server of the site."
           />
           <PeopleVisibilityField
             value={f.value.people_visibility}
@@ -64,13 +64,13 @@ export function DelegationCard() {
     "allow_site_editor_delegation",
   ])
   return (
-    <LevelCard<Delegation> title="Delegation" group="sharing" stores={stores}>
+    <LevelCard<Delegation> title="Site access" group="sharing" stores={stores}>
       {(f) => (
         <FormCheckbox
-          label="Site administrators can invite viewers"
+          label="Site administrators can give others read access to their site"
           checked={f.value.allow_site_editor_delegation}
           onChange={(v) => f.set("allow_site_editor_delegation", v)}
-          hint="They can give read-only access to their own sites."
+          hint="Only read access, and only to sites they can edit themselves."
         />
       )}
     </LevelCard>

@@ -35,17 +35,17 @@ it("shows what goes before it removes", async () => {
     kinds: [{ label: "DNS zone", entries: 430000, bytes: 1024 }],
   })
   show()
-  fireEvent.click(await screen.findByRole("button", { name: "Remove…" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Delete…" }))
   screen.getByText("DNS zone")
   expect(api).toHaveBeenCalledTimes(1)
   api.mockResolvedValue({ state: "removing", removed: 5000, total: 430000 })
-  fireEvent.click(screen.getByRole("button", { name: "Remove" }))
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }))
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith("/api/system/sync-entries/", {
       method: "POST",
     })
   )
-  await screen.findByText(/entries of syncs removed…/)
+  await screen.findByText(/sync entries deleted…/)
 })
 
 it("asks nothing for anybody but a superuser", () => {

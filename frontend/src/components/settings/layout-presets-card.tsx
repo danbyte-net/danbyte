@@ -116,11 +116,11 @@ export function LayoutPresetsCard() {
   return (
     <SettingsCard
       title="Layout presets"
-      description="Share your table layouts as the default for people, groups or everyone. Their own saved layouts still win."
+      description="Your columns as the default for some users, groups or everyone. A user's own columns come first."
     >
       <div className="flex justify-end">
         <Button size="sm" className="h-7" onClick={() => setEditing("new")}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> New preset from my layouts
+          <Plus className="mr-1 h-3.5 w-3.5" /> Add preset
         </Button>
       </div>
       {q.isLoading ? (
@@ -235,7 +235,7 @@ export function PresetDialog({
     mutationFn: () => resetPersonalLayouts(preset!.id, false),
     onSuccess: (r) => {
       done(
-        `Reset ${r.layouts} personal ${r.layouts === 1 ? "layout" : "layouts"}`
+        `${r.layouts} ${r.layouts === 1 ? "layout" : "layouts"} of users deleted`
       )
       setConfirmReset(null)
     },
@@ -258,9 +258,7 @@ export function PresetDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent size="2xl" className="max-h-[85vh] overflow-auto">
         <DialogHeader>
-          <DialogTitle>
-            {preset ? preset.name : "New layout preset"}
-          </DialogTitle>
+          <DialogTitle>{preset ? preset.name : "Add preset"}</DialogTitle>
         </DialogHeader>
         <form
           className="@container grid gap-4"
@@ -286,7 +284,7 @@ export function PresetDialog({
               value={weight}
               onChange={setWeight}
               error={fieldErrors.weight}
-              info="When two presets reach someone at the same level, the lower weight wins; then the name."
+              info="If two presets apply to a user, the lower weight is used, then the name."
             />
           </div>
           <FormTextarea
@@ -299,7 +297,7 @@ export function PresetDialog({
           <Field
             label="Assigned to"
             group
-            info="Order: your own layout, then presets for you, then for your groups, then for everyone, then the table's default."
+            info="A user gets the first of these: own columns, a preset for the user, for one of the groups, for everyone, the default of the table."
           >
             <div className="grid gap-2">
               <label className="flex items-center gap-2 text-sm whitespace-nowrap">
@@ -409,9 +407,9 @@ export function PresetDialog({
           )}
 
           <Field
-            label={preset ? "Re-capture from my layouts" : "Use my layouts"}
+            label={preset ? "Copy my layouts again" : "Copy my layouts"}
             group
-            info="Copies your own saved layout of each table into the preset - columns, order, hidden and pinned."
+            info="Copies the columns, order and pinned columns of each table you choose."
           >
             <div className="grid gap-1.5">
               <label className="flex items-center gap-2 text-sm whitespace-nowrap">
@@ -435,7 +433,7 @@ export function PresetDialog({
                     }))}
                     value={capture}
                     onChange={setCapture}
-                    empty="You have no saved layouts."
+                    empty="You have not changed any table yet."
                   />
                 ))}
               {fieldErrors.capture && (
@@ -461,11 +459,12 @@ export function PresetDialog({
                     onClick={() => dryRun.mutate()}
                   >
                     <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                    {dryRun.isPending ? "Counting…" : "Reset personal layouts"}
+                    {dryRun.isPending
+                      ? "Counting…"
+                      : "Delete the users' own layouts"}
                   </Button>
                   <InfoTip>
-                    Drops the assignees&apos; own layouts for this preset&apos;s
-                    tables, so the preset applies to them too.
+                    For the tables of this preset, so the users get the preset.
                   </InfoTip>
                   <Button
                     type="button"
@@ -485,14 +484,14 @@ export function PresetDialog({
           <ConfirmDialog
             open
             onOpenChange={(o) => !o && setConfirmReset(null)}
-            title="Reset personal layouts?"
+            title="Delete the users' own layouts?"
             description={
               confirmReset.layouts === 0
-                ? "No one this preset reaches has their own layout for its tables."
-                : `${confirmReset.layouts} saved ${confirmReset.layouts === 1 ? "layout" : "layouts"} of ${confirmReset.users} ${confirmReset.users === 1 ? "user" : "users"} across ${confirmReset.tables} ${confirmReset.tables === 1 ? "table" : "tables"} go back to this preset.`
+                ? "None of these users has their own layout for these tables."
+                : `${confirmReset.layouts} ${confirmReset.layouts === 1 ? "layout" : "layouts"} of ${confirmReset.users} ${confirmReset.users === 1 ? "user" : "users"} will be deleted. They get this preset.`
             }
-            confirmLabel="Reset"
-            pendingLabel="Resetting…"
+            confirmLabel="Delete"
+            pendingLabel="Deleting…"
             confirmDisabled={confirmReset.layouts === 0}
             pending={reset.isPending}
             onConfirm={() => reset.mutate()}
@@ -503,7 +502,7 @@ export function PresetDialog({
             open
             onOpenChange={setConfirmDelete}
             title={`Delete ${preset.name}?`}
-            description="People it reaches fall back to the next preset or the table's default. Their own layouts stay."
+            description="Users get the next preset or the default of the table. Their own layouts stay."
             pending={remove.isPending}
             onConfirm={() => remove.mutate()}
           />

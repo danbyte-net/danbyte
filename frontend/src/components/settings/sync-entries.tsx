@@ -47,26 +47,26 @@ export function SyncEntries() {
     return (
       <p className="num text-[13px] text-muted-foreground">
         {(d.removed ?? 0).toLocaleString()} of {(d.total ?? 0).toLocaleString()}{" "}
-        entries of syncs removed…
+        sync entries deleted…
       </p>
     )
   if (d.state !== "ready")
     return (
       <p className="text-[13px] text-muted-foreground">
-        Counting the entries of syncs…
+        Counting sync entries…
       </p>
     )
   if (!d.entries)
     return d.removed ? (
       <p className="num text-[13px] text-muted-foreground">
-        {d.removed.toLocaleString()} entries of syncs removed.
+        {d.removed.toLocaleString()} sync entries deleted.
       </p>
     ) : null
   const n = d.entries.toLocaleString()
   return (
     <div className="flex items-center gap-3">
       <span className="num text-[13px]">
-        {n} entries of syncs, {formatBytes(d.bytes)}
+        {n} sync entries, {formatBytes(d.bytes)}
       </span>
       <Button
         writes="POST /api/system/sync-entries/"
@@ -74,15 +74,15 @@ export function SyncEntries() {
         variant="outline"
         onClick={() => setAsking(true)}
       >
-        Remove…
+        Delete…
       </Button>
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}
-        title={`Remove ${n} entries of syncs?`}
-        description="They say only when something was last read. What people changed and what a sync changed on an object stays."
-        confirmLabel="Remove"
-        pendingLabel="Removing…"
+        title={`Delete ${n} sync entries?`}
+        description="They only show when Danbyte read a source. Changes to objects stay."
+        confirmLabel="Delete"
+        pendingLabel="Deleting…"
         pending={remove.isPending}
         writes="POST /api/system/sync-entries/"
         onConfirm={() => remove.mutate()}

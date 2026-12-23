@@ -57,8 +57,7 @@ function DeviceLibrarySettingsPage() {
   return (
     <div className="max-w-5xl space-y-4">
       <SettingsHeader title="Device library">
-        Models, photos, ports and LEDs for device and module types, shipped as
-        packs.
+        3D models, photos, ports and LEDs for device types and module types.
       </SettingsHeader>
       <SettingsCard
         title="3D model packs"

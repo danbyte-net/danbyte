@@ -211,7 +211,8 @@ export function SettingsCard({
   /** Enables the save + shows the "unsaved" marker. */
   dirty,
   saving,
-  /** Overrides the footer verb - default "Save <title>". */
+  /** The button says "Save", and its accessible name adds the title. Give a
+   * verb of its own only where "Save" would be wrong ("Change password"). */
   saveLabel,
   footer,
   /** The right of the header: the level (components/settings/levels.tsx). */
@@ -315,10 +316,9 @@ export function SettingsCard({
                   className="ml-auto"
                   disabled={!dirty || saving}
                   onClick={onSave}
+                  aria-label={saving || saveLabel ? undefined : `Save ${title}`}
                 >
-                  {saving
-                    ? "Saving…"
-                    : (saveLabel ?? `Save ${title.toLowerCase()}`)}
+                  {saving ? "Saving…" : (saveLabel ?? "Save")}
                 </Button>
               </>
             )}

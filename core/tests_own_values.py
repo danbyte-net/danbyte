@@ -27,7 +27,7 @@ class OwnValuesTests(APITestCase):
         got = self.client.get(URL).json()
         self.assertEqual(got["datetime"], ["Alpha", "Beta"])
         self.assertEqual(got["email"], ["Alpha"])
-        self.assertEqual(got["ui"], [])
+        self.assertEqual(got["human_ids"], [])
 
     def test_a_tenant_administrator_is_not_told_of_other_tenants(self):
         user = User.objects.create_user("ta", password="x")

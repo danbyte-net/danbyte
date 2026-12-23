@@ -45,16 +45,13 @@ function SecurityPage() {
   if (!canManageDeployment) {
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to manage deployment security settings.
+        Only administrators can open this page.
       </p>
     )
   }
   return (
     <div className="space-y-6">
-      <SettingsHeader title="Security">
-        Where private keys live, and which internal hosts the server may reach.
-      </SettingsHeader>
+      <SettingsHeader title="Security" />
       <SettingsGrid>
         <SessionsCard />
         <SecretStoreCard />
@@ -155,24 +152,23 @@ function SecretStoreCard() {
   return (
     <SettingsCard
       title="Secret store"
-      description="Where Danbyte keeps the secrets it manages: device and shared credentials, PSKs and keys, CSR and ACME private keys."
+      description="Where Danbyte stores passwords, keys and other secrets."
       onSave={() =>
         switching && leftCount > 0 ? setConfirmOpen(true) : doSave()
       }
       dirty={dirty}
       saving={savingKey === "secrets"}
-      saveLabel="Save secret store"
     >
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Switch secret store?</AlertDialogTitle>
+            <AlertDialogTitle>Change secret store?</AlertDialogTitle>
             <AlertDialogDescription>
               {leftBehind
                 .map(([kind, n]) => `${n} in ${labelOf(kind)}`)
                 .join(", ")}{" "}
-              stay where they are. They remain readable while that store stays
-              configured. Move them with{" "}
+              are not moved. Danbyte can read them only while the old store
+              stays set up. To move them, run{" "}
               <span className="font-mono">manage.py migrate_secret_store</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -182,24 +178,20 @@ function SecretStoreCard() {
               writes="PUT /api/deployment/email/"
               onClick={doSave}
             >
-              Switch
+              Change
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <FormSelect
-        label="Provider"
+        label="Store"
         value={provider || null}
         onChange={(v) => setProvider(v ?? "")}
-        noneLabel="Disabled"
+        noneLabel="None"
         info={
           <>
-            Where Danbyte keeps credentials, PSKs and private keys.
-            Deployment-wide on purpose - it decides where the
-            organisation&apos;s secrets live. <b>Disabled</b> turns every
-            feature that needs one off. Switching moves nothing: each secret is
-            read from the store it was written to while that store stays
-            configured.
+            Without a store, features that need a password or key do not work.
+            Changing the store does not move what is already saved.
             {list.map((p) => (
               <span key={p.kind}>
                 <br />
@@ -236,7 +228,7 @@ function SecretStoreCard() {
                 error={fieldErrors[f.name]}
                 hint={
                   f.type === "password" && isSet
-                    ? "set - blank keeps current"
+                    ? "Leave empty to keep the saved value"
                     : f.warn_http &&
                         typeof v === "string" &&
                         v.trim().toLowerCase().startsWith("http://")
@@ -253,7 +245,7 @@ function SecretStoreCard() {
       )}
       {counts.length > 0 && (
         <p className="text-[11px] text-muted-foreground">
-          Secrets:{" "}
+          Saved secrets:{" "}
           {counts.map(([kind, n]) => `${labelOf(kind)} ${n}`).join(" · ")}
         </p>
       )}
@@ -269,7 +261,7 @@ function SecretStoreCard() {
             target="_blank"
             rel="noreferrer"
           >
-            Docs
+            How to change the key
           </a>
         </p>
       )}
@@ -288,8 +280,8 @@ function OutboundCard() {
   if (!data) return null
   return (
     <SettingsCard
-      title="Outbound connections"
-      description="Internal hosts the server may reach despite the SSRF guard - e.g. an internal NetBox for the importer, or an internal SMTP relay."
+      title="Allowed internal addresses"
+      description="Danbyte blocks connections to internal addresses that users enter, for example for webhooks or a mail server. Add the addresses you use."
       onSave={() =>
         save.mutate({
           key: "ssrf",
@@ -303,11 +295,10 @@ function OutboundCard() {
       }
       dirty={list !== (data.ssrf_allowlist ?? []).join("\n")}
       saving={savingKey === "ssrf"}
-      saveLabel="Save allowlist"
     >
       <Field
-        label="Allowed addresses / CIDRs"
-        hint="One per line, e.g. 10.0.0.100 or 10.0.0.0/24. Merged with DANBYTE_SSRF_ALLOWLIST."
+        label="Allowed addresses"
+        hint="One IP address or prefix per line, such as 10.0.0.0/24. Addresses in DANBYTE_SSRF_ALLOWLIST on the server are allowed too."
       >
         <textarea
           value={list}
@@ -319,9 +310,8 @@ function OutboundCard() {
         />
       </Field>
       <p className="text-[11px] text-muted-foreground">
-        The guard stops tenant-supplied URLs (NetBox imports, webhooks, SMTP
-        relays) from reaching loopback, cloud-metadata, and private ranges.
-        Entries here punch specific holes - keep it as narrow as possible.
+        Everyone who can add a webhook or import can then reach these addresses.
+        Add single addresses where you can.
       </p>
     </SettingsCard>
   )
@@ -347,8 +337,8 @@ function DeliveryCard() {
   if (!data) return null
   return (
     <SettingsCard
-      title="Outbound delivery"
-      description="How notifications leave the server, whatever the transport."
+      title="Notification channels"
+      description="For Slack, Teams, Discord, PagerDuty and webhooks. Email does not use these settings."
       layout="rows"
       onSave={() =>
         save.mutate({
@@ -364,11 +354,10 @@ function DeliveryCard() {
         proxy !== data.outbound_proxy
       }
       saving={savingKey === "delivery"}
-      saveLabel="Save delivery"
     >
       <SettingsRow
-        label="Webhook timeout"
-        hint="Seconds to wait for an outbound call."
+        label="Timeout"
+        hint="Seconds to wait for an answer."
         htmlFor="delivery-timeout"
       >
         <Input
@@ -380,8 +369,8 @@ function DeliveryCard() {
         />
       </SettingsRow>
       <SettingsRow
-        label="Outbound proxy"
-        hint="Optional. Used for every outbound notification."
+        label="HTTP proxy"
+        hint="Empty connects directly."
         htmlFor="delivery-proxy"
       >
         <Input
@@ -411,7 +400,7 @@ function SessionsCard() {
       }),
     onSuccess: (r) => {
       toast.success(
-        `Signed out ${r.ended} session${r.ended === 1 ? "" : "s"} - you'll be asked to sign in again.`
+        `Signed out ${r.ended} session${r.ended === 1 ? "" : "s"}. You must sign in again.`
       )
       // The caller's own session is gone now; bounce to a clean login.
       setTimeout(() => {
@@ -427,7 +416,7 @@ function SessionsCard() {
   return (
     <SettingsCard
       title="Sessions"
-      description="Idle sign-out and an emergency switch to end every active session."
+      description="When users are signed out of Danbyte."
       onSave={() =>
         save.mutate({
           key: "sessions",
@@ -436,21 +425,18 @@ function SessionsCard() {
       }
       dirty={dirty}
       saving={savingKey === "sessions"}
-      saveLabel="Save session settings"
       footer={
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button size="sm" variant="destructive" disabled={endAll.isPending}>
-              {endAll.isPending ? "Ending…" : "End all sessions"}
+              {endAll.isPending ? "Signing out…" : "Sign everyone out"}
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>End all sessions?</AlertDialogTitle>
+              <AlertDialogTitle>Sign everyone out?</AlertDialogTitle>
               <AlertDialogDescription>
-                Every signed-in user - including you - will be logged out and
-                must sign in again. API tokens keep working. Use this after a
-                suspected compromise or a permissions change.
+                All users must sign in again, also you. API tokens keep working.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -459,7 +445,7 @@ function SessionsCard() {
                 writes="POST /api/deployment/end-all-sessions/"
                 onClick={() => endAll.mutate()}
               >
-                End all sessions
+                Sign everyone out
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -467,25 +453,25 @@ function SessionsCard() {
       }
     >
       <FormText
-        label="Idle timeout (minutes)"
+        label="Sign out after (minutes without activity)"
         type="number"
         value={timeout}
         onChange={setTimeoutMins}
-        hint="Sign a user out after this many minutes without activity. Each request resets the timer. 0 = no idle timeout."
+        hint="0 = never."
       />
     </SettingsCard>
   )
 }
 
 const TERMINAL_LIMITS = [
-  ["ssh_terminal_per_person", "Open sessions per person", ""],
-  ["ssh_terminal_total", "Open sessions in all", ""],
-  ["ssh_terminal_idle_minutes", "End without input after (minutes)", ""],
-  ["ssh_terminal_max_minutes", "Longest session (minutes)", ""],
+  ["ssh_terminal_per_person", "Terminals per user", ""],
+  ["ssh_terminal_total", "Terminals in total", ""],
+  ["ssh_terminal_idle_minutes", "Close after (minutes without input)", ""],
+  ["ssh_terminal_max_minutes", "Longest time open (minutes)", ""],
   [
     "ssh_terminal_keep_minutes",
-    "Keep after a reload (minutes)",
-    "How long a session waits for its page to come back. 0 ends it with the page.",
+    "Wait after page reload (minutes)",
+    "The terminal stays open this long if the page is closed or reloaded. 0 closes it at once.",
   ],
 ] as const
 
@@ -516,18 +502,17 @@ function SshTerminalCard() {
   }
   return (
     <SettingsCard
-      title="In-browser SSH terminal"
-      description="Let operators open a device shell from the browser, brokered by Danbyte."
+      title="SSH terminal"
+      description="Open an SSH session to a device or VM from the browser."
       onSave={() => save.mutate({ key: "ssh_terminal", patch })}
       dirty={Object.keys(patch).length > 0}
       saving={savingKey === "ssh_terminal"}
-      saveLabel="Save terminal setting"
     >
       <FormCheckbox
-        label="Enable the in-browser SSH terminal"
+        label="Allow the SSH terminal"
         checked={enabled}
         onChange={setEnabled}
-        hint="Off by default. When on, a user with the 'connect' permission on devices or virtual machines can open an SSH session to one through Danbyte. Each session verifies the host's SSH host key, uses a stored credential without exposing it, and is audited. Switching it off ends open sessions."
+        hint="Users need the connect permission on the device or VM. Every session is in the change log. Off closes open terminals."
       />
       {enabled && (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -543,11 +528,7 @@ function SshTerminalCard() {
           ))}
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">
-        A high-trust capability: it bridges the browser to a device shell. Grant
-        the <span className="font-mono">connect</span> verb narrowly, and record
-        each host&apos;s SSH host key so sessions can be verified.
-      </p>
+
       {data.ssh_terminal_enabled && (
         <OpenTerminals
           heading={(title, table) => (

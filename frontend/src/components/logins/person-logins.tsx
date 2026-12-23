@@ -44,7 +44,7 @@ export function PersonLogins({ person }: { person: PersonPage }) {
     mutationFn: (r: Row) => api<void>(`${url}${r.id}/`, { method: "DELETE" }),
     onSuccess: (_r, row) => {
       void qc.invalidateQueries({ queryKey: key })
-      toast.success(`Removed ${row.name}`)
+      toast.success(`${row.name} deleted`)
       setRemoving(null)
     },
     onError: (err) => apiErrorToast(err),
@@ -91,7 +91,7 @@ export function PersonLogins({ person }: { person: PersonPage }) {
               <RowActions
                 removes="DELETE /api/people/{}/logins/{}/"
                 onDelete={() => setRemoving(r)}
-                deleteLabel="Remove"
+                deleteLabel="Delete"
               />
             ),
           },
@@ -103,9 +103,9 @@ export function PersonLogins({ person }: { person: PersonPage }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {person.display_name || person.username} can save it again.
+              {person.display_name || person.username} can add it again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -121,7 +121,7 @@ export function PersonLogins({ person }: { person: PersonPage }) {
                 if (removing) remove.mutate(removing)
               }}
             >
-              {remove.isPending ? "Removing…" : "Remove"}
+              {remove.isPending ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

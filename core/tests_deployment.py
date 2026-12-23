@@ -1046,6 +1046,27 @@ class AutoUpgradeTests(APITestCase):
         self.assertFalse(in_update_window(self.s, mon3))
         self.assertFalse(in_update_window(self.s, sun5))
 
+    def test_window_needs_both_ends(self):
+        """A start alone would be ignored, and updates would run any time."""
+        admin = get_user_model().objects.create_superuser("window-admin", "", "x")
+        self.client.force_authenticate(admin)
+        url = "/api/deployment/email/"
+        DeploymentSettings.objects.filter(pk=self.s.pk).update(
+            update_window_start="", update_window_end="")
+        r = self.client.put(url, {"update_window_start": "02:00"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(list(r.data), ["update_window_end"])
+        r = self.client.put(
+            url, {"update_window_start": "", "update_window_end": "04:00"}, format="json")
+        self.assertEqual(list(r.data), ["update_window_start"])
+        r = self.client.put(
+            url, {"update_window_start": "02:00", "update_window_end": "04:00"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        # A half window from before does not stop other settings.
+        DeploymentSettings.objects.filter(pk=self.s.pk).update(update_window_end="")
+        r = self.client.put(url, {"hide_update_badge": True}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
     def test_check_disabled(self):
         from core.auto_upgrade import check_and_upgrade
         self.s.auto_update_enabled = False

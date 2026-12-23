@@ -99,7 +99,7 @@ export function MonitoringSettingsForm() {
         ["mac-sightings"],
       ])
         void qc.invalidateQueries({ queryKey })
-      toast.success("Monitoring settings saved")
+      toast.success("Saved")
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -201,11 +201,9 @@ export function MonitoringSettingsForm() {
               className="mt-0.5"
             />
             <span className="flex flex-col">
-              <span className="text-sm font-medium">
-                Global schedule enabled
-              </span>
+              <span className="text-sm font-medium">Run checks</span>
               <span className="text-[11px] text-muted-foreground">
-                Master switch that “Follow global” checks obey.
+                Off stops all checks that use the global schedule.
               </span>
             </span>
           </label>
@@ -213,32 +211,32 @@ export function MonitoringSettingsForm() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <IntervalSelect
               label="Default check interval"
-              hint="New checks inherit this cadence"
+              hint="For new checks."
               value={draft.default_interval_seconds}
               onChange={(v) => set("default_interval_seconds", v)}
             />
             <NumberField
-              label="Stale after N scans"
-              hint="Down this many checks → stale (0 = off)"
+              label="Stale after failed checks"
+              hint="An address that is down this many checks in a row is marked stale. 0 = never."
               value={draft.stale_after_scans}
               onChange={(v) => set("stale_after_scans", v)}
             />
             <NumberField
-              label="Stale after N days"
-              hint="Down this long → stale (0 = off)"
+              label="Stale after days down"
+              hint="0 = never."
               value={draft.stale_after_days}
               onChange={(v) => set("stale_after_days", v)}
             />
             <NumberField
               label="Outpost offline after"
               unit="minutes"
-              hint="No contact this long → offline alert (0 = 3× its poll interval)"
+              hint="Sends an alert if an Outpost is silent this long. 0 = three times its poll interval."
               value={draft.engine_offline_after_minutes}
               onChange={(v) => set("engine_offline_after_minutes", v)}
             />
             <FormSelect
-              label="Availability window"
-              hint="What list pages' Availability column covers"
+              label="Availability period"
+              hint="Used in the Availability column of lists."
               value={draft.availability_frame}
               onChange={(v: string | null) =>
                 v && set("availability_frame", v as AvailabilityFrame)
@@ -252,11 +250,10 @@ export function MonitoringSettingsForm() {
         </Section>
 
         <Section
-          title="Skip these IP statuses"
+          title="Do not check IP addresses with this status"
           hint={
             <>
-              IPs whose status is ticked are not checked - they show as{" "}
-              <span className="font-medium">Skipped</span>.
+              They are shown as <span className="font-medium">Skipped</span>.
             </>
           }
         >
@@ -287,11 +284,11 @@ export function MonitoringSettingsForm() {
             />
             <span className="flex flex-col">
               <span className="text-sm font-medium">
-                Import pre-allocated ports
+                Import ports of missing stack members
               </span>
               <span className="text-[11px] text-muted-foreground">
-                Stackable switches report ports for members that aren't
-                installed. Off = drift and sync skip them.
+                Stack switches also report ports of members that are not
+                installed.
               </span>
             </span>
           </label>
@@ -302,12 +299,10 @@ export function MonitoringSettingsForm() {
               className="mt-0.5"
             />
             <span className="flex flex-col">
-              <span className="text-sm font-medium">
-                Only update existing interfaces
-              </span>
+              <span className="text-sm font-medium">Never add interfaces</span>
               <span className="text-[11px] text-muted-foreground">
-                SNMP never adds ports - drift and sync touch fields (MAC, speed,
-                VLAN) on ports you created.
+                SNMP then only updates the MAC address, speed and VLAN of
+                interfaces you have.
               </span>
             </span>
           </label>
@@ -319,17 +314,17 @@ export function MonitoringSettingsForm() {
             />
             <span className="flex flex-col">
               <span className="text-sm font-medium">
-                Skip unrouted VLAN pseudo-interfaces
+                Skip VLANs without routing
               </span>
               <span className="text-[11px] text-muted-foreground">
-                Cisco lists every L2 VLAN in the interface table. Routed SVIs
-                stay.
+                Cisco switches list every VLAN as an interface. SVIs are still
+                imported.
               </span>
             </span>
           </label>
           <FormCombobox
             label="Default VRF for discovered IPs"
-            hint="When neither the interface nor a binding names one"
+            hint="If the interface and the device don't name a VRF."
             value={draft.snmp_default_vrf?.id ?? null}
             onChange={(v: string | null) =>
               set(
@@ -355,12 +350,12 @@ export function MonitoringSettingsForm() {
             />
             <span className="flex flex-col">
               <span className="text-sm font-medium">
-                Interface MAC from the MAC table
+                Use the MAC address of the connected device
               </span>
               <span className="text-[11px] text-muted-foreground">
-                The address learned on the port (the attached device) instead of
-                the port's own hardware MAC. Ports with several learners are
-                left alone.
+                Saves the MAC address learned on the port, not the address of
+                the port itself. Ports with several MAC addresses are not
+                changed.
               </span>
             </span>
           </label>
@@ -369,15 +364,15 @@ export function MonitoringSettingsForm() {
         <Section title="MAC tracking">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <NumberField
-              label="MACs shown per port"
-              info="0 = all"
+              label="MAC addresses shown per port"
+              info="0 shows all."
               value={draft.mac_port_display_limit}
               onChange={(v) => set("mac_port_display_limit", v)}
             />
             <NumberField
-              label="Uplink above"
+              label="Uplink if more than"
               unit="MACs"
-              info="A port that learns more MACs than this counts as an uplink; 0 turns the count rule off."
+              info="A port with more MAC addresses than this is an uplink. 0 turns this off."
               value={draft.mac_uplink_threshold}
               onChange={(v) => set("mac_uplink_threshold", v)}
             />
@@ -390,25 +385,25 @@ export function MonitoringSettingsForm() {
             />
             <span className="flex flex-col">
               <span className="text-sm font-medium">
-                LLDP switch neighbours mark uplinks
+                Ports with a switch as LLDP neighbour are uplinks
               </span>
               <span className="text-[11px] text-muted-foreground">
-                An IP phone stays an access port.
+                A port with an IP phone is not an uplink.
               </span>
             </span>
           </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <NumberField
-              label="Forget MACs unseen for"
+              label="Delete MACs not seen for"
               unit="days"
-              info="Gone MACs stay this long as each port's history."
+              info="Until then you see them in the history of the port."
               min={1}
               value={draft.mac_retention_days}
               onChange={(v) => set("mac_retention_days", v)}
             />
             <FormSelect
               label="Poll devices every"
-              info="Polls every device the core polls, MAC table and interface counters included. Devices an Outpost polls are left to it."
+              info="For all devices that this server polls, with MAC table and interface counters. Outposts poll their own devices."
               value={String(draft.snmp_poll_interval_minutes)}
               onChange={(v: string | null) =>
                 set("snmp_poll_interval_minutes", Number(v ?? 0))
@@ -426,9 +421,11 @@ export function MonitoringSettingsForm() {
               className="mt-0.5"
             />
             <span className="flex flex-col">
-              <span className="text-sm font-medium">Sync reverse DNS</span>
+              <span className="text-sm font-medium">
+                Get DNS names from reverse DNS
+              </span>
               <span className="text-[11px] text-muted-foreground">
-                Resolve each monitored IP's PTR and store it as the IP's DNS
+                Saves the PTR record of each monitored IP address as its DNS
                 name.
               </span>
             </span>
@@ -442,7 +439,7 @@ export function MonitoringSettingsForm() {
                   className="mt-0.5"
                 />
                 <span className="text-[13px]">
-                  Keep the existing name when a lookup fails but the IP is up
+                  If the lookup fails and the address is up, keep the name
                 </span>
               </label>
               <label className="flex items-start gap-2">
@@ -452,12 +449,12 @@ export function MonitoringSettingsForm() {
                   className="mt-0.5"
                 />
                 <span className="text-[13px]">
-                  Clear the DNS name when the lookup returns nothing
+                  If there is no PTR record, clear the name
                 </span>
               </label>
               <ListText
                 label="Nameservers"
-                info="IP addresses, comma separated, asked in this order. They are queried directly, so this machine does not need DNS configured itself - which is the point on a split-horizon network where the host resolves the wrong view. Leave empty to use the host's own resolver. Note that PTR lookups always run here, never on an Outpost."
+                info="IP addresses, separated with commas, asked in this order. Empty uses the DNS servers of the Danbyte server. Outposts are not used for this."
                 value={draft.dns_resolvers ?? []}
                 onChange={(v) => set("dns_resolvers", v)}
                 placeholder="10.0.0.45, 10.0.0.46"
@@ -475,18 +472,17 @@ export function MonitoringSettingsForm() {
               className="mt-0.5"
             />
             <span className="flex flex-col">
-              <span className="text-sm font-medium">Group alert bursts</span>
+              <span className="text-sm font-medium">Group alerts</span>
               <span className="text-[11px] text-muted-foreground">
-                When one scan opens many alerts (e.g. a switch dies), send one
-                digest per channel instead of a storm.
+                If one check run opens many alerts, each channel gets one
+                message with all of them.
               </span>
             </span>
           </label>
           {draft.group_notifications && (
             <div className="ml-6 max-w-xs">
               <NumberField
-                label="Group threshold"
-                hint="New alerts in a batch before grouping"
+                label="Group from (alerts)"
                 value={draft.group_threshold}
                 onChange={(v) => set("group_threshold", v)}
               />
@@ -504,22 +500,21 @@ export function MonitoringSettingsForm() {
               htmlFor="root-cause-enabled"
               className="text-sm font-medium whitespace-nowrap"
             >
-              Root-cause alerting
+              Find the root cause
             </Label>
             <InfoTip>
-              A device whose upstream is down is explained by it: its alerts
-              stay on the Alerts page but are not sent, and one root-cause
-              message goes out instead, with one more on recovery. Does nothing
-              until device dependencies exist.
+              If an upstream device is down, its alert is sent and the alerts
+              behind it are not. You get another message when it is back. Set
+              the upstream devices under Device dependencies.
             </InfoTip>
           </div>
           {draft.root_cause_enabled && (
-            <div className="ml-6 grid max-w-sm grid-cols-2 gap-3">
+            <div className="ml-6 grid max-w-md grid-cols-2 gap-3">
               <NumberField
-                label="Hold"
+                label="Hold alerts for"
                 unit="s"
                 min={0}
-                info="How long an alert of a device with upstreams waits for its upstreams' checks before it is sent. 0 sends at once."
+                info="How long an alert waits for the check of the upstream device. 0 sends it at once."
                 value={draft.root_cause_hold_seconds}
                 onChange={(v) => set("root_cause_hold_seconds", v)}
               />
@@ -538,19 +533,16 @@ export function MonitoringSettingsForm() {
               className="mt-0.5"
             />
             <span className="flex flex-col">
-              <span className="text-sm font-medium">
-                Renotify firing alerts
-              </span>
+              <span className="text-sm font-medium">Send reminders</span>
               <span className="text-[11px] text-muted-foreground">
-                Re-send a reminder for alerts still firing and unacknowledged.
-                Acknowledging or silencing one stops its reminders.
+                For open alerts that nobody has acknowledged or silenced.
               </span>
             </span>
           </label>
           {draft.renotify_enabled && (
             <div className="ml-6 max-w-xs">
               <NumberField
-                label="Renotify every (min)"
+                label="Every (minutes)"
                 value={draft.renotify_interval_minutes}
                 onChange={(v) => set("renotify_interval_minutes", v)}
               />
@@ -565,17 +557,17 @@ export function MonitoringSettingsForm() {
               className="mt-0.5"
             />
             <span className="flex flex-col">
-              <span className="text-sm font-medium">Escalate stale alerts</span>
+              <span className="text-sm font-medium">Escalate old alerts</span>
               <span className="text-[11px] text-muted-foreground">
-                Bump an alert to <span className="font-medium">critical</span>{" "}
-                if it stays firing and unacknowledged too long.
+                Alerts that nobody has acknowledged become{" "}
+                <span className="font-medium">critical</span>.
               </span>
             </span>
           </label>
           {draft.escalate_enabled && (
             <div className="ml-6 max-w-xs">
               <NumberField
-                label="Escalate after (min)"
+                label="After (minutes)"
                 value={draft.escalate_after_minutes}
                 onChange={(v) => set("escalate_after_minutes", v)}
               />
@@ -585,17 +577,16 @@ export function MonitoringSettingsForm() {
           {/* The fast lane */}
           <div className="space-y-2">
             <div className="flex flex-col">
-              <span className="text-sm font-medium">Fast lane</span>
+              <span className="text-sm font-medium">Checks under a minute</span>
               <span className="text-[11px] text-muted-foreground">
-                Checks with an interval under a minute run from a long-lived
-                process instead of the minute beat. This caps how many; the rest
-                run at their fallback interval. 0 turns it off.
+                How many checks can run more often than once a minute. Other
+                checks run at their normal interval. 0 = none.
               </span>
             </div>
             <div className="max-w-xs">
               <NumberField
-                label="Sub-minute checks"
-                hint="Per tenant"
+                label="Checks"
+                hint="For this tenant."
                 value={draft.fast_lane_max_checks}
                 onChange={(v) => set("fast_lane_max_checks", v)}
               />
@@ -607,29 +598,26 @@ export function MonitoringSettingsForm() {
             <div className="flex flex-col">
               <span className="text-sm font-medium">Flapping</span>
               <span className="text-[11px] text-muted-foreground">
-                A check that goes bad{" "}
-                <span className="font-medium">
-                  {draft.flap_threshold || 5}+
-                </span>{" "}
-                times within{" "}
+                A check that fails{" "}
+                <span className="font-medium">{draft.flap_threshold || 5}</span>{" "}
+                times in{" "}
                 <span className="font-medium">
                   {draft.flap_window_minutes || 30}
                 </span>{" "}
-                minutes is <span className="font-medium">flapping</span>: a pill
-                on every list, its alert stops reminding. It stays flagged until
-                somebody confirms it is fine. Set the threshold to 0 to disable.
+                minutes is <span className="font-medium">flapping</span>.
+                Danbyte then sends no more reminders until someone confirms that
+                the check is fine.
               </span>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <NumberField
-                label="Flap threshold"
-                hint="Reopens before flagging (0 = off)"
+                label="Flapping after (failures)"
+                hint="0 = never."
                 value={draft.flap_threshold}
                 onChange={(v) => set("flap_threshold", v)}
               />
               <NumberField
-                label="Flap window (min)"
-                hint="Window the reopens are counted over"
+                label="Within (minutes)"
                 value={draft.flap_window_minutes}
                 onChange={(v) => set("flap_window_minutes", v)}
               />
@@ -641,17 +629,18 @@ export function MonitoringSettingsForm() {
                 className="mt-0.5"
               />
               <span className="flex flex-col">
-                <span className="text-sm font-medium">Auto-clear flapping</span>
+                <span className="text-sm font-medium">
+                  End flapping automatically
+                </span>
                 <span className="text-[11px] text-muted-foreground">
-                  Clear the flag on its own once the check has been quiet long
-                  enough. Off keeps it until an operator confirms.
+                  When the check is stable again. Off: someone must confirm it.
                 </span>
               </span>
             </label>
             {draft.auto_clear_flapping && (
               <div className="ml-6 max-w-xs">
                 <NumberField
-                  label="Quiet for (min)"
+                  label="Stable for (minutes)"
                   value={draft.auto_clear_flapping_after_minutes}
                   onChange={(v) => set("auto_clear_flapping_after_minutes", v)}
                 />
@@ -661,13 +650,11 @@ export function MonitoringSettingsForm() {
             {/* Flapping-monitor exclusions */}
             <div className="space-y-1.5 pt-1">
               <Label className="text-[11px] tracking-wide text-muted-foreground uppercase">
-                Exclude statuses from the flapping monitor
+                Never flapping with this status
               </Label>
               <p className="text-[11px] text-muted-foreground">
-                IPs with a ticked status are never surfaced as flapping - handy
-                for <span className="font-medium">DHCP scopes</span> and other
-                expected-churn ranges. (Exclude a single IP from its Monitoring
-                tab.)
+                Useful for DHCP addresses, for example. You can exclude a single
+                address on its Monitoring tab.
               </p>
               <div className="flex flex-wrap gap-x-5 gap-y-1.5">
                 {ipStatuses.map((s) => (
@@ -694,7 +681,7 @@ export function MonitoringSettingsForm() {
 
         <Section
           title="Address discovery"
-          hint="The ping sweep that finds live addresses in prefixes and records them, and the cleanup of discovered ones. Turn it on per prefix from its Monitoring tab."
+          hint="Danbyte pings the prefixes and adds addresses that answer. Turn it on for a prefix on its Monitoring tab."
         >
           <label className="flex items-start gap-2">
             <Checkbox
@@ -702,14 +689,7 @@ export function MonitoringSettingsForm() {
               onCheckedChange={(v) => set("discovery_enabled", !!v)}
               className="mt-0.5"
             />
-            <span className="flex flex-col">
-              <span className="text-sm font-medium">Subnet discovery</span>
-              <span className="text-[11px] text-muted-foreground">
-                Periodically ICMP-sweep prefixes flagged{" "}
-                <span className="font-medium">auto-discover</span> and create
-                IPs for responders not yet recorded.
-              </span>
-            </span>
+            <span className="text-sm font-medium">Find new addresses</span>
           </label>
           {draft.discovery_enabled && (
             <div className="ml-6 space-y-3">
@@ -720,27 +700,23 @@ export function MonitoringSettingsForm() {
                   className="mt-0.5"
                 />
                 <span className="flex flex-col">
-                  <span className="text-sm font-medium">
-                    Auto-discover all prefixes
-                  </span>
+                  <span className="text-sm font-medium">For all prefixes</span>
                   <span className="text-[11px] text-muted-foreground">
-                    Sweep every prefix by default - no per-prefix toggle needed.
-                    Off: only prefixes you flag{" "}
-                    <span className="font-medium">auto-discover</span> (and
-                    their child prefixes) are swept.
+                    Off: only prefixes with{" "}
+                    <span className="font-medium">auto-discover</span> on, and
+                    their child prefixes.
                   </span>
                 </span>
               </label>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <MinuteIntervalSelect
-                  label="Discover interval"
-                  hint="How often each prefix is swept"
+                  label="Every"
                   value={draft.discovery_interval_minutes}
                   onChange={(v) => set("discovery_interval_minutes", v)}
                 />
                 <NumberField
-                  label="Smallest prefix length"
-                  hint="Largest subnet to sweep (e.g. 22 = /22)"
+                  label="Largest prefix"
+                  hint="A prefix larger than this is not pinged. 22 means /22."
                   value={draft.discovery_min_prefix_length}
                   onChange={(v) => set("discovery_min_prefix_length", v)}
                 />
@@ -755,19 +731,17 @@ export function MonitoringSettingsForm() {
               className="mt-0.5"
             />
             <span className="flex flex-col">
-              <span className="text-sm font-medium">Stale auto-cleanup</span>
+              <span className="text-sm font-medium">Delete old addresses</span>
               <span className="text-[11px] text-muted-foreground">
-                Delete <span className="font-medium">discovered</span> IPs
-                unreachable past the grace period. User-created IPs are never
-                touched.
+                Only addresses that Danbyte found itself. Addresses that users
+                added stay.
               </span>
             </span>
           </label>
           {draft.cleanup_enabled && (
             <div className="ml-6 max-w-xs">
               <NumberField
-                label="Grace period (days)"
-                hint="Unseen this long → removed"
+                label="Not seen for (days)"
                 value={draft.cleanup_after_days}
                 onChange={(v) => set("cleanup_after_days", v)}
               />
@@ -781,14 +755,14 @@ export function MonitoringSettingsForm() {
             one. */}
         <Section
           title="Host discovery"
-          hint="Package inventory and service scans of devices and VMs, run by discovery profiles. Saved as you change it."
+          hint="Reads packages and open ports of devices and VMs. Changes here are saved at once."
         >
           <HostDiscoverySettings />
         </Section>
 
         <Section
-          title="Switch-link suggestions"
-          hint="SNMP drift proposes which access port each known IP hangs off, joining an ARP table with each switch's MAC table."
+          title="Switch port suggestions"
+          hint="Suggests the switch port of each IP address, from the ARP and MAC tables."
         >
           {(draft.arp_source_devices_detail ?? []).length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -835,7 +809,7 @@ export function MonitoringSettingsForm() {
             </div>
           )}
           <DevicePicker
-            label="Add ARP sources"
+            label="Routers for the ARP table"
             value={null}
             excludeIds={draft.arp_source_devices ?? []}
             onPickMany={(items) => {
@@ -863,14 +837,11 @@ export function MonitoringSettingsForm() {
             onChange={() => {}}
           />
           <p className="text-[11px] text-muted-foreground">
-            On L2-only networks a switch's own ARP table is nearly empty - add
-            the device(s) that actually route (gateways, firewalls); their
-            merged tables feed every switch's suggestions. More than one matters
-            when several firewalls each route part of the network. Leave empty
-            to use each switch's own table.{" "}
-            <span className="font-medium">Uplink: Always</span> on the interface
-            form leaves a port out; <span className="font-medium">Never</span>{" "}
-            keeps a busy one in.
+            Add the routers and firewalls of the network. A switch that does not
+            route knows few IP addresses itself. Empty uses the ARP table of
+            each switch. To leave out a port, set{" "}
+            <span className="font-medium">Uplink</span> to{" "}
+            <span className="font-medium">Always</span> on the interface.
           </p>
         </Section>
       </SettingsGrid>
@@ -879,16 +850,14 @@ export function MonitoringSettingsForm() {
           save is honest - but it must say so and stay reachable rather than
           hiding at the bottom of a long page. */}
       <div className="sticky bottom-0 -mx-4 mt-4 flex items-center gap-2 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">
-        <span className="text-[11px] text-muted-foreground">
-          Saves every monitoring group on this page.
-        </span>
         <Button
           writes="PATCH /api/monitoring/settings/"
           type="submit"
           className="ml-auto"
           disabled={save.isPending}
+          aria-label={save.isPending ? undefined : "Save monitoring settings"}
         >
-          {save.isPending ? "Saving…" : "Save monitoring settings"}
+          {save.isPending ? "Saving…" : "Save"}
         </Button>
       </div>
     </form>
@@ -1057,12 +1026,13 @@ function HoldModeSelect({
           htmlFor={id}
           className="text-xs whitespace-nowrap"
         >
-          Hold when
+          {" "}
+          Hold when{" "}
         </Label>
         <InfoTip>
-          Smart holds only while an upstream is failing or has not been
-          confirmed up within the hold, and asks for that upstream to be checked
-          again. Always holds every alert of a device with upstreams.
+          Upstream not confirmed: only if an upstream device fails or was not
+          confirmed as up. Danbyte then checks it again. Always: every alert of
+          a device with an upstream device.
         </InfoTip>
       </span>
       <Select
@@ -1079,7 +1049,7 @@ function HoldModeSelect({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="smart">Upstream unconfirmed</SelectItem>
+          <SelectItem value="smart">Upstream not confirmed</SelectItem>
           <SelectItem value="always">Always</SelectItem>
         </SelectContent>
       </Select>

@@ -146,7 +146,11 @@ function walk(
         (p): p is ts.PropertyAssignment =>
           ts.isPropertyAssignment(p) && p.name.getText() === name
       )
-    const label = prop("key") ? text(prop("label")?.initializer) : undefined
+    // Nor is a filter of an object picker.
+    const label =
+      prop("key") && !prop("endpoint") && !prop("options")
+        ? text(prop("label")?.initializer)
+        : undefined
     if (label && !here.fields.includes(label)) here.fields.push(label)
   }
   if (

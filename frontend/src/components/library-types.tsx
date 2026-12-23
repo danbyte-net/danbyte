@@ -95,7 +95,7 @@ export function LibraryTypes({
           </div>
           {searched && list.total > 0 && (
             <p className="text-xs text-muted-foreground">
-              Nothing for {list.search}. Showing {searched}.
+              Nothing found for {list.search}. Showing results for {searched}.
             </p>
           )}
           {list.query.isError ? (
@@ -105,13 +105,15 @@ export function LibraryTypes({
           ) : list.total === 0 ? (
             <EmptyState
               title={
-                list.search ? `Nothing for ${list.search}` : "Nothing matches"
+                list.search
+                  ? `Nothing found for ${list.search}`
+                  : "Nothing found"
               }
             >
               <p>
                 {list.activeCount
                   ? "Some filters are on."
-                  : "Try a shorter part number, without its ending."}
+                  : "Try only the first part of the part number."}
               </p>
             </EmptyState>
           ) : (

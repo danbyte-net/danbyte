@@ -99,8 +99,8 @@ function SetLoginDialog({
       void qc.invalidateQueries({ queryKey: ["login-choices"] })
       toast.success(
         changed
-          ? `Login set on ${changed} machine${changed === 1 ? "" : "s"}`
-          : "They had it already"
+          ? `Login set on ${changed} host${changed === 1 ? "" : "s"}`
+          : "These hosts already had this login"
       )
       onClose()
       onDone()
@@ -112,7 +112,7 @@ function SetLoginDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            Set login on {ids.length} machine{ids.length === 1 ? "" : "s"}
+            Set login on {ids.length} host{ids.length === 1 ? "" : "s"}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -134,8 +134,8 @@ function SetLoginDialog({
             emptyText="No shared logins yet."
           />
           <p className="text-xs text-muted-foreground">
-            Connect offers it there to whoever may use it, and Discovery signs
-            in with it.
+            Used by Discovery, and offered in the SSH terminal to users who may
+            use it.
           </p>
           <FormFooter
             writes="POST /api/monitoring/shared-credentials/{}/hosts/"
@@ -176,7 +176,7 @@ export function NamedHosts({ credentialId }: { credentialId: string }) {
   if (!hosts.length) return null
   return (
     <div className="space-y-1.5">
-      <span className="text-sm font-medium">Also given to</span>
+      <span className="text-sm font-medium">Also set on</span>
       <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-md border border-border">
         {hosts.map((h) => (
           <li
@@ -190,7 +190,7 @@ export function NamedHosts({ credentialId }: { credentialId: string }) {
               size="icon"
               variant="ghost"
               className="ml-auto h-6 w-6"
-              aria-label={`Take it from ${h.name}`}
+              aria-label={`Remove the login from ${h.name}`}
               disabled={take.isPending}
               onClick={() => take.mutate(h)}
             >

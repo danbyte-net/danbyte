@@ -56,14 +56,14 @@ export function EolSettingsCard() {
       }),
     onSuccess: () => {
       refreshAll()
-      toast.success("End-of-life settings saved")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
   const refresh = useMutation({
     mutationFn: () => api("/api/eol/refresh/", { method: "POST" }),
     onSuccess: refreshAll,
-    onError: (e) => apiErrorToast(e, "Refresh failed to start"),
+    onError: (e) => apiErrorToast(e, "Could not start the refresh"),
   })
   const upload = useMutation({
     mutationFn: (file: File) => {
@@ -78,7 +78,7 @@ export function EolSettingsCard() {
       refreshAll()
       toast.success(`Imported ${r.products} products`)
     },
-    onError: (e) => apiErrorToast(e, "Import failed"),
+    onError: (e) => apiErrorToast(e, "Could not import the file"),
   })
 
   if (!data?.can_manage) return null
@@ -95,7 +95,7 @@ export function EolSettingsCard() {
   return (
     <SettingsCard
       title="End-of-life data"
-      description="Platform end-of-life dates from public sources, for the platform page, the device and VM lists and compliance rules. Off until turned on; nothing is mapped until someone maps a platform."
+      description="End-of-life dates of operating systems, from endoflife.date. Used on platforms, devices, VMs and in compliance rules."
       onSave={() => save.mutate()}
       dirty={dirty}
       saving={save.isPending}
@@ -125,21 +125,21 @@ export function EolSettingsCard() {
               })
             }
             placeholder={s.default_url}
-            hint="Blank uses the public service; a mirror goes here"
+            hint="Empty uses endoflife.date."
           />
         </div>
       ))}
       <FormText
-        label="Warning window"
+        label="Days before the end"
         type="number"
         value={days}
         onChange={setDays}
-        hint="Days before end of life that read as Support ending"
+        hint="From then on, a device shows Support ending."
       />
       <p className="text-sm">
-        <span className="num font-medium">{data.products ?? 0}</span> products
-        cached · <span className="num font-medium">{data.mappings ?? 0}</span>{" "}
-        platforms mapped
+        <span className="num font-medium">{data.products ?? 0}</span> products,{" "}
+        <span className="num font-medium">{data.mappings ?? 0}</span> platforms
+        with a product
         {data.last_refresh_at && (
           <span className="text-muted-foreground">
             {" "}
@@ -189,11 +189,11 @@ export function EolSettingsCard() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Offline: save{" "}
+        Without internet access: download{" "}
         <span className="font-mono">
           https://endoflife.date/api/v1/products/full
         </span>{" "}
-        on a connected machine and import it here.
+        on another computer and import the file here.
       </p>
     </SettingsCard>
   )

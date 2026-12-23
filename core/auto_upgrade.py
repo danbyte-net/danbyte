@@ -13,7 +13,7 @@ from django.utils import timezone
 def in_update_window(s, now=None) -> bool:
     """Is ``now`` inside the configured maintenance window? Fully blank = always
     (real-time). ``update_window_days`` is a comma/space list (mon, tue, sun…);
-    start/end are ``HH:MM`` local, and may wrap past midnight."""
+    start/end are ``HH:MM`` in UTC (``TIME_ZONE``), and may wrap past midnight."""
     now = now or timezone.localtime()
     days = (s.update_window_days or "").strip()
     start = (s.update_window_start or "").strip()

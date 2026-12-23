@@ -19,19 +19,18 @@ export function LastSeenCard() {
   return (
     <SettingsCard
       title="Last seen"
-      description="One time per person, no history. For the whole install."
+      description="Only the last time, for all tenants."
       onSave={() =>
         save.mutate({ key: "last-seen", patch: { show_last_seen: shown } })
       }
       dirty={shown !== data.show_last_seen}
       saving={savingKey === "last-seen"}
-      saveLabel="Save last seen"
     >
       <FormCheckbox
-        label="Show when people were last seen"
+        label="Show when users were last active"
         checked={shown}
         onChange={setShown}
-        info="Turning it off deletes the times that are stored, and no new ones are written."
+        info="Off deletes the saved times. Only a superuser can change this."
       />
     </SettingsCard>
   )

@@ -9,6 +9,8 @@ import {
   SETTINGS_CARDS,
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
+  movedTo,
+  pageOf,
   scoreOf,
   searchSettings,
   settingsDoor,
@@ -16,6 +18,7 @@ import {
   visiblePages,
 } from "./settings-catalog"
 import type { HeldScopes } from "./settings-catalog"
+import before from "./settings-before.fixture.json"
 import { sourceCards, strayRoutes } from "./settings-sources"
 
 describe("settings catalog", () => {
@@ -164,6 +167,39 @@ describe("settings search", () => {
     expect(toSetting("email.server", "tenant").search).toEqual({
       scope: "tenant",
     })
+  })
+})
+
+// How things were called and where they were before 0.22 (and in its previews).
+describe("what was there before", () => {
+  it("is found by its old name", () => {
+    const lost = Object.entries(before.words).filter(
+      ([word, cards]) =>
+        !cards.some((key) =>
+          searchSettings(ALL, word).some((h) => h.key === key)
+        )
+    )
+    expect(lost).toEqual([])
+  })
+
+  it("is reached at its old address", () => {
+    const at = (address: string) => {
+      const [path, hash] = address.split("#")
+      const now = SETTINGS_CARDS.find(
+        (c) => pageOf(c)?.to === path && cardAnchor(c.label) === hash
+      )
+      const to = movedTo(path, hash)
+      return (
+        now ??
+        SETTINGS_CARDS.find(
+          (c) => pageOf(c)?.to === to?.to && cardAnchor(c.label) === to?.hash
+        )
+      )?.key
+    }
+    const wrong = Object.entries(before.addresses)
+      .map(([address, key]) => ({ address, key, leads: at(address) }))
+      .filter((x) => x.leads !== x.key)
+    expect(wrong).toEqual([])
   })
 })
 

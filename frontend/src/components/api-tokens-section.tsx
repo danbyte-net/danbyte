@@ -116,8 +116,8 @@ export function ApiTokensSection() {
       void qc.invalidateQueries({ queryKey: ["api-tokens"] })
       toast.success(
         t.reads_secrets
-          ? `${t.name} may read stored secrets`
-          : `${t.name} can't read stored secrets any more`
+          ? `${t.name} can read saved passwords`
+          : `${t.name} can no longer read saved passwords`
       )
     },
     onError: (err) => apiErrorToast(err),
@@ -170,13 +170,13 @@ export function ApiTokensSection() {
                 <WriteModeBadge mode={t.mode} />
               </span>
             </TooltipTrigger>
-            <TooltipContent>This tenant allows no more</TooltipContent>
+            <TooltipContent>Limited by the tenant</TooltipContent>
           </Tooltip>
         ),
     },
     {
       id: "secrets",
-      header: "Reads secrets",
+      header: "Reads passwords",
       cell: (t) => {
         const box = (
           <Switch
@@ -187,7 +187,7 @@ export function ApiTokensSection() {
               (!t.reads_secrets &&
                 (t.scope !== "full" || !maySecrets(t.tenant.id)))
             }
-            aria-label={`${t.name} may read stored secrets`}
+            aria-label={`${t.name} can read saved passwords`}
             onCheckedChange={(on) => allow.mutate({ id: t.id, on })}
           />
         )
@@ -196,7 +196,7 @@ export function ApiTokensSection() {
             <TooltipTrigger asChild>
               <span>{box}</span>
             </TooltipTrigger>
-            <TooltipContent>Not allowed here at the moment</TooltipContent>
+            <TooltipContent>Turned off by an administrator</TooltipContent>
           </Tooltip>
         ) : (
           box
@@ -224,9 +224,8 @@ export function ApiTokensSection() {
       title="API tokens"
       description={
         <>
-          Long-lived keys for non-interactive callers (Ansible / AWX, scripts).
-          A token acts as you, scoped to one tenant, and is shown only once. Use
-          the header{" "}
+          For scripts and tools such as Ansible. A token has your permissions,
+          in one tenant. Send the token in the header{" "}
           <span className="font-mono">Authorization: Token &lt;key&gt;</span>.
         </>
       }
@@ -234,7 +233,7 @@ export function ApiTokensSection() {
       {created && (
         <div className="min-w-0 rounded-md border border-emerald-300 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
           <p className="text-xs font-medium text-emerald-800 dark:text-emerald-200">
-            Copy your new token now - it won't be shown again.
+            Copy the token now. You can't see it again.
           </p>
           <div className="mt-2 flex items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1.5 font-mono text-xs">
@@ -292,21 +291,21 @@ export function ApiTokensSection() {
             onClick={() => create.mutate()}
             disabled={!name.trim() || !tenantId || create.isPending}
           >
-            {create.isPending ? "Creating..." : "Create token"}
+            {create.isPending ? "Creating…" : "Create token"}
           </Button>
         </div>
         <WriteModeChoice
-          label="What it may do"
+          label="Changes"
           value={mode}
           onChange={setPicked}
           most={most}
         />
         {mode === "full" && maySecrets(tenantId) && (
           <FormCheckbox
-            label="May read stored secrets"
+            label="Can read saved passwords and keys"
             checked={secrets}
             onChange={setSecrets}
-            hint="The passwords and keys you may reveal, for a push tool. Never your own logins. Each read is recorded with the token's name."
+            hint="Only those you are allowed to see, never your personal logins. Every read is in the change log."
           />
         )}
       </div>

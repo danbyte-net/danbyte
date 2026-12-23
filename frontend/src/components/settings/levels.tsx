@@ -198,8 +198,8 @@ export function OwnSwitch({
         <span className="text-xs text-muted-foreground">
           {off ??
             (level === "site"
-              ? `Uses the settings of ${me.active_tenant?.name ?? "the tenant"}.`
-              : "Uses the settings for all tenants.")}
+              ? `Off uses the settings of ${me.active_tenant?.name ?? "the tenant"}.`
+              : "Off uses the settings for all tenants.")}
         </span>
       )}
     </Bar>
@@ -465,7 +465,6 @@ export function LevelCard<T extends Values>({
       onSave={() => void save()}
       dirty={dirty}
       saving={saving}
-      saveLabel="Save"
       footer={footer?.(form)}
       locked={!own}
     >
