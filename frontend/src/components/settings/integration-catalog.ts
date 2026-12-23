@@ -101,7 +101,6 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     label: "Datalix sync",
     vendor: "datalix",
     names: ["datalix"],
-    preview: true,
     info: "Reads over the Datalix API with an API key; a read-only key is enough. You choose which servers are read, and Danbyte never writes to Datalix.",
     description:
       "Import KVM servers as virtual machines and dedicated servers as devices, with their addresses and networks.",

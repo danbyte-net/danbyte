@@ -10,11 +10,10 @@ their addresses and networks. Turn on **Settings → Integrations → Datalix
 sync** and add a source under **Integrations → Virtualization sources**; see
 [External sync](external-sync.md) for the shared ground rules.
 
-!!! warning "Preview"
-    This integration has read one real account with KVM servers. Dedicated
-    servers were only tried against a stand-in built from the API description
-    Datalix publishes. Start with one server, and keep the review mode until
-    you have seen what it finds.
+!!! note "Dedicated servers"
+    KVM servers are in use from real accounts. Dedicated servers were only
+    tried against a stand-in built from the API description Datalix publishes:
+    check the first one in the review.
 
 ## Setting it up
 

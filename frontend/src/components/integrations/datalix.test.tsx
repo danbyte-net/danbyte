@@ -295,8 +295,8 @@ describe("a server that may be a device you have", () => {
   })
 })
 
-it("is marked as a preview", () => {
-  expect(
-    INTEGRATION_CARDS.find((c) => c.key === "virt_datalix_enabled")?.preview
-  ).toBe(true)
+it("is not a preview any more", () => {
+  const card = INTEGRATION_CARDS.find((c) => c.key === "virt_datalix_enabled")
+  expect(card).toBeTruthy()
+  expect(card?.preview).toBeFalsy()
 })

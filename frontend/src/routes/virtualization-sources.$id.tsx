@@ -40,7 +40,6 @@ import {
   DatalixSyncLine,
   syncStateText,
 } from "@/components/integrations/virt-sync-state"
-import { PreviewBadge } from "@/components/preview-badge"
 import { PatternField } from "@/components/integrations/pattern-field"
 import { NetworkPlanPanel } from "@/components/integrations/network-plan-panel"
 import { SourceDialog } from "./virtualization-sources.index"
@@ -451,7 +450,6 @@ function SourceDetailPage() {
                 error={source.last_sync_error}
                 skipped={skipped}
               />
-              {datalix && <PreviewBadge product="Datalix account" />}
             </>
           }
         />
