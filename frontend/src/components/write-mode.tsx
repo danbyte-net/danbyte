@@ -12,17 +12,17 @@ export const WRITE_MODES: { value: WriteMode; label: string; says: string }[] =
     {
       value: "full",
       label: "Write live",
-      says: "Changes are saved right away, as if you made them.",
+      says: "Changes are saved at once.",
     },
     {
       value: "propose",
       label: "Propose only",
-      says: "Changes go into a change set. A person reviews and merges them.",
+      says: "Changes wait in a change set until a user approves and merges them.",
     },
     {
       value: "read",
       label: "Read only",
-      says: "Every change is refused.",
+      says: "No changes.",
     },
   ]
 

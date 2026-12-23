@@ -32,7 +32,7 @@ const NOT: [RegExp, string][] = [
 ]
 
 /** Files whose texts still have to be rewritten. */
-const PENDING = new Set<string>(["*"])
+const PENDING = new Set<string>()
 
 /** Attributes, properties and calls whose text is shown. */
 const SHOWN =

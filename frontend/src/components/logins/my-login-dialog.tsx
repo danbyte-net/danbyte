@@ -123,7 +123,7 @@ export function MyLoginDialog({
     },
   })
   const keep =
-    login && login.kind === kind ? "Leave empty to keep the saved one" : ""
+    login && login.kind === kind ? "Leave empty to keep the saved value" : ""
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -164,7 +164,7 @@ export function MyLoginDialog({
           </FormRow>
           <FormRow>
             <FormText
-              label="User name"
+              label="Username"
               required
               mono
               value={username}
@@ -210,8 +210,8 @@ export function MyLoginDialog({
           )}
           <KeptBy />
           <FormSection
-            title="Offer first on"
-            info="Connect picks this login first there. If several match: picked for the machine, last used, tag, device type, role, site."
+            title="Use first on"
+            info="The login offered first on these devices and VMs. If several match, this order counts: device or VM, last used, tag, device type, role, site."
           >
             <FormRow>
               <Searched

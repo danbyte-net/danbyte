@@ -75,11 +75,11 @@ it("ends one with the reason that was typed", async () => {
   show()
   expect(await screen.findByText("Personal login")).toBeTruthy()
   expect(screen.queryByText("Tenant")).toBeNull()
-  fireEvent.click(screen.getByRole("button", { name: "End" }))
+  fireEvent.click(screen.getByRole("button", { name: "Close" }))
   fireEvent.change(await screen.findByLabelText(/Reason/), {
     target: { value: "Maintenance" },
   })
-  fireEvent.click(screen.getByRole("button", { name: "End" }))
+  fireEvent.click(screen.getByRole("button", { name: "Close terminal" }))
   await waitFor(() =>
     expect(calls.some(([u]) => u === "/api/terminal-sessions/r1/end/")).toBe(
       true

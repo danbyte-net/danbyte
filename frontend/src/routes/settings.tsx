@@ -81,7 +81,7 @@ function SettingsLayout() {
           <nav className="space-y-4">
             {groups.length === 0 && (
               <p className="px-2 text-xs text-muted-foreground">
-                Nothing matches.
+                No settings found.
               </p>
             )}
             {groups.map((group) => (

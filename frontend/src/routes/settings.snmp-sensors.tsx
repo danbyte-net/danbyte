@@ -101,7 +101,7 @@ function SnmpSensorCatalogPage() {
         }),
       }),
     onSuccess: (row) => {
-      toast.success("Sensor duplicated - disabled until you review it")
+      toast.success("Sensor copied. It is off until you turn it on.")
       qc.invalidateQueries({ queryKey: ["snmp-sensors"] })
       setEditing(row)
     },
@@ -133,17 +133,17 @@ function SnmpSensorCatalogPage() {
   if (meLoading) return null
   if (!canManage)
     return (
-      <p className="text-sm text-muted-foreground">Tenant admin required.</p>
+      <p className="text-sm text-muted-foreground">
+        Only tenant administrators can open this page.
+      </p>
     )
 
   return (
     <div className="max-w-5xl space-y-6">
       <SettingsHeader title="SNMP sensors">
-        Every custom health sensor in this tenant. A sensor maps a vendor OID to
-        an inventory item's status - SNMP has no standard disk/PSU/fan health
-        MIB, so this is the escape hatch. Bind one to a device type and every
-        device of that model inherits it. Sensors carry no credentials, which is
-        what makes a pack safe to share.
+        A sensor reads an SNMP value and sets the status of a part, such as a
+        fan, disk or power supply. All devices of the device type use the
+        sensor.
       </SettingsHeader>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -194,9 +194,7 @@ function SnmpSensorCatalogPage() {
           <p className="p-4 text-sm text-muted-foreground">Loading…</p>
         ) : filtered.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            {sensors.length === 0
-              ? "No sensors yet. Add one here, or explore a device's OIDs from its SNMP tab and build the sensor from what you find."
-              : "Nothing matches that search."}
+            {sensors.length === 0 ? "No sensors yet." : "No sensors found."}
           </p>
         ) : (
           <ul className="divide-y divide-border">
@@ -214,11 +212,11 @@ function SnmpSensorCatalogPage() {
                 </Badge>
                 {s.walk ? (
                   <span className="text-[10px] text-muted-foreground">
-                    walk
+                    table
                   </span>
                 ) : (
                   <span className="text-[10px] text-muted-foreground">
-                    scalar
+                    single value
                   </span>
                 )}
                 {/* Which model it applies to is the thing you scan this list
@@ -239,7 +237,7 @@ function SnmpSensorCatalogPage() {
                 )}
                 {s.apply_mode === "auto" && (
                   <Badge variant="outline" className="text-[10px]">
-                    auto-applies
+                    sets status
                   </Badge>
                 )}
                 {!s.enabled && (
@@ -253,7 +251,7 @@ function SnmpSensorCatalogPage() {
                     size="icon"
                     variant="ghost"
                     className="h-7 w-7"
-                    title="Duplicate - same OID, new name/binding"
+                    title="Copy"
                     onClick={() => duplicate.mutate(s)}
                     disabled={duplicate.isPending}
                   >
@@ -317,7 +315,7 @@ function SnmpSensorCatalogPage() {
             ? { id: deleting.id, name: deleting.name, cable: null }
             : null
         }
-        warning="Devices keep the statuses this sensor last wrote; nothing is re-read until another sensor covers them."
+        warning="The devices keep the last status from this sensor."
         onOpenChange={(o) => !o && setDeleting(null)}
       />
 
@@ -352,7 +350,7 @@ function ImportDialog({
       try {
         parsed = JSON.parse(text)
       } catch {
-        throw new Error("That isn't valid JSON.")
+        throw new Error("This is not valid JSON.")
       }
       return api<ImportResult>(
         `/api/monitoring/snmp-sensors/import/${replace ? "?replace=1" : ""}`,
@@ -366,7 +364,7 @@ function ImportDialog({
         r.updated ? `${r.updated} updated` : "",
         r.skipped ? `${r.skipped} skipped` : "",
       ].filter(Boolean)
-      toast.success(parts.join(" · ") || "Nothing to do")
+      toast.success(parts.join(" · ") || "Nothing was changed")
       onDone()
     },
     onError: (e) => apiErrorToast(e),
@@ -389,9 +387,8 @@ function ImportDialog({
           <DialogTitle>Import a sensor pack</DialogTitle>
         </DialogHeader>
         <p className="text-xs text-muted-foreground">
-          Paste a pack exported from Danbyte, or upload the file. Device types
-          are matched by <span className="font-medium">name</span>; a sensor
-          naming a type you don't have is still imported, just unbound.
+          Paste a pack or choose a file. A sensor for a device type you don't
+          have is imported too, and used on all device types.
         </p>
         <input
           ref={fileRef}
@@ -413,7 +410,7 @@ function ImportDialog({
             <Upload className="h-3.5 w-3.5" /> Choose file…
           </Button>
           <FormCheckbox
-            label="Overwrite sensors that already exist"
+            label="Replace sensors that already exist"
             checked={replace}
             onChange={setReplace}
           />
@@ -434,9 +431,8 @@ function ImportDialog({
             </span>
             {result.unbound_device_types.length > 0 && (
               <span className="text-amber-600 dark:text-amber-400">
-                No device type here named:{" "}
-                {result.unbound_device_types.join(", ")} - those sensors apply
-                to all types until you bind them.
+                Not in Danbyte: {result.unbound_device_types.join(", ")}. Their
+                sensors run on all device types until you choose one.
               </span>
             )}
             {result.errors.map((e, i) => (

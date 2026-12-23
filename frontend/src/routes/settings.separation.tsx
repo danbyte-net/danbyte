@@ -51,7 +51,9 @@ function SeparationPage() {
     return <p className="text-sm text-muted-foreground">Loading…</p>
   if (allowed.length === 0)
     return (
-      <p className="text-sm text-muted-foreground">Tenant admin required.</p>
+      <p className="text-sm text-muted-foreground">
+        Only tenant administrators can open this page.
+      </p>
     )
 
   const active = allowed.includes(scope) ? scope : allowed[0]
@@ -59,14 +61,13 @@ function SeparationPage() {
   return (
     <div className="space-y-4">
       <SettingsHeader title="Separation">
-        How sites behave for site-scoped users, and what local site admins may
-        manage themselves.
+        What users with access to only some sites can see and do.
       </SettingsHeader>
 
       {allowed.length > 1 && (
         <SegmentedTabs
           items={[
-            { value: "deployment", label: "Deployment" },
+            { value: "deployment", label: "All tenants" },
             { value: "tenant", label: "This tenant" },
           ]}
           value={active}
@@ -131,16 +132,16 @@ function TenantSeparation() {
     <SettingsGrid>
       <SettingsCard
         title="Site separation"
-        description="Make each site behave like a mini-tenant for site-scoped users."
         inherit={{
           overridden: form.override_separation,
           onChange: (v) => set("override_separation", v),
           summary: (
             <span>
-              Enhanced separation {dep.enhanced_site_separation ? "on" : "off"}{" "}
-              · site-managed settings {dep.allow_site_settings ? "on" : "off"} ·
-              names: {peopleVisibilityLabel(dep.people_visibility)} · pages for
-              people {dep.people_pages ? "on" : "off"}
+              Only own sites in forms{" "}
+              {dep.enhanced_site_separation ? "on" : "off"}, settings per site{" "}
+              {dep.allow_site_settings ? "on" : "off"}, names:{" "}
+              {peopleVisibilityLabel(dep.people_visibility)}, user pages{" "}
+              {dep.people_pages ? "on" : "off"}
             </span>
           ),
         }}
@@ -161,19 +162,18 @@ function TenantSeparation() {
           form.people_pages !== server.people_pages
         }
         saving={save.isPending}
-        saveLabel="Save separation"
       >
         <FormCheckbox
-          label="Enhanced site separation"
+          label="Offer users only their own sites in forms"
           checked={form.enhanced_site_separation}
           onChange={(v) => set("enhanced_site_separation", v)}
-          hint="Site-scoped users only see their own sites in pickers, new objects default there, and shared (site-less) objects stay read-only for them. Admins and cross-site users are unaffected."
+          hint="For users who can change only some sites. New objects get their site. What they can see does not change."
         />
         <FormCheckbox
-          label="Let site admins manage their site's settings"
+          label="Site administrators can change settings of their site"
           checked={form.allow_site_settings}
           onChange={(v) => set("allow_site_settings", v)}
-          hint="Site editors (and holders of a sitesettings grant) get the This site scope on Settings → Email."
+          hint="Site administrators are users who can edit the site or have the site settings permission. They can set the mail server of the site."
         />
         <PeopleVisibilityField
           value={form.people_visibility}
@@ -186,14 +186,13 @@ function TenantSeparation() {
       </SettingsCard>
 
       <SettingsCard
-        title="Delegation"
-        description="Site-editor delegation for this tenant."
+        title="Site access"
         inherit={{
           overridden: form.override_sharing,
           onChange: (v) => set("override_sharing", v),
           summary: (
             <span>
-              Site-editor delegation{" "}
+              Site administrators can give read access:{" "}
               {dep.allow_site_editor_delegation ? "on" : "off"}
             </span>
           ),
@@ -210,19 +209,17 @@ function TenantSeparation() {
             server.allow_site_editor_delegation
         }
         saving={save.isPending}
-        saveLabel="Save delegation"
       >
         <FormCheckbox
-          label="Allow site editors to invite viewers to their sites"
+          label="Site administrators can give others read access to their site"
           checked={form.allow_site_editor_delegation}
           onChange={(v) => set("allow_site_editor_delegation", v)}
-          hint="A local site editor may grant read-only access to the site(s) they edit - never editors, never other sites."
+          hint="Only read access, and only to sites they can edit themselves."
         />
       </SettingsCard>
 
       <SettingsCard
         title="Deliveries"
-        description="Sending equipment between sites."
         onSave={() =>
           save.mutate({ sites_may_send: form.sites_may_send ?? true })
         }
@@ -230,13 +227,12 @@ function TenantSeparation() {
           (form.sites_may_send ?? true) !== (server.sites_may_send ?? true)
         }
         saving={save.isPending}
-        saveLabel="Save deliveries"
       >
         <FormCheckbox
-          label="Sites may send to any site"
+          label="Every site can send to every other site"
           checked={form.sites_may_send ?? true}
           onChange={(v) => set("sites_may_send", v)}
-          info="Off: sending also needs the right to change devices at the destination."
+          info="Off: the sender must also be allowed to change devices at the site that receives them."
         />
       </SettingsCard>
     </SettingsGrid>

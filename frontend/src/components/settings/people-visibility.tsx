@@ -3,7 +3,7 @@ import { FormCheckbox, FormSelect } from "@/components/forms"
 
 const OPTIONS: { value: PeopleVisibility; label: string }[] = [
   { value: "tenant", label: "Everyone in the tenant" },
-  { value: "site", label: "Only people who share a site" },
+  { value: "site", label: "Users of the same site" },
 ]
 
 export const peopleVisibilityLabel = (v: PeopleVisibility) =>
@@ -19,11 +19,13 @@ export function PeopleVisibilityField({
 }) {
   return (
     <FormSelect
-      label="Names people see"
+      label="Users can see the names of"
       value={value}
       onChange={(v) => onChange((v ?? "tenant") as PeopleVisibility)}
       options={OPTIONS}
-      info="Everyone else is shown as Another user. People with access to the whole tenant, and people who may view users, always see every name."
+      info={
+        'For users with access to only some sites. Other names are shown as "Another user". Users with access to the whole tenant see all names.'
+      }
     />
   )
 }
@@ -38,10 +40,10 @@ export function PeoplePagesField({
 }) {
   return (
     <FormCheckbox
-      label="Pages for people"
+      label="User pages"
       checked={value}
       onChange={onChange}
-      info="A person's name leads to their page: how to reach them and what is open for them, as far as the reader may see it. Off: only administrators open them."
+      info="On: users can open the page of another user, with contact details and open tasks. Off: only administrators can."
     />
   )
 }

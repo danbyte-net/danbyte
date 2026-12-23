@@ -33,16 +33,13 @@ function MapsPage() {
   if (!canManageDeployment) {
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to manage deployment settings.
+        Only administrators can open this page.
       </p>
     )
   }
   return (
     <div className="space-y-6">
-      <SettingsHeader title="Site map">
-        The Site map's street and satellite basemaps.
-      </SettingsHeader>
+      <SettingsHeader title="Site map" />
       <SettingsGrid>
         <BasemapCard />
         <MapTilesCard />
@@ -70,17 +67,15 @@ function MapTilesCard() {
   if (!data) return null
   return (
     <SettingsCard
-      title="Map tiles"
+      title="Raster tiles"
       badge={
         <InfoTip>
-          OpenStreetMap&rsquo;s servers are donation-funded: keep the default
-          only for light internal use, per their tile usage policy, and run your
-          own tile server for heavy or offline deployments. A custom tile host
-          must also be allowed in the nginx CSP (img-src); see the Site map
-          docs.
+          The OpenStreetMap servers are for light use only. For heavy use, set
+          up your own tile server. Also add the host of your tile server to
+          img-src in the nginx site.
         </InfoTip>
       }
-      description="Raster tiles. Blank uses OpenStreetMap's standard tiles."
+      description="Used when the map type is Raster tiles, and in browsers without WebGL."
       onSave={() =>
         save.mutate({
           key: "tiles",
@@ -99,12 +94,11 @@ function MapTilesCard() {
         satAttrib !== (data.map_satellite_attribution ?? "")
       }
       saving={savingKey === "tiles"}
-      saveLabel="Save map tiles"
       layout="rows"
     >
       <SettingsRow
         label="Tile URL"
-        hint="https, with {z}/{x}/{y} placeholders"
+        hint="Must start with https and contain {z}, {x} and {y}. Empty uses OpenStreetMap."
         htmlFor="map-tile-url"
       >
         <Input
@@ -118,7 +112,7 @@ function MapTilesCard() {
       </SettingsRow>
       <SettingsRow
         label="Attribution"
-        hint="Shown on the map. Most tile providers require it."
+        hint="Shown on the map. Most providers require it."
         htmlFor="map-tile-attribution"
       >
         <Input
@@ -132,7 +126,7 @@ function MapTilesCard() {
       </SettingsRow>
       <SettingsRow
         label="Satellite URL"
-        hint="Blank uses Esri World Imagery."
+        hint="Empty uses Esri World Imagery."
         htmlFor="map-satellite-url"
       >
         <Input
@@ -146,7 +140,7 @@ function MapTilesCard() {
       </SettingsRow>
       <SettingsRow
         label="Satellite attribution"
-        hint="Shown when the satellite basemap is active."
+        hint="Shown with the satellite map."
         htmlFor="map-satellite-attribution"
       >
         <Input
@@ -184,18 +178,14 @@ function BasemapCard() {
   if (!data) return null
   return (
     <SettingsCard
-      title="Basemap"
+      title="Street map"
       badge={
         <InfoTip>
-          Vector tiles are drawn in the browser, so labels can be in English,
-          the local script or the reader&rsquo;s language. The style and fonts
-          ship with Danbyte; only the tile host is contacted, and it must be
-          allowed in the nginx CSP (connect-src). The default source is the
-          OpenStreetMap Foundation&rsquo;s vector tiles, for light use per their
-          usage policy. Browsers without WebGL get the raster tiles.
+          Vector tiles can show labels in English, the local language or the
+          language of the user. Browsers without WebGL show raster tiles. Add
+          the tile host to connect-src in the nginx site.
         </InfoTip>
       }
-      description="Street map drawn from raster or vector tiles."
       onSave={() =>
         save.mutate(
           {
@@ -217,10 +207,9 @@ function BasemapCard() {
         labels !== data.map_label_language
       }
       saving={savingKey === "basemap"}
-      saveLabel="Save basemap"
       layout="rows"
     >
-      <SettingsRow label="Basemap" htmlFor="map-basemap">
+      <SettingsRow label="Map type" htmlFor="map-basemap">
         <Select
           value={kind}
           onValueChange={(v) => setKind(v as "raster" | "vector")}
@@ -235,8 +224,8 @@ function BasemapCard() {
         </Select>
       </SettingsRow>
       <SettingsRow
-        label="Vector source"
-        hint="TileJSON or style URL, https"
+        label="Vector tile URL"
+        hint="URL of a TileJSON or style file, with https. Empty uses OpenStreetMap."
         htmlFor="map-vector-url"
       >
         <Input
@@ -250,7 +239,7 @@ function BasemapCard() {
       </SettingsRow>
       <SettingsRow
         label="Attribution"
-        hint="Blank uses the OpenStreetMap credit"
+        hint="Empty uses the OpenStreetMap credit."
         htmlFor="map-vector-attribution"
       >
         <Input
@@ -264,7 +253,7 @@ function BasemapCard() {
       </SettingsRow>
       <SettingsRow
         label="Label language"
-        hint="Default; users can change it"
+        hint="Users can choose another language."
         htmlFor="map-label-language"
       >
         <Select

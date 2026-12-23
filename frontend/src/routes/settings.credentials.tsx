@@ -118,23 +118,22 @@ function CredentialsSettingsPage() {
   if (!canView)
     return (
       <p className="text-sm text-muted-foreground">
-        You don't have permission to view shared credentials.
+        You don't have permission to see shared logins.
       </p>
     )
   return (
     <div className="max-w-5xl space-y-4">
-      <SettingsHeader title="Credentials">
-        Logins shared by every host their scope matches. A host's own device
-        credential always comes first.
+      <SettingsHeader title="Shared logins">
+        Logins that Danbyte uses on many hosts. The host's own login is always
+        tried first.
       </SettingsHeader>
       <SettingsCard
-        title="Shared credentials"
-        description="Tried in weight order, lowest first."
+        title="Shared logins"
         layout="plain"
         footer={
           canAdd ? (
             <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-              <KeyRound className="h-3.5 w-3.5" /> Add credential
+              <KeyRound className="h-3.5 w-3.5" /> Add shared login
             </Button>
           ) : undefined
         }
@@ -341,14 +340,14 @@ function CredentialDialog({
   const set = (k: keyof Scope) => (v: string[]) =>
     setScope((s) => ({ ...s, [k]: v }))
   const keep =
-    isEdit && credential.secret_set ? "Saved - leave empty to keep" : ""
+    isEdit && credential.secret_set ? "Leave empty to keep the saved value" : ""
   const m = preview.data?.count
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? `Edit ${credential.name}` : "Add shared credential"}
+            {isEdit ? `Edit ${credential.name}` : "Add shared login"}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -377,7 +376,7 @@ function CredentialDialog({
           </FormRow>
           <FormRow>
             <FormText
-              label="User name"
+              label="Username"
               required={kind === "ssh_key" || kind === "ssh_password"}
               value={username}
               onChange={setUsername}
@@ -402,7 +401,7 @@ function CredentialDialog({
                   onChange={setCertificate}
                   placeholder={keep || "-----BEGIN CERTIFICATE-----"}
                   error={fieldErrors.certificate}
-                  info="For WinRM over HTTPS. Write-only, like the key."
+                  info="For WinRM over HTTPS."
                 />
               )}
               <FormTextarea
@@ -436,10 +435,10 @@ function CredentialDialog({
             store={credential?.secret_set ? credential.secret_provider : ""}
           />
           <Field
-            label="Scope"
+            label="Hosts"
             group
             error={fieldErrors.site_ids}
-            info="A host matches when it has one of the picked values in every list you fill in. Empty lists match nothing, unless All hosts is on."
+            info="A host must match every list you fill in. In one list, any of the values is enough. Without lists, no host matches."
           >
             <div className="space-y-2">
               <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -507,23 +506,21 @@ function CredentialDialog({
               value={weight}
               onChange={setWeight}
               error={fieldErrors.weight}
-              info="Lower is tried first. On a tie, the scope that names more wins, then the name."
+              info="Lowest is tried first. With the same weight, the login with more lists filled in is tried first."
             />
-            <Field label="Options">
-              <div className="flex flex-col gap-2 pt-1">
-                <FormCheckbox
-                  label="Enabled"
-                  checked={enabled}
-                  onChange={setEnabled}
-                />
-                <FormCheckbox
-                  label="Try the next if refused"
-                  checked={fallThrough}
-                  onChange={setFallThrough}
-                  info="Off by default: trying one password after another against the same account is how accounts get locked out. At most three credentials are tried for one host."
-                />
-              </div>
-            </Field>
+            <div className="flex flex-col justify-center gap-2 sm:pt-5">
+              <FormCheckbox
+                label="Enabled"
+                checked={enabled}
+                onChange={setEnabled}
+              />
+              <FormCheckbox
+                label="Try the next login if this one is refused"
+                checked={fallThrough}
+                onChange={setFallThrough}
+                info="Several wrong logins can lock the account on the host. At most three logins are tried per host."
+              />
+            </div>
           </FormRow>
           {isEdit && credential.named_hosts > 0 && (
             <NamedHosts credentialId={credential.id} />
@@ -594,7 +591,7 @@ function DeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {credential?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Hosts it matched fall back to their own credential, or none.
+            Hosts that used it try their own login or another shared login.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

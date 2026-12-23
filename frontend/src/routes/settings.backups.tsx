@@ -97,9 +97,13 @@ const COMPONENT_OPTIONS: {
   label: string
   hint: string
 }[] = [
-  { value: "db", label: "Database", hint: "every object, user and setting" },
+  { value: "db", label: "Database", hint: "all objects, users and settings" },
   { value: "media", label: "Media", hint: "images, documents, plugin uploads" },
-  { value: "config", label: "Config", hint: "non-secret deployment settings" },
+  {
+    value: "config",
+    label: "Config",
+    hint: "settings without passwords and keys",
+  },
 ]
 
 const COMPONENT_LABEL: Record<BackupComponent, string> = {
@@ -141,7 +145,7 @@ function componentsText(list: BackupComponent[]) {
 
 function StepList({ steps, error }: { steps: BackupStep[]; error?: string }) {
   if (steps.length === 0)
-    return <p className="text-xs text-muted-foreground">Not started.</p>
+    return <p className="text-xs text-muted-foreground">Not started yet.</p>
   return (
     <ol className="space-y-1 text-xs">
       {steps.map((s) => (
@@ -174,21 +178,21 @@ function BackupsSettingsPage() {
   if (isLoading) return null
   if (!canManage)
     return (
-      <EmptyState title="Deployment admin required">
-        Backups cover the whole deployment.
+      <EmptyState title="No access">
+        Only administrators can manage backups.
       </EmptyState>
     )
 
   return (
     <div>
       <SettingsHeader title="Backups">
-        Encrypted archives of the database, media and configuration. An archive
-        only opens on a host with the same MONITORING_SECRET_KEY.
+        Backups are encrypted. To restore one on another server, that server
+        needs the same MONITORING_SECRET_KEY.
       </SettingsHeader>
       {status.data?.maintenance && (
         <div className="border-warning/40 bg-warning/10 mb-4 rounded-md border px-3 py-2 text-xs">
-          Restore in progress: {status.data.maintenance.reason}. The site
-          answers 503 until it finishes.
+          A restore is running: {status.data.maintenance.reason}. Danbyte is not
+          available until it is finished.
         </div>
       )}
       <SettingsGrid>
@@ -250,7 +254,9 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
       }),
     onSuccess: (r) => {
       toast.success(
-        r.adopted === 1 ? "1 archive adopted" : `${r.adopted} archives adopted`
+        r.adopted === 1
+          ? "1 backup found and added"
+          : `${r.adopted} backups found and added`
       )
       void qc.invalidateQueries({ queryKey: ["backups"] })
       invalidate()
@@ -270,7 +276,6 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
   return (
     <SettingsCard
       title="Targets"
-      description="Where archives are stored."
       footer={
         <Button
           writes="POST /api/backups/targets/"
@@ -335,7 +340,7 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
                       writes="POST /api/backups/targets/{}/scan/"
                       onClick={() => scan.mutate(t)}
                     >
-                      Scan for archives
+                      Find existing backups
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       writes="POST /api/backups/targets/"
@@ -375,7 +380,7 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Trust this host key?</AlertDialogTitle>
+            <AlertDialogTitle>Accept this host key?</AlertDialogTitle>
             <AlertDialogDescription>
               {hostKey?.target.location}
             </AlertDialogDescription>
@@ -398,7 +403,7 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
               }}
               disabled={test.isPending}
             >
-              {test.isPending ? "Testing…" : "Trust and test"}
+              {test.isPending ? "Testing…" : "Accept and test"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -411,8 +416,8 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Only a target without backups or schedules can go. Archives on
-              disk are not touched.
+              You can only delete a target without backups and schedules. The
+              backup files stay.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -635,7 +640,6 @@ function SchedulesCard() {
   return (
     <SettingsCard
       title="Schedules"
-      description="Recurring backups with retention."
       footer={
         <Button
           writes="POST /api/backups/targets/"
@@ -752,9 +756,7 @@ function SchedulesCard() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Backups it already made stay.
-            </AlertDialogDescription>
+            <AlertDialogDescription>Its backups stay.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -762,7 +764,7 @@ function SchedulesCard() {
               writes="DELETE /api/backups/schedules/{}/"
               onClick={() => removing && remove.mutate(removing)}
             >
-              {remove.isPending ? "Deleting..." : "Delete"}
+              {remove.isPending ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -850,7 +852,7 @@ function ScheduleDialog({
         </DialogHeader>
         <div className="space-y-3">
           <FormText label="Name" value={name} onChange={setName} required />
-          <Field label="Components">
+          <Field label="What to back up">
             <CheckList
               options={COMPONENT_OPTIONS}
               value={components}
@@ -867,12 +869,12 @@ function ScheduleDialog({
           />
           <CadenceFields value={cadence} onChange={setCadence} />
           <Field
-            label="Retention"
-            hint="Older or surplus backups are deleted after each run. Protected backups stay."
+            label="Keep"
+            hint="Backups over either limit are deleted after each run. Protected backups stay."
           >
             <RetentionFields value={retention} onChange={setRetention} />
           </Field>
-          <Field label="Notify">
+          <Field label="Send result to">
             <CheckList
               options={(channels.data?.results ?? []).map((c) => ({
                 value: c.id,
@@ -901,7 +903,7 @@ function ScheduleDialog({
               save.isPending || !name.trim() || !target || !components.length
             }
           >
-            {save.isPending ? "Saving..." : "Save"}
+            {save.isPending ? "Saving…" : "Save"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1112,7 +1114,7 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
             disabled={upload.isPending}
           >
             <Upload className="size-3.5" />
-            {upload.isPending ? "Uploading..." : "Upload backup"}
+            {upload.isPending ? "Uploading…" : "Upload backup"}
           </Button>
           <Button
             writes="POST /api/backups/"
@@ -1176,7 +1178,8 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this backup?</AlertDialogTitle>
             <AlertDialogDescription>
-              {removing?.filename} is removed from {removing?.target_name}.
+              The file {removing?.filename} is deleted from{" "}
+              {removing?.target_name}.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1185,7 +1188,7 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
               writes="DELETE /api/backups/{}/"
               onClick={() => removing && remove.mutate(removing)}
             >
-              {remove.isPending ? "Deleting..." : "Delete"}
+              {remove.isPending ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1231,7 +1234,7 @@ function BackupNowDialog({
           <DialogTitle>Back up now</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
-          <Field label="Components">
+          <Field label="What to back up">
             <CheckList
               options={COMPONENT_OPTIONS}
               value={components}
@@ -1259,7 +1262,7 @@ function BackupNowDialog({
             onClick={() => create.mutate()}
             disabled={create.isPending || components.length === 0}
           >
-            {create.isPending ? "Queuing..." : "Start backup"}
+            {create.isPending ? "Queuing…" : "Start backup"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1339,8 +1342,8 @@ function RestoreDialog({
             )}
             {run.data?.status === "failed" && run.data.safety_backup && (
               <p className="text-xs text-muted-foreground">
-                The state from before the restore is kept as a protected backup
-                in the list.
+                The state before the restore is in the list as a protected
+                backup.
               </p>
             )}
             <DialogFooter>
@@ -1355,14 +1358,14 @@ function RestoreDialog({
                   </Button>
                 )
               ) : (
-                <Button disabled>Restoring...</Button>
+                <Button disabled>Restoring…</Button>
               )}
             </DialogFooter>
           </div>
         ) : preview.error ? (
           <QueryError error={preview.error} />
         ) : !pv ? (
-          <p className="text-xs text-muted-foreground">Loading...</p>
+          <p className="text-xs text-muted-foreground">Loading…</p>
         ) : (
           <div className="space-y-3">
             <ul className="space-y-1 text-xs">
@@ -1394,7 +1397,7 @@ function RestoreDialog({
                 </div>
               </div>
             )}
-            <Field label="Components">
+            <Field label="What to restore">
               <CheckList
                 options={COMPONENT_OPTIONS.filter((o) =>
                   available.includes(o.value)
@@ -1404,8 +1407,8 @@ function RestoreDialog({
               />
             </Field>
             <p className="text-xs text-muted-foreground">
-              A protected backup of the current state is taken first. The site
-              is unavailable while the database is replaced.
+              Danbyte first makes a protected backup of the current state.
+              Danbyte is not available while the database is restored.
             </p>
             <Field label={`Type ${deploymentName} to confirm`}>
               <Input
@@ -1429,7 +1432,7 @@ function RestoreDialog({
                   confirm.trim() !== deploymentName
                 }
               >
-                {start.isPending ? "Starting..." : "Restore"}
+                {start.isPending ? "Starting…" : "Restore"}
               </Button>
             </DialogFooter>
           </div>

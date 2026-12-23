@@ -111,7 +111,7 @@ export function RevealSecret({
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
-              {parts ? "Recorded in the " : "Showing it is recorded in the "}
+              {parts ? "Saved in the " : "Every view is saved in the "}
               {objectType ? (
                 <Link
                   to="/audit-log"
@@ -129,7 +129,7 @@ export function RevealSecret({
           {parts && (
             <div className="space-y-3">
               {parts.length === 0 && (
-                <p className="text-sm text-muted-foreground">Nothing stored.</p>
+                <p className="text-sm text-muted-foreground">Nothing saved.</p>
               )}
               {parts.map((p) => (
                 <div key={p.label} className="space-y-1">

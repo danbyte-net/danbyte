@@ -50,7 +50,7 @@ function progressText(p: ModelPackDetail): string {
     ? ` · ${pack}${index && packs ? ` (${index} of ${packs})` : ""}`
     : ""
   if (phase === "downloading") return `Downloading${which}…`
-  if (phase === "dry run") return `Dry run${count}${which}…`
+  if (phase === "dry run") return `Checking${count}${which}…`
   if (p.status === "installing") return `Installing${count}${which}…`
   return "Checking…"
 }
@@ -248,7 +248,8 @@ export function ModelPackInstallDialog({
                   limits.data
                     ? [limits.data.source_url, ...limits.data.allowed_hosts]
                         .filter(Boolean)
-                        .join(", ") || "No download source is configured."
+                        .join(", ") ||
+                      "An administrator has not set up downloads. Upload the file instead."
                     : undefined
                 }
               />
@@ -303,15 +304,15 @@ export function ModelPackInstallDialog({
         {p?.status === "checked" && canInstall && (
           <div className="space-y-2">
             <FormCheckbox
-              label="Replace hand-uploaded photos"
+              label="Replace photos you uploaded"
               checked={replace}
               onChange={setReplace}
             />
             <FormCheckbox
-              label="Update from pack"
+              label="Overwrite with values from the pack"
               checked={overwrite}
               onChange={setOverwrite}
-              info="The pack's values replace what the dry run kept. Templates a pack never added, and documents added or edited here, stay."
+              info="Values you changed are replaced. Templates and documents you added stay."
             />
           </div>
         )}

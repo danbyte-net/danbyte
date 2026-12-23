@@ -14,6 +14,7 @@ import { PageGate } from "@/components/change-sets/write-gate"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { CARD_GAP, arrangeCards, columnsFor } from "@/lib/card-columns"
+import KEPT_ANCHORS from "@/lib/settings-anchors.json"
 import { cn } from "@/lib/utils"
 
 /**
@@ -203,8 +204,12 @@ export interface SettingsInherit {
 export type SettingsLayout = "stack" | "rows" | "plain" | "flush"
 
 /** A card's anchor: the slug of its title, so a search result can link
- * straight to it without every call site declaring an id. */
+ * straight to it without every call site declaring an id. A card that got a
+ * new title keeps the anchor it had, listed by its new title in
+ * `lib/settings-anchors.json`: links to it are in mails, docs and bookmarks. */
 export function cardAnchor(title: string): string {
+  const kept = (KEPT_ANCHORS as Record<string, string>)[title]
+  if (kept) return kept
   return title
     .toLowerCase()
     .replace(/&/g, " and ")
@@ -225,7 +230,8 @@ export function SettingsCard({
   /** Enables the save + shows the "unsaved" marker. */
   dirty,
   saving,
-  /** Overrides the footer verb - default "Save <title>". */
+  /** The button says "Save", and its accessible name adds the title. Give a
+   * verb of its own only where "Save" would be wrong ("Change password"). */
   saveLabel,
   footer,
   /** Turns the card into an inherit/override group. */
@@ -284,8 +290,8 @@ export function SettingsCard({
         {inherit && (
           <label className="flex shrink-0 items-center gap-2 pt-0.5 text-xs text-muted-foreground">
             {inherit.overridden
-              ? (inherit.labels?.on ?? "Overriding")
-              : (inherit.labels?.off ?? "Using deployment default")}
+              ? (inherit.labels?.on ?? "Own settings")
+              : (inherit.labels?.off ?? "Default")}
             <PageGate>
               <Switch
                 checked={inherit.overridden}
@@ -326,10 +332,9 @@ export function SettingsCard({
                   className="ml-auto"
                   disabled={!dirty || saving}
                   onClick={onSave}
+                  aria-label={saving || saveLabel ? undefined : `Save ${title}`}
                 >
-                  {saving
-                    ? "Saving…"
-                    : (saveLabel ?? `Save ${title.toLowerCase()}`)}
+                  {saving ? "Saving…" : (saveLabel ?? "Save")}
                 </Button>
               </>
             )}

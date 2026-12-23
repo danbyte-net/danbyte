@@ -124,7 +124,9 @@ describe("saving where people sign in", () => {
     apiMock.mockResolvedValue({ people: 3 })
     render(<Form go={go} />)
     fireEvent.click(screen.getByText("Save"))
-    expect(await screen.findByText("Lock the logins of 3 people?")).toBeTruthy()
+    expect(
+      await screen.findByText("Save and lock the saved logins of 3 users?")
+    ).toBeTruthy()
     expect(go).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText("Save and lock"))
     expect(go).toHaveBeenCalledOnce()

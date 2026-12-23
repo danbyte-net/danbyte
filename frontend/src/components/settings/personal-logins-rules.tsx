@@ -8,7 +8,7 @@ import { useDeploymentSettings } from "@/components/settings/use-deployment-sett
 const MODES = [
   { value: "on", label: "Passwords and SSH keys" },
   { value: "keys", label: "SSH keys only" },
-  { value: "off", label: "Off" },
+  { value: "off", label: "Nothing" },
 ]
 
 /** What people may keep of their own for the SSH terminal. */
@@ -32,7 +32,7 @@ export function PersonalLoginsRules() {
   return (
     <SettingsCard
       title="Personal logins"
-      description="Logins people keep for themselves for the SSH terminal. Nobody else can use or read them."
+      description="Logins that users save for the SSH terminal. Nobody else can see or use them."
       onSave={() =>
         save.mutate({
           key: "personal_logins",
@@ -51,25 +51,25 @@ export function PersonalLoginsRules() {
       saving={savingKey === "personal_logins"}
     >
       <FormSelect
-        label="People may keep"
+        label="Users can save"
         value={mode}
         onChange={(v) => setMode(v as typeof mode)}
         options={MODES}
       />
       <FormText
-        label="Longest age in days"
+        label="Enter the login again after (days)"
         type="number"
         min={1}
         value={days}
         onChange={setDays}
         placeholder="No limit"
-        info="An older one has to be typed again before it can be used."
+        info="Empty never asks. An older login must be entered again before it can be used."
       />
       <FormCheckbox
-        label="People may show their own"
+        label="Users can see their own saved passwords"
         checked={show}
         onChange={setShow}
-        hint="After proving it's them. Off: a saved password can only be replaced."
+        hint="Danbyte first asks them to confirm who they are. Off: they can only replace a saved password."
       />
     </SettingsCard>
   )

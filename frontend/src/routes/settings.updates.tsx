@@ -123,9 +123,9 @@ function UpdatesSettingsPage() {
       setToken("")
       void qc.invalidateQueries({ queryKey: ["deployment-email"] })
       void qc.invalidateQueries({ queryKey: ["system-updates"] })
-      toast.success("Update settings saved")
+      toast.success("Saved")
     },
-    onError: (e: unknown) => apiErrorToast(e, "Save failed"),
+    onError: (e: unknown) => apiErrorToast(e, "Could not save"),
   })
 
   // ─── upgrade ───────────────────────────────────────────────────────────
@@ -175,7 +175,7 @@ function UpdatesSettingsPage() {
         body: JSON.stringify({ version }),
       }),
     onSuccess: () => setUpgrading(true),
-    onError: (e: unknown) => apiErrorToast(e, "Upgrade failed to start"),
+    onError: (e: unknown) => apiErrorToast(e, "Could not start the upgrade"),
   })
   const [confirmVersion, setConfirmVersion] = useState<string | null>(null)
   const [confirmChecked, setConfirmChecked] = useState(false)
@@ -194,7 +194,8 @@ function UpdatesSettingsPage() {
       })
     },
     onSuccess: () => setUpgrading(true),
-    onError: (e: unknown) => apiErrorToast(e, "Bundle upload failed"),
+    onError: (e: unknown) =>
+      apiErrorToast(e, "Could not upload the release bundle"),
   })
   // Clear a STUCK upgrade lock - for when a previous upgrade was interrupted
   // and "An upgrade is already running" blocks new ones. The backend refuses
@@ -210,8 +211,8 @@ function UpdatesSettingsPage() {
       void qc.invalidateQueries({ queryKey: ["upgrade-status"] })
       toast.success(
         r.had_lock
-          ? "Cleared the stuck upgrade - you can start a new one now."
-          : "No upgrade lock was set; nothing to clear."
+          ? "The interrupted upgrade is cleared. You can start again."
+          : "There is no interrupted upgrade."
       )
     },
     onError: (e: unknown) => apiErrorToast(e, "Couldn’t clear the upgrade"),
@@ -223,8 +224,7 @@ function UpdatesSettingsPage() {
   if (!canManage)
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to view updates.
+        Only administrators can open this page.
       </p>
     )
   if (info.isError) return <QueryError error={info.error} />
@@ -249,11 +249,11 @@ function UpdatesSettingsPage() {
           )
         }
       >
-        Running <span className="font-mono">v{sys?.version ?? "…"}</span>
+        Version <span className="font-mono">v{sys?.version ?? "…"}</span>
         {sys?.commit && (
           <span className="font-mono text-xs"> ({sys.commit})</span>
         )}
-        . Releases are read from{" "}
+        . Release source:{" "}
         <span className="font-mono text-xs">
           {d?.repo_url ?? settings.data?.release_repo_url ?? "…"}
         </span>
@@ -262,18 +262,13 @@ function UpdatesSettingsPage() {
       <div className="grid gap-3">
         {info.data && info.data.migration_drift?.length > 0 && (
           <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-[13px]">
-            <p className="font-medium">
-              The running code is BEHIND the database.
-            </p>
+            <p className="font-medium">Danbyte is older than its database</p>
             <p className="mt-1 text-muted-foreground">
-              The database carries{" "}
-              <span className="num">{info.data.migration_drift.length}</span>{" "}
-              applied migration
-              {info.data.migration_drift.length === 1 ? "" : "s"} this code does
-              not ship - the signature of an upgrade that migrated the database
-              but never restarted the app. Finish the upgrade and restart every
-              app process (web and workers). Until then, writes can fail in
-              confusing ways.
+              An upgrade changed the database, but Danbyte did not restart. This
+              version does not know{" "}
+              <span className="num">{info.data.migration_drift.length}</span> of
+              the changes. Finish the upgrade and restart the web service and
+              the workers. Until then, saving can fail.
             </p>
             <pre
               tabIndex={0}
@@ -288,18 +283,14 @@ function UpdatesSettingsPage() {
         )}
         {info.data && info.data.pending_migrations?.length > 0 && (
           <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-[13px]">
-            <p className="font-medium">
-              The database is BEHIND the running code.
-            </p>
+            <p className="font-medium">The database is older than Danbyte</p>
             <p className="mt-1 text-muted-foreground">
-              This code ships{" "}
+              The database still needs{" "}
               <span className="num">{info.data.pending_migrations.length}</span>{" "}
-              migration
-              {info.data.pending_migrations.length === 1 ? "" : "s"} the
-              database has not run - new code was started without the migrate
-              step. Pages that read a new column fail until it runs: as the
-              service user, <code>manage.py migrate</code>, then restart every
-              app process (web and workers).
+              {info.data.pending_migrations.length === 1 ? "change" : "changes"}
+              , so some pages fail. As the service user, run{" "}
+              <code>manage.py migrate</code> and restart the web service and the
+              workers.
             </p>
             <pre
               tabIndex={0}
@@ -315,14 +306,9 @@ function UpdatesSettingsPage() {
         {info.data && info.data.self_upgrade_supported === false && (
           <div className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-[13px]">
             <p className="font-medium">
-              This is a container (Docker) deployment - it can&rsquo;t upgrade
-              itself.
+              Danbyte runs in Docker. Upgrade it on the server.
             </p>
-            <p className="mt-1 text-muted-foreground">
-              A process inside a container can&rsquo;t rebuild its own image or
-              recreate itself, so the in-app upgrade is disabled here. Upgrade
-              from the host:
-            </p>
+            <p className="mt-1 text-muted-foreground">Run these commands:</p>
             <pre
               tabIndex={0}
               className="mt-2 overflow-x-auto rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed"
@@ -349,13 +335,12 @@ docker compose -f docker-compose.prod.yml up -d`}
         )}
         {settings.data?.disable_update_check ? (
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Airgapped mode is on - the release repo is never contacted. Upgrade
-            by uploading a bundle below.
+            Update checks are off. Upload a release bundle below to upgrade.
           </p>
         ) : (
           d?.error && (
             <p className="mt-1 text-[13px] text-destructive">
-              Couldn’t reach the repo: {d.error}
+              Could not reach the release source: {d.error}
             </p>
           )
         )}
@@ -365,13 +350,10 @@ docker compose -f docker-compose.prod.yml up -d`}
           runs on - services, the certificate - on the right. */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-4">
-          <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            Update
-          </p>
           {/* Steps this version still needs from an operator. Hidden once done. */}
           {(notes.data?.pending.length ?? 0) > 0 && (
             <SettingsCard
-              title="After this upgrade"
+              title="Steps after the upgrade"
               className="border-amber-500/40"
               layout="plain"
               badge={
@@ -412,20 +394,21 @@ docker compose -f docker-compose.prod.yml up -d`}
           {/* Release repo config */}
           <SettingsCard
             title="Release source"
-            description="Blank uses the official Danbyte repo. Set a custom repo - a fork or private mirror - and a token for a private one."
+            description="Where Danbyte looks for new versions. Empty uses the official source on GitHub."
             footer={
               <Button
                 writes="PUT /api/deployment/email/"
                 size="sm"
                 variant="outline"
                 disabled={save.isPending || halfWindow}
+                aria-label={save.isPending ? undefined : "Save Release source"}
                 onClick={() => save.mutate()}
               >
-                {save.isPending ? "Saving…" : "Save release source"}
+                {save.isPending ? "Saving…" : "Save"}
               </Button>
             }
           >
-            <Field label="Repository URL">
+            <Field label="GitHub address">
               <Input
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
@@ -434,10 +417,11 @@ docker compose -f docker-compose.prod.yml up -d`}
               />
             </Field>
             <Field
-              label={
+              label="GitHub token"
+              hint={
                 settings.data?.release_repo_token_set
-                  ? "GitHub token (set - leave blank to keep)"
-                  : "GitHub token (private repos)"
+                  ? "Leave empty to keep the saved value"
+                  : "Only for a private repository"
               }
             >
               <Input
@@ -452,56 +436,51 @@ docker compose -f docker-compose.prod.yml up -d`}
             <div className="space-y-3 border-t border-border pt-3">
               <FormCheckbox
                 className="text-[13px] font-medium"
-                label="Airgapped install (disable update check)"
+                label="This server has no internet access"
                 checked={airgapped}
                 onChange={setAirgapped}
               />
               <p className="text-[12px] text-muted-foreground">
-                When on, Danbyte never contacts the release repo - no version
-                check, no automatic updates. Upgrade only by uploading a bundle
-                below. Turn this on for installs with no outbound internet
-                access.
+                Danbyte then never looks for new versions. Upgrade with a
+                release bundle.
               </p>
               <FormCheckbox
                 className="text-[13px] font-medium"
-                label="Hide the “update available” badge"
+                label={'Hide "Update available" in the top bar'}
                 checked={hideBadge}
                 onChange={setHideBadge}
                 disabled={airgapped}
               />
-              <p className="text-[12px] text-muted-foreground">
-                Keeps checking for updates (visible here) but hides the blue
-                badge in the top bar for everyone.
-              </p>
             </div>
 
             <div className="space-y-3 border-t border-border pt-3">
               <FormCheckbox
-                label="Automatic updates"
+                label="Install updates automatically"
                 checked={auto}
                 disabled={airgapped}
                 onChange={setAuto}
                 className="items-center gap-2 text-[13px] font-medium"
               />
               <p className="text-[12px] text-muted-foreground">
-                When on, Danbyte upgrades itself (and auto-updating Outposts) to
-                the newest release. Leave the window blank for real-time -
-                upgrade as soon as a release appears.
-                {airgapped && " Unavailable while airgapped mode is on."}
+                Danbyte installs new releases by itself, at the days and times
+                you set. Without days and times, a release is installed as soon
+                as it is out. Outposts that update themselves follow the same
+                times.
+                {airgapped && " Not possible without internet access."}
               </p>
               {auto && !airgapped && (
                 <div className="space-y-2 pl-6">
                   <FormSelect
-                    label="Channel"
+                    label="Versions"
                     value={channel}
                     onChange={(v) => setChannel(v as "stable" | "any")}
                     options={[
                       { value: "stable", label: "Stable only" },
-                      { value: "any", label: "Any (incl. prereleases)" },
+                      { value: "any", label: "Also pre-releases" },
                     ]}
                   />
                   <div className="grid grid-cols-3 gap-2">
-                    <Field label="Days (blank = any)">
+                    <Field label="Days">
                       <Input
                         value={winDays}
                         onChange={(e) => setWinDays(e.target.value)}
@@ -536,19 +515,17 @@ docker compose -f docker-compose.prod.yml up -d`}
           <WhatsNewDeploymentCard />
           {/* Offline / airgapped: upgrade by uploading a release bundle. */}
           <SettingsCard
-            title="Upgrade from a bundle"
-            description="For offline or tarball installs that cannot pull from the release repo."
+            title="Upgrade with a release bundle"
+            description="For servers without internet access."
           >
             <p className="text-[13px] text-muted-foreground">
-              Upload a{" "}
+              Upload{" "}
               <code className="font-mono">
                 danbyte-&lt;version&gt;-linux-x86_64.tar.gz
-              </code>{" "}
-              and Danbyte checks its structure, backs up the DB, migrates, and
-              restarts onto it. One-click and automatic updates additionally
-              verify the download&apos;s published SHA-256 - an uploaded file is
-              trusted as you provided it, so only upload bundles you built or
-              trust.
+              </code>
+              . Danbyte makes a backup, installs the release and restarts.
+              Danbyte does not check who made the file. Upload only files from
+              the release page or your own builds.
             </p>
             <input
               type="file"
@@ -564,7 +541,7 @@ docker compose -f docker-compose.prod.yml up -d`}
             />
             {uploadUpgrade.isPending && (
               <p className="text-[13px] text-muted-foreground">
-                Uploading bundle… the upgrade will start automatically.
+                Uploading… The upgrade starts by itself.
               </p>
             )}
           </SettingsCard>
@@ -578,7 +555,7 @@ docker compose -f docker-compose.prod.yml up -d`}
               </p>
             ) : !d?.releases.length ? (
               <p className="text-sm text-muted-foreground">
-                No releases found in the repo yet.
+                No releases found.
               </p>
             ) : (
               d.releases.map((r) => (
@@ -605,7 +582,7 @@ docker compose -f docker-compose.prod.yml up -d`}
                     )}
                     {r.prerelease && (
                       <Badge variant="outline" className="text-[10px]">
-                        prerelease
+                        pre-release
                       </Badge>
                     )}
                     {r.published_at && (
@@ -651,24 +628,22 @@ docker compose -f docker-compose.prod.yml up -d`}
                 disabled={cancelStuck.isPending}
                 onClick={() => cancelStuck.mutate()}
               >
-                {cancelStuck.isPending ? "Clearing…" : "Clear a stuck upgrade"}
+                {cancelStuck.isPending
+                  ? "Clearing…"
+                  : "Clear interrupted upgrade"}
               </Button>
               <p className="text-[11px] text-muted-foreground">
-                Use only if a previous upgrade was interrupted and “An upgrade
-                is already running” blocks new ones. It’s refused while an
-                upgrade is genuinely in progress.
+                Only if Danbyte says an upgrade is running and there is none.
+                Not possible during an upgrade.
               </p>
             </div>
           </SettingsCard>
           <PastHighlightsCard />
         </div>
         <div className="space-y-4">
-          <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            This install
-          </p>
           {/* System info - Postgres/Django/etc, loads instantly. */}
           <SettingsCard
-            title="This install"
+            title="Versions"
             layout="plain"
             footer={
               sys?.sbom_available && (
@@ -684,7 +659,7 @@ docker compose -f docker-compose.prod.yml up -d`}
               {(
                 [
                   ["Danbyte", sys ? `v${sys.version}` : "…"],
-                  ["Commit", sys?.commit || (sys ? "not a git install" : "…")],
+                  ["Commit", sys?.commit || (sys ? "no commit" : "…")],
                   ["Python", sys?.python || "…"],
                   ["Django", sys?.django || "…"],
                   ["PostgreSQL", sys?.postgres || "-"],
@@ -719,8 +694,8 @@ docker compose -f docker-compose.prod.yml up -d`}
           </DialogHeader>
           <div className="space-y-3 text-[13px]">
             <p>
-              A database backup is taken first, then Danbyte applies the release
-              and restarts (brief downtime).
+              Danbyte makes a backup, installs the release and restarts. Danbyte
+              is not available for a few minutes.
             </p>
             <p className="text-muted-foreground">
               If a step fails, the old version and its database are put back.
@@ -786,7 +761,7 @@ docker compose -f docker-compose.prod.yml up -d`}
             <div className="text-[13px]">
               {st?.state === "done" ? (
                 <span className="text-emerald-600 dark:text-emerald-400">
-                  ✓ Upgraded to {st.version_to}. Reload to use the new version.
+                  Upgraded to {st.version_to}. Reload the page.
                 </span>
               ) : st?.state === "failed" ? (
                 <div className="space-y-1">
@@ -794,13 +769,11 @@ docker compose -f docker-compose.prod.yml up -d`}
                     {outcomeTitle(st)}
                   </p>
                   <p className="text-muted-foreground">
-                    Failed at “{st.step}”: {st.error}
+                    Failed at {st.step}: {st.error}
                   </p>
                 </div>
               ) : status.isError ? (
-                <span className="text-muted-foreground">
-                  Applying… Danbyte is restarting; reconnecting…
-                </span>
+                <span className="text-muted-foreground">Danbyte restarts…</span>
               ) : (
                 <span className="text-muted-foreground">
                   {st?.step ? `${st.step}…` : "Starting…"}
@@ -837,8 +810,8 @@ docker compose -f docker-compose.prod.yml up -d`}
                 <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-[13px]">
                   <div className="font-medium">
                     {notesAfter.data!.pending.length === 1
-                      ? "1 step to do after this upgrade"
-                      : `${notesAfter.data!.pending.length} steps to do after this upgrade`}
+                      ? "1 step after the upgrade"
+                      : `${notesAfter.data!.pending.length} steps after the upgrade`}
                   </div>
                   <ul className="mt-1 list-disc pl-5">
                     {notesAfter.data!.pending.map((n) => (
@@ -846,7 +819,7 @@ docker compose -f docker-compose.prod.yml up -d`}
                     ))}
                   </ul>
                   <div className="mt-1 text-muted-foreground">
-                    Listed on this page after you reload.
+                    You find them on this page after you reload.
                   </div>
                 </div>
               )}
@@ -873,8 +846,8 @@ docker compose -f docker-compose.prod.yml up -d`}
 
 const TRIGGER_LABELS: Record<string, string> = {
   auto: "Automatic update",
-  button: "Updates page",
-  upload: "Uploaded bundle",
+  button: "Web app",
+  upload: "Release bundle",
   admin: "danbyte-admin",
   installer: "install.sh",
   manual: "Command line",
@@ -887,15 +860,15 @@ function outcomeTitle(st: SystemUpgradeStatus): string {
   if (!o) return `Upgrade to ${st.version_to ?? "?"} failed`
   switch (o.code) {
     case "unchanged":
-      return "Upgrade failed - nothing was changed"
+      return "Upgrade failed. Nothing was changed."
     case "restored":
       if (o.services === "stopped")
-        return "Rolled back - but the previous release is not running"
+        return "The old version is back, but it does not run"
       return o.database === "restored"
-        ? "Rolled back - the database was restored"
-        : "Rolled back - the database was not changed"
+        ? "Upgrade failed. The old version and its database are back."
+        : "Upgrade failed. The old version is back. The database was not changed."
     case "restore_failed":
-      return "Rollback failed - Danbyte is stopped"
+      return "Upgrade failed. Danbyte is stopped."
     default:
       return `Upgrade to ${st.version_to ?? "?"} failed`
   }
@@ -963,7 +936,7 @@ function LastUpgradeCard({ status }: { status: SystemUpgradeStatus }) {
         <p className="font-medium">{outcomeTitle(status)}</p>
         {failed && status.error && (
           <p className="text-muted-foreground">
-            Failed at “{status.step}”: {status.error}
+            Failed at {status.step}: {status.error}
           </p>
         )}
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
@@ -1095,7 +1068,7 @@ function ByHand({ parts }: { parts: UpgradeNote[] }) {
         ) : (
           <ChevronRight className="size-3.5" />
         )}
-        Do it by hand
+        Commands for each step
       </Button>
       {open &&
         parts

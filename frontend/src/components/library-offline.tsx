@@ -43,12 +43,15 @@ export function LibraryOffline({
   return (
     <EmptyState title="This server can't reach the library">
       {probe.isLoading ? (
-        <p>Checking whether your browser can…</p>
+        <p>Checking your browser…</p>
       ) : reaches ? (
-        <p>Your browser can.</p>
+        <p>Your browser can reach it.</p>
       ) : (
         <>
-          <p>Neither can your browser. Carry it over as a file instead:</p>
+          <p>
+            Your browser can't either. Download the file on another computer and
+            upload it here.
+          </p>
           {catalogUrl && (
             <p className="mt-1">
               <a

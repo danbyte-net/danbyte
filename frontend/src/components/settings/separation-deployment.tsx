@@ -43,7 +43,7 @@ function SeparationCard() {
   return (
     <SettingsCard
       title="Site separation"
-      description="The default every tenant inherits until it overrides."
+      description="Used by every tenant without its own settings."
       onSave={() =>
         save.mutate({
           key: "separation",
@@ -62,16 +62,15 @@ function SeparationCard() {
         pages !== data.people_pages
       }
       saving={savingKey === "separation"}
-      saveLabel="Save separation"
     >
       <FormCheckbox
-        label="Enhanced site separation"
+        label="Offer users only their own sites in forms"
         checked={separation}
         onChange={setSeparation}
-        hint="Each site behaves like a mini-tenant for site-scoped users: pickers offer only their sites, new objects default there, shared (site-less) objects stay read-only. Admins and cross-site users are unaffected."
+        hint="For users who can change only some sites. New objects get their site. What they can see does not change."
       />
       <FormCheckbox
-        label="Let site admins manage their site's settings"
+        label="Site administrators can change settings of their site"
         checked={siteSettings}
         onChange={setSiteSettings}
         hint="Site administrators are users who can edit the site or have the site settings permission. They can set the mail server of the site."
@@ -93,8 +92,7 @@ function DelegationCard() {
   if (!data) return null
   return (
     <SettingsCard
-      title="Delegation"
-      description="Opt-in features, off by default."
+      title="Site access"
       onSave={() =>
         save.mutate({
           key: "sharing",
@@ -103,13 +101,12 @@ function DelegationCard() {
       }
       dirty={delegate !== data.allow_site_editor_delegation}
       saving={savingKey === "sharing"}
-      saveLabel="Save delegation"
     >
       <FormCheckbox
-        label="Let site editors invite their own viewers"
+        label="Site administrators can give others read access to their site"
         checked={delegate}
         onChange={setDelegate}
-        hint="A local site editor may grant read-only access to the site(s) they edit - never editors, never other sites."
+        hint="Only read access, and only to sites they can edit themselves."
       />
     </SettingsCard>
   )
@@ -129,19 +126,18 @@ function LastSeenCard() {
   return (
     <SettingsCard
       title="Last seen"
-      description="One time per person, no history. For the whole install."
+      description="Only the last time, for all tenants."
       onSave={() =>
         save.mutate({ key: "last-seen", patch: { show_last_seen: shown } })
       }
       dirty={shown !== data.show_last_seen}
       saving={savingKey === "last-seen"}
-      saveLabel="Save last seen"
     >
       <FormCheckbox
-        label="Show when people were last seen"
+        label="Show when users were last active"
         checked={shown}
         onChange={setShown}
-        info="Turning it off deletes the times that are stored, and no new ones are written."
+        info="Off deletes the saved times. Only a superuser can change this."
       />
     </SettingsCard>
   )

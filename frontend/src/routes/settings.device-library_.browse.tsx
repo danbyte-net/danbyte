@@ -242,7 +242,7 @@ function BrowseLibraryPage() {
                 ? "Fetched"
                 : source === "browser"
                   ? "Read by your browser"
-                  : `From ${offer?.file || "a file"},`}{" "}
+                  : `From ${offer?.file || "a file"}`}{" "}
               <TimeCell iso={fetchedAt ?? ""} />
             </span>
           )}

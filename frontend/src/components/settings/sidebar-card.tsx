@@ -254,8 +254,8 @@ export function SidebarCard() {
       title="Sidebar"
       description={
         bottom
-          ? "Hide and reorder menu sections and pages, and choose what stays at the bottom. Hidden pages still open by link."
-          : "Hide and reorder menu sections and pages. Hidden pages still open by link."
+          ? "Hide pages and change the order. Hidden pages still open from a link. You also choose what stays at the bottom."
+          : "Hide pages and change the order. Hidden pages still open from a link."
       }
       onSave={save}
       dirty={dirty}

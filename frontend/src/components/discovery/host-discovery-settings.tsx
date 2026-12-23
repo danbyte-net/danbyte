@@ -93,8 +93,8 @@ export function DeploymentRow({ status }: { status: DiscoveryStatus }) {
       qc.setQueryData(["discovery", "status"], s)
       toast.success(
         s.deployment.enabled
-          ? "Discovery allowed on this deployment"
-          : "Discovery off for this deployment"
+          ? "Discovery is on for all tenants"
+          : "Discovery is off for all tenants"
       )
     },
     onError: (err) => apiErrorToast(err),
@@ -102,28 +102,22 @@ export function DeploymentRow({ status }: { status: DiscoveryStatus }) {
   const locked = d.source === "env"
   const badge = locked ? (
     <Badge variant={d.enabled ? "success" : "secondary"}>
-      {d.enabled
-        ? "Locked on by the deployment"
-        : "Locked off by the deployment"}
+      {d.enabled ? "On, set on the server" : "Off, set on the server"}
     </Badge>
   ) : null
   return (
     <div className="space-y-0.5">
       <SwitchRow
-        label="This deployment"
+        label="All tenants"
         info={
           locked ? (
             <>
               Set by{" "}
-              <code className="font-mono">DANBYTE_DISCOVERY_ENABLED</code> in
-              the server environment, so nobody can change it here. Remove the
-              variable to switch it here.
+              <code className="font-mono">DANBYTE_DISCOVERY_ENABLED</code> on
+              the Danbyte server. Remove the variable there to change this here.
             </>
           ) : (
-            <>
-              Whether any tenant may use discovery. Deployment admins switch it;
-              every change is in the change log.
-            </>
+            <>Allows tenants to turn on Discovery.</>
           )
         }
         checked={d.enabled}
@@ -132,7 +126,7 @@ export function DeploymentRow({ status }: { status: DiscoveryStatus }) {
           locked
             ? undefined
             : !d.can_change
-              ? "Deployment admins change this."
+              ? "Only administrators can change this."
               : undefined
         }
         badge={badge}
@@ -150,11 +144,11 @@ export function DeploymentRow({ status }: { status: DiscoveryStatus }) {
 
 const TRANSPORT_INFO = {
   ssh_key:
-    "SSH to Linux and Windows hosts with a key login, after the host's SSH key was accepted. Tried before a password of the same credential source.",
+    "Linux and Windows hosts, with an SSH key. You must accept the host key first. Tried before a password.",
   ssh_password:
-    "SSH with a password login, after the host's SSH key was accepted. Turning it off stops every password login, Linux and Windows.",
+    "Linux and Windows hosts, with a password. You must accept the host key first.",
   winrm:
-    "WinRM over HTTPS with the server certificate verified and a client certificate. Tried after SSH of the same credential source, for hosts without SSH. Plain HTTP, NTLM, Basic and CredSSP are never used.",
+    "For Windows hosts without SSH, with a client certificate. The server certificate is checked. Danbyte does not use plain HTTP, NTLM, Basic or CredSSP.",
 }
 
 export function TransportRows({ active }: { active: boolean }) {
@@ -172,7 +166,7 @@ export function TransportRows({ active }: { active: boolean }) {
       }),
     onSuccess: (d) => {
       qc.setQueryData(["discovery", "settings"], d)
-      toast.success("Discovery transports saved")
+      toast.success("Saved")
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -180,7 +174,9 @@ export function TransportRows({ active }: { active: boolean }) {
   const s = q.data
   const t = s.transports
   const off = !s.can_change || save.isPending
-  const why = !s.can_change ? "Tenant admins change this." : undefined
+  const why = !s.can_change
+    ? "Only tenant administrators can change this."
+    : undefined
   const winrmReason = s.winrm.available ? why : s.winrm.reason
   return (
     <div className="space-y-1.5 border-t border-border pt-2">
@@ -245,16 +241,19 @@ export function NmapRow({ active }: { active: boolean }) {
         label="nmap"
         info={
           <>
-            Service scans may use an nmap the administrator installed, for
-            better service and version recognition. Danbyte never installs it;
-            set <code className="font-mono">NMAP_BINARY</code> or put nmap on
-            the service user&apos;s PATH. Unprivileged connect scans only, no
-            scripts.
+            Uses nmap to recognize services better. Install nmap on the Danbyte
+            server first. If Danbyte does not find it, set{" "}
+            <code className="font-mono">NMAP_BINARY</code>. Only connect scans,
+            without scripts.
           </>
         }
         checked={n.enabled}
         disabled={!s.can_change || !n.available || save.isPending}
-        reason={!n.available ? n.reason : "Tenant admins change this."}
+        reason={
+          !n.available
+            ? n.reason
+            : "Only tenant administrators can change this."
+        }
         badge={
           <Badge
             variant={n.available ? "secondary" : "warning"}
@@ -293,7 +292,7 @@ export function DenySubnetsField({ active }: { active: boolean }) {
       }),
     onSuccess: (d) => {
       qc.setQueryData(["discovery", "settings"], d)
-      toast.success("Deny subnets saved")
+      toast.success("Saved")
       setText(null)
       reset()
     },
@@ -306,14 +305,14 @@ export function DenySubnetsField({ active }: { active: boolean }) {
   return (
     <div className="space-y-1.5 border-t border-border pt-2">
       <FormTextarea
-        label="Deny subnets"
+        label="Never scan these prefixes"
         rows={4}
         value={value}
         onChange={setText}
         placeholder="10.20.0.0/16"
-        hint={canChange ? undefined : "read only"}
+        hint={canChange ? undefined : "read-only"}
         error={fieldErrors.deny_subnets}
-        info="Never contacted by package inventory or service scans. One CIDR per line, any VRF. The monitoring deny subnets apply as well."
+        info="One prefix per line, in any VRF. The prefixes excluded from monitoring are never scanned either."
       />
       {canChange && text !== null && (
         <div className="flex justify-end gap-1.5">
@@ -335,7 +334,7 @@ export function DenySubnetsField({ active }: { active: boolean }) {
             disabled={save.isPending}
             onClick={() => save.mutate()}
           >
-            {save.isPending ? "Saving…" : "Save subnets"}
+            {save.isPending ? "Saving…" : "Save"}
           </Button>
         </div>
       )}
@@ -349,10 +348,7 @@ function TenantRow({ status }: { status: DiscoveryStatus }) {
   return (
     <div className="flex items-center gap-2">
       <span className="text-xs whitespace-nowrap">This tenant</span>
-      <InfoTip>
-        The Discovery integration switch for this tenant. Tenant admins turn it
-        on and off under Settings → Integrations.
-      </InfoTip>
+      <InfoTip>Turn it on or off under Settings → Integrations.</InfoTip>
       <span className="ml-auto flex items-center gap-2">
         <Badge variant={status.enabled ? "success" : "secondary"}>
           {status.enabled ? "On" : "Off"}
@@ -383,7 +379,7 @@ export function HostDiscoveryBody({ status }: { status: DiscoveryStatus }) {
         <p className="border-t border-border pt-2 text-xs text-muted-foreground">
           {status.deployment_enabled
             ? "Off for this tenant."
-            : "Off for this deployment."}
+            : "Off for all tenants."}
         </p>
       )}
     </div>

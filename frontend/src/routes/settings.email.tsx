@@ -54,7 +54,7 @@ function EmailPage() {
   if (allowed.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        Tenant admin required to manage email.
+        Only tenant administrators can open this page.
       </p>
     )
 
@@ -62,15 +62,12 @@ function EmailPage() {
 
   return (
     <div className="space-y-4">
-      <SettingsHeader title="Email">
-        The mail server messages are sent through, and who they reach. A tenant
-        or a site can override the relay above it.
-      </SettingsHeader>
+      <SettingsHeader title="Email" />
 
       {allowed.length > 1 && (
         <SegmentedTabs
           items={[
-            { value: "deployment", label: "Deployment" },
+            { value: "deployment", label: "All tenants" },
             { value: "tenant", label: "This tenant" },
             { value: "site", label: "This site" },
           ].filter((i) => allowed.includes(i.value as Scope))}
@@ -118,7 +115,7 @@ function DeploymentEmail() {
       <SettingsGrid>
         <SettingsCard
           title="Mail server"
-          description="The default relay for the whole deployment. A tenant or site may point at its own instead."
+          description="Used by every tenant and site without its own mail server."
           onSave={() =>
             save.mutate({
               key: "smtp",
@@ -137,7 +134,6 @@ function DeploymentEmail() {
             smtpKeys.some((k) => form[k] !== data[k]) || password.length > 0
           }
           saving={savingKey === "smtp"}
-          saveLabel="Save mail server"
         >
           <SmtpFields
             value={form}
@@ -152,9 +148,9 @@ function DeploymentEmail() {
 
         <TestCard
           endpoint="/api/deployment/email/test/"
-          description="Verifies the relay above. Save first if you just changed it."
+          description="Uses the saved settings."
           disabled={!data.email_enabled}
-          disabledNote="Enable email delivery and save to send a test."
+          disabledNote="Turn on email and save first."
         />
       </SettingsGrid>
       {/* Full width: the mail itself is 600px wide and wants the room. */}
@@ -188,43 +184,41 @@ function TemplatesCard({ enabled }: { enabled: boolean }) {
       ),
     onSuccess: (r) =>
       toast.success(
-        `Sent ${r.sent?.length ?? 0} preview email${
-          (r.sent?.length ?? 0) === 1 ? "" : "s"
-        } to ${r.to}`
+        `Sent ${r.sent?.length ?? 0} example email${(r.sent?.length ?? 0) === 1 ? "" : "s"} to ${r.to}`
       ),
     onError: (err) => apiErrorToast(err),
   })
 
   return (
     <SettingsCard
-      title="Templates"
-      description="Every email Danbyte sends, rendered with example data exactly as a recipient sees it. Send one to yourself to check it in a real mail client."
+      title="Email preview"
+      description="Every email Danbyte sends, with example data."
       layout="plain"
     >
       <div className="grid gap-3">
         {list.length > 0 && current && (
           <div className="max-w-md">
             <FormCombobox
-              label="Mail"
+              label="Email"
               value={current}
               onChange={setKey}
               options={list.map((t) => ({
                 value: t.key,
                 label: `${t.group}: ${t.label}`,
               }))}
-              searchPlaceholder="Search mails…"
-              emptyText="No mail found."
+              searchPlaceholder="Search emails…"
+              emptyText="No emails."
             />
           </div>
         )}
         {current && <EmailPreviewFrame key={current} template={current} />}
         <div className="flex flex-wrap items-end gap-2">
-          <Field label="Recipient" className="min-w-64 flex-1">
+          <Field label="Send to" className="min-w-64 flex-1">
             <Input
               type="email"
               value={to}
               onChange={(e) => setTo(e.target.value)}
-              placeholder="you@acme.com (defaults to your account email)"
+              placeholder="you@acme.com"
               className="font-mono text-[13px]"
             />
           </Field>
@@ -234,7 +228,7 @@ function TemplatesCard({ enabled }: { enabled: boolean }) {
             onClick={() => current && send.mutate(current)}
             disabled={send.isPending || !enabled || !current}
           >
-            {send.isPending ? "Sending…" : "Send this one"}
+            {send.isPending ? "Sending…" : "Send this email"}
           </Button>
           <Button
             type="button"
@@ -246,9 +240,7 @@ function TemplatesCard({ enabled }: { enabled: boolean }) {
           </Button>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Subjects are prefixed with{" "}
-          <span className="font-mono">[Preview]</span>. Uses the relay for the
-          scope you are in.
+          The subject starts with <span className="font-mono">[Preview]</span>.
         </p>
       </div>
     </SettingsCard>
@@ -291,7 +283,7 @@ function TenantEmail() {
       setPassword("")
       reset()
       qc.setQueryData(["tenant-settings"], data)
-      toast.success("Tenant email saved")
+      toast.success("Saved")
     },
     onError: (e) => {
       const msg = handleApiError(e)
@@ -309,7 +301,6 @@ function TenantEmail() {
       <SettingsGrid>
         <SettingsCard
           title="Mail server"
-          description="This tenant's alert and invite email. Override to use a tenant-specific relay and From address."
           inherit={{
             overridden: form.override_email,
             onChange: (v) => setForm({ ...form, override_email: v }),
@@ -318,14 +309,13 @@ function TenantEmail() {
                 enabled={dep.email_enabled}
                 host={dep.smtp_host}
                 from={dep.email_from}
-                what="Deployment"
+                what="all tenants"
               />
             ),
           }}
           onSave={() => save.mutate()}
           dirty={JSON.stringify(form) !== JSON.stringify(q.data) || !!password}
           saving={save.isPending}
-          saveLabel="Save mail server"
         >
           <SmtpFields
             value={form}
@@ -338,7 +328,7 @@ function TenantEmail() {
 
         <TestCard
           endpoint="/api/tenant-settings/email/test/"
-          description="Uses this tenant's effective relay - the override when on, else the deployment one."
+          description="Uses the saved settings."
         />
       </SettingsGrid>
     </div>
@@ -401,7 +391,7 @@ function SiteEmail() {
       setPassword("")
       reset()
       qc.setQueryData(["site-settings", siteId], data)
-      toast.success(`Saved email for ${data.site.name}`)
+      toast.success("Saved")
     },
     onError: (e) => {
       const msg = handleApiError(e)
@@ -412,7 +402,7 @@ function SiteEmail() {
   if (sites.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        No site here has its own settings.
+        No site has its own mail server.
       </p>
     )
   if (q.isError) return <QueryError error={q.error} />
@@ -439,7 +429,7 @@ function SiteEmail() {
         <SettingsGrid>
           <SettingsCard
             title="Mail server"
-            description="Only alerts scoped to this site use this relay. Everything else keeps using the tenant's."
+            description="Used for alerts of this site. Other emails use the mail server of the tenant."
             inherit={{
               overridden: form.override_email,
               onChange: (v) => setForm({ ...form, override_email: v }),
@@ -448,17 +438,16 @@ function SiteEmail() {
                   enabled={!!parent?.email_enabled}
                   host={parent?.smtp_host}
                   from={parent?.email_from}
-                  what="Tenant"
+                  what="the tenant"
                 />
               ),
-              labels: { on: "Overriding", off: "Using the tenant relay" },
+              labels: { on: "Own settings", off: "Default" },
             }}
             onSave={() => save.mutate()}
             dirty={
               JSON.stringify(form) !== JSON.stringify(q.data) || !!password
             }
             saving={save.isPending}
-            saveLabel="Save mail server"
           >
             <SmtpFields
               value={form}
@@ -472,7 +461,7 @@ function SiteEmail() {
           {siteId && (
             <TestCard
               endpoint={`/api/sites/${siteId}/settings/email/test/`}
-              description="Uses this site's effective relay."
+              description="Uses the saved settings."
             />
           )}
         </SettingsGrid>
@@ -495,15 +484,17 @@ function RelaySummary({
   from?: string
   what: string
 }) {
-  if (!enabled) return <span>{what} email delivery is currently off.</span>
+  if (!enabled) return <span>Email is off for {what}.</span>
   return (
     <span>
-      {what} relay{" "}
-      <span className="font-mono text-[13px]">{host || "(env backend)"}</span>
+      Uses the mail server of {what}:{" "}
+      <span className="font-mono text-[13px]">
+        {host || "the Danbyte server"}
+      </span>
       {from && (
         <>
           {" "}
-          · from <span className="font-mono text-[13px]">{from}</span>
+          with the sender <span className="font-mono text-[13px]">{from}</span>
         </>
       )}
     </span>
@@ -529,24 +520,19 @@ function TestCard({
         method: "POST",
         body: JSON.stringify({ to: to || undefined }),
       }),
-    onSuccess: (r) =>
-      toast.success(
-        r.via
-          ? `Test sent to ${r.to} via the ${r.via} relay`
-          : `Test email sent to ${r.to}`
-      ),
+    onSuccess: (r) => toast.success(`Test sent to ${r.to}`),
     onError: (err) => apiErrorToast(err),
   })
 
   return (
     <SettingsCard title="Send a test" description={description}>
       <div className="flex items-end gap-2">
-        <Field label="Recipient" className="flex-1">
+        <Field label="Send to" className="flex-1">
           <Input
             type="email"
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            placeholder="you@acme.com (defaults to your account email)"
+            placeholder="you@acme.com"
             className="font-mono text-[13px]"
           />
         </Field>

@@ -75,11 +75,9 @@ describe("Prove it's you, as a setting", () => {
   it("takes a second look to ask less", async () => {
     fireEvent.change(await show(), { target: { value: "off" } })
     save()
-    expect(
-      await screen.findByText(/see and use stored passwords without a password/)
-    ).toBeTruthy()
+    expect(await screen.findByText(/see and use saved passwords/)).toBeTruthy()
     expect(puts()).toEqual([])
-    fireEvent.click(screen.getByRole("button", { name: "Turn off" }))
+    fireEvent.click(screen.getByRole("button", { name: "Never ask" }))
     await waitFor(() => expect(puts()).toEqual([{ ask: "off", minutes: 5 }]))
   })
 

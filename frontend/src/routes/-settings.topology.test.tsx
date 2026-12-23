@@ -174,8 +174,8 @@ describe("topology card-line settings", () => {
     await screen.findByText("Applies to")
     expect(
       within(scopes()).getByText("Spine").closest("button")?.textContent
-    ).toBe("SpineCustom")
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    ).toBe("SpineOwn")
+    fireEvent.click(screen.getByRole("button", { name: "Save Card lines" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]).toEqual({
       path: "/api/tenant-settings/topology-card/",
@@ -196,18 +196,18 @@ describe("topology card-line settings", () => {
     expect(screen.getByText("From All devices")).toBeTruthy()
     expect(
       screen
-        .getByRole("button", { name: "Inherit" })
+        .getByRole("button", { name: "Use default" })
         .getAttribute("aria-current")
     ).toBe("page")
-    fireEvent.click(screen.getByRole("button", { name: "Custom" }))
+    fireEvent.click(screen.getByRole("button", { name: "Own lines" }))
     expect(screen.queryByText("From All devices")).toBeNull()
     expect(screen.getByText("2 of 8")).toBeTruthy()
 
     fireEvent.click(screen.getByRole("switch", { name: "Name only" }))
     expect(
-      screen.getByText("The card shows just the device name.")
+      screen.getByText("Only the name of the device is shown.")
     ).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save Card lines" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0].body).toEqual({
       card_fields: ["primary_ip", "loopback"],
@@ -235,9 +235,9 @@ describe("topology card-line settings", () => {
     url.role = "spine"
     renderPage()
     await screen.findByText("1 of 8")
-    fireEvent.click(screen.getByRole("button", { name: "Inherit" }))
+    fireEvent.click(screen.getByRole("button", { name: "Use default" }))
     expect(screen.getByText("From All devices")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save Card lines" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0].body.role_overrides).toEqual({})
   })
@@ -247,12 +247,14 @@ describe("topology card-line settings", () => {
     url.role = "spine"
     renderPage()
     await screen.findByText("1 of 8")
-    fireEvent.click(screen.getByRole("button", { name: "Inherit" }))
-    fireEvent.click(screen.getByRole("button", { name: "Custom" }))
+    fireEvent.click(screen.getByRole("button", { name: "Use default" }))
+    fireEvent.click(screen.getByRole("button", { name: "Own lines" }))
     // Its own one line, not a copy of All devices' two.
     expect(screen.getByText("1 of 8")).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: "Discard" }).hasAttribute("disabled")
+      screen
+        .getByRole("button", { name: "Undo changes" })
+        .hasAttribute("disabled")
     ).toBe(true)
   })
 
@@ -260,7 +262,7 @@ describe("topology card-line settings", () => {
     url.scope = "deployment"
     renderPage()
     await screen.findByText("Applies to")
-    const discard = screen.getByRole("button", { name: "Discard" })
+    const discard = screen.getByRole("button", { name: "Undo changes" })
     expect(discard.hasAttribute("disabled")).toBe(true)
     fireEvent.click(screen.getByRole("switch", { name: "Name only" }))
     expect(screen.getByText("0 of 8")).toBeTruthy()
@@ -274,7 +276,7 @@ describe("topology card-line settings", () => {
     renderPage()
     await screen.findByText("Applies to")
     fireEvent.click(screen.getByRole("button", { name: "Restore defaults" }))
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save Card lines" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0].body.card_fields).toBeNull()
   })

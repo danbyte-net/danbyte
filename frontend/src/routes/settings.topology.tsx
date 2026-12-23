@@ -57,7 +57,8 @@ const CF_MODELS = ["device"] as const
 
 /** Which list a card uses, first hit wins - the same words as the device
  * form's Card lines. */
-const CARD_LINE_ORDER = "Device, then view, then role, then All devices."
+const CARD_LINE_ORDER =
+  "If several match: device, then view, then role, then All devices."
 
 type Mode = "inherit" | "custom"
 
@@ -85,7 +86,7 @@ function TopologySettingsPage() {
   if (allowed.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        Admin required to change the topology card lines.
+        Only administrators can change this.
       </p>
     )
   const tier = allowed.includes(tierParam) ? tierParam : allowed[0]
@@ -95,9 +96,7 @@ function TopologySettingsPage() {
       <SettingsHeader
         title="Topology"
         badge={<InfoTip>{CARD_LINE_ORDER}</InfoTip>}
-      >
-        What a Diagram card shows
-      </SettingsHeader>
+      />
 
       {allowed.length > 1 && (
         <SegmentedTabs
@@ -105,7 +104,7 @@ function TopologySettingsPage() {
           onValueChange={setTier}
           items={[
             { value: "tenant", label: "This tenant" },
-            { value: "deployment", label: "Deployment default" },
+            { value: "deployment", label: "All tenants" },
           ]}
         />
       )}
@@ -186,7 +185,7 @@ function CardLines({ tier }: { tier: Tier }) {
       // The Diagram and the device form read the effective lines.
       void qc.invalidateQueries({ queryKey: ["topology"] })
       void qc.invalidateQueries({ queryKey: ["topology-card"] })
-      toast.success("Card lines updated")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -284,7 +283,7 @@ function CardLines({ tier }: { tier: Tier }) {
                       }
                     : {}),
                 }),
-              labels: { on: "This tenant", off: "Deployment default" },
+              labels: { on: "Own settings", off: "Default" },
               summary: (
                 <InheritedLines
                   defaults={data.deployment_defaults}
@@ -310,7 +309,7 @@ function CardLines({ tier }: { tier: Tier }) {
               setKept({})
             }}
           >
-            Discard
+            Undo changes
           </Button>
           {isGlobal && overriding && (
             <Button
@@ -373,8 +372,8 @@ function CardLines({ tier }: { tier: Tier }) {
               value={overriding ? "custom" : "inherit"}
               onValueChange={setMode}
               items={[
-                { value: "inherit", label: "Inherit" },
-                { value: "custom", label: "Custom" },
+                { value: "inherit", label: "Use default" },
+                { value: "custom", label: "Own lines" },
               ]}
             />
           )}
@@ -407,7 +406,7 @@ function CardLines({ tier }: { tier: Tier }) {
             meta={meta}
             groups={groups}
             available={available}
-            empty="The card shows just the device name."
+            empty="Only the name of the device is shown."
             max={data.max_fields}
           />
         </div>
@@ -427,7 +426,7 @@ function InheritedLines({
   meta: (key: string) => FieldMeta
   badge: (scope: string) => React.ReactNode
 }) {
-  if (!defaults) return <span>Inheriting the deployment default.</span>
+  if (!defaults) return null
   const lines = (keys: string[]) =>
     keys.length ? keys.map((k) => meta(k).label).join(" · ") : "Name only"
   return (

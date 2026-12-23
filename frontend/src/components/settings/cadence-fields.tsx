@@ -50,7 +50,7 @@ export function CadenceFields({
         options={FREQUENCIES}
       />
       <FormText
-        label={value.frequency === "hourly" ? "Minute past the hour" : "At"}
+        label={value.frequency === "hourly" ? "Minutes after the hour" : "At"}
         value={value.at}
         onChange={(v) => set({ at: v })}
         placeholder="02:00"
@@ -89,20 +89,20 @@ export function RetentionFields({
   return (
     <FormRow cols={2}>
       <FormText
-        label="Keep at most"
+        label="Number of backups"
         type="number"
         min={1}
         value={value.max_count == null ? "" : String(value.max_count)}
         onChange={(v) => onChange({ ...value, max_count: num(v) })}
-        placeholder="no limit"
+        placeholder="No limit"
       />
       <FormText
-        label="Keep for days"
+        label="Days"
         type="number"
         min={1}
         value={value.max_age_days == null ? "" : String(value.max_age_days)}
         onChange={(v) => onChange({ ...value, max_age_days: num(v) })}
-        placeholder="no limit"
+        placeholder="No limit"
       />
     </FormRow>
   )

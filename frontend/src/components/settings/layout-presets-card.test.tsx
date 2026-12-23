@@ -158,16 +158,16 @@ describe("PresetDialog", () => {
   it("counts before resetting personal layouts, then resets", async () => {
     mount(PRESET)
     fireEvent.click(
-      screen.getByRole("button", { name: "Reset personal layouts" })
+      screen.getByRole("button", { name: "Delete the users' own layouts" })
     )
     expect(
       await screen.findByText(
-        "6 saved layouts of 4 users across 2 tables go back to this preset."
+        "6 layouts of 4 users will be deleted. They get this preset."
       )
     ).toBeTruthy()
     expect(writes()).toHaveLength(1)
     expect(writes()[0].body).toEqual({ dry_run: true })
-    fireEvent.click(screen.getByRole("button", { name: "Reset" }))
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
     await waitFor(() => expect(writes()).toHaveLength(2))
     expect(writes()[1].body).toEqual({ dry_run: false })
   })

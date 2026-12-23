@@ -63,9 +63,7 @@ function SettingsIndex() {
         </p>
       )}
       {groups.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          Nothing matches that search.
-        </p>
+        <p className="text-sm text-muted-foreground">No settings found.</p>
       )}
       {groups.map((group) => (
         <section key={group.key} className="space-y-2">

@@ -60,8 +60,7 @@ function TableDefaultsPage() {
   if (!canManageDeployment) {
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to manage tenant table defaults.
+        Only administrators can change table defaults.
       </p>
     )
   }
@@ -69,9 +68,7 @@ function TableDefaultsPage() {
   const total = groups.reduce((n, [, list]) => n + list.length, 0)
   return (
     <div className="max-w-3xl space-y-4">
-      <SettingsHeader title="Table layouts">
-        The starting column layout everyone in this tenant gets, per table.
-      </SettingsHeader>
+      <SettingsHeader title="Table layouts" />
 
       <LayoutPresetsCard />
 
@@ -79,10 +76,8 @@ function TableDefaultsPage() {
         title="Tenant defaults"
         description={
           <>
-            Publish your current column layout as the starting point for
-            everyone. <span className="font-medium">Lock</span> it to force the
-            layout - people keep their saved layouts but can't change a locked
-            table until you unlock it.
+            Use your own columns as the default for everyone in this tenant. If
+            you lock a table, users can't change its columns.
           </>
         }
       >
@@ -99,7 +94,7 @@ function TableDefaultsPage() {
         </div>
 
         {groups.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing matches.</p>
+          <p className="text-sm text-muted-foreground">No tables found.</p>
         ) : (
           groups.map(([area, list]) => (
             <div key={area} className="grid gap-1.5">
@@ -148,23 +143,23 @@ function SidebarDefaultCard() {
         method: "PUT",
         body: JSON.stringify(mine),
       }),
-    onSuccess: () => done("Published sidebar default"),
+    onSuccess: () => done("Sidebar set as default"),
     onError: (e) => apiErrorToast(e),
   })
   const clear = useMutation({
     mutationFn: () => api("/api/prefs/sidebar/default/", { method: "DELETE" }),
-    onSuccess: () => done("Cleared sidebar default"),
+    onSuccess: () => done("Sidebar default deleted"),
     onError: (e) => apiErrorToast(e),
   })
   const busy = publish.isPending || clear.isPending
   return (
     <SettingsCard
       title="Sidebar default"
-      description="Publish your sidebar layout as the starting point for everyone without their own."
+      description="Use your own sidebar as the default for everyone in this tenant."
     >
       <div className="flex items-center gap-1 text-sm">
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {published ? "Published" : "None - the menu as shipped"}
+          {published ? "Set" : "Not set"}
         </span>
         <Button
           variant="ghost"
@@ -173,7 +168,7 @@ function SidebarDefaultCard() {
           disabled={busy || !mine}
           onClick={() => publish.mutate()}
         >
-          {publish.isPending ? "Publishing…" : "Publish"}
+          {publish.isPending ? "Saving…" : "Use my sidebar"}
         </Button>
         <Button
           variant="ghost"
@@ -182,7 +177,7 @@ function SidebarDefaultCard() {
           disabled={busy || !published}
           onClick={() => clear.mutate()}
         >
-          {clear.isPending ? "Clearing…" : "Clear"}
+          {clear.isPending ? "Deleting…" : "Delete"}
         </Button>
       </div>
     </SettingsCard>
@@ -219,8 +214,8 @@ function AdminTableRow({
     onSuccess: (_d, forced) => {
       toast.success(
         forced
-          ? `Locked ${table.label} layout for the tenant`
-          : `Published ${table.label} default`
+          ? `Columns of ${table.label} locked`
+          : `Columns of ${table.label} set as default`
       )
       invalidate()
     },
@@ -230,7 +225,7 @@ function AdminTableRow({
   const clear = useMutation({
     mutationFn: () => deleteTableDefault(table.id),
     onSuccess: () => {
-      toast.success(`Cleared ${table.label} default`)
+      toast.success(`Default of ${table.label} deleted`)
       invalidate()
     },
     onError: (e) => apiErrorToast(e),
@@ -253,7 +248,7 @@ function AdminTableRow({
         disabled={busy}
         onClick={() => publish.mutate(false)}
       >
-        Publish
+        Use my columns
       </Button>
       <Button
         variant="ghost"
@@ -271,7 +266,7 @@ function AdminTableRow({
         disabled={busy}
         onClick={() => clear.mutate()}
       >
-        Clear
+        Delete
       </Button>
     </div>
   )

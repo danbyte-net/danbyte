@@ -69,14 +69,14 @@ export function ChatModelCard() {
         { method: "POST" }
       ),
     onSuccess: (r) =>
-      toast.success(`${r.model} answered: ${r.reply || "(nothing)"}`),
+      toast.success(`${r.model} works. Answer: ${r.reply || "(nothing)"}`),
     onError: (e) => apiErrorToast(e),
   })
 
   return (
     <SettingsCard
       title="Assistant model"
-      description="The chat in the top bar talks to this model. Turn the chat on per tenant under Integrations."
+      description="The model behind the chat in the top bar. Turn the chat on for each tenant under Integrations."
       onSave={() => save.mutate()}
       saving={save.isPending}
       dirty
@@ -88,7 +88,7 @@ export function ChatModelCard() {
           onClick={() => test.mutate()}
           disabled={test.isPending || !provider}
         >
-          {test.isPending ? "Testing..." : "Test connection"}
+          {test.isPending ? "Testing…" : "Test connection"}
         </Button>
       }
     >
@@ -104,7 +104,7 @@ export function ChatModelCard() {
             setBaseUrl(next === "local" ? spec.default_base_url : "")
           }
         }}
-        noneLabel="Not configured"
+        noneLabel="None"
         options={(q.data?.providers ?? []).map((p) => ({
           value: p.kind,
           label: p.label,
@@ -121,11 +121,11 @@ export function ChatModelCard() {
             mono
           />
           <FormText
-            label="Endpoint"
+            label="Server address"
             hint={
               provider === "local"
                 ? "Your own model server, for example http://127.0.0.1:11434"
-                : "Blank uses the provider's own endpoint."
+                : "Empty uses the address of the provider."
             }
             value={baseUrl}
             onChange={setBaseUrl}
@@ -139,12 +139,16 @@ export function ChatModelCard() {
               type="password"
               value={key}
               onChange={setKey}
-              placeholder={q.data?.ai_api_key_set ? "unchanged" : ""}
+              placeholder={
+                q.data?.ai_api_key_set
+                  ? "Leave empty to keep the saved value"
+                  : ""
+              }
               autoComplete="off"
             />
           )}
           <FormCheckbox
-            label="Verify the TLS certificate"
+            label="Check the TLS certificate"
             checked={verify}
             onChange={setVerify}
           />

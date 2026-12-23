@@ -45,13 +45,11 @@ export function scopeSummary(c: SharedCredential): React.ReactNode {
   if (c.named_hosts)
     parts.push(
       <Badge key="named" variant="outline">
-        {c.named_hosts} machine{c.named_hosts === 1 ? "" : "s"}
+        {c.named_hosts} host{c.named_hosts === 1 ? "" : "s"}
       </Badge>
     )
   if (!parts.length)
-    return (
-      <span className="text-sm text-muted-foreground">Matches nothing</span>
-    )
+    return <span className="text-sm text-muted-foreground">No hosts</span>
   return <span className="flex flex-wrap gap-1">{parts}</span>
 }
 
@@ -90,7 +88,7 @@ export function buildSharedCredentialColumns({
     {
       id: "username",
       accessorKey: "username",
-      header: "User",
+      header: "Username",
       enableSorting: false,
       cell: ({ row }) =>
         row.original.username ? (
@@ -103,7 +101,7 @@ export function buildSharedCredentialColumns({
     {
       id: "scope",
       accessorFn: (c) => (c.all_hosts ? "all" : ""),
-      header: "Scope",
+      header: "Hosts",
       enableSorting: false,
       cell: ({ row }) => scopeSummary(row.original),
       meta: { label: "Scope" },

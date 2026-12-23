@@ -323,8 +323,8 @@ export function buildLibraryTypeColumns(
         <span className="inline-flex items-center gap-1">
           Source
           <InfoTip>
-            Community device types are made by the people who own the hardware.
-            They have no 3D model and may miss details.
+            Made by users who own the hardware. They have no 3D model, and
+            details can be missing.
           </InfoTip>
         </span>
       ),

@@ -80,7 +80,7 @@ function ReadonlyUrl({
   value,
 }: {
   label: string
-  hint: string
+  hint?: string
   value: string
 }) {
   return (
@@ -107,8 +107,7 @@ function SsoSettingsPage() {
   if (!canManageDeployment)
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to manage identity providers.
+        Only administrators can open this page.
       </p>
     )
   return <IdentityProviders />
@@ -153,14 +152,12 @@ function IdentityProviders() {
   return (
     <div className="max-w-5xl space-y-4">
       <SettingsHeader title="Single sign-on">
-        Let users sign in through an external identity provider (OIDC or SAML).
-        Enabled providers appear as "Sign in with…" buttons on the login page.
-        Local and directory logins keep working alongside SSO.
+        Sign in with an account from Entra ID, Google or another identity
+        provider. Other ways to sign in keep working.
       </SettingsHeader>
 
       <SettingsCard
         title="Providers"
-        description="Each enabled provider becomes a button on the login page."
         layout="plain"
         footer={
           <Button
@@ -178,9 +175,7 @@ function IdentityProviders() {
         ) : list.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : rows.length === 0 ? (
-          <EmptyState title="No identity providers yet.">
-            Add one to offer single sign-on on the login page.
-          </EmptyState>
+          <EmptyState title="No identity providers yet." />
         ) : (
           <DataTable data={rows} columns={columns} flexColumn="name" />
         )}
@@ -250,20 +245,20 @@ function buildColumns({
     },
     {
       id: "tenant",
-      header: "Scope",
+      header: "Tenant",
       cell: ({ row }) => {
         const t = row.original.tenant
         return t ? (
           <span className="text-xs">{tenantName.get(t) ?? "One tenant"}</span>
         ) : (
-          <span className="text-xs text-muted-foreground">Deployment-wide</span>
+          <span className="text-xs text-muted-foreground">All tenants</span>
         )
       },
     },
     {
       id: "jit",
       accessorKey: "jit_provisioning",
-      header: "JIT",
+      header: "Creates accounts",
       cell: ({ row }) => (
         <Badge variant="outline">
           {row.original.jit_provisioning ? "On" : "Off"}
@@ -451,7 +446,7 @@ function ProviderDialog({
               value={slug}
               onChange={setSlug}
               placeholder="entra"
-              hint="URL-safe; keep it stable once set"
+              hint="Part of the callback URL. If you change it, also change it at the identity provider."
               error={fieldErrors.slug}
             />
           </div>
@@ -469,8 +464,8 @@ function ProviderDialog({
               value={tenant}
               onChange={setTenant}
               options={tenantOptions}
-              noneLabel="Deployment-wide"
-              hint="Blank = every tenant may use it"
+              noneLabel="All tenants"
+              placeholder="All tenants"
               error={fieldErrors.tenant}
               searchPlaceholder="Search tenants…"
               emptyText="No tenants."
@@ -486,7 +481,7 @@ function ProviderDialog({
                 value={oidcIssuer}
                 onChange={setOidcIssuer}
                 placeholder="https://login.microsoftonline.com/<tenant>/v2.0"
-                hint="Base URL for discovery (.well-known/openid-configuration)"
+                hint="The address before /.well-known/openid-configuration"
                 error={fieldErrors.oidc_issuer}
               />
               <div className="grid gap-4 sm:grid-cols-2">
@@ -510,7 +505,7 @@ function ProviderDialog({
                 label="Client secret"
                 hint={
                   isEdit && provider.client_secret_set
-                    ? "Leave blank to keep the current secret"
+                    ? "Leave empty to keep the saved value"
                     : "You can't see it again after saving."
                 }
                 error={fieldErrors.client_secret}
@@ -526,7 +521,7 @@ function ProviderDialog({
                 />
                 {provider?.client_secret_set && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-                    <Check className="h-3 w-3" /> Secret set
+                    <Check className="h-3 w-3" /> Saved
                   </span>
                 )}
               </Field>
@@ -535,30 +530,30 @@ function ProviderDialog({
             <div className="grid gap-4 rounded-lg border border-border bg-card p-3">
               <span className="text-xs font-medium">SAML 2.0</span>
               <FormText
-                label="IdP metadata URL"
+                label="Metadata URL of the identity provider"
                 mono
                 value={samlMetadataUrl}
                 onChange={setSamlMetadataUrl}
                 placeholder="https://login.microsoftonline.com/<tenant>/federationmetadata/2007-06/federationmetadata.xml?appid=<app-id>"
                 error={fieldErrors.saml_idp_metadata_url}
-                hint="Recommended. On save, Danbyte fills the entity ID, SSO URL, and signing cert(s) below from this - and re-reads them so cert rotation just works. Leave blank on fully offline installs and fill the three fields by hand."
+                hint="Danbyte fills in the entity ID, SSO URL and certificate from here, and updates them when the certificate changes. Without internet access, leave it empty and fill in the three fields."
               />
               <FormText
-                label="IdP entity ID"
+                label="Entity ID of the identity provider"
                 mono
                 value={samlEntityId}
                 onChange={setSamlEntityId}
                 error={fieldErrors.saml_idp_entity_id}
               />
               <FormText
-                label="IdP SSO URL"
+                label="SSO URL of the identity provider"
                 mono
                 value={samlSsoUrl}
                 onChange={setSamlSsoUrl}
                 error={fieldErrors.saml_idp_sso_url}
               />
               <FormTextarea
-                label="IdP X.509 certificate"
+                label="X.509 certificate of the identity provider"
                 rows={4}
                 value={samlX509}
                 onChange={setSamlX509}
@@ -572,44 +567,39 @@ function ProviderDialog({
           {isEdit && protocol === "oidc" && provider.callback_url && (
             <ReadonlyUrl
               label="Callback URL"
-              hint="Register this as the redirect URI at your IdP"
+              hint="Enter this as the redirect URI at your identity provider."
               value={provider.callback_url}
             />
           )}
           {isEdit && protocol === "saml" && (
             <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3">
               <span className="text-xs font-medium">
-                Register these at your IdP
+                Enter these at your identity provider
               </span>
               <p className="text-xs text-muted-foreground">
-                In Entra these are the three fields under{" "}
+                In Entra ID:{" "}
                 <span className="font-medium">Basic SAML Configuration</span>.
               </p>
               <ReadonlyUrl
                 label="Identifier (Entity ID)"
-                hint="Entra: Basic SAML Configuration → Identifier (Entity ID)"
                 value={provider.sp_entity_id}
               />
-              <ReadonlyUrl
-                label="Reply URL (ACS)"
-                hint="Entra: Basic SAML Configuration → Reply URL (Assertion Consumer Service)"
-                value={provider.acs_url}
-              />
+              <ReadonlyUrl label="Reply URL (ACS)" value={provider.acs_url} />
               <ReadonlyUrl
                 label="Sign on URL"
-                hint="Entra: Basic SAML Configuration → Sign on URL (enables the sign-in button)"
+                hint="Needed for the sign-in button in Entra ID."
                 value={provider.login_url}
               />
               <ReadonlyUrl
                 label="SP metadata URL"
-                hint="Optional - some IdPs import SP config from this URL"
+                hint="Optional. Some identity providers read all values from here."
                 value={provider.metadata_url}
               />
             </div>
           )}
 
           <div className="grid gap-4 rounded-lg border border-border bg-card p-3">
-            <span className="text-xs font-medium">Claim mapping</span>
+            <span className="text-xs font-medium">Claims</span>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormText
                 label="Email claim"
@@ -650,7 +640,7 @@ function ProviderDialog({
               value={claimGroups}
               onChange={setClaimGroups}
               placeholder="groups"
-              hint="Map its values to groups below (after saving)"
+              hint="Save first, then add group mappings below."
               error={fieldErrors.claim_groups}
             />
           </div>
@@ -661,7 +651,7 @@ function ProviderDialog({
             onChange={setDefaultTenant}
             options={tenantOptions}
             noneLabel="None"
-            hint="For JIT users with no other tenant"
+            hint="For new accounts without a tenant."
             error={fieldErrors.default_tenant}
             searchPlaceholder="Search tenants…"
             emptyText="No tenants."
@@ -673,21 +663,21 @@ function ProviderDialog({
             onChange={(v) => setDefaultGroup(v ? Number(v) : null)}
             options={groupOptions}
             noneLabel="None"
-            hint="Baseline group every user of this provider gets, so new SSO users aren't left with no access"
+            hint="Every user who signs in with this provider gets this group."
             error={fieldErrors.default_group}
             searchPlaceholder="Search groups…"
             emptyText="No groups."
           />
 
           <FormCheckbox
-            label="Just-in-time provisioning"
-            hint="Off = only pre-created users may sign in."
+            label="Create accounts at first sign-in"
+            hint="Off: only users who already have an account can sign in."
             checked={jit}
             onChange={setJit}
           />
           <FormCheckbox
             label="Enabled"
-            hint="Shown as a Sign in with… button on the login page"
+            hint="Shows the button on the sign-in page."
             checked={enabled}
             onChange={setEnabled}
           />
@@ -767,7 +757,7 @@ function GroupMappings({ provider }: { provider: IdentityProvider }) {
   return (
     <SettingsCard
       title="Group mappings"
-      description="Place users into a Danbyte group when the provider asserts a matching group. Only mapped groups grant access."
+      description="Users in a group at the identity provider get a group in Danbyte. Groups without a mapping give no access."
       layout="plain"
     >
       {mappings.isError ? (
@@ -812,7 +802,10 @@ function GroupMappings({ provider }: { provider: IdentityProvider }) {
 
       <div className="grid gap-3 rounded-lg border border-border bg-card p-3">
         <span className="text-xs font-medium">Add a mapping</span>
-        <Field label="IdP group" hint="For Entra ID, the group's object ID">
+        <Field
+          label="Group at the identity provider"
+          hint="In Entra ID: the object ID of the group"
+        >
           <Input
             placeholder="Network Admins"
             value={idpGroup}
@@ -831,8 +824,8 @@ function GroupMappings({ provider }: { provider: IdentityProvider }) {
         />
         {!provider.tenant && (
           <FormCheckbox
-            label="Grants superuser"
-            hint="grant-only: revoking is a manual act on the user"
+            label="Make members superusers"
+            hint="Stays until you turn it off on the user."
             checked={grantsSuperuser}
             onChange={setGrantsSuperuser}
           />
@@ -880,8 +873,8 @@ function DeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {provider?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Users will no longer be able to sign in through this provider. Their
-            existing Danbyte accounts are unaffected. This can't be undone.
+            Users can't sign in with this provider any more. Their accounts
+            stay.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -924,7 +917,7 @@ function HideLocalLoginCard({
   return (
     <SettingsCard
       title="Local sign-in"
-      description="How the username/password form appears next to SSO."
+      description="Username and password on the sign-in page."
       onSave={() =>
         save.mutate({
           key: "hide_local_login",
@@ -933,18 +926,16 @@ function HideLocalLoginCard({
       }
       dirty={hide !== (data.hide_local_login ?? false)}
       saving={savingKey === "hide_local_login"}
-      saveLabel="Save sign-in setting"
     >
       <FormCheckbox
-        label="Hide the local sign-in form"
+        label="Hide username and password on the sign-in page"
         checked={hide}
         onChange={setHide}
-        hint="The login page leads with the SSO buttons; a link reveals the local form. Local and LDAP sign-in keep working - this changes what people see, not what the API accepts."
+        hint="A link still shows the fields. Local and LDAP accounts can still sign in."
       />
       {!hasEnabledProvider && hide && (
         <p className="text-[11px] text-amber-600 dark:text-amber-300">
-          No enabled provider: the form stays visible until one exists, so
-          nobody is locked out.
+          The fields stay visible until an identity provider is on.
         </p>
       )}
     </SettingsCard>

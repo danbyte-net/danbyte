@@ -41,7 +41,7 @@ function DirectoryPage() {
   if (allowed.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        Tenant admin required to manage a directory.
+        Only tenant administrators can open this page.
       </p>
     )
 
@@ -52,14 +52,13 @@ function DirectoryPage() {
   return (
     <div className="space-y-4">
       <SettingsHeader title="Directory">
-        LDAP and Active Directory sign-in, group mapping, and who a login
-        provisions an account for.
+        Sign-in with LDAP or Active Directory.
       </SettingsHeader>
 
       {allowed.length > 1 && (
         <SegmentedTabs
           items={[
-            { value: "deployment", label: "Deployment" },
+            { value: "deployment", label: "All tenants" },
             { value: "tenant", label: "This tenant" },
           ]}
           value={active}

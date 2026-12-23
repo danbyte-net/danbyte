@@ -232,7 +232,7 @@ export function DeviceTypeImportDialog({
           name: f.url.split("/").pop() ?? f.url,
           id: null,
           ok: false,
-          error: `Browser fetch failed: ${f.error}`,
+          error: `Your browser could not download: ${f.error}`,
           created: {},
           skipped: [],
         }))
@@ -259,7 +259,7 @@ export function DeviceTypeImportDialog({
               : "")
         )
       } else {
-        toast.error("Nothing imported - see the report below.")
+        toast.error("Nothing was imported. The list below shows why.")
       }
     },
     onError: (err) => apiErrorToast(err),
@@ -307,8 +307,8 @@ export function DeviceTypeImportDialog({
         <DialogHeader>
           <DialogTitle>Import {spec.many}</DialogTitle>
           <DialogDescription>
-            Paste GitHub links, one per line, or the YAML itself. A folder link
-            imports everything in it.
+            GitHub links, one per line, or YAML text. A link to a folder imports
+            all files in it.
           </DialogDescription>
         </DialogHeader>
 
@@ -346,7 +346,7 @@ export function DeviceTypeImportDialog({
               className="text-[12px] text-muted-foreground"
               label={
                 <>
-                  Stackable - rewrite the leading slot digit to{" "}
+                  Can be stacked: replace the first slot number with{" "}
                   <code className="font-mono">{"{position}"}</code>
                 </>
               }
@@ -356,14 +356,14 @@ export function DeviceTypeImportDialog({
           )}
           <FormCheckbox
             className="text-[12px] text-muted-foreground"
-            label="Fetch with my browser"
-            hint="for a server without internet access - the links are downloaded here and the YAML is sent up"
+            label="Download with my browser"
+            hint="For a server without internet access."
             checked={viaBrowser}
             onChange={setViaBrowser}
           />
           {fetching && (
             <p className="num text-[12px] text-muted-foreground">
-              Fetching {fetching.done} of {fetching.total} files…
+              Downloading {fetching.done} of {fetching.total} files…
             </p>
           )}
 
@@ -434,7 +434,7 @@ export function DeviceTypeImportDialog({
                         !r.ok && "text-muted-foreground"
                       )}
                     >
-                      {r.name || "(unnamed)"}
+                      {r.name || "no name"}
                     </span>
                     {r.ok ? (
                       <span className="text-muted-foreground">

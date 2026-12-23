@@ -21,27 +21,31 @@ export const Route = createFileRoute("/settings/device-fields")({
 const DEVICE_FIELDS: {
   key: keyof DeviceFieldVisibility
   label: string
-  hint: string
+  hint?: string
 }[] = [
-  { key: "comments", label: "Comments", hint: "Long-form notes on a device" },
+  { key: "comments", label: "Comments" },
   {
     key: "location",
     label: "Location",
-    hint: "Link a device to a sub-site Location",
+    hint: "Location inside the site",
   },
   {
     key: "cluster",
     label: "Cluster",
-    hint: "Link a device to its virtualization cluster",
+    hint: "Cluster the device belongs to",
   },
-  { key: "airflow", label: "Airflow", hint: "Chassis airflow direction" },
+  {
+    key: "airflow",
+    label: "Airflow",
+    hint: "Front to back, back to front, and so on",
+  },
   {
     key: "cooling_method",
     label: "Cooling method",
-    hint: "A device's own cooling, over its type's",
+    hint: "If it differs from the device type",
   },
-  { key: "latitude", label: "Latitude", hint: "GPS coordinates (for maps)" },
-  { key: "longitude", label: "Longitude", hint: "GPS coordinates (for maps)" },
+  { key: "latitude", label: "Latitude", hint: "For the site map" },
+  { key: "longitude", label: "Longitude", hint: "For the site map" },
 ]
 
 function DeviceFieldsPage() {
@@ -50,17 +54,13 @@ function DeviceFieldsPage() {
   if (!canManageDeployment) {
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to manage deployment settings.
+        Only administrators can open this page.
       </p>
     )
   }
   return (
     <div className="space-y-6">
-      <SettingsHeader title="Device fields">
-        Which optional built-in fields appear on the device form and detail
-        page.
-      </SettingsHeader>
+      <SettingsHeader title="Device fields" />
       <SettingsGrid>
         <DeviceFieldsCard />
       </SettingsGrid>
@@ -97,11 +97,10 @@ function DeviceFieldsCard() {
   return (
     <SettingsCard
       title="Device fields"
-      description="Choose which optional built-in fields appear on the device form and detail page. Hidden fields are simply omitted - existing values are kept and shown again if you re-enable the field."
+      description="Fields on the device page and in the device form. A hidden field keeps its values."
       onSave={() => save.mutate()}
       dirty={JSON.stringify(fields) !== JSON.stringify(data)}
       saving={save.isPending}
-      saveLabel="Save device fields"
     >
       {DEVICE_FIELDS.map((f) => (
         <FormCheckbox

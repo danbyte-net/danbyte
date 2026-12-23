@@ -252,14 +252,13 @@ function VulnerabilitySyncPage() {
   if (!canManageDeployment)
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to sync vulnerability data.
+        Only administrators can do this.
       </p>
     )
   if (!ready)
     return (
       <div className="max-w-3xl space-y-3">
-        <SettingsHeader title="Browser sync" />
+        <SettingsHeader title="Sync in the browser" />
         <p className="text-sm text-muted-foreground">
           Turn on{" "}
           <Link to="/settings/admin" hash="vulnerability-data" className="link">
@@ -287,22 +286,22 @@ function VulnerabilitySyncPage() {
   return (
     <div className="max-w-5xl space-y-4">
       <SettingsHeader
-        title="Browser sync"
+        title="Sync in the browser"
         badge={
           <Badge variant={STATUS_VARIANT[snap.status]}>
             {STATUS_LABEL[snap.status]}
           </Badge>
         }
       >
-        Your browser contacts {hosts.join(", ")}. The Danbyte server does not
-        need internet; it checks every answer before storing it.
+        Your browser downloads the data from {hosts.join(", ")} and gives it to
+        Danbyte. The server needs no internet access.
       </SettingsHeader>
 
       {blocked.length > 0 && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-[13px]">
-          The Content-Security-Policy blocks {blocked.join(", ")}. Add{" "}
-          {blocked.length === 1 ? "it" : "them"} to connect-src in the nginx
-          site, or use Upload or Server mode.{" "}
+          nginx does not allow the browser to reach {blocked.join(", ")}. Add{" "}
+          {blocked.length === 1 ? "this host" : "these hosts"} to connect-src in
+          the nginx site, or choose another source.{" "}
           <a
             className="link"
             href={docsUrl("features/vulnerabilities/#browser-mode")}
@@ -322,7 +321,7 @@ function VulnerabilitySyncPage() {
           value={key}
           onChange={setKey}
           placeholder="Optional"
-          info="Used by this browser only and never sent to Danbyte. Raises NVD's limit from 5 to 50 requests per 30 seconds; without it, about 6 seconds per page."
+          info="Stays in this browser. With a key NVD allows 50 requests per 30 seconds, without one 5."
           disabled={running}
         />
         <div className="flex flex-wrap items-center gap-2">

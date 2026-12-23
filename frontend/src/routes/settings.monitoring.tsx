@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 
 import { useMe } from "@/lib/use-me"
 import { useUrlEnum } from "@/lib/use-url-state"
@@ -37,8 +37,7 @@ function MonitoringSettingsPage() {
   if (allowed.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to change monitoring settings.
+        Only administrators can open this page.
       </p>
     )
 
@@ -46,25 +45,12 @@ function MonitoringSettingsPage() {
 
   return (
     <div className="space-y-4">
-      <SettingsHeader title="Monitoring">
-        {active === "deployment" ? (
-          "Schedules set once for the whole install: config-drift runs and the email digest."
-        ) : (
-          <>
-            Schedule, stale thresholds, skip policy, reverse DNS, alerting,
-            discovery and cleanup. The same settings appear under{" "}
-            <Link to="/monitoring/settings" className="link">
-              Monitoring → Settings
-            </Link>
-            .
-          </>
-        )}
-      </SettingsHeader>
+      <SettingsHeader title="Monitoring" />
 
       {allowed.length > 1 && (
         <SegmentedTabs
           items={[
-            { value: "deployment", label: "Deployment" },
+            { value: "deployment", label: "All tenants" },
             { value: "tenant", label: "This tenant" },
           ]}
           value={active}

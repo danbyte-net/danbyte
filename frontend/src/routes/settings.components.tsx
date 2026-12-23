@@ -31,35 +31,34 @@ interface ComponentPopoverConfig {
 
 /** Labels + hints for the server's vocabulary - an unknown key still renders
  * (raw), so a newly-added server field is never invisible here. */
-const FIELD_META: Record<string, { label: string; hint: string }> = {
-  name: { label: "Name", hint: "The interface, linked to its page" },
-  type: { label: "Type", hint: "Connector / interface type" },
+const FIELD_META: Record<string, { label: string; hint?: string }> = {
+  name: { label: "Name", hint: "With a link to the interface" },
+  type: { label: "Type", hint: "Type of the interface or connector" },
   state: {
     label: "State",
-    hint: "Disabled · no cable · up with speed and cable type",
+    hint: "Disabled, no cable, or up with speed and cable type",
   },
   peer: {
     label: "Far end",
     hint: "The device and port at the other end of the cable",
   },
-  vlan: { label: "VLAN", hint: "Access VLAN, or the trunk summary" },
+  vlan: { label: "VLAN", hint: "Access VLAN, or a summary of the trunk" },
   live: {
-    label: "Live (SNMP)",
-    hint: "Observed oper status and speed, when polled",
+    label: "Live status",
+    hint: "Status and speed read by SNMP",
   },
   ips: {
     label: "IP addresses",
-    hint: "Up to three assigned addresses, linked",
+    hint: "Up to three addresses",
   },
-  description: { label: "Description", hint: "The interface's description" },
-  mac: { label: "MAC address", hint: "The interface's MAC" },
-  mtu: { label: "MTU", hint: "Configured MTU" },
-  lag: { label: "LAG", hint: "The aggregation group it belongs to" },
-  tags: { label: "Tags", hint: "The interface's tags" },
+  description: { label: "Description" },
+  mac: { label: "MAC address" },
+  mtu: { label: "MTU" },
+  lag: { label: "LAG", hint: "The LAG the interface is in" },
+  tags: { label: "Tags" },
 }
 
-const meta = (key: string) =>
-  FIELD_META[key] ?? { label: key, hint: "Server-defined field" }
+const meta = (key: string) => FIELD_META[key] ?? { label: key }
 
 /**
  * Which fields a faceplate port's hover card shows, in what order - the
@@ -92,7 +91,7 @@ function ComponentPopoverSettings() {
       // The server answers a reset with the defaults it now falls back to -
       // reflect that rather than showing an empty list.
       setFields(data.popover_fields)
-      toast.success("Popover fields saved")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -120,9 +119,8 @@ function ComponentPopoverSettings() {
   return (
     <div className="max-w-2xl space-y-4">
       <SettingsHeader title="Component details">
-        What hovering a port on a device faceplate shows, top to bottom. A field
-        with no value on that port simply doesn't render, so a rich list costs
-        nothing on sparse interfaces. Deployment-wide.
+        What you see when you point at a port on a front or rear panel. Fields
+        without a value are not shown.
       </SettingsHeader>
 
       <SettingsCard title="Fields" layout="flush">
@@ -179,7 +177,7 @@ function ComponentPopoverSettings() {
         ))}
         {fields.length === 0 && (
           <p className="px-3 py-4 text-[13px] text-muted-foreground">
-            No fields - the popover falls back to the defaults.
+            No fields chosen. The default fields are shown.
           </p>
         )}
       </SettingsCard>
@@ -209,7 +207,7 @@ function ComponentPopoverSettings() {
             className="text-muted-foreground"
             onClick={() => commit([])}
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Reset to defaults
+            <RotateCcw className="h-3.5 w-3.5" /> Reset to default
           </Button>
         </div>
       )}
@@ -255,17 +253,15 @@ function PortCountingCard() {
       saving={savingKey === "port-counting"}
     >
       <FormCheckbox
-        label="Count virtual interfaces"
+        label="Count virtual interfaces as ports"
         checked={countVirtual}
         onChange={setCountVirtual}
         disabled={!canManageDeployment}
         info={
           <>
             Virtual interfaces are SVIs, LAGs, loopbacks, tunnels and
-            sub-interfaces. Counting them adds ports that are rarely cabled, so
-            utilization reads lower. Applies to the device and stack cards, the
-            Port utilization page, the Devices list, spec sheets and port
-            utilization alerts. Rear ports never count.
+            subinterfaces. They rarely have a cable, so counting them makes the
+            port use lower. Rear ports are never counted.
           </>
         }
       />

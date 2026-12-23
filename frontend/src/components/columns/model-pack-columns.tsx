@@ -371,7 +371,7 @@ export function buildModelPackPartColumns(): ColumnDef<
     {
       id: "far_triangles",
       accessorKey: "far_triangles",
-      header: "Far",
+      header: "Triangles far away",
       enableSorting: false,
       cell: ({ row }) => num(row.original.far_triangles),
       meta: { label: "Far" },

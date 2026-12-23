@@ -7,17 +7,17 @@ const MOST = [
   [
     "max_token_mode",
     "API tokens",
-    "Propose only: what a token changes goes into a change set for a person to review and merge.",
+    "Propose only: changes wait in a change set until a user approves and merges them.",
   ],
   [
     "max_script_mode",
     "Scripts",
-    "Below Write live, trusted scripts do not run: they reach the database directly.",
+    "Scripts marked as trusted run only with Write live. They write to the database directly.",
   ],
   [
     "max_agent_mode",
     "Assistants",
-    "The assistant in Danbyte and outside agents, once writing is on under Integrations.",
+    "For the assistant in Danbyte and for outside assistants. Writing must also be on under Integrations.",
   ],
 ] as const
 
@@ -39,8 +39,8 @@ export function WriteModeCard({
 }) {
   return (
     <SettingsCard
-      title="Tokens, scripts and assistants"
-      description="The most they may do here. It wins over what a single one is set to."
+      title="Changes by tokens, scripts and assistants"
+      description="The most they can do in this tenant. A single token, script or assistant can have less, not more."
       onSave={() =>
         onSave(Object.fromEntries(MOST.map(([k]) => [k, form[k] ?? "full"])))
       }

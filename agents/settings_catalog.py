@@ -19,6 +19,8 @@ from pathlib import Path
 from django.conf import settings
 
 CATALOG = Path(settings.BASE_DIR) / "frontend" / "src" / "lib" / "settings-catalog.json"
+#: Cards that got a new title and kept their anchor, by the new title.
+KEPT_ANCHORS = CATALOG.with_name("settings-anchors.json")
 
 
 @lru_cache(maxsize=1)
@@ -33,6 +35,14 @@ def _catalog() -> dict:
         return json.loads(CATALOG.read_text())
     except (OSError, ValueError):
         return {"groups": [], "pages": [], "cards": []}
+
+
+@lru_cache(maxsize=1)
+def _kept_anchors() -> dict:
+    try:
+        return json.loads(KEPT_ANCHORS.read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 def available() -> bool:
@@ -128,6 +138,9 @@ def find(query: str, limit: int = 8) -> list[dict]:
 
 def anchor(label: str) -> str:
     """The id a card renders with - mirrors `cardAnchor` in settings-card.tsx."""
+    kept = _kept_anchors().get(label)
+    if kept:
+        return kept
     out = []
     for ch in label.lower().replace("&", " and "):
         out.append(ch if ch.isalnum() else "-")

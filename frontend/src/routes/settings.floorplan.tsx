@@ -39,58 +39,56 @@ import { apiErrorToast } from "@/lib/api-toast"
 const FIELD_META: Partial<Record<string, FieldMeta>> = {
   name: { label: "Name", hint: "Label, or the linked object's name" },
   type: { label: "Type", hint: "Tile type or device role" },
-  status: { label: "Status", hint: "Planned / reserved / active / …" },
+  status: { label: "Status", hint: "Such as planned, reserved or active" },
   linked: {
     label: "Linked object",
-    hint: "A link to the object it represents",
   },
   position: { label: "Position", hint: "Grid X, Y" },
-  size: { label: "Size", hint: "Footprint in cells" },
+  size: { label: "Size", hint: "In grid cells" },
   orientation: { label: "Orientation", hint: "Rotation in degrees" },
-  color: { label: "Color", hint: "The tile's paint color" },
-  fov: { label: "Coverage", hint: "Camera FOV / PTZ reach" },
-  plan: { label: "Plan", hint: "Which floor plan it's on" },
-  created: { label: "Created", hint: "When the tile was placed" },
-  updated: { label: "Updated", hint: "When the tile last changed" },
+  color: { label: "Color" },
+  fov: { label: "Camera view", hint: "Field of view of a camera" },
+  plan: { label: "Plan" },
+  created: { label: "Created" },
+  updated: { label: "Updated" },
   utilization: {
     label: "Utilization",
-    hint: "Racks: used U + a bar · cabinets: devices, rails",
+    hint: "Racks: used units. Cabinets: devices and rails",
   },
-  power: { label: "Power", hint: "Racks: demand vs supply" },
-  cooling: { label: "Cooling", hint: "Racks: heat vs cooling capacity" },
-  ports: { label: "Ports", hint: "Racks: ports and panel ports in use" },
-  weight: { label: "Weight", hint: "Racks: total vs maximum load" },
+  power: { label: "Power", hint: "Racks: power used and available" },
+  cooling: { label: "Cooling", hint: "Racks: heat and cooling" },
+  ports: { label: "Ports", hint: "Racks: ports in use, also on patch panels" },
+  weight: { label: "Weight", hint: "Racks: weight and maximum weight" },
   device_count: {
     label: "Device count",
     hint: "Racks and cabinets: devices in it",
   },
   rail_count: { label: "Rails", hint: "Cabinets: DIN rails on the plate" },
-  check: { label: "Monitoring", hint: "Live up / degraded / down" },
+  check: { label: "Monitoring", hint: "Such as up, degraded or down" },
   linked_status: {
     label: "Object status",
-    hint: "The rack/device's own status",
+    hint: "Status of the rack or device",
   },
-  linked_role: { label: "Object role", hint: "The rack/device's role" },
-  linked_site: { label: "Site", hint: "The object's site" },
+  linked_role: { label: "Object role", hint: "Role of the rack or device" },
+  linked_site: { label: "Site" },
   linked_description: {
     label: "Description",
-    hint: "The object's description",
   },
-  linked_tags: { label: "Tags", hint: "The object's tags" },
-  linked_numid: { label: "Object ID", hint: "The human-readable #id" },
+  linked_tags: { label: "Tags" },
+  linked_numid: { label: "Object number", hint: "Number such as #27" },
   linked_primary_ip: { label: "Primary IP", hint: "Devices only" },
   linked_serial: { label: "Serial", hint: "Devices only" },
   linked_asset_tag: { label: "Asset tag", hint: "Devices only" },
   faceplate: {
     label: "Faceplate",
-    hint: "Devices only - the front/rear panel",
+    hint: "Devices only, front and rear panel",
   },
 }
 
 /** Groups for the "add a field" picker, so 25+ keys stay navigable. */
 const GROUPS: { title: string; keys: string[] }[] = [
   {
-    title: "The tile",
+    title: "Tile",
     keys: [
       "name",
       "type",
@@ -107,7 +105,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
     ],
   },
   {
-    title: "Live state",
+    title: "Live status",
     keys: [
       "utilization",
       "power",
@@ -120,7 +118,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
     ],
   },
   {
-    title: "The linked rack / device",
+    title: "Rack or device on the tile",
     keys: [
       "linked_status",
       "linked_role",
@@ -214,7 +212,7 @@ function FloorplanSettingsPage() {
       // The canvas reads the effective config - refresh so it takes effect
       // without a reload.
       qc.invalidateQueries({ queryKey: ["floorplan-popover"] })
-      toast.success("Floor-plan popover updated")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -222,7 +220,7 @@ function FloorplanSettingsPage() {
   if (!canManage)
     return (
       <p className="text-sm text-muted-foreground">
-        Admin required to change the floor-plan popover.
+        Only administrators can change this.
       </p>
     )
   if (q.isError) return <QueryError error={q.error} />
@@ -281,10 +279,7 @@ function FloorplanSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <SettingsHeader title="Floor plans">
-        What the tile popover shows when you hover or click a tile on a floor
-        plan.
-      </SettingsHeader>
+      <SettingsHeader title="Floor plans" />
 
       {/* Tenants genuinely differ here, so THIS TENANT is the default layer; the
           deployment default is what a tenant inherits when it doesn't override. */}
@@ -294,14 +289,14 @@ function FloorplanSettingsPage() {
           onValueChange={setLayer}
           items={[
             { value: "tenant", label: "This tenant" },
-            { value: "deployment", label: "Deployment default" },
+            { value: "deployment", label: "All tenants" },
           ]}
         />
       )}
 
       <SettingsCard
-        title="Tile popover"
-        description="The fields, and their order, for every tile or for one type."
+        title="Tile pop-up"
+        description="What you see when you point at a tile."
         layout="flush"
         inherit={
           editingTenant
@@ -316,7 +311,7 @@ function FloorplanSettingsPage() {
                     setOverrides(q.data.deployment_defaults.tile_overrides)
                   }
                 },
-                labels: { on: "This tenant", off: "Deployment default" },
+                labels: { on: "Own settings", off: "Default" },
                 summary: inheritedSummary(q.data.deployment_defaults, meta),
               }
             : undefined
@@ -330,7 +325,6 @@ function FloorplanSettingsPage() {
         }
         dirty={dirty}
         saving={save.isPending}
-        saveLabel="Save popover"
         footer={
           <>
             <Button
@@ -403,20 +397,20 @@ function FloorplanSettingsPage() {
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {isGlobal
-                    ? "Shown in this order. A field with nothing to say for a tile is skipped automatically."
+                    ? "Fields without a value are not shown."
                     : overriding
-                      ? "This type shows its own fields instead of the default."
-                      : "Inherits the default. Override only if this type needs different fields."}
+                      ? "This type has its own fields."
+                      : "This type uses the fields for all tiles."}
                 </p>
               </div>
               {!isGlobal &&
                 (overriding ? (
                   <Button variant="outline" size="sm" onClick={resetToInherit}>
-                    <RotateCcw className="h-3.5 w-3.5" /> Inherit
+                    <RotateCcw className="h-3.5 w-3.5" /> Use default
                   </Button>
                 ) : (
                   <Button variant="outline" size="sm" onClick={startOverride}>
-                    Override
+                    Choose own fields
                   </Button>
                 ))}
             </div>
@@ -436,7 +430,7 @@ function FloorplanSettingsPage() {
               // Insert in the vocabulary's canonical order, so ticking a field
               // on doesn't scramble the layout you already arranged.
               insert="canonical"
-              empty="No fields - the popover shows just the tile's name."
+              empty="No fields. Only the name of the tile is shown."
             />
           </div>
         </div>
@@ -485,7 +479,7 @@ function CableLengthsCard() {
     onSuccess: (data) => {
       qc.setQueryData(["tenant-settings"], data)
       qc.invalidateQueries({ queryKey: ["floor-plan-cable-plan"] })
-      toast.success("Cable lengths saved")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -514,7 +508,7 @@ function CableLengthsCard() {
   return (
     <SettingsCard
       title="Cable lengths"
-      description="How a cable's route on a plan becomes its length."
+      description="How Danbyte calculates the length of a cable from its route."
       layout="plain"
       onSave={() =>
         save.mutate(
@@ -525,35 +519,34 @@ function CableLengthsCard() {
       }
       dirty={dirty}
       saving={save.isPending}
-      saveLabel="Save cable lengths"
     >
       <div className="grid gap-4 sm:max-w-xl sm:grid-cols-2">
         {field(
           "cable_slack_pct",
-          "Slack",
+          "Extra length",
           "%",
-          "Added to the route for dressing and termination.",
+          "Added to every cable, for example for termination.",
           100
         )}
         {field(
           "cable_service_loop_mm",
           "Service loop",
           "mm per end",
-          "Left coiled at each end.",
+          "Extra cable at each end.",
           20000
         )}
         {field(
           "cable_length_step_mm",
           "Round up to",
           "mm",
-          "Lengths round up to a multiple of this. 0 rounds to the millimetre.",
+          "For example 500 gives 1500 or 2000 mm. 0 rounds to whole millimeters.",
           10000
         )}
         {field(
           "cable_standalone_height_mm",
-          "Standalone port height",
+          "Port height without a rack",
           "mm",
-          "Where the ports of a device on its own tile, or in a cabinet, sit above the floor. A racked device's come from its rack unit.",
+          "Height above the floor of the ports of a device that is not in a rack. In a rack, the rack unit gives the height.",
           20000
         )}
       </div>
@@ -584,7 +577,7 @@ function CableWaysCard() {
     onSuccess: (data) => {
       qc.setQueryData(["tenant-settings"], data)
       qc.invalidateQueries({ queryKey: ["cable-ways"] })
-      toast.success("Cable ways saved")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -592,23 +585,22 @@ function CableWaysCard() {
   if (!q.data || !mode) return <Loading />
   return (
     <SettingsCard
-      title="Cable ways"
-      description="A cable's way through the pathways of its racks."
+      title="Cable routes"
+      description="Which rack pathways a cable goes through."
       layout="plain"
       onSave={() => save.mutate({ cable_ways_mode: mode })}
       dirty={mode !== q.data.cable_ways_mode}
       saving={save.isPending}
-      saveLabel="Save cable ways"
     >
       <div className="sm:max-w-xs">
         <FormSelect
-          label="Cable ways"
-          info="Propose: a worked-out way shows on the cable until someone accepts it, and counts only then. Record automatically: it is recorded when the cable's ends are set, and replaced when they change. A way someone set by hand is never replaced."
+          label="When Danbyte finds a route"
+          info="Suggest: the route counts after someone accepts it. Save: the route is saved when both ends are set, and changed when an end changes. A route you set yourself is never changed."
           value={mode}
           onChange={(v) => setMode(v === "record" ? "record" : "propose")}
           options={[
-            { value: "propose", label: "Propose" },
-            { value: "record", label: "Record automatically" },
+            { value: "propose", label: "Suggest the route" },
+            { value: "record", label: "Save the route" },
           ]}
         />
       </div>
@@ -621,14 +613,14 @@ function inheritedSummary(
   defaults: FloorplanPopoverSettings["deployment_defaults"],
   meta: (key: string) => { label: string }
 ) {
-  if (!defaults) return <span>Inheriting the deployment default.</span>
+  if (!defaults) return null
   const labels = defaults.popover_fields.map((k) => meta(k).label)
   const types = Object.keys(defaults.tile_overrides).length
   return (
     <span>
-      {labels.length ? labels.join(" · ") : "Just the tile name"}
+      {labels.length ? labels.join(" · ") : "Name only"}
       {types > 0 &&
-        ` · ${types} type ${types === 1 ? "override" : "overrides"}`}
+        `, ${types} type ${types === 1 ? "has" : "have"} own fields`}
     </span>
   )
 }

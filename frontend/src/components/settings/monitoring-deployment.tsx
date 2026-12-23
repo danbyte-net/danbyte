@@ -44,8 +44,8 @@ function ConfigDriftCard() {
       title="Config drift"
       description={
         <>
-          Danbyte dispatches a drift run to your enabled automation targets on
-          this interval. Configure a target under{" "}
+          Compares the config of devices with the expected config. Set up a
+          target first, under{" "}
           <Link to="/automation-targets" className="underline">
             Integrations
           </Link>
@@ -69,7 +69,6 @@ function ConfigDriftCard() {
         interval !== String(data.config_drift_interval_minutes)
       }
       saving={savingKey === "drift"}
-      saveLabel="Save config drift"
       footer={
         data.config_drift_last_run ? (
           <span className="text-[11px] text-muted-foreground">
@@ -82,16 +81,12 @@ function ConfigDriftCard() {
       }
     >
       <FormCheckbox
-        label="Schedule config-drift checks"
+        label="Check on a schedule"
         checked={enabled}
         onChange={setEnabled}
-        hint="Periodically compare device configuration against the expected baseline."
       />
       {enabled && (
-        <Field
-          label="Run every N minutes"
-          hint="How often to dispatch a drift run (1–10080)."
-        >
+        <Field label="Every (minutes)" hint="1 to 10080 (one week)">
           <Input
             type="number"
             min={1}
@@ -137,7 +132,7 @@ function EmailDigestCard() {
   if (!data) return null
   return (
     <SettingsCard
-      title="Email digest"
+      title="Summary email"
       description="An email with status, alerts and recent changes, for every tenant."
       onSave={() =>
         save.mutate({
@@ -161,13 +156,12 @@ function EmailDigestCard() {
         certRecipients !== data.cert_digest_recipients
       }
       saving={savingKey === "digest"}
-      saveLabel="Save digest"
     >
       <FormCheckbox
-        label="Send an email digest"
+        label="Send a summary email"
         checked={enabled}
         onChange={setEnabled}
-        hint="A scheduled summary email - daily, or weekly on a chosen day."
+        hint="Sent at 07:00, time of the server."
       />
       {enabled && (
         <>
@@ -198,7 +192,7 @@ function EmailDigestCard() {
           )}
           <Field
             label="Recipients"
-            hint="Comma- or newline-separated email addresses."
+            hint="Separate with commas, or one per line."
           >
             <textarea
               className="min-h-16 w-full rounded-md border border-border bg-transparent px-3 py-2 text-sm"
@@ -215,7 +209,7 @@ function EmailDigestCard() {
               disabled={testDigest.isPending}
               onClick={() => testDigest.mutate()}
             >
-              {testDigest.isPending ? "Sending…" : "Send test digest"}
+              {testDigest.isPending ? "Sending…" : "Send test"}
             </Button>
             <p className="mt-1 text-[11px] text-muted-foreground">
               {`Sends the summary of ${me.active_tenant?.name ?? "this tenant"} to ${me.email || "the recipients above"}.`}
@@ -226,15 +220,15 @@ function EmailDigestCard() {
 
       <div className="mt-2 border-t border-border pt-4">
         <FormCheckbox
-          label="Certificate digest (separate email)"
+          label="Send a separate email about certificates"
           checked={certEnabled}
           onChange={setCertEnabled}
-          hint="A dedicated certificate-expiry summary, sent on the same schedule but as its own email. Immediate expiry alerts still fire through notification channels."
+          hint="Lists certificates that expire soon. Uses the same schedule. Expiry alerts are still sent."
         />
         {certEnabled && (
           <Field
-            label="Certificate-digest recipients"
-            hint="Blank uses the digest recipients above."
+            label="Recipients for certificates"
+            hint="Empty uses the recipients above."
             className="mt-3"
           >
             <textarea

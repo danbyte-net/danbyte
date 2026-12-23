@@ -37,7 +37,7 @@ describe("KeptBy", () => {
     ]) {
       state.in = name
       render(<KeptBy />)
-      expect(text()).toBe(`Kept by DanbyteIn ${name}`)
+      expect(text()).toBe(`Saved by DanbyteIn ${name}`)
       cleanup()
     }
   })
@@ -57,7 +57,7 @@ describe("KeptBy", () => {
   it("says when none is set up, with a way there for who may", () => {
     state.in = ""
     render(<KeptBy />)
-    expect(text()).toContain("An administrator has to")
+    expect(text()).toContain("Ask an administrator")
     expect(screen.queryByRole("link")).toBeNull()
     cleanup()
     state.admin = true

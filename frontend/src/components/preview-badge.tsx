@@ -9,8 +9,8 @@ export function PreviewBadge({ product }: { product: string }) {
         Preview
       </Badge>
       <InfoTip>
-        Not tried against a real {product} yet. Look through the review before
-        you accept anything, and report what is off.
+        Not tested with a real {product} yet. Check what it wants to import
+        before you accept it, and tell us what is wrong.
       </InfoTip>
     </span>
   )

@@ -17,7 +17,7 @@ export function loginsHeldRow(
   return conn.logins_held
     ? [
         {
-          label: "Stored logins",
+          label: "Saved logins",
           value: (
             <LoginsHeld to={conn.logins_to} url={url} queryKey={queryKey} />
           ),
@@ -43,16 +43,17 @@ function LoginsHeld({
         // What this page showed: the server refuses when it is another one.
         body: JSON.stringify({ logins_held: false, logins_to: to }),
       }),
-    onSuccess: () => toast.success("Stored logins are sent again"),
+    onSuccess: () => toast.success("Saved logins are used again"),
     onError: (err) => apiErrorToast(err),
     onSettled: () => qc.invalidateQueries({ queryKey: [queryKey] }),
   })
   return (
     <span className="flex flex-wrap items-center gap-2 whitespace-normal">
       <span>
-        Not sent: the address or key changed. It goes to{" "}
-        <span className="font-mono text-xs [overflow-wrap:anywhere]">{to}</span>{" "}
-        now.
+        Saved logins are not sent because the address or key changed. The new
+        address is{" "}
+        <span className="font-mono text-xs [overflow-wrap:anywhere]">{to}</span>
+        .
       </span>
       <Button
         size="sm"
@@ -60,7 +61,7 @@ function LoginsHeld({
         disabled={go.isPending}
         onClick={() => go.mutate()}
       >
-        {go.isPending ? "Saving…" : "Send them again"}
+        {go.isPending ? "Saving…" : "Send logins to the new address"}
       </Button>
     </span>
   )
