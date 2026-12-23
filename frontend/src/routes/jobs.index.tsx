@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
 import { AlertTriangle, Cpu, Clock, RefreshCw } from "lucide-react"
 
@@ -28,6 +28,7 @@ import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
+import { Button } from "@/components/ui/button"
 import { useUrlText } from "@/lib/use-url-state"
 
 export const Route = createFileRoute("/jobs/")({ component: JobsPage })
@@ -237,7 +238,7 @@ const PAGE_SIZE = 50
 const EMPTY_FACET: Set<string> = new Set()
 
 function JobsPage() {
-  const { can } = useMe()
+  const { can, me } = useMe()
   const [tab, setTab] = useState<"scheduled" | "engines" | "workers" | "queue">(
     "scheduled"
   )
@@ -292,7 +293,6 @@ function JobsPage() {
   const workers = data?.workers ?? []
   const busyWorkers = workers.filter((w) => w.state === "busy").length
   const queued = counts.queued ?? 0
-  const total = counts.total ?? 0
   const open = queued + (counts.rate_limited ?? 0) + (counts.started ?? 0)
 
   // Only surface deferred/scheduled facets when there's something in them.
@@ -411,7 +411,16 @@ function JobsPage() {
         <ListPageShell
           title="Jobs"
           count={q.data ? workers.length : undefined}
-          actions={workerReadout}
+          actions={
+            <>
+              {workerReadout}
+              {me?.is_superuser && (
+                <Button size="sm" variant="outline" asChild>
+                  <Link to="/settings/updates">Change number</Link>
+                </Button>
+              )}
+            </>
+          }
           query={q}
         >
           <DataTable
