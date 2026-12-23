@@ -116,7 +116,7 @@ CHANGES: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "blueprints.blueprintdeployment": ("applied_at", "removed_at", "started_at", "summary"),
     "compliance.compliancerule": ("min_count",),
     "compliance.compliancetriage": ("acknowledged_at",),
-    "core.deploymentsettings": ("ldap_attr_last_name", "setup_completed_at"),
+    "core.deploymentsettings": ("ldap_attr_last_name", "setup_completed_at", "show_last_seen"),
     "core.sitecertificate": ("dropped_at",),
     "core.tenantsettings": ("ldap_attr_last_name", "onboarding_state"),
     "deliveries.delivery": ("closed_at", "sent_at"),
