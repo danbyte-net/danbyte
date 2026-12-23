@@ -24,6 +24,7 @@ from requests.exceptions import TooManyRedirects
 from requests.utils import should_bypass_proxies
 
 from core.ssrf import SSRFError, mount_pinned_adapter, pinned_url, resolve_public_ip
+from core.storable import loads
 from core.trial import leaving
 
 
@@ -148,6 +149,6 @@ def run_json(conn, script: str):
     if not out:
         return None
     try:
-        return json.loads(out)
+        return loads(out)
     except json.JSONDecodeError as exc:
         raise WinRMError(f"Remote output was not valid JSON: {out[:500]}") from exc

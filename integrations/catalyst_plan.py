@@ -35,6 +35,7 @@ from django.db.models.functions import Lower
 
 from api.models import Device, DeviceRole, Interface, IPAddress, Site
 from api.vrf_placement import Placement, existing_row, load_prefixes, place
+from core.storable import UNSTORABLE
 
 from .catalyst_fields import (
     DEVICE_COLUMNS,
@@ -213,6 +214,12 @@ class Planner:
     def _note(self, name: str, text: str) -> None:
         if len(self.skip_samples) < 200:
             self.skip_samples.append(f"{name or 'Unnamed device'}: {text}")
+
+    def unstorable(self, unit) -> None:
+        """The database can't hold what this record says: it is left out and
+        named, and the run goes on."""
+        self._note(unit.name, UNSTORABLE)
+        self.counts["skipped"] += 1
 
     # ── one round ────────────────────────────────────────────────────
 

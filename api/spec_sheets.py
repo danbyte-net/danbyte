@@ -857,6 +857,9 @@ def render_spec_html(kind: str, obj, request=None) -> str:
 def render_spec_pdf(kind: str, obj, request=None) -> bytes:
     import weasyprint
 
+    from core import render_slots
+
+    render_slots.take()
     return weasyprint.HTML(string=render_spec_html(kind, obj, request)).write_pdf()
 
 

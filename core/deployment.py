@@ -195,7 +195,6 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "personal_logins",
             "personal_login_max_age_days",
             "personal_login_show_own",
-            "personal_login_ask",
             "hide_local_login",
             "digest_enabled",
             "digest_frequency",

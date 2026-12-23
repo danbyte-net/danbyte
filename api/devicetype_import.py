@@ -42,6 +42,8 @@ import re
 import yaml
 from django.utils.text import slugify
 
+from core import safe_yaml
+
 from .dcim_choices import (
     AIRFLOW_CHOICES,
     AUX_PORT_TYPE_CHOICES,
@@ -54,9 +56,9 @@ from .models import (
     ConsoleServerPortTemplate,
     DeviceBayTemplate,
     DeviceType,
-    InventoryItemTemplate,
     FrontPortTemplate,
     InterfaceTemplate,
+    InventoryItemTemplate,
     Manufacturer,
     ModuleBayTemplate,
     ModuleFrontPortTemplate,
@@ -410,7 +412,7 @@ def import_devicetype_yaml(
     """
     if data is None:
         try:
-            data = yaml.safe_load(text)
+            data = safe_yaml.load(text)
         except yaml.YAMLError as exc:
             return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
@@ -723,7 +725,7 @@ def import_yaml_auto(
     :func:`detect_kind`). ``allowed`` limits the kinds the caller may create
     (None = any). The result gains ``"kind"`` so the UI can label the row."""
     try:
-        data = yaml.safe_load(text)
+        data = safe_yaml.load(text)
     except yaml.YAMLError as exc:
         return {**_err(f"Not valid YAML: {exc}"), "kind": "device-type"}
     kind = detect_kind(data)
@@ -948,7 +950,7 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
     device-type importer; a ``model3d:`` block and ``comments`` links are
     handled as there."""
     try:
-        data = yaml.safe_load(text)
+        data = safe_yaml.load(text)
     except yaml.YAMLError as exc:
         return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
@@ -1032,7 +1034,7 @@ def import_racktype_yaml(tenant, text: str, *, kit_vendor: str = "") -> dict:
     from .rack_kits import read_look, set_look
 
     try:
-        data = yaml.safe_load(text)
+        data = safe_yaml.load(text)
     except yaml.YAMLError as exc:
         return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):

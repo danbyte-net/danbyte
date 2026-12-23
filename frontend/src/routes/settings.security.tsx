@@ -30,6 +30,7 @@ import {
 } from "@/components/settings/settings-card"
 import { OpenTerminals } from "@/components/open-terminals"
 import { PersonalLoginsRules } from "@/components/settings/personal-logins-rules"
+import { ProveSettingCard } from "@/components/settings/prove-setting-card"
 import { TokenSecretsCard } from "@/components/settings/token-secrets-card"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 
@@ -60,6 +61,7 @@ function SecurityPage() {
         <OutboundCard />
         <DeliveryCard />
         <SshTerminalCard />
+        <ProveSettingCard />
         <PersonalLoginsRules />
         <TokenSecretsCard />
         <ChatModelCard />

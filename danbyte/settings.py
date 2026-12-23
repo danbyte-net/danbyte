@@ -199,6 +199,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "auth_api.rbac.RequestCacheMiddleware",
     "core.middleware.PatternBudgetMiddleware",
+    "core.middleware.RenderSlotMiddleware",
     # When a person last used the app, at most once a minute each.
     "auth_api.last_seen.LastSeenMiddleware",
     # Signed-in /api/ responses are `private, no-store` unless the view chose
@@ -807,6 +808,11 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 TEMPLATE_RENDER_SECONDS = float(os.getenv("DANBYTE_TEMPLATE_RENDER_SECONDS", "30"))
 TEMPLATE_RENDER_MAX_CHARS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_CHARS", str(32 * 1024 * 1024)))
 TEMPLATE_RENDER_MAX_ITERATIONS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS", "10000000"))
+# How many requests that render a template or a PDF one person, and one tenant,
+# may have in progress; the next answers 429 with Retry-After (#608,
+# core/render_slots.py). Never as many as there are web workers.
+RENDER_CONCURRENCY = max(1, int(os.getenv("DANBYTE_RENDER_CONCURRENCY", "2")))
+RENDER_TENANT_CONCURRENCY = max(1, int(os.getenv("DANBYTE_RENDER_TENANT_CONCURRENCY", "3")))
 
 # The largest 3D model (binary glTF) a device type or device takes, in bytes
 # (api.model_3d). 25 MB by default.

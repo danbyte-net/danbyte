@@ -51,6 +51,8 @@ import uuid
 import yaml
 from django.core.exceptions import ValidationError
 
+from core import safe_yaml
+
 #: Where a pack keeps its port parts, and their index.
 PART_DIR = "port-parts/"
 INDEX = "port-parts/index.yaml"
@@ -204,7 +206,7 @@ def read_index(text: bytes | str | None, names: set[str] | None = None
     if text is None:
         return [], [("error", "No port-parts/index.yaml.")]
     try:
-        doc = yaml.safe_load(text.decode("utf-8") if isinstance(text, bytes) else text)
+        doc = safe_yaml.load(text.decode("utf-8") if isinstance(text, bytes) else text)
     except (UnicodeDecodeError, yaml.YAMLError) as exc:
         return [], [("error", f"Not readable: {exc}")]
     if not isinstance(doc, dict):

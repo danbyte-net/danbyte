@@ -16,7 +16,6 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
 
-
 # (slug, friendly label, area) - `area` groups them on the edit form.
 PERMISSIONS: list[tuple[str, str, str]] = [
     ("prefixes.view",   "View prefixes",                                  "IPAM"),
@@ -172,6 +171,9 @@ def user_tenants(user):
     from django.db.models import Q
 
     from core.models import Tenant
+
+    from .models import UserProfile
+
     if not getattr(user, "is_authenticated", False):
         return Tenant.objects.none()
     if user.is_superuser:
@@ -181,14 +183,20 @@ def user_tenants(user):
         return Tenant.objects.none()
     if profile.role == "admin":
         return Tenant.objects.filter(is_active=True)
-    granted = Tenant.objects.filter(
-        is_active=True,
-        object_permissions__enabled=True,
-    ).filter(
-        Q(object_permissions__users=user)
-        | Q(object_permissions__groups__in=user.groups.all())
-    )
-    return (profile.tenants.filter(is_active=True) | granted).distinct()
+    # Subqueries, not joins: this runs on every request, and a tenant's members
+    # and grants would multiply each other (#613).
+    own = UserProfile.tenants.through.objects.filter(userprofile_id=profile.pk)
+    return Tenant.objects.filter(is_active=True).filter(
+        Q(pk__in=own.values("tenant_id")) | Q(pk__in=_granted_tenants(user)))
+
+
+def _granted_tenants(user):
+    """The ids of the tenants named on an enabled grant that reaches ``user``."""
+    from .models import ObjectPermission
+    from .rbac import held_by
+
+    return ObjectPermission.tenants.through.objects.filter(
+        objectpermission_id__in=held_by(user).values("pk")).values("tenant_id")
 
 
 def adopt_granted_tenants(user) -> None:
@@ -202,21 +210,12 @@ def adopt_granted_tenants(user) -> None:
     tenant" read - left empty, an LDAP user appeared to belong nowhere until
     an admin edited the record by hand. Grant-only: nothing is removed.
     """
-    from django.db.models import Q
-
     from core.models import Tenant
 
     from .models import UserProfile
 
     profile, _ = UserProfile.objects.get_or_create(user=user)
-    granted = list(
-        Tenant.objects.filter(is_active=True, object_permissions__enabled=True)
-        .filter(
-            Q(object_permissions__users=user)
-            | Q(object_permissions__groups__in=user.groups.all())
-        )
-        .distinct()
-    )
+    granted = list(Tenant.objects.filter(is_active=True, pk__in=_granted_tenants(user)))
     if granted:
         profile.tenants.add(*granted)
     if profile.current_tenant_id is None:

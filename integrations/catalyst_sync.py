@@ -25,6 +25,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core import sync_lanes
+from core.storable import store_each
 
 from . import catalyst_client as api
 from .accept_runs import alone, going
@@ -656,7 +657,9 @@ def scan(conn, store: Stored, calls: CallLog, read: Inventory, version: str, *, 
     queue_sites(conn, planner, held=first, now=now)
     for rows in batched(outcomes, 200, strict=False):
         store.check()
-        store_changes(conn, rows, held=first, now=now)
+        store_each(
+            lambda some: store_changes(conn, some, held=first, now=now), rows,
+            lambda o: planner.unstorable(o.unit))
     for reachable, met_links in planner.seen_links.items():
         CatalystLink.objects.filter(connection=conn, pk__in=met_links).update(
             last_seen_at=now, missing_since=None, reachable=reachable)

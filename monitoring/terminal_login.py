@@ -32,7 +32,7 @@ Which keys are trusted:
 
 Agreeing sends a kept login somewhere new, so it takes a fresh proof that it's
 them (:mod:`auth_api.prove`), for a login of one's own as well. Using one's own
-takes a proof too, once in a while (``DeploymentSettings.personal_login_ask``).
+takes a proof too, once in a while (:mod:`auth_api.prove` decides whether).
 """
 from __future__ import annotations
 
@@ -46,8 +46,6 @@ import asyncssh
 from channels.db import database_sync_to_async
 from django.db import close_old_connections, connections, transaction
 from django.utils import timezone
-
-from auth_api.prove import KEYS_COUNT
 
 from . import host_key_trust
 from .ssh_line import TOO_MUCH, Line
@@ -303,6 +301,9 @@ class Proof:
     keys: bool = False
     #: Called once a key was, so that it is.
     used: object = None
+    #: How long the next one counts, in words, and for more host keys.
+    counts: str = ""
+    counts_keys: str = ""
 
 
 def proof_of(session, user_id) -> Proof:
@@ -311,7 +312,6 @@ def proof_of(session, user_id) -> Proof:
     from django.conf import settings
 
     from auth_api import prove
-    from core.models import DeploymentSettings
 
     def used():
         # As it is by now, and only this added: the page works on beside us.
@@ -319,12 +319,10 @@ def proof_of(session, user_id) -> Proof:
         prove.used_for_keys(now, user_id)
         now.save()
 
-    fresh = prove.proved_within(session, user_id, prove.SECONDS)
-    return Proof(
-        keys=prove.proved_for_keys(session, user_id), used=used if fresh else None,
-        fresh=fresh,
-        lately=not DeploymentSettings.load().personal_login_ask
-        or prove.proved_within(session, user_id, prove.LATELY))
+    fresh = prove.passes(session, user_id)
+    return Proof(keys=prove.proved_for_keys(session, user_id), used=used if fresh else None,
+                 fresh=fresh, lately=prove.passes(session, user_id, prove.LOGIN),
+                 counts=prove.counts(), counts_keys=prove.counts(keys=True))
 
 
 def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_type: str,
@@ -338,7 +336,7 @@ def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_typ
              "seen": fingerprint in keys.seen}
     prove = Refused(PROVE, "proof_required",
                     to=f"use {pick.name}" if fingerprint in keys.accepted
-                    else f"send {pick.name} to {address}")
+                    else f"send {pick.name} to {address}", counts=proof.counts)
     accepted = fingerprint in keys.accepted
     if keys.accepted and not accepted:
         return Refused(CHANGED.format(noun=noun), "hostkey_changed", **shown), ""
@@ -370,7 +368,7 @@ def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_typ
     if agreed:
         return (None, "machine") if proof.keys else (Refused(
             PROVE, "proof_required", to=f"accept the host key of {address}",
-            counts=KEYS_COUNT), "")
+            counts=proof.counts_keys), "")
     return Refused(
         f"This {noun}'s SSH host key was accepted for another address or port." if moved
         else f"Nobody has accepted this {noun}'s SSH host key yet.", "hostkey_confirm",

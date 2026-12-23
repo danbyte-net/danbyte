@@ -103,14 +103,24 @@ def applicable_permissions(user, tenant):
 def _user_permissions(user) -> list:
     """Every enabled ObjectPermission assigned to ``user`` or a group of
     theirs, with its tenant and site scope prefetched."""
+    return list(held_by(user).prefetch_related("tenants", "sites"))
+
+
+def held_by(user):
+    """The enabled grants that reach ``user``, themselves or a group of theirs.
+    By subqueries on the two link tables: joined, every person and every group
+    on a grant multiplies its rows, on every request (#613)."""
+    from django.contrib.auth import get_user_model
+
     from .models import ObjectPermission
 
-    return list(
-        ObjectPermission.objects.filter(enabled=True)
-        .filter(Q(users=user) | Q(groups__in=user.groups.all()))
-        .prefetch_related("tenants", "sites")
-        .distinct()
-    )
+    direct = ObjectPermission.users.through.objects.filter(user_id=user.pk)
+    by_group = ObjectPermission.groups.through.objects.filter(
+        group_id__in=get_user_model().groups.through.objects.filter(
+            user_id=user.pk).values("group_id"))
+    return ObjectPermission.objects.filter(enabled=True).filter(
+        Q(pk__in=direct.values("objectpermission_id"))
+        | Q(pk__in=by_group.values("objectpermission_id")))
 
 
 def _applying_in(perms, tenant) -> list:

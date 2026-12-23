@@ -184,9 +184,12 @@ def _who(viewer, tenant) -> str:
 
     held = ObjectPermission.objects.filter(
         enabled=True, tenants=None, actions__contains="change", object_types__contains="user")
-    users = get_user_model().objects.filter(is_active=True).filter(
-        Q(is_superuser=True) | Q(object_permissions__in=held)
-        | Q(groups__object_permissions__in=held) | Q(profile__role="admin")).distinct()
+    User = get_user_model()
+    by_group = User.groups.through.objects.filter(group__object_permissions__in=held)
+    direct = ObjectPermission.users.through.objects.filter(objectpermission__in=held)
+    users = User.objects.filter(is_active=True).filter(
+        Q(is_superuser=True) | Q(pk__in=direct.values("user_id"))
+        | Q(pk__in=by_group.values("user_id")) | Q(profile__role="admin"))
     people = for_viewer(viewer, tenant)
     names = sorted(people.name(u) for u in users
                    if people.sees(u.pk) and can_manage_deployment(u))

@@ -238,7 +238,7 @@ class UsingOnesOwnTests(_Review):
 
     def test_an_install_can_leave_it_out(self):
         DeploymentSettings.objects.update_or_create(pk=DeploymentSettings.load().pk,
-                                                    defaults={"personal_login_ask": False})
+                                                    defaults={"prove_ask": "secrets"})
         said, _sent = self._uses(None)
         self.assertEqual(said["t"], "ready")
 

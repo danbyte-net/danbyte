@@ -37,6 +37,8 @@ And for what sends a kept secret somewhere new:
 And for adding, replacing or removing your authenticator, and about once in
 twelve hours for using a [login of your own](../features/personal-logins.md).
 
+A superuser can have it [ask less](#how-often), or not at all.
+
 After proving it, what you were doing goes on by itself.
 
 ## How
@@ -47,7 +49,7 @@ After proving it, what you were doing goes on by itself.
 | A Danbyte password, or a directory (LDAP) account | Your password |
 | An identity provider (SSO) | Signing in there again, in a new window |
 
-It counts for **five minutes**, in that browser session only: not in another
+It counts for **five minutes**, unless the install says otherwise, in that browser session only: not in another
 browser, and not after signing out. Using it does not make it last longer. The
 question names what it is for.
 
@@ -72,6 +74,48 @@ added it. Lost it? An administrator clears it with
 `danbyte-admin users clear-mfa <name>`.
 
 Every time a secret is shown, the change log records who saw which one.
+
+## How often it asks {#how-often}
+
+**Settings → Security → Prove it's you**, for the whole install:
+
+| Ask | |
+|---|---|
+| **Always** | The default: all of the above |
+| **Only for secrets** | The same, except for using a login of your own on a machine you agreed to before. The first time on a machine, at an address or with a host key still asks |
+| **Off** | Never, except for changing your authenticator and for this setting |
+
+**How long a proof counts** is 5 minutes, or 1 to 60. For your authenticator and
+for this setting it is never more than five.
+
+What it changes is what a person is asked, and nothing else. Also when it is off:
+
+- it takes the permission to reveal, use, connect or change,
+- an API token needs [to be allowed](#api-tokens),
+- a stored login goes only to a machine whose
+  [host key was accepted](../monitoring/ssh-host-keys.md#accepted-for-an-address) for
+  its address,
+- a login of your own is yours alone, and locks when somebody else changes how you
+  sign in,
+- PRTG and Zabbix get no logins after somebody without *reveal* changed the server,
+- every reveal and every connection is in the change log.
+
+!!! danger "What less means"
+    Somebody at a browser you left signed in, or with a copy of its cookie, can then
+    see and use the stored passwords you may, without knowing yours.
+
+Only a superuser changes it, in the browser: not a token, a script, the assistant
+or a change set. Asking less, or a longer time, asks for a proof one last time. The
+other superusers get a notification, and it is in the access log. An install that had
+**Ask who it is before one is used** switched off starts at *Only for secrets*.
+
+If no superuser can prove it any more, because the identity provider doesn't say
+[when somebody signed in](#identity-providers), set it on the server:
+
+```bash
+python manage.py prove_its_you                      # what it is now
+python manage.py prove_its_you --ask secrets --minutes 10
+```
 
 ## API tokens
 
@@ -132,4 +176,6 @@ one that asked for it.
 `provider`, `seconds_left` and `said`, why the last sign-in at the provider
 confirmed nothing. `POST` it a `password` or a `code`. Only a browser
 session can call it. An endpoint that needs the proof answers `403` with the
-code `proof_required`.
+code `proof_required`; `to` says what for, `counts` how long.
+`GET` and `PUT /api/deployment/prove/` read and set how often: `ask` (`always`,
+`secrets`, `off`) and `minutes`.

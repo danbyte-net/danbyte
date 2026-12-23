@@ -43,12 +43,13 @@ from collections import Counter
 from datetime import timedelta
 from functools import partial
 
-from django.db import IntegrityError, transaction
+from django.db import DataError, IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
 from api import vrf_placement
+from core.storable import UNSTORABLE, storable
 
 from . import placement
 from .virt_client import VirtAPIError, proxmox_get
@@ -761,7 +762,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             r.get("ext_id") or r.get("vmid") for r in resources
             if (r.get("ext_id") or r.get("vmid")) not in (None, "")
         }
-        for r in resources:
+        def one(r):
             # Whichever identity the hypervisor keys its guests by: an
             # integer (Proxmox VMID, vCenter MoRef) or a string urn (Cloud
             # Director, which has no integer of its own). `seen` collects
@@ -769,7 +770,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             # know which column this source uses.
             key = r.get("ext_id") or r.get("vmid")
             if key is None or key == "":
-                continue
+                return
             lookup = {"ext_id": key} if isinstance(key, str) else {"vmid": key}
             counts["vms"] += 1
             kind = r.get("kind") or ("lxc" if r.get("type") == "lxc" else "qemu")
@@ -793,7 +794,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 counts["vms_skipped_offline"] = (
                     counts.get("vms_skipped_offline", 0) + 1
                 )
-                continue
+                return
             # Each guest carries the cluster it actually runs on; Proxmox
             # reports one for the whole source, so its behaviour is unchanged.
             guest_cluster_name = r.get("cluster") or cluster_name
@@ -829,7 +830,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 if guest.vm_id is None or guest.vm.site_id is None:
                     nowhere[guest_path.asked] += 1
                 if guest.vm_id is None:
-                    continue
+                    return
             elif not place.ok and (rules or site_by_name):
                 warnings.append(placement.unplaced_warning(guest_path))
                 if guest.vm_id is None or guest.vm.site_id is None:
@@ -873,6 +874,20 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                     )
                 if sync_meta_fn:
                     sync_meta_fn(guest, d.get("meta"))
+
+        for r in resources:
+            clusters = set(cluster_cache)
+            try:
+                with transaction.atomic():
+                    one(r)
+            except (DataError, ValueError) as exc:
+                # Left out and named: one odd guest doesn't end the pass (#609).
+                # The driver itself refuses a zero character, as a ValueError.
+                logger.warning("guest %r of %s can't be stored: %s", r.get("name"), source, exc)
+                name = storable(str(r.get("name") or r.get("ext_id") or r.get("vmid")))
+                warnings.append(f"{name}: {UNSTORABLE}")
+                for made in set(cluster_cache) - clusters:
+                    del cluster_cache[made]
 
         if post_fn is not None:
             post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts,

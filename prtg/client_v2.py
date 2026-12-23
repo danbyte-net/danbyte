@@ -54,6 +54,7 @@ import time
 
 from core.redaction import redact_secrets
 from core.ssrf import SSRFError, safe_request
+from core.storable import storable
 
 from .client import PrtgError, PrtgUnauthorized, PrtgUnreachable
 
@@ -172,7 +173,7 @@ class PrtgV2Client:
 
     def _json(self, resp):
         try:
-            return resp.json()
+            return storable(resp.json())
         except ValueError as exc:
             raise PrtgError(NOT_PRTG_V2) from exc
 
@@ -385,7 +386,7 @@ class PrtgV2Client:
 
 def _message(resp) -> str:
     try:
-        data = resp.json()
+        data = storable(resp.json())
     except ValueError:
         return re.sub(r"<[^>]+>", " ", resp.text or "").strip()[:4000]
     if isinstance(data, dict):

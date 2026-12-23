@@ -7,6 +7,9 @@ according to the tenant's :class:`~customization.models.CustomField` rows.
 from __future__ import annotations
 
 import datetime
+import math
+
+from core.safe_yaml import first_unusable
 
 from .models import CustomField
 
@@ -14,6 +17,8 @@ from .models import CustomField
 def _coerce(d: CustomField, raw, tenant):
     """Return ``(ok, coerced_value, error_message)`` for one field value."""
     t = d.type
+    if problem := first_unusable(raw):
+        return False, None, problem[:1].upper() + problem[1:]
     if t in ("text", "textarea", "url"):
         return True, str(raw), ""
     if t == "integer":
@@ -23,7 +28,10 @@ def _coerce(d: CustomField, raw, tenant):
             return False, None, "Must be a whole number."
     if t == "decimal":
         try:
-            return True, float(raw), ""
+            number = float(raw)
+            if not math.isfinite(number):
+                raise ValueError
+            return True, number, ""
         except (TypeError, ValueError):
             return False, None, "Must be a number."
     if t == "boolean":

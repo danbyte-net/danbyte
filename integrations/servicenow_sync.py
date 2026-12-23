@@ -25,6 +25,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from core import sync_lanes
+from core.storable import store_each
 
 from . import servicenow_runs as runs_
 from .accept_runs import alone, going
@@ -246,7 +247,9 @@ def scan(conn, *, full: bool, now) -> dict:
                 raise Stopped(why)
             if fresh.setup_at != conn.setup_at:
                 raise Stopped("setup-changed")
-            store_page(conn, outcomes, held=first, now=now)
+            store_each(
+                lambda some: store_page(conn, some, held=first, now=now), outcomes,
+                lambda o: planner.unstorable(o.record))
             contest_earlier(conn, planner, now=now)
 
     # Assets are judged apart: a category without assets reads as no rows,

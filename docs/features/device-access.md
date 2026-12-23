@@ -307,7 +307,7 @@ too. So nobody who may edit the machine decides where your password goes.
 
 Saying yes with a kept login, your own or one for everybody, asks you to
 [prove it's you](../access/prove-its-you.md) and then connects. So does using a
-login of your own, about [once in twelve hours](personal-logins.md#rules-for-the-install).
+login of your own, about [once in twelve hours](../access/prove-its-you.md#how-often).
 If you have nothing to prove it with, type the login instead.
 
 A refused machine that really was reinstalled gets its new key accepted on its

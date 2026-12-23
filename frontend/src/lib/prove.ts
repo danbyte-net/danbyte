@@ -3,8 +3,7 @@ import type { ApiError, ProofReason } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 
 // Prove it's you (auth_api/prove.py): the server refuses to show a stored
-// secret until the person proved it in this browser session, less than five
-// minutes ago. `proven` runs a request, and when it is refused for that
+// secret until the person proved it in this browser session a few minutes ago. `proven` runs a request, and when it is refused for that
 // reason asks once and runs it again.
 
 /** The person closed the question: nothing failed. */

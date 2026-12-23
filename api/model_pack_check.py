@@ -59,6 +59,8 @@ from dataclasses import asdict, dataclass, field
 import yaml
 from django.core.exceptions import ValidationError
 
+from core import safe_yaml
+
 from .anchor_names import lane_base
 from .model_pack import (
     MAX_YAML_BYTES,
@@ -450,7 +452,7 @@ class _Checker:
             self.add("error", "pack.yaml", "The pack has no pack.yaml.")
             return
         try:
-            meta = yaml.safe_load(self.files.read("pack.yaml", MAX_YAML_BYTES) or b"")
+            meta = safe_yaml.load(self.files.read("pack.yaml", MAX_YAML_BYTES) or b"")
         except (ValidationError, yaml.YAMLError) as exc:
             self.add("error", "pack.yaml", f"Not readable: {exc}")
             return
@@ -969,7 +971,7 @@ class _Checker:
         for p in self.names:
             if p.startswith(ACCESSORY_DIR) and p.endswith((".yaml", ".yml")):
                 try:
-                    doc = yaml.safe_load(
+                    doc = safe_yaml.load(
                         (self.files.read(p, MAX_YAML_BYTES) or b"").decode("utf-8"))
                 except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as exc:
                     self.add("error", p, f"Not readable: {exc}")
@@ -980,7 +982,7 @@ class _Checker:
             if (is_kit_yaml(p) or p.startswith(RACK_TYPE_DIR)) and p.endswith(
                     (".yaml", ".yml")):
                 try:
-                    doc = yaml.safe_load(
+                    doc = safe_yaml.load(
                         (self.files.read(p, MAX_YAML_BYTES) or b"").decode("utf-8"))
                 except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as exc:
                     self.add("error", p, f"Not readable: {exc}")
@@ -992,7 +994,7 @@ class _Checker:
                     (".yaml", ".yml")):
                 continue
             try:
-                doc = yaml.safe_load((self.files.read(p, MAX_YAML_BYTES) or b"").decode("utf-8"))
+                doc = safe_yaml.load((self.files.read(p, MAX_YAML_BYTES) or b"").decode("utf-8"))
             except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as exc:
                 self.add("error", p, f"Not readable: {exc}")
                 continue

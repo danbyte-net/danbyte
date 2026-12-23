@@ -288,7 +288,7 @@ def guard(request, hosts) -> None:
         decides(request, to)
     elif logins_could_go(hosts):
         if not prove.proved_for_keys(request.session, request.user.pk):
-            raise prove.asks(to, prove.KEYS_COUNT)
+            raise prove.asks(to, keys=True)
         prove.used_for_keys(request.session, request.user.pk)
 
 

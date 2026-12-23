@@ -77,7 +77,7 @@ export function ProveDialogHost() {
                 To {q.to}.
               </span>
             )}
-            {q.counts || "It counts for five minutes, in this browser only."}
+            {q.counts}
           </DialogDescription>
         </DialogHeader>
         <ProveBody

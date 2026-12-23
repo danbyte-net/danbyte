@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from .version import deployment_method, is_newer, release_core, system_version
 
 PLATFORMS = ("systemd", "docker")
+#: The most links one card shows.
+LINKS = 20
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,8 @@ class UpgradeNote:
     platforms: tuple[str, ...] = PLATFORMS
     # Returns True when the step is already done; such a note is never shown.
     check: Callable[[], bool] | None = None
+    #: Pages to go through one by one, ``{page, label}`` each.
+    links: Callable[[], list[dict]] | None = None
     # What this install itself is like, said after the body.
     says: Callable[[], str] | None = None
     # A step on the host as root (nginx, logrotate, the certificate unit):
@@ -46,6 +50,7 @@ class UpgradeNote:
         from django.conf import settings
 
         # @@APP@@: this install's app directory, as the templates spell it.
+        links = self.links() if self.links else []
         snippet = self.snippet.replace("@@APP@@", str(settings.BASE_DIR))
         if self.host and not by_hand:
             snippet = f"{host_sync_command()}\n# or by hand:\n{snippet}" if snippet \
@@ -59,6 +64,8 @@ class UpgradeNote:
             "docs": self.docs,
             "page": self.page,
             "page_label": self.page_label,
+            "links": links[:LINKS],
+            "more": max(len(links) - LINKS, 0),
             "platforms": list(self.platforms),
         }
 
@@ -662,6 +669,24 @@ def _no_secret_orphans() -> bool:
     )
 
 
+def _lost_a_tenant() -> list:
+    from auth_api.switched_off import concerned
+
+    return concerned()[0]
+
+
+def _kept_a_tenant() -> list:
+    from auth_api.switched_off import concerned
+
+    return concerned()[1]
+
+
+def _named(pairs) -> list[dict]:
+    from auth_api.switched_off import links
+
+    return links(pairs)
+
+
 def _reading_tokens():
     from auth_api.models import ApiToken
 
@@ -771,6 +796,34 @@ def _whose_timezone() -> str:
 
 
 NOTES: tuple[UpgradeNote, ...] = (
+    UpgradeNote(
+        id="0.22.0-switched-off-lost",
+        version="0.22.0",
+        title="People who may have lost a tenant",
+        body=(
+            "A permission that was switched off went on opening its tenants while anybody "
+            "else had one there that was on. It doesn't any more. These people reached a "
+            "tenant only that way. If one still needs it, switch the permission on again or "
+            "add the tenant to the person."
+        ),
+        docs="features/permissions/#which-tenants",
+        check=lambda: not _lost_a_tenant(),
+        links=lambda: _named(_lost_a_tenant()),
+    ),
+    UpgradeNote(
+        id="0.22.0-switched-off-kept",
+        version="0.22.0",
+        title="Look at these people's tenants",
+        body=(
+            "They have a tenant on their profile, and every permission of theirs there is "
+            "switched off. A sign-in through a directory or an identity provider may have "
+            "added it by mistake, or somebody did by hand: Danbyte can't tell, so it removed "
+            "nothing. Take away the ones that shouldn't be there."
+        ),
+        docs="features/permissions/#which-tenants",
+        check=lambda: not _kept_a_tenant(),
+        links=lambda: _named(_kept_a_tenant()),
+    ),
     UpgradeNote(
         id="0.22.0-own-timezone",
         version="0.22.0",

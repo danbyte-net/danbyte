@@ -77,7 +77,7 @@ SETTINGS = frozenset({
     "routine_log_retention_days",
     # Who may keep a login, and what reads a stored secret.
     "tokens_may_read_secrets", "personal_logins", "personal_login_max_age_days",
-    "personal_login_show_own", "personal_login_ask",
+    "personal_login_show_own", "prove_ask", "prove_minutes",
     # Who gets a shell from the browser, and for how long it lives.
     "ssh_terminal_enabled", "ssh_terminal_per_person", "ssh_terminal_total",
     "ssh_terminal_idle_minutes", "ssh_terminal_max_minutes", "ssh_terminal_keep_minutes",
@@ -649,7 +649,9 @@ class Reader:
 
         here = ObjectPermission.objects.filter(Q(tenants=self.tenant) | Q(tenants__isnull=True))
         return frozenset(str(i) for i in Group.objects.filter(
-            Q(object_permissions__in=here) | Q(site_access__tenant=self.tenant)
+            Q(pk__in=ObjectPermission.groups.through.objects.filter(
+                objectpermission__in=here).values("group_id"))
+            | Q(site_access__tenant=self.tenant)
         ).values_list("pk", flat=True))
 
     def _may_name(self, ref) -> bool:

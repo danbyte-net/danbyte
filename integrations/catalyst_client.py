@@ -27,6 +27,7 @@ import requests
 
 from core.redaction import redact_secrets
 from core.ssrf import SafeSession, SSRFError
+from core.storable import loads
 
 from .catalyst_diagnostics import CallLog
 
@@ -296,7 +297,7 @@ class CatalystClient:
                 "not_json", "The address answered with a web page instead of data. Check that "
                             "it is the Catalyst Center itself.")
         try:
-            return json.loads(raw)
+            return loads(raw)
         except ValueError:
             raise CatalystError(
                 "not_json", "The controller's answer could not be read as data.") from None

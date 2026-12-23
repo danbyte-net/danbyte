@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import html
 import ipaddress
-import json
 import re
 import time
 from collections import deque
@@ -24,6 +23,7 @@ import requests
 
 from core.redaction import redact_secrets
 from core.ssrf import SafeSession, SSRFError
+from core.storable import loads
 
 from .datalix_diagnostics import CallLog
 from .virt_client import VirtAPIError, not_from, refuse_redirect
@@ -88,7 +88,7 @@ def allowed(method: str, template: str, ext_id: str = "") -> str:
 
 def parse(raw: bytes):
     """An answer without its secrets: they are gone before it is an object."""
-    return json.loads(raw, object_pairs_hook=lambda pairs: {
+    return loads(raw, object_pairs_hook=lambda pairs: {
         k: HIDDEN if v not in (None, "") and _SECRET.search(k) else v for k, v in pairs})
 
 

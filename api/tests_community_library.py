@@ -369,7 +369,7 @@ class AddTests(_Base):
         index = community()
         cases = {
             "changed": (CHASSIS.replace("8", "9"), None),
-            "readable": ("a: [", ""), "plain": ("a: &a [1]\nb: *a\n", ""),
+            "readable": ("a: [", ""), "aliases": ("a: &a [1]\nb: *a\n", ""),
             "another type": (CHASSIS.replace("9606R", "9607R"), ""),
             "isn't a device": ("form_factor: 4-post-cabinet\nmodel: Catalyst 9606R\n", ""),
             "too large": (CHASSIS + "#" * cl.MAX_YAML_BYTES, ""),

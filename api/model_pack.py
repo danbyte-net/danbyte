@@ -62,7 +62,7 @@ from pathlib import Path
 import yaml
 from django.core.exceptions import ValidationError
 
-from core import numbers
+from core import numbers, safe_yaml
 
 from .led_state import SOURCES, validate_bindings
 from .model_anchors import EMPTY_MODES
@@ -1080,7 +1080,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
     manifest = files.read("pack.yaml", MAX_YAML_BYTES) if "pack.yaml" in names else None
     if manifest:
         try:
-            meta = yaml.safe_load(manifest) or {}
+            meta = safe_yaml.load(manifest) or {}
         except yaml.YAMLError:
             meta = {}
         if isinstance(meta, dict):
@@ -1122,7 +1122,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
             result.types.append(tr)
             try:
                 text = files.read(path, MAX_YAML_BYTES).decode("utf-8")
-                data = yaml.safe_load(text)
+                data = safe_yaml.load(text)
             except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as exc:
                 tr.action, tr.notes = "error", [f"Not readable: {exc}"]
                 continue

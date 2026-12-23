@@ -34,7 +34,7 @@ MAX_IMPORT_BYTES = 50 * 1024 * 1024
 #: The same for a CSV or JSON file, which is as large as it looks.
 MAX_TEXT_BYTES = 200 * 1024 * 1024
 #: Cells one sheet row may hold. Wider rows are refused before openpyxl
-#: builds them: its reader materialises a whole row at once.
+#: builds them: its reader materialises a whole row at once. A CSV header too.
 MAX_IMPORT_COLUMNS = 500
 #: XLSX limits checked on the zip itself, before openpyxl opens it (#374).
 #: The upload cap bounds the compressed file only; XML compresses a
@@ -208,7 +208,12 @@ def _csv_rows(fh):
                                 errors="replace", newline="")
 
     delimiter = sniff_delimiter(text().readline(1 << 20).rstrip("\r\n"))
-    for row in csv.DictReader(text(), delimiter=delimiter):
+    rows = csv.DictReader(text(), delimiter=delimiter)
+    if len(rows.fieldnames or ()) > MAX_IMPORT_COLUMNS:
+        # Every row is filled up to the header's width, so two bytes a row
+        # would build a row as wide as this one.
+        raise FileTooLarge(f"The file has too many columns (max {MAX_IMPORT_COLUMNS}).")
+    for row in rows:
         # Our own exports mark text that looks like a formula; take that off.
         yield {k: csv_unescape(v) for k, v in row.items() if k is not None}
 
