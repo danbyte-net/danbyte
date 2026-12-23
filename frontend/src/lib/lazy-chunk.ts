@@ -1,3 +1,4 @@
+import { reloadsWithTerminals } from "@/lib/terminal-sessions"
 import { lazy } from "react"
 import type { ComponentType } from "react"
 
@@ -22,6 +23,7 @@ export function reloadForNewBuild(): boolean {
   } catch {
     // ignore
   }
+  reloadsWithTerminals()
   window.location.reload()
   return true
 }

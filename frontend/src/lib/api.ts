@@ -12557,6 +12557,12 @@ export interface DeploymentSettings {
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
   ssh_terminal_enabled: boolean
+  ssh_terminal_per_person: number
+  ssh_terminal_total: number
+  ssh_terminal_idle_minutes: number
+  ssh_terminal_max_minutes: number
+  /** How long a session waits for its page to come back; 0 ends it. */
+  ssh_terminal_keep_minutes: number
   hide_local_login: boolean
   digest_enabled: boolean
   digest_frequency: "daily" | "weekly"

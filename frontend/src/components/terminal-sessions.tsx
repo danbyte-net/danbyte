@@ -10,6 +10,7 @@ import {
   isOpen,
   savedTerminals,
   showTerminal,
+  terminalsAreOf,
   useTerminals,
 } from "@/lib/terminal-sessions"
 import type { TerminalSession } from "@/lib/terminal-sessions"
@@ -46,8 +47,7 @@ export function Terminals() {
 function TerminalsOf({ person }: { person: number }) {
   const { sessions } = useTerminals()
   const [before] = useState(() => savedTerminals().length > 0)
-  // Signed out, or somebody else signed in: what they showed goes with them.
-  useEffect(() => () => closeAllTerminals(), [person])
+  useEffect(() => terminalsAreOf(person), [person])
   if (!before && !sessions.length) return null
   return (
     <Suspense fallback={null}>

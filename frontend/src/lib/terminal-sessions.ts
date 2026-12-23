@@ -124,9 +124,20 @@ export function closeAllTerminals(): void {
   for (const s of state.sessions) closeTerminal(s.id)
 }
 
+let owner: number | null = null
+/** Whose they are. Somebody else signed in in this tab: what they showed goes. */
+export function terminalsAreOf(person: number): void {
+  if (owner !== null && owner !== person) closeAllTerminals()
+  owner = person
+}
+
 /** Off the list, with what it showed. */
 export function forget(id: string): void {
-  handles.get(id)?.dispose()
+  try {
+    handles.get(id)?.dispose()
+  } catch {
+    // A screen that can't clean up must not stay listed, nor stop the rest.
+  }
   handles.delete(id)
   keepSaved((saved) => saved.filter((s) => s.id !== id))
   set({
@@ -175,6 +186,13 @@ export function keepSaved(
 /** The browser asks before it closes a tab with open sessions. */
 function ask(e: BeforeUnloadEvent): void {
   e.preventDefault()
+}
+/** Before Danbyte loads itself anew - another tenant, an update: nothing is
+ * lost when every open session waits on the server, so nobody is asked. */
+export function reloadsWithTerminals(): void {
+  const kept = new Set(savedTerminals().map((s) => s.id))
+  if (state.sessions.every((s) => !isOpen(s) || kept.has(s.id)))
+    window.removeEventListener("beforeunload", ask)
 }
 function guard(next: State): void {
   if (typeof window === "undefined") return

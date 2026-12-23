@@ -166,7 +166,10 @@ import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
 import { openWhatsNew } from "@/lib/whats-new"
 import { openGettingStarted } from "@/components/setup/checklist"
-import { closeAllTerminals } from "@/lib/terminal-sessions"
+import {
+  closeAllTerminals,
+  reloadsWithTerminals,
+} from "@/lib/terminal-sessions"
 import { useMe } from "@/lib/use-me"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
@@ -2383,6 +2386,7 @@ function TenantSwitcher() {
       // the new active tenant from scratch.
       toast.success(`Switched to ${t.name}`)
       qc.clear()
+      reloadsWithTerminals()
       window.location.assign("/")
     },
     onError: (err) => apiErrorToast(err),

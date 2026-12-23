@@ -45,6 +45,7 @@ import asyncssh
 from channels.db import database_sync_to_async
 
 from .ssh_sessions import (
+    WINDOW,
     Limits,
     SshSession,
     TerminalSocket,
@@ -200,7 +201,8 @@ class SshTerminalConsumer(TerminalSocket):
         except Exception:  # noqa: BLE001
             pass
         self._proc = await self._conn.create_process(
-            term_type="xterm-256color", term_size=(cols, rows), encoding=None
+            term_type="xterm-256color", term_size=(cols, rows), encoding=None,
+            window=WINDOW,
         )
 
     async def first(self, msg):

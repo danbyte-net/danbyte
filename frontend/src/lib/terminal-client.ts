@@ -26,9 +26,13 @@ export interface TerminalLogin {
 }
 
 export type StartResult =
-  { ok: true; id: string } | { ok: false; message: string; code: string | null }
+  | { ok: true; id: string }
+  | { ok: false; message: string; code: string | null; frame: TerminalFrame }
 
-interface Frame {
+/** What the server sends. An error may say more than its message: the whole
+ * frame goes to the dialog that asks which login. */
+export interface TerminalFrame {
+  [more: string]: unknown
   t?: string
   d?: string
   m?: string
@@ -89,9 +93,9 @@ function socket(path: string): WebSocket {
   return new WebSocket(`${proto}://${window.location.host}${path}`)
 }
 
-function read(ev: MessageEvent): Frame {
+function read(ev: MessageEvent): TerminalFrame {
   try {
-    return JSON.parse(ev.data as string) as Frame
+    return JSON.parse(ev.data as string) as TerminalFrame
   } catch {
     return {}
   }
@@ -158,7 +162,7 @@ export class TerminalClient {
     const ws = socket(`${terminalSocketPath(host)}?${params}`)
     this.ws = ws
     return new Promise((resolve) => {
-      let failed: Frame | null = null
+      let failed: TerminalFrame | null = null
       ws.onmessage = (ev) => {
         const msg = read(ev)
         if (msg.t === "need_auth" && login.typed)
@@ -193,13 +197,17 @@ export class TerminalClient {
     })
   }
 
-  private failed(resolve: (r: StartResult) => void, why: Frame | null): void {
+  private failed(
+    resolve: (r: StartResult) => void,
+    why: TerminalFrame | null
+  ): void {
     if (this.over) return
     this.dispose()
     resolve({
       ok: false,
       message: why?.m || "Connection failed.",
       code: why?.code ?? null,
+      frame: why ?? {},
     })
   }
 
@@ -237,7 +245,7 @@ export class TerminalClient {
     }, PING_MS)
   }
 
-  private hear(msg: Frame): void {
+  private hear(msg: TerminalFrame): void {
     this.waiting = false
     if (msg.t === "o" && msg.d != null) {
       // Told once it is drawn, so a host that floods waits for the screen.
@@ -332,7 +340,7 @@ export class TerminalClient {
   }
 
   /** One try: the first answer, or nothing when there is no connection. */
-  private ask(): Promise<Frame> {
+  private ask(): Promise<TerminalFrame> {
     return new Promise((resolve) => {
       const ws = socket("/ws/ssh/resume/")
       const { id, token } = this.saved!
@@ -342,7 +350,7 @@ export class TerminalClient {
         ws.close()
         resolve({})
       }, PING_MS)
-      const answer = (msg: Frame) => {
+      const answer = (msg: TerminalFrame) => {
         window.clearTimeout(late)
         resolve(msg)
       }

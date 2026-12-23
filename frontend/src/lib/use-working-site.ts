@@ -1,3 +1,4 @@
+import { reloadsWithTerminals } from "@/lib/terminal-sessions"
 import { useEffect, useRef } from "react"
 import {
   keepPreviousData,
@@ -106,6 +107,7 @@ export function useSetWorkingSite() {
         "",
         urlAfterSiteChange(window.location.href)
       )
+      reloadsWithTerminals()
       window.location.reload()
     },
     onError: (err) => apiErrorToast(err),

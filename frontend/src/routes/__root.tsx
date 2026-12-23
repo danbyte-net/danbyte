@@ -24,6 +24,7 @@ import {
   ChangeSetGuard,
   ChangeSetLine,
 } from "@/components/change-sets/change-set-line"
+import { closeAllTerminals } from "@/lib/terminal-sessions"
 import { Terminals } from "@/components/terminal-sessions"
 import { SiteHeader } from "@/components/site-header"
 import { SetupWizard } from "@/components/setup/setup-wizard"
@@ -215,6 +216,8 @@ function AppLayout() {
   // page (remembering where they were headed). Public routes render bare,
   // outside this sidebar chrome.
   useEffect(() => {
+    // Signed out, here or elsewhere: what the terminals showed goes too.
+    if (!isLoading && !me.is_authenticated) closeAllTerminals()
     if (!isLoading && !me.is_authenticated && !isPublic) {
       navigate({
         to: "/login",
