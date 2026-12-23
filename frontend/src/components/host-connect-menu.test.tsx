@@ -302,7 +302,7 @@ describe("HostTerminalDialog on a VM", () => {
         }),
       })
       expect(
-        await screen.findByText("First time AD admin goes to web1.")
+        await screen.findByText("AD admin was never used on web1 before.")
       ).toBeTruthy()
       expect(screen.getByText("SHA256:a+b/c")).toBeTruthy()
       fireEvent.click(screen.getByRole("button", { name: "Trust and connect" }))
