@@ -32,7 +32,7 @@ login, Windows login, Proxmox API token, VMware login or WinRM certificate).
 [WinRM over HTTPS](discovery-windows.md#over-winrm). Windows login, Proxmox
 API token and VMware login are what PRTG's sensors get when a sensor profile
 sets logins **on the device** with none picked (see
-[PRTG](prtg.md#where-credentials-go)): Windows takes `DOMAIN\user` as the
+[PRTG](prtg/logins.md#where-credentials-go)): Windows takes `DOMAIN\user` as the
 username, Proxmox `user@realm!tokenid` with the token secret as the password.
 
 An SSH password or SSH key needs a **Username**: nothing logs in as a
