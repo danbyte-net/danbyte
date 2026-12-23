@@ -26,6 +26,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .checkers import CheckOutcome, get_checker
+from .engine_drivers import driver_kinds
 from danbyte_checks.reverse_dns import resolve_ptrs, split_resolver
 
 from .models import CheckResult, CheckState, StateTransition
@@ -125,6 +126,25 @@ def effective_interval(state: CheckState, cfg: dict | None = None) -> int | None
         return int(cfg["default_interval"])
     overrides = (a.overrides if a else {}) or {}
     return int(overrides.get("interval_seconds", state.template.interval_seconds))
+
+
+def next_turn(state: CheckState, interval: int, started):
+    """When a check whose run was handed out at ``started`` runs again.
+
+    Every check has its own place in its interval, given by its id, so ten
+    thousand of them are spread over five minutes and stay so, whatever made
+    them run at once. It also keeps the interval what it says: counted from the
+    end of a run, a check just missed the dispatcher's minute and lost one every
+    time. After *Check now* a turn that would come right away is left out.
+
+    What an integration answers for (Zabbix, PRTG) has one place: it asks its
+    system about all of them in one go."""
+    at = started.timestamp()
+    place = 0 if state.kind in driver_kinds() else state.pk.int % interval
+    turn = (at - place) // interval * interval + place + interval
+    if interval >= 300 and turn - at < interval / 4:
+        turn += interval
+    return started + timedelta(seconds=turn - at)
 
 
 def _resolved_from_state(state: CheckState) -> ResolvedCheck:
@@ -315,10 +335,11 @@ def _mark_skipped(states, settings_map) -> None:
                     detail={"reason": "ip status in skip list"},
                 )
             )
+        started = state.in_flight_since or now
         state.in_flight = False
         state.in_flight_since = None
         interval = effective_interval(state, _cfg(settings_map, state.tenant_id))
-        state.next_run = now + timedelta(seconds=interval) if interval else None
+        state.next_run = next_turn(state, interval, started) if interval else None
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
     CheckState.objects.bulk_update(
@@ -423,10 +444,11 @@ def _finalise(
         if tr is not None:
             transitions.append(tr)
 
+        started = state.in_flight_since or now
         state.in_flight = False
         state.in_flight_since = None
         interval = effective_interval(state, cfg)
-        state.next_run = now + timedelta(seconds=interval) if interval else None
+        state.next_run = next_turn(state, interval, started) if interval else None
 
     kept = _persist(results, transitions, states, now, excluded=set())
     # Pairs filtered together: a state dropped on its own would shift every

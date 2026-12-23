@@ -34,7 +34,13 @@ from .models import (
     MonitoringSettings,
 )
 from .resolver import PrefixIndex, resolve_effective_checks
-from .worker import effective_interval, run_generic, run_icmp_sweep
+from .worker import (
+    _cfg,
+    _load_settings,
+    effective_interval,
+    run_generic,
+    run_icmp_sweep,
+)
 
 log = logging.getLogger("monitoring.scheduler")
 
@@ -443,6 +449,38 @@ def _unclaimed_driver_states(now) -> list:
     return [s for s in states if not driver_claims_kind(s.engine, s.kind)]
 
 
+#: Checks that waited for the scheduler to come back run at once up to this
+#: many; more are spread over the next minutes.
+CATCH_UP = 1000
+CATCH_UP_SECONDS = 300
+
+
+def _spread_after_a_stop(due: list, now) -> list:
+    """After the dispatcher stood still everything is due at the same moment. Of
+    a large number the late ones get a turn in the next five minutes, or within
+    their interval when that is shorter; what became due just now (*Check now*,
+    a new check) runs. A server that is merely busy is not one that stood still:
+    putting its checks off would make it later still."""
+    from core.models import ScheduledRun
+
+    if len(due) <= CATCH_UP:
+        return due
+    before = ScheduledRun.objects.filter(
+        name="dispatch", finished_at__isnull=False).order_by("-started_at").first()
+    still = timedelta(minutes=3)
+    if before is None or before.started_at > now - still:
+        return due
+    late = [s for s in due if s.next_run < now - still]
+    configs = _load_settings({s.tenant_id for s in late})
+    for s in late:
+        span = min(effective_interval(s, _cfg(configs, s.tenant_id)) or CATCH_UP_SECONDS,
+                   CATCH_UP_SECONDS)
+        s.next_run = now + timedelta(seconds=s.pk.int % span)
+    CheckState.objects.bulk_update(late, ["next_run"], batch_size=2000)
+    log.info("dispatch: %d check(s) spread after a stop", len(late))
+    return [s for s in due if s.next_run <= now]
+
+
 def claim_states(due: list, now) -> list:
     """Claim these due states for exactly one dispatcher, and return the ones
     this caller won.
@@ -520,6 +558,7 @@ def dispatch(now=None, sync: bool = False) -> dict:
     # ICMP ping on a Zabbix-bound device, so it simply never ran - which reads
     # as a monitoring system quietly going blind. The core runs them.
     due += _unclaimed_driver_states(now)
+    due = _spread_after_a_stop(due, now)
     if not due:
         return {"due": 0, "jobs": 0, "reaped": reaped, "claimed": claimed}
 

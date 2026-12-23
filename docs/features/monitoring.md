@@ -199,6 +199,11 @@ scheduler. Each check resolves how often it runs from its own interval and a
 The global switch and default interval live in the Monitoring settings (see
 [The Monitoring dashboard](#the-monitoring-dashboard)).
 
+Every check has its own place in its interval, so thousands of them are spread over it
+instead of all running in the same minute. After the scheduler stood still for a few
+minutes, up to 1,000 waiting checks run at once. More get a turn within five minutes, or
+within their interval when that is shorter. **Check now** runs at once, always.
+
 ### Check frequency
 
 How often a policy-driven check runs resolves in two levels:
