@@ -473,8 +473,8 @@ the tenant's SSH Outposts. Reactivating the tenant lets the same token back in.
   **Discover now** on a prefix served by an Outpost routes to *that* Outpost
   (the core can't reach the remote subnet): it flags the prefix + pokes the
   engine (`sweep_requested_at`), the agent sees `sweep_pending` on its next
-  `/work` poll (~15 s) and sweeps immediately, and the button spinner clears when
-  the prefix's `last_discovered_at` advances. **Poll now** and **Refresh MACs**
+  `/work` poll (~15 s) and sweeps immediately, and the button clears when
+  its result is in. **Poll now** and **Refresh MACs**
   on a device follow the same route (#128): a device whose engine - its own
   binding, its location's (or a parent's), its site's, or the tenant default -
   is an Outpost queues there (`snmp_requested_at` → `snmp_pending`) and answers
