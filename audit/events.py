@@ -87,26 +87,28 @@ def record(obj, action, changes: dict, *, user=None, label: str = "", cause: str
     ``tenant_id`` is for an object that has none of its own (an account);
     ``access`` puts it in the log of who may do what (``audit.access``), which
     administrators of that tenant read."""
-    from .models import ChangeLogEntry
     from .signals import _actor, _safe_repr
     from .site_capture import entry_site_id
 
-    if is_suspended():
-        return
     actor, name = _actor(user if user is not None else current_user())
-    ChangeLogEntry.objects.create(
+    write(
+        action, changes, cause=cause,
         tenant_id=None if access else tenant_id or getattr(obj, "tenant_id", None),
-        user=actor,
-        user_name=name,
-        action=action,
-        object_type=obj._meta.label_lower,
-        object_label=label or obj._meta.verbose_name.title(),
-        object_id=str(obj.pk),
-        object_repr=_safe_repr(obj),
-        object_site_id=entry_site_id(obj),
-        changes=changes,
-        request_id=current_request_id(),
-        via=current_via() or "system",
-        cause=(cause or current_cause())[:255],
+        user_id=actor.pk if actor else None, user_name=name,
+        object_type=obj._meta.label_lower, object_label=label or obj._meta.verbose_name.title(),
+        object_id=str(obj.pk), object_repr=_safe_repr(obj), object_site_id=entry_site_id(obj),
         **({"access": True, "about_tenants": [str(tenant_id)], "about": []} if access else {}),
     )
+
+
+def write(action, changes: dict, *, cause: str = "", via: str = "", **about) -> None:
+    """The entry itself, about something that may be gone by now (the end of a
+    terminal on a device that was deleted): ``about`` holds the columns."""
+    from .models import ChangeLogEntry
+
+    if is_suspended():
+        return
+    ChangeLogEntry.objects.create(
+        action=action, changes={k: v for k, v in changes.items() if v not in (None, "")},
+        request_id=current_request_id(), via=current_via() or via or "system",
+        cause=(cause or current_cause())[:255], **about)

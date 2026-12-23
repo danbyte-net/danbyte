@@ -13,7 +13,7 @@ a context (``ctx``). This module reads from it:
 * ``user_id``, ``user_name``, ``tenant_id``, ``tenant_name``, ``site_name``,
   ``host``, ``host_kind``, ``host_id``, ``host_repr``, ``host_noun``, ``site_id``;
 * ``username``, the account on the machine; ``login``, what the list calls the
-  login ("AD admin (yours)"), and ``login_logged``, what the change log does
+  login ("AD admin, yours"), and ``login_logged``, what the change log does
   ("personal login AD admin"). Never a secret;
 * ``login_ok``, optional: a function without arguments that says why the login
   may not be used any more, or "". It is asked with the rights, in the database
@@ -611,20 +611,17 @@ def _signed_in(user, session_key) -> bool:
 @database_sync_to_async
 def write_log(about: dict, action: str, facts: dict) -> None:
     """On the machine's own change log. What was typed or shown never is."""
-    from audit.context import current_request_id, current_via
-    from audit.models import ChangeLogEntry
+    from audit import events
 
     from .ssh_terminal_consumer import _HOSTS
 
     spec = _HOSTS[about["host_kind"]]
-    ChangeLogEntry.objects.create(
+    events.write(
+        action, facts, via="ui",
         tenant_id=about["tenant_id"], user_id=about["user_id"], user_name=about["user_name"],
-        action=action, object_type=spec["object_type"], object_label=spec["label"],
+        object_type=spec["object_type"], object_label=spec["label"],
         object_id=about["host_id"], object_repr=about["host_repr"],
-        object_site_id=about.get("site_id"),
-        changes={k: v for k, v in facts.items() if v not in (None, "")},
-        request_id=current_request_id(), via=current_via() or "system",
-    )
+        object_site_id=about.get("site_id"))
 
 
 def hold_the_line(conn, proc) -> None:

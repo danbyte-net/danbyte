@@ -10,14 +10,16 @@ from urllib.parse import quote
 
 import asyncssh
 from django.contrib.auth.models import User
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from api.models import Device, DeviceRole, IPAddress, Site
+from audit import events
 from audit.models import ChangeLogEntry
 from auth_api.models import ApiToken, ObjectPermission, generate_api_key, hash_api_key
 
 from . import personal_logins as own
-from . import terminal_login
+from . import ssh_sessions, terminal_login
 from .models import (
     DeviceCredential,
     LoginChoice,
@@ -524,6 +526,75 @@ class WhileOpenTests(_Logins):
                 SSHHostKey.objects.all().delete()
                 SharedCredential.objects.update(all_hosts=True)
                 self.assertEqual(self._ended_by(act, f"shared:{shared.pk}")[0], "login")
+
+
+class PickedUpAgainTests(_Logins):
+    """The logins and the sessions together: a page that was reloaded."""
+
+    def _left(self, act):
+        """Open with one's own login, close the page, let ``act`` happen, and
+        come back for it."""
+        me = self.personal()
+
+        async def scene(m):
+            page = self.ask(f"personal:{me.pk}", accept=m.fingerprint)
+            await page.open()
+            ready = await page.get("ready")
+            await page.say(t="r", cols=100, rows=30)
+            await page.shows("fake$")
+            await page.leave()
+            with mock.patch.object(ssh_sessions, "RECHECK_SECONDS", 600):
+                await self.db(act, me)
+                _page, got = await self.resume(ready)
+            if got["t"] == "ready":
+                await _page.get("replay")
+            held = "".join(repr(vars(s)) for s in registry.sessions.values())
+            return got, m, held + json.dumps(_page.frames) + _page.text
+
+        with mock.patch.object(ssh_sessions, "RECHECK_SECONDS", 600):
+            return self.run_(scene)
+
+    def test_it_is_there_and_nothing_in_it_is_a_secret(self):
+        got, m, held = self._left(lambda login: None)
+        self.assertEqual((got["t"], got["login"], len(m.secrets)),
+                         ("ready", "AD admin, yours", 1))  # signed in once
+        self.assertNotIn(MARK, held + json.dumps(got))
+        log = list(ChangeLogEntry.objects.filter(object_id=str(self.device.pk), action__in=(
+            "connect", "disconnect")).order_by("timestamp"))
+        self.assertEqual([(e.action, e.changes["login"], e.via) for e in log], [
+            ("connect", "Personal login AD admin", "ui"),
+            ("disconnect", "Personal login AD admin", "ui")])
+        self.assertEqual(log[1].changes["picked_up_again"], 1)
+        self.assertEqual([f["label"] for f in events.facts(log[1].changes)],
+                         ["Host", "Connected as", "Login", "Lasted", "Ended", "Picked up again"])
+
+    def test_the_login_is_asked_before_anything_is_shown(self):
+        """With the clock that asks every few seconds out of the way."""
+        def removed(login):
+            login.delete()
+
+        def locked(login):
+            PersonalLogin.objects.filter(pk=login.pk).update(locked_at=timezone.now())
+
+        def logins_off(_login):
+            self.configure(personal_logins="off")
+
+        def terminal_off(_login):
+            self.configure(ssh_terminal_enabled=False)
+
+        def right_gone(_login):
+            ObjectPermission.objects.all().delete()
+
+        for act in (removed, locked, logins_off, terminal_off, right_gone):
+            with self.subTest(act.__name__):
+                for model in (PersonalLogin, SSHHostKey, TrustedHost, ChangeLogEntry):
+                    model.objects.all().delete()
+                self.configure(personal_logins="on", ssh_terminal_enabled=True)
+                got, _m, held = self._left(act)
+                self.assertEqual(got["t"], "gone")
+                self.assertNotIn("fake$", held)
+                self.assertNotIn(MARK, held + json.dumps(got))
+                self.assertTrue(ChangeLogEntry.objects.filter(action="disconnect").exists())
 
 
 class SharedTests(_Logins):

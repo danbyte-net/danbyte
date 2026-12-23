@@ -78,6 +78,9 @@ SETTINGS = frozenset({
     # Who may keep a login, and what reads a stored secret.
     "tokens_may_read_secrets", "personal_logins", "personal_login_max_age_days",
     "personal_login_show_own",
+    # Who gets a shell from the browser, and for how long it lives.
+    "ssh_terminal_enabled", "ssh_terminal_per_person", "ssh_terminal_total",
+    "ssh_terminal_idle_minutes", "ssh_terminal_max_minutes", "ssh_terminal_keep_minutes",
 })
 _SETTINGS_ROWS = frozenset({"core.tenantsettings", "core.deploymentsettings"})
 #: Rows that are about access whatever changes on them.
