@@ -149,3 +149,25 @@ class AddressUsageTests(APITestCase):
             self.assertFalse(any('FROM "api_ipaddress"' in s for s in rows), url)
             counting = [s for s in sqls if " UNION " in s and '"api_ipaddress"' in s]
             self.assertEqual(len(counting), 1, url)
+
+    def test_one_device_reads_its_own_addresses_only(self):
+        """Every part of the question by an index, with the costs an SSD is
+        given: an index read from end to end is a scan too."""
+        from .ip_usage import addresses_of
+
+        prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.8.0.0/16")
+        IPAddress.objects.bulk_create(
+            IPAddress(tenant=self.tenant, ip_address=f"10.8.{i // 250}.{i % 250 + 1}",
+                      prefix=prefix, assigned_device=self.prox)
+            for i in range(5000))
+        with connection.cursor() as cursor:
+            cursor.execute("ANALYZE api_ipaddress")
+            cursor.execute("SET LOCAL random_page_cost = 1.1")
+        for kind, obj in (("device", self.core), ("vm", self.vm)):
+            plan = addresses_of(kind, obj).order_by().explain()
+            self.assertIn("BitmapOr", plan)
+            self.assertNotIn("SubPlan", plan)
+        with CaptureQueriesContext(connection) as asked:
+            self.client.get(f"/api/devices/{self.core.id}/")
+        rows = next(q["sql"] for q in asked if 'FROM "api_device"' in q["sql"])
+        self.assertNotIn('FROM "api_ipaddress"', rows)
