@@ -15,6 +15,12 @@ export interface SidebarLayout {
   hidden: string[]
   /** Section id → entry ids in the user's order. */
   items: Record<string, string[]>
+  /** What the user keeps at the bottom (#589), in their order: section ids and
+   * single entry ids. Absent, like `main`, in a layout saved before there was
+   * a bottom: what ships there is there. */
+  bottom?: string[]
+  /** What ships at the bottom and the user moved up among the rest. */
+  main?: string[]
 }
 
 export const EMPTY_LAYOUT: SidebarLayout = {
@@ -37,7 +43,17 @@ export function parseLayout(raw: unknown): SidebarLayout | null {
   if (r.items && typeof r.items === "object" && !Array.isArray(r.items)) {
     for (const [k, v] of Object.entries(r.items)) items[k] = strings(v)
   }
-  return { v: 1, order: strings(r.order), hidden: strings(r.hidden), items }
+  const out: SidebarLayout = {
+    v: 1,
+    order: strings(r.order),
+    hidden: strings(r.hidden),
+    items,
+  }
+  const bottom = strings(r.bottom)
+  const main = strings(r.main)
+  if (bottom.length) out.bottom = bottom
+  if (main.length) out.main = main
+  return out
 }
 
 /**
@@ -68,6 +84,8 @@ export function mergeOrder(shipped: string[], saved: string[]): string[] {
 
 export interface LayoutItem {
   id: string
+  /** Ships at the bottom, as a row of its own. */
+  bottom?: boolean
 }
 export interface LayoutCluster<TItem extends LayoutItem = LayoutItem> {
   label?: string
@@ -75,6 +93,8 @@ export interface LayoutCluster<TItem extends LayoutItem = LayoutItem> {
 }
 export interface LayoutSection<TItem extends LayoutItem = LayoutItem> {
   id: string
+  /** Ships at the bottom. */
+  bottom?: boolean
   clusters: LayoutCluster<TItem>[]
 }
 
@@ -110,16 +130,110 @@ export function orderSections<
   })
 }
 
-/** The menu to render: ordered, with hidden sections and entries dropped, and
- * any cluster or section left empty dropped too. */
-export function resolveSidebar<
+/** One row of the bottom: a whole section, or a single page. */
+export type BottomRow<
+  TItem extends LayoutItem = LayoutItem,
+  TSection extends LayoutSection<TItem> = LayoutSection<TItem>,
+> =
+  | { kind: "section"; id: string; section: TSection }
+  | { kind: "page"; id: string; item: TItem; from: TSection }
+
+export interface PlacedSidebar<
+  TItem extends LayoutItem = LayoutItem,
+  TSection extends LayoutSection<TItem> = LayoutSection<TItem>,
+> {
+  /** The part that scrolls. */
+  main: TSection[]
+  /** What stays at the bottom, above the signed-in user. */
+  bottom: BottomRow<TItem, TSection>[]
+}
+
+/** Where a section or an entry is: the user's word, else where it ships. */
+function atBottom(
+  layout: SidebarLayout | null,
+  x: { id: string; bottom?: boolean }
+): boolean {
+  if (layout?.bottom?.includes(x.id)) return true
+  return !!x.bottom && !layout?.main?.includes(x.id)
+}
+
+/**
+ * The menu in its two parts, hidden rows included - what the Preferences
+ * editor lists. A page kept at the bottom on its own leaves its section; one
+ * whose section is at the bottom anyway can still have its own row there.
+ */
+export function placeSections<
   TItem extends LayoutItem,
   TSection extends LayoutSection<TItem>,
->(sections: TSection[], layout: SidebarLayout | null): TSection[] {
-  const ordered = orderSections<TItem, TSection>(sections, layout)
-  if (!layout || layout.hidden.length === 0) return ordered
-  const hidden = new Set(layout.hidden)
-  return ordered
+>(
+  sections: TSection[],
+  layout: SidebarLayout | null
+): PlacedSidebar<TItem, TSection> {
+  const main: TSection[] = []
+  const rows: BottomRow<TItem, TSection>[] = []
+  const pages: BottomRow<TItem, TSection>[] = []
+  for (const s of orderSections<TItem, TSection>(sections, layout)) {
+    const rest: TSection = {
+      ...s,
+      clusters: s.clusters
+        .map((c) => ({
+          ...c,
+          items: c.items.filter((i) => !atBottom(layout, i)),
+        }))
+        .filter((c) => c.items.length > 0),
+    }
+    for (const item of s.clusters.flatMap((c) => c.items))
+      if (atBottom(layout, item))
+        pages.push({ kind: "page", id: item.id, item, from: s })
+    if (rest.clusters.length === 0) continue
+    if (atBottom(layout, s))
+      rows.push({ kind: "section", id: s.id, section: rest })
+    else main.push(rest)
+  }
+  const all = [...rows, ...pages]
+  const byId = new Map(all.map((r) => [r.id, r]))
+  return {
+    main,
+    bottom: mergeOrder(
+      all.map((r) => r.id),
+      layout?.bottom ?? []
+    ).map((id) => byId.get(id)!),
+  }
+}
+
+/** The menu to render, in its two parts: ordered, with everything hidden
+ * dropped. A page with its own row at the bottom answers to its own switch,
+ * not to its section's. */
+export function placeSidebar<
+  TItem extends LayoutItem,
+  TSection extends LayoutSection<TItem>,
+>(
+  sections: TSection[],
+  layout: SidebarLayout | null
+): PlacedSidebar<TItem, TSection> {
+  const placed = placeSections<TItem, TSection>(sections, layout)
+  const shown = (s: TSection[]) =>
+    dropHidden<TItem, TSection>(s, layout?.hidden ?? [])
+  const hidden = new Set(layout?.hidden)
+  return {
+    main: shown(placed.main),
+    bottom: placed.bottom.flatMap((r): BottomRow<TItem, TSection>[] =>
+      r.kind === "page"
+        ? hidden.has(r.id)
+          ? []
+          : [r]
+        : shown([r.section]).map((section) => ({ ...r, section }))
+    ),
+  }
+}
+
+function dropHidden<
+  TItem extends LayoutItem,
+  TSection extends LayoutSection<TItem>,
+>(sections: TSection[], ids: string[]): TSection[] {
+  if (ids.length === 0) return sections
+  const hidden = new Set(ids)
+  return sections
     .filter((s) => !hidden.has(s.id))
     .map((s) => ({
       ...s,
@@ -158,4 +272,59 @@ export function setItemOrder(
 ): SidebarLayout {
   const base = layout ?? EMPTY_LAYOUT
   return { ...base, items: { ...base.items, [sectionId]: order } }
+}
+
+/**
+ * The layout with `row` at the bottom - before `before`, else last - given the
+ * ids `shown` there now. Ids kept there that this menu does not have (another
+ * tenant's plugin, a page the user cannot see right now) stay kept.
+ */
+export function moveToBottom(
+  layout: SidebarLayout | null,
+  shown: string[],
+  row: string,
+  before?: string
+): SidebarLayout {
+  const base = layout ?? EMPTY_LAYOUT
+  const ids = shown.filter((id) => id !== row)
+  const at = before ? ids.indexOf(before) : -1
+  ids.splice(at < 0 ? ids.length : at, 0, row)
+  return withBottom(
+    base,
+    ids,
+    (base.main ?? []).filter((id) => id !== row)
+  )
+}
+
+/** The layout with the bottom in the order of `ids`. */
+export function setBottomOrder(
+  layout: SidebarLayout | null,
+  ids: string[]
+): SidebarLayout {
+  const base = layout ?? EMPTY_LAYOUT
+  return withBottom(base, ids, base.main ?? [])
+}
+
+/** The layout with `row` back among the rest: a section on its own, a page in
+ * its section. */
+export function moveToMain(
+  layout: SidebarLayout | null,
+  shown: string[],
+  row: string
+): SidebarLayout {
+  const base = layout ?? EMPTY_LAYOUT
+  return withBottom(
+    { ...base, bottom: (base.bottom ?? []).filter((id) => id !== row) },
+    shown.filter((id) => id !== row),
+    [...(base.main ?? []).filter((id) => id !== row), row]
+  )
+}
+
+function withBottom(
+  base: SidebarLayout,
+  ids: string[],
+  main: string[]
+): SidebarLayout {
+  const unseen = (base.bottom ?? []).filter((id) => !ids.includes(id))
+  return { ...base, bottom: [...ids, ...unseen], main }
 }

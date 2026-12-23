@@ -1,12 +1,15 @@
 import { useState } from "react"
 import {
   DndContext,
+  DragOverlay,
   PointerSensor,
-  closestCenter,
+  pointerWithin,
+  useDndContext,
+  useDroppable,
   useSensor,
   useSensors,
-  type DragEndEvent,
 } from "@dnd-kit/core"
+import type { CollisionDetection, DragEndEvent } from "@dnd-kit/core"
 import {
   SortableContext,
   arrayMove,
@@ -18,6 +21,7 @@ import { ChevronDown, GripVertical, LayoutDashboard } from "lucide-react"
 import { toast } from "sonner"
 
 import {
+  EntryIcon,
   useSidebarModel,
   type SidebarEntry,
   type SidebarSection,
@@ -27,19 +31,99 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import {
+  moveToBottom,
+  moveToMain,
   orderSections,
   parseLayout,
-  resolveSidebar,
+  placeSections,
+  placeSidebar,
+  setBottomOrder,
   setHidden,
   setItemOrder,
   setSectionOrder,
-  type SidebarLayout,
 } from "@/lib/sidebar-layout"
+import type { PlacedSidebar, SidebarLayout } from "@/lib/sidebar-layout"
 import { cn } from "@/lib/utils"
 
+/** What a drag carries, and what it can be dropped on. */
+type Zone = "main" | "bottom"
+type Spot =
+  | { type: "zone"; zone: Zone }
+  /** A section, in either part. */
+  | { type: "section"; zone: Zone; id: string }
+  /** A page with its own row at the bottom. */
+  | { type: "page"; zone: "bottom"; id: string }
+  /** A page in its section. */
+  | { type: "entry"; id: string; section: string; cluster: number }
+
+const spotOf = (x: { data: { current?: unknown } } | null | undefined) =>
+  x?.data.current as Spot | undefined
+
+/** Two rows a drag swaps in place, rather than one moving to another part. */
+function sameList(a: Spot, b: Spot): boolean {
+  if (a.type === "entry")
+    return (
+      b.type === "entry" && a.section === b.section && a.cluster === b.cluster
+    )
+  if (b.type === "entry") return false
+  return a.zone === b.zone
+}
+
+/** What the pointer is on: a page among its own, else a row of the part it is
+ * over, else that part. */
+const collide: CollisionDetection = (args) => {
+  const from = spotOf(args.active)
+  if (!from) return []
+  const only = (keep: (s: Spot) => boolean) => ({
+    ...args,
+    droppableContainers: args.droppableContainers.filter((c) => {
+      const s = spotOf(c)
+      return !!s && keep(s)
+    }),
+  })
+  if (from.type === "entry") {
+    const own = pointerWithin(only((s) => sameList(from, s)))
+    if (own.length > 0) return own
+  }
+  // The part the pointer is in or beside: under the list is still the bottom.
+  const y = args.pointerCoordinates?.y
+  const zones = only((s) => s.type === "zone").droppableContainers.flatMap(
+    (c) => {
+      const box = args.droppableRects.get(c.id)
+      return box ? [{ id: c.id, box, spot: spotOf(c) }] : []
+    }
+  )
+  if (y === undefined) return []
+  const bottom = zones.find(
+    (z) => z.spot?.type === "zone" && z.spot.zone === "bottom"
+  )
+  const into =
+    bottom && y >= bottom.box.top ? bottom : zones.find((z) => z !== bottom)
+  if (into?.spot?.type !== "zone") return []
+  const over = into.spot
+  const part = [{ id: into.id }]
+  // A page goes back to its section wherever in the list it is dropped.
+  if (over.zone === "main" && from.type !== "section") return part
+  // By the pointer, not the dragged row's middle: an open section is tall.
+  const rows = only(
+    (s) => (s.type === "section" || s.type === "page") && s.zone === over.zone
+  ).droppableContainers.flatMap((c) => {
+    const box = args.droppableRects.get(c.id)
+    return box ? [{ id: c.id, box }] : []
+  })
+  if (rows.length === 0) return part
+  const moving = from.type === "entry" || from.zone !== over.zone
+  // Coming from elsewhere, past the last row is the end of the part.
+  if (moving && y > Math.max(...rows.map((r) => r.box.bottom))) return part
+  const off = (box: { top: number; height: number }) =>
+    Math.abs(y - (box.top + box.height / 2))
+  rows.sort((a, b) => off(a.box) - off(b.box))
+  return [{ id: rows[0].id }]
+}
+
 /**
- * Preferences → Sidebar (#285): hide sections or single pages and drag them
- * into your own order, with the result previewed beside the list. Saved to
+ * Preferences → Sidebar (#285): hide sections or single pages, drag them into
+ * your own order and to the part that stays at the bottom (#589), with the result previewed beside the list. Saved to
  * your account, so it follows you to every browser. Hiding only tidies the
  * menu - every page still opens by URL, search and links, and access is
  * unchanged.
@@ -54,33 +138,74 @@ export function SidebarCard() {
   const dirty =
     draft !== undefined && JSON.stringify(draft) !== JSON.stringify(saved)
   const hidden = new Set(current?.hidden ?? [])
-  const ordered = orderSections(model, current)
-  const preview = resolveSidebar(model, current)
+  const placed = placeSections<SidebarEntry, SidebarSection>(model, current)
+  const bottomIds = placed.bottom.map((r) => r.id)
+  const preview = placeSidebar<SidebarEntry, SidebarSection>(model, current)
   const [open, setOpen] = useState<string | null>(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } })
   )
-  const onSectionDrag = (e: DragEndEvent) => {
-    const ids = ordered.map((s) => s.id)
-    const from = ids.indexOf(String(e.active.id))
-    const to = e.over ? ids.indexOf(String(e.over.id)) : -1
-    if (from < 0 || to < 0 || from === to) return
-    setDraft(setSectionOrder(current, arrayMove(ids, from, to)))
-  }
-  const onEntryDrag = (section: SidebarSection, cluster: number) => {
-    return (e: DragEndEvent) => {
-      const ids = section.clusters[cluster].items.map((i) => i.id)
-      const from = ids.indexOf(String(e.active.id))
-      const to = e.over ? ids.indexOf(String(e.over.id)) : -1
-      if (from < 0 || to < 0 || from === to) return
-      const moved = arrayMove(ids, from, to)
-      // The section's full entry order, with this cluster's run replaced.
-      const all = section.clusters.flatMap((c, i) =>
-        i === cluster ? moved : c.items.map((it) => it.id)
-      )
-      setDraft(setItemOrder(current, section.id, all))
+  const onDragEnd = (e: DragEndEvent) => {
+    const from = spotOf(e.active)
+    const over = spotOf(e.over)
+    if (!from || !over || from.type === "zone") return
+    if (from.type === "entry") {
+      if (over.type === "entry") reorderEntries(from, over.id)
+      else if (over.zone === "bottom") toBottom(from.id, over)
+      return
     }
+    if (over.type === "entry") return
+    if (over.zone === "bottom") {
+      if (from.zone !== "bottom") return toBottom(from.id, over)
+      const a = bottomIds.indexOf(from.id)
+      const b = over.type === "zone" ? -1 : bottomIds.indexOf(over.id)
+      if (a >= 0 && b >= 0 && a !== b)
+        setDraft(setBottomOrder(current, arrayMove(bottomIds, a, b)))
+      return
+    }
+    if (from.type === "page")
+      return setDraft(moveToMain(current, bottomIds, from.id))
+    toMain(from, over)
+  }
+  const toBottom = (id: string, over: Spot) =>
+    setDraft(
+      moveToBottom(
+        current,
+        bottomIds,
+        id,
+        over.type === "zone" ? undefined : over.id
+      )
+    )
+  const toMain = (from: Spot & { type: "section" }, over: Spot) => {
+    const ids = placed.main.map((s) => s.id)
+    const at = over.type === "section" ? ids.indexOf(over.id) : ids.length
+    const was = ids.indexOf(from.id)
+    if (was === at) return
+    if (was >= 0) ids.splice(at, 0, ...ids.splice(was, 1))
+    else ids.splice(at, 0, from.id)
+    // The order names every section, so one that moves up later has a place.
+    const rest = orderSections<SidebarEntry, SidebarSection>(model, current)
+      .map((s) => s.id)
+      .filter((id) => !ids.includes(id))
+    const next =
+      from.zone === "bottom" ? moveToMain(current, bottomIds, from.id) : current
+    setDraft(setSectionOrder(next, [...ids, ...rest]))
+  }
+  const reorderEntries = (from: Spot & { type: "entry" }, to: string) => {
+    const section = [
+      ...placed.main,
+      ...placed.bottom.flatMap((r) => (r.kind === "section" ? r.section : [])),
+    ].find((s) => s.id === from.section)
+    if (!section || from.id === to) return
+    // The section's full entry order, with this cluster's run replaced.
+    const all = section.clusters.flatMap((c, i) => {
+      const ids = c.items.map((it) => it.id)
+      return i === from.cluster
+        ? arrayMove(ids, ids.indexOf(from.id), ids.indexOf(to))
+        : ids
+    })
+    setDraft(setItemOrder(current, section.id, all))
   }
   const toggle = (id: string, show: boolean) =>
     setDraft(setHidden(current, id, !show))
@@ -92,10 +217,23 @@ export function SidebarCard() {
       toast.success("Sidebar reset")
     })
 
+  const sectionRow = (section: SidebarSection, zone: Zone) => (
+    <SectionRow
+      key={section.id}
+      section={section}
+      zone={zone}
+      shown={!hidden.has(section.id)}
+      hidden={hidden}
+      expanded={open === section.id}
+      onExpand={() => setOpen((o) => (o === section.id ? null : section.id))}
+      onToggle={toggle}
+    />
+  )
+
   return (
     <SettingsCard
       title="Sidebar"
-      description="Hide and reorder menu sections and pages. Hidden pages still open by link."
+      description="Hide and reorder menu sections and pages, and choose what stays at the bottom. Hidden pages still open by link."
       onSave={save}
       dirty={dirty}
       saving={saving}
@@ -114,83 +252,225 @@ export function SidebarCard() {
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_15rem]">
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={onSectionDrag}
+          collisionDetection={collide}
+          // The bottom sits low on the page: scroll only right at its edge, so
+          // the row aimed at stays under the pointer.
+          autoScroll={{ threshold: { x: 0, y: 0.08 } }}
+          onDragEnd={onDragEnd}
         >
-          <SortableContext
-            items={ordered.map((s) => s.id)}
-            strategy={verticalListSortingStrategy}
-          >
-            <ul className="grid gap-1">
-              {ordered.map((section) => (
-                <SectionRow
-                  key={section.id}
-                  section={section}
-                  shown={!hidden.has(section.id)}
-                  hidden={hidden}
-                  expanded={open === section.id}
-                  onExpand={() =>
-                    setOpen((o) => (o === section.id ? null : section.id))
-                  }
-                  onToggle={toggle}
-                  onEntryDrag={(cluster) => onEntryDrag(section, cluster)}
-                />
-              ))}
-            </ul>
-          </SortableContext>
+          <div className="grid content-start gap-3">
+            <DropZone zone="main" ids={placed.main.map((s) => s.id)}>
+              {placed.main.map((s) => sectionRow(s, "main"))}
+            </DropZone>
+            <div className="grid gap-1 border-t border-border pt-3">
+              <div className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Bottom
+              </div>
+              <DropZone zone="bottom" ids={bottomIds}>
+                {placed.bottom.map((r) =>
+                  r.kind === "section" ? (
+                    sectionRow(r.section, "bottom")
+                  ) : (
+                    <PageRow
+                      key={r.id}
+                      entry={r.item}
+                      from={r.from.label}
+                      shown={!hidden.has(r.id)}
+                      onToggle={toggle}
+                    />
+                  )
+                )}
+              </DropZone>
+            </div>
+          </div>
+          <DragOverlay dropAnimation={null}>
+            <DraggedRow menu={model} />
+          </DragOverlay>
         </DndContext>
-        <SidebarPreview sections={preview} />
+        <SidebarPreview menu={preview} />
       </div>
     </SettingsCard>
   )
 }
 
+/** One part of the menu, as a list to drag in, out of and around. */
+function DropZone({
+  zone,
+  ids,
+  children,
+}: {
+  zone: Zone
+  ids: string[]
+  children: React.ReactNode
+}) {
+  const drop = useDroppable({
+    id: `zone:${zone}`,
+    data: { type: "zone", zone } satisfies Spot,
+  })
+  return (
+    <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+      <ul
+        ref={drop.setNodeRef}
+        aria-label={zone === "bottom" ? "Bottom" : "Menu"}
+        className={cn(
+          "grid min-h-9 gap-1 rounded-md",
+          drop.isOver && "ring-2 ring-ring/40"
+        )}
+      >
+        {children}
+        {ids.length === 0 && (
+          <li className="self-center px-2 text-xs text-muted-foreground">
+            Drag a section or a page here
+          </li>
+        )}
+      </ul>
+    </SortableContext>
+  )
+}
+
+/** A row of either part, with the line that says a drag from elsewhere lands
+ * over it. */
+function useRow(spot: Spot & { id: string }) {
+  const sortable = useSortable({ id: spot.id, data: spot })
+  const { active } = useDndContext()
+  const from = spotOf(active)
+  const landing = sortable.isOver && !!from && !sameList(from, spot)
+  return {
+    grip: { ...sortable.attributes, ...sortable.listeners },
+    row: {
+      ref: sortable.setNodeRef,
+      style: {
+        transform: CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+      },
+    },
+    state: cn(
+      "relative",
+      sortable.isDragging && "opacity-40",
+      landing &&
+        "before:absolute before:inset-x-0 before:-top-[3px] before:h-0.5 before:bg-primary"
+    ),
+  }
+}
+
+/** What the pointer holds: the row's name, as it reads in the list. */
+function DraggedRow({ menu }: { menu: SidebarSection[] }) {
+  const { active } = useDndContext()
+  const spot = spotOf(active)
+  if (!spot || spot.type === "zone") return null
+  const section = menu.find((s) => s.id === spot.id)
+  const entry = menu
+    .flatMap((s) => s.clusters.flatMap((c) => c.items))
+    .find((i) => i.id === spot.id)
+  return (
+    <div className="flex h-8.5 w-fit cursor-grabbing items-center gap-2 rounded-md border border-border bg-card px-2 text-sm font-medium whitespace-nowrap">
+      <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
+      {spot.type === "section" && section ? (
+        <section.icon className="size-4 shrink-0 opacity-70" />
+      ) : (
+        entry && <EntryIcon entry={entry} className="size-4 opacity-70" />
+      )}
+      {spot.type === "section" ? section?.label : entry?.title}
+    </div>
+  )
+}
+
+function Grip({
+  label,
+  ...props
+}: { label: string } & React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={`Reorder ${label}`}
+      className="cursor-grab text-muted-foreground active:cursor-grabbing"
+      {...props}
+    >
+      <GripVertical className="h-3.5 w-3.5" />
+    </button>
+  )
+}
+
+/** A page with its own row at the bottom; its section says where it is from. */
+function PageRow({
+  entry,
+  from,
+  shown,
+  onToggle,
+}: {
+  entry: SidebarEntry
+  from: string
+  shown: boolean
+  onToggle: (id: string, show: boolean) => void
+}) {
+  const { grip, row, state } = useRow({
+    type: "page",
+    zone: "bottom",
+    id: entry.id,
+  })
+  return (
+    <li
+      {...row}
+      className={cn("rounded-md border border-border bg-card", state)}
+    >
+      <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
+        <Grip label={entry.title} {...grip} />
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2",
+            !shown && "text-muted-foreground"
+          )}
+        >
+          <EntryIcon entry={entry} className="size-4 shrink-0 opacity-70" />
+          <span className="truncate font-medium whitespace-nowrap">
+            {entry.title}
+          </span>
+          <span className="shrink-0 text-[11px] whitespace-nowrap text-muted-foreground">
+            {from}
+          </span>
+        </span>
+        <Switch
+          checked={shown}
+          onCheckedChange={(v) => onToggle(entry.id, v)}
+          aria-label={`Show ${entry.title}`}
+        />
+      </div>
+    </li>
+  )
+}
+
 function SectionRow({
   section,
+  zone,
   shown,
   hidden,
   expanded,
   onExpand,
   onToggle,
-  onEntryDrag,
 }: {
   section: SidebarSection
+  zone: Zone
   shown: boolean
   hidden: Set<string>
   expanded: boolean
   onExpand: () => void
   onToggle: (id: string, show: boolean) => void
-  onEntryDrag: (cluster: number) => (e: DragEndEvent) => void
 }) {
-  const sortable = useSortable({ id: section.id })
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } })
-  )
+  const { grip, row, state } = useRow({
+    type: "section",
+    zone,
+    id: section.id,
+  })
   const entries = section.clusters.flatMap((c) => c.items)
   const shownCount = entries.filter((i) => !hidden.has(i.id)).length
   const Icon = section.icon
   return (
     <li
-      ref={sortable.setNodeRef}
-      style={{
-        transform: CSS.Transform.toString(sortable.transform),
-        transition: sortable.transition,
-      }}
-      className={cn(
-        "rounded-md border border-border bg-card",
-        sortable.isDragging && "relative z-10 opacity-60"
-      )}
+      {...row}
+      className={cn("rounded-md border border-border bg-card", state)}
     >
       <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
-        <button
-          type="button"
-          aria-label={`Reorder ${section.label}`}
-          className="cursor-grab text-muted-foreground active:cursor-grabbing"
-          {...sortable.attributes}
-          {...sortable.listeners}
-        >
-          <GripVertical className="h-3.5 w-3.5" />
-        </button>
+        <Grip label={section.label} {...grip} />
         <button
           type="button"
           onClick={onExpand}
@@ -229,28 +509,24 @@ function SectionRow({
                   {cluster.label}
                 </div>
               )}
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={onEntryDrag(ci)}
+              <SortableContext
+                items={cluster.items.map((i) => i.id)}
+                strategy={verticalListSortingStrategy}
               >
-                <SortableContext
-                  items={cluster.items.map((i) => i.id)}
-                  strategy={verticalListSortingStrategy}
-                >
-                  <ul className="grid gap-0.5">
-                    {cluster.items.map((entry) => (
-                      <EntryRow
-                        key={entry.id}
-                        entry={entry}
-                        shown={!hidden.has(entry.id)}
-                        dimmed={!shown}
-                        onToggle={onToggle}
-                      />
-                    ))}
-                  </ul>
-                </SortableContext>
-              </DndContext>
+                <ul className="grid gap-0.5">
+                  {cluster.items.map((entry) => (
+                    <EntryRow
+                      key={entry.id}
+                      entry={entry}
+                      section={section.id}
+                      cluster={ci}
+                      shown={!hidden.has(entry.id)}
+                      dimmed={!shown}
+                      onToggle={onToggle}
+                    />
+                  ))}
+                </ul>
+              </SortableContext>
             </div>
           ))}
         </div>
@@ -261,38 +537,35 @@ function SectionRow({
 
 function EntryRow({
   entry,
+  section,
+  cluster,
   shown,
   dimmed,
   onToggle,
 }: {
   entry: SidebarEntry
+  section: string
+  cluster: number
   shown: boolean
   /** The section is hidden, so the entry is too whatever its own switch. */
   dimmed: boolean
   onToggle: (id: string, show: boolean) => void
 }) {
-  const sortable = useSortable({ id: entry.id })
+  const { grip, row, state } = useRow({
+    type: "entry",
+    id: entry.id,
+    section,
+    cluster,
+  })
   return (
     <li
-      ref={sortable.setNodeRef}
-      style={{
-        transform: CSS.Transform.toString(sortable.transform),
-        transition: sortable.transition,
-      }}
+      {...row}
       className={cn(
         "flex items-center gap-2 rounded-md bg-card px-1 py-0.5 text-[13px] hover:bg-muted/50",
-        sortable.isDragging && "relative z-10 opacity-60"
+        state
       )}
     >
-      <button
-        type="button"
-        aria-label={`Reorder ${entry.title}`}
-        className="cursor-grab text-muted-foreground active:cursor-grabbing"
-        {...sortable.attributes}
-        {...sortable.listeners}
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </button>
+      <Grip label={entry.title} {...grip} />
       <span
         className={cn(
           "min-w-0 flex-1 truncate whitespace-nowrap",
@@ -312,7 +585,11 @@ function EntryRow({
 }
 
 /** The menu as it will read - section bands and page names, nothing else. */
-function SidebarPreview({ sections }: { sections: SidebarSection[] }) {
+function SidebarPreview({
+  menu,
+}: {
+  menu: PlacedSidebar<SidebarEntry, SidebarSection>
+}) {
   return (
     <div className="grid content-start gap-1.5">
       <div className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -324,44 +601,71 @@ function SidebarPreview({ sections }: { sections: SidebarSection[] }) {
         tabIndex={0}
         className="grid max-h-[32rem] content-start gap-1 overflow-y-auto rounded-lg border border-border bg-sidebar p-2 text-sidebar-foreground"
       >
-        <PreviewBand icon={LayoutDashboard} label="Dashboard" />
-        {sections.map((s) => (
-          <div key={s.id} className="grid gap-0.5">
-            <PreviewBand icon={s.icon} label={s.label} />
-            {s.clusters.map((c, i) => (
-              <div key={c.label ?? i} className="grid pl-2">
-                {c.label && (
-                  <div className="pt-0.5 text-[9px] font-bold tracking-[0.1em] text-primary uppercase">
-                    {c.label}
-                  </div>
-                )}
-                {c.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="truncate py-px text-[12px] whitespace-nowrap"
-                  >
-                    {item.title}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+        <PreviewBand label="Dashboard">
+          <LayoutDashboard className="size-3.5 shrink-0 opacity-80" />
+        </PreviewBand>
+        {menu.main.map((s) => (
+          <PreviewSection key={s.id} section={s} />
         ))}
+        {menu.bottom.length > 0 && (
+          <div className="grid gap-1 border-t border-sidebar-border pt-1">
+            {menu.bottom.map((r) =>
+              r.kind === "section" ? (
+                <PreviewSection key={r.id} section={r.section} />
+              ) : (
+                <PreviewBand key={r.id} label={r.item.title}>
+                  <EntryIcon
+                    entry={r.item}
+                    className="size-3.5 shrink-0 opacity-80"
+                  />
+                </PreviewBand>
+              )
+            )}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
+function PreviewSection({ section: s }: { section: SidebarSection }) {
+  return (
+    <div className="grid gap-0.5">
+      <PreviewBand label={s.label}>
+        <s.icon className="size-3.5 shrink-0 opacity-80" />
+      </PreviewBand>
+      {s.clusters.map((c, i) => (
+        <div key={c.label ?? i} className="grid pl-2">
+          {c.label && (
+            <div className="pt-0.5 text-[9px] font-bold tracking-[0.1em] text-primary uppercase">
+              {c.label}
+            </div>
+          )}
+          {c.items.map((item) => (
+            <div
+              key={item.id}
+              className="truncate py-px text-[12px] whitespace-nowrap"
+            >
+              {item.title}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function PreviewBand({
-  icon: Icon,
   label,
+  children,
 }: {
-  icon: React.ComponentType<{ className?: string }>
   label: string
+  /** Its icon. */
+  children: React.ReactNode
 }) {
   return (
     <div className="flex h-6 items-center gap-1.5 rounded-md bg-sidebar-band px-2 text-[12px] font-semibold">
-      <Icon className="size-3.5 shrink-0 opacity-80" />
+      {children}
       <span className="truncate">{label}</span>
     </div>
   )

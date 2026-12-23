@@ -13,6 +13,15 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 
+def _need_bool(spec, name: str) -> None:
+    """Fail at load, with the plugin's name: ``bottom="no"`` would read as yes."""
+    value = getattr(spec, name)
+    if not isinstance(value, bool):
+        raise TypeError(
+            f"{type(spec).__name__} of plugin {spec.plugin!r}: {name} must be True or "
+            f"False, not {value!r}")
+
+
 @dataclass(frozen=True)
 class ColumnSpec:
     key: str
@@ -30,6 +39,26 @@ class NavItemSpec:
     section: str = "Plugins"
     object_type: str | None = None  # RBAC gate slug (frontend itemVisible)
     perm: str | None = None
+    # Its own row at the bottom of the menu, outside its section. Where it
+    # starts out: a person's own menu layout wins.
+    bottom: bool = False
+
+    def __post_init__(self):
+        _need_bool(self, "bottom")
+
+
+@dataclass(frozen=True)
+class NavSectionSpec:
+    """How a menu section named by ``NavItemSpec.section`` is shown. Optional:
+    a section needs no spec to exist."""
+
+    plugin: str            # owning plugin slug (for enable filtering)
+    title: str             # the section's name, as the items give it
+    # The whole section at the bottom of the menu, with Governance and Admin.
+    bottom: bool = False
+
+    def __post_init__(self):
+        _need_bool(self, "bottom")
 
 
 @dataclass(frozen=True)
@@ -59,12 +88,17 @@ class PanelSpec:
 
 
 _NAV: list[NavItemSpec] = []
+_SECTIONS: list[NavSectionSpec] = []
 _PAGES: list[PageSpec] = []
 _PANELS: list[PanelSpec] = []
 
 
 def register_nav_item(item: NavItemSpec) -> None:
     _NAV.append(item)
+
+
+def register_nav_section(section: NavSectionSpec) -> None:
+    _SECTIONS.append(section)
 
 
 def register_page(page: PageSpec) -> None:
@@ -80,9 +114,10 @@ def _dump(seq) -> list[dict]:
 
 
 def ui_payload(enabled: set[str]) -> dict:
-    """Serialisable nav/pages/panels for the plugins whose slug is ``enabled``."""
+    """Serialisable nav/sections/pages/panels for the plugins whose slug is ``enabled``."""
     return {
         "nav": _dump(n for n in _NAV if n.plugin in enabled),
+        "sections": _dump(s for s in _SECTIONS if s.plugin in enabled),
         "pages": _dump(p for p in _PAGES if p.plugin in enabled),
         "panels": _dump(p for p in _PANELS if p.plugin in enabled),
     }

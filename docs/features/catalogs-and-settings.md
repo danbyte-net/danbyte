@@ -240,8 +240,22 @@ pages within their group. The preview beside the list shows the menu as it
 will read. **Save** keeps it; **Reset to default** drops your layout.
 
 For a quick tidy, right-click a section header in the sidebar (or use the
-**⋯** that appears on hover) and pick **Hide section**; the toast offers
-**Undo**. **Customize sidebar** in the same menu opens this card.
+The menu has two parts. The network sections scroll; **Governance**,
+**Customize**, **Integrations** and **Admin** stay at the **bottom**, above
+your name. Decide for yourself what is kept there: drag a section or a single
+page (**Change sets**, say) from the list to **Bottom**, and back. A page moved
+to the bottom gets a row of its own there and leaves its section; dropped
+anywhere in the upper list, it returns to it.
+
+- The bottom is as high as its rows, up to half of the menu, and then scrolls
+  by itself, so a category opened there never pushes the rest away.
+- In a window under 700 pixels high, and with the menu folded to icons, the
+  two parts scroll as one list.
+- A layout saved before the menu had a bottom keeps everything it had; the
+  four sections move to the bottom, and one that was hidden stays hidden.
+
+**⋯** that appears on hover) and pick **Hide section**, **Keep at the bottom**
+or **Move up**; the toast offers **Undo**. **Customize sidebar** in the same menu opens this card.
 
 - Hiding only tidies the menu. Every page still opens by link, search and
   bookmark, and what you may see or change is unchanged.
@@ -258,7 +272,11 @@ it, and **Reset to default** returns to it.
 
 API: the layout is the `sidebar` key of `GET/PUT /api/me/prefs/` -
 `{"v": 1, "order": [section ids], "hidden": [section ids and page URLs],
-"items": {section id: [page URLs]}}`, or `null` to reset. Administrators
+"items": {section id: [page URLs]}, "bottom": [section ids and page URLs],
+"main": [section ids and page URLs]}`, or `null` to reset. `bottom` is what is
+kept at the bottom, in order, and `main` what ships there and was moved up;
+leave both out for the bottom as shipped. An id can be in one of them only.
+Administrators
 manage the tenant default at `GET/PUT/DELETE /api/prefs/sidebar/default/`.
 
 ## See also

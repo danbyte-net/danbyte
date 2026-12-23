@@ -2,17 +2,24 @@ import { describe, expect, it } from "vitest"
 
 import {
   mergeOrder,
+  moveToBottom,
+  moveToMain,
   orderSections,
   parseLayout,
-  resolveSidebar,
+  placeSidebar,
+  setBottomOrder,
   setHidden,
   setItemOrder,
   setSectionOrder,
   type SidebarLayout,
 } from "./sidebar-layout"
 
-type Item = { id: string }
-type Section = { id: string; clusters: { label?: string; items: Item[] }[] }
+type Item = { id: string; bottom?: boolean }
+type Section = {
+  id: string
+  bottom?: boolean
+  clusters: { label?: string; items: Item[] }[]
+}
 
 const sec = (id: string, ...clusters: string[][]): Section => ({
   id,
@@ -40,6 +47,9 @@ const layout = (p: Partial<SidebarLayout>): SidebarLayout => ({
 const ids = (sections: Section[]) => sections.map((s) => s.id)
 const entries = (s: Section | undefined) =>
   (s?.clusters ?? []).map((c) => c.items.map((i) => i.id))
+
+const menuOf = (menu: Section[], l: SidebarLayout | null) =>
+  placeSidebar(menu, l).main
 
 describe("parseLayout", () => {
   it("reads a stored layout", () => {
@@ -94,18 +104,18 @@ describe("mergeOrder", () => {
   })
 })
 
-describe("resolveSidebar", () => {
+describe("the menu a layout gives", () => {
   it("is the shipped menu with no layout", () => {
-    expect(resolveSidebar(MENU, null)).toEqual(MENU)
+    expect(menuOf(MENU, null)).toEqual(MENU)
   })
 
   it("hides whole sections", () => {
-    const out = resolveSidebar(MENU, layout({ hidden: ["power", "org"] }))
+    const out = menuOf(MENU, layout({ hidden: ["power", "org"] }))
     expect(ids(out)).toEqual(["ipam", "dcim"])
   })
 
   it("hides single entries, dropping a cluster left empty", () => {
-    const out = resolveSidebar(
+    const out = menuOf(
       MENU,
       layout({ hidden: ["/ips", "/vlans", "/vlan-groups"] })
     )
@@ -115,7 +125,7 @@ describe("resolveSidebar", () => {
   })
 
   it("drops a section whose entries are all hidden", () => {
-    const out = resolveSidebar(
+    const out = menuOf(
       MENU,
       layout({ hidden: ["/power-feeds", "/power-panels"] })
     )
@@ -123,7 +133,7 @@ describe("resolveSidebar", () => {
   })
 
   it("orders sections", () => {
-    const out = resolveSidebar(
+    const out = menuOf(
       MENU,
       layout({ order: ["power", "dcim", "ipam", "org"] })
     )
@@ -131,7 +141,7 @@ describe("resolveSidebar", () => {
   })
 
   it("orders entries within their cluster", () => {
-    const out = resolveSidebar(
+    const out = menuOf(
       MENU,
       layout({
         items: {
@@ -157,7 +167,7 @@ describe("resolveSidebar", () => {
       sec("wireless", ["/wireless-lans"]),
       MENU[3],
     ]
-    const out = resolveSidebar(next, saved)
+    const out = menuOf(next, saved)
     // Wireless ships right after DCIM, so it lands after DCIM in the
     // user's order - shown, though Power beside it stays hidden.
     expect(ids(out)).toEqual(["dcim", "wireless", "org", "ipam"])
@@ -165,7 +175,7 @@ describe("resolveSidebar", () => {
   })
 
   it("ignores ids of sections and entries that are gone", () => {
-    const out = resolveSidebar(
+    const out = menuOf(
       MENU,
       layout({ order: ["vpn", "dcim"], hidden: ["vpn", "/old"] })
     )
@@ -205,5 +215,113 @@ describe("layout edits", () => {
         items: { dcim: ["/racks", "/devices"] },
       })
     )
+  })
+})
+
+describe("the bottom of the menu (#589)", () => {
+  const FULL: Section[] = [
+    ...MENU,
+    { ...sec("governance", ["/compliance", "/jobs"]), bottom: true },
+    { ...sec("admin", ["/users"]), bottom: true },
+  ]
+  const at = (l: SidebarLayout | null, menu = FULL) => {
+    const p = placeSidebar(menu, l)
+    return { main: ids(p.main), bottom: p.bottom.map((r) => r.id) }
+  }
+  const DEFAULT = ["governance", "admin"]
+
+  it("holds what ships there, with no layout", () => {
+    expect(at(null)).toEqual({
+      main: ["org", "ipam", "dcim", "power"],
+      bottom: DEFAULT,
+    })
+  })
+
+  it("gives a layout saved before it the same, losing nothing", () => {
+    const old = parseLayout({
+      v: 1,
+      order: ["admin", "dcim", "ipam", "governance", "org", "power"],
+      hidden: ["governance", "/racks"],
+      items: { ipam: ["/ips", "/prefixes"] },
+    })
+    const p = placeSidebar(FULL, old)
+    expect(ids(p.main)).toEqual(["dcim", "ipam", "org", "power"])
+    // Hidden stays hidden, and the old order still holds down there.
+    expect(p.bottom.map((r) => r.id)).toEqual(["admin"])
+    expect(entries(p.main[0])).toEqual([["/devices"]])
+    expect(entries(p.main[1])[0]).toEqual(["/ips", "/ip-ranges", "/prefixes"])
+    expect(at({ ...old!, hidden: [] }).bottom).toEqual(["admin", "governance"])
+  })
+
+  it("moves a single page out of its section, and back", () => {
+    const down = moveToBottom(null, DEFAULT, "/ips", "admin")
+    const p = placeSidebar(FULL, down)
+    expect(p.bottom.map((r) => [r.kind, r.id])).toEqual([
+      ["section", "governance"],
+      ["page", "/ips"],
+      ["section", "admin"],
+    ])
+    expect(entries(p.main.find((s) => s.id === "ipam"))[0]).toEqual([
+      "/prefixes",
+      "/ip-ranges",
+    ])
+    const up = moveToMain(down, ["governance", "/ips", "admin"], "/ips")
+    expect(at(up).bottom).toEqual(DEFAULT)
+    expect(
+      entries(placeSidebar(FULL, up).main.find((s) => s.id === "ipam"))[0]
+    ).toEqual(["/prefixes", "/ips", "/ip-ranges"])
+  })
+
+  it("moves a section up for good, and down again", () => {
+    const up = moveToMain(null, DEFAULT, "governance")
+    expect(at(up)).toEqual({
+      main: ["org", "ipam", "dcim", "power", "governance"],
+      bottom: ["admin"],
+    })
+    expect(at(moveToBottom(up, ["admin"], "governance"))).toEqual({
+      main: ["org", "ipam", "dcim", "power"],
+      bottom: ["admin", "governance"],
+    })
+  })
+
+  it("keeps the order dragged there", () => {
+    expect(at(setBottomOrder(null, ["admin", "governance"])).bottom).toEqual([
+      "admin",
+      "governance",
+    ])
+  })
+
+  it("answers to a page's own switch once it has its own row", () => {
+    const l = moveToBottom(layout({ hidden: ["ipam"] }), DEFAULT, "/ips")
+    expect(at(l).bottom).toEqual([...DEFAULT, "/ips"])
+    expect(at(setHidden(l, "/ips", true)).bottom).toEqual(DEFAULT)
+  })
+
+  it("places a plugin where it asks, unless the user moved it", () => {
+    const plugin: Section[] = [
+      ...FULL,
+      { ...sec("plugin:Acme", ["/p/acme"]), bottom: true },
+    ]
+    // Installed after the layout was saved.
+    const saved = setBottomOrder(null, ["admin", "governance"])
+    expect(at(saved, plugin).bottom).toEqual([
+      "admin",
+      "plugin:Acme",
+      "governance",
+    ])
+    const up = moveToMain(
+      saved,
+      ["admin", "plugin:Acme", "governance"],
+      "plugin:Acme"
+    )
+    expect(at(up, plugin).main).toContain("plugin:Acme")
+  })
+
+  it("keeps ids this menu does not have", () => {
+    // Another tenant's plugin page, kept there from that tenant.
+    const l = layout({ bottom: ["governance", "/p/other", "admin"] })
+    const next = moveToBottom(l, DEFAULT, "power")
+    expect(next.bottom).toEqual(["governance", "admin", "power", "/p/other"])
+    expect(at(next).bottom).toEqual(["governance", "admin", "power"])
   })
 })

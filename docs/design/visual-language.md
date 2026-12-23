@@ -516,6 +516,20 @@ A page header's buttons follow one order everywhere (#507) - source of truth
 | `edit` | `EditButton` (a link to the edit route, or `onClick` for a dialog) | `tinted` - the primary hue, softened; the only tinted button in a header |
 | `actions` | The few verbs an operator uses daily: Connect, Show on, Topology, Run, Check now, Test | `outline` |
 | `exports` | `DropdownMenuItem`s for the **Export** menu: spec sheet, PDF report, Print label, SBOM, CSR. The route's Import / Export joins them | `outline` menu |
+## The menu
+
+The sidebar has two parts (#589): the sections that scroll, and the bottom -
+Governance, Customize, Integrations, Admin - under a hairline, above the user.
+Both draw the same rows (`NavGroup`, and `PageRow` for a single page), so the
+bottom is a place, not a style. It grows with its rows up to half the height
+and scrolls by itself past that; under 700 px of window height, and as icons,
+the parts scroll as one list. `bottom: true` on a section in `app-sidebar.tsx`
+is where it ships; `placeSidebar` (`lib/sidebar-layout.ts`) puts the user's own
+layout on top. Anything that draws the menu starts from `useSidebarModel()` and
+`placeSidebar`, never from `sections`: rights, integrations, hidden entries and
+plugins are settled there. A new section belongs at the bottom only when it is
+set up once and seldom opened.
+
 | `more` | `DropdownMenuItem`s for the **More** menu: Clone (`CloneMenuItem`), Sync from type, Move to site…, Renumber…, Add child prefix. *Plan a change* joins them | `outline` menu |
 | `remove` | `DeleteButton` | ghost, destructive text - always last |
 

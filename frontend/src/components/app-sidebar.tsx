@@ -2,6 +2,8 @@ import * as React from "react"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   AppWindow,
   ArrowDownUp,
   BellRing,
@@ -180,8 +182,10 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { SiteSwitcher } from "@/components/site-switcher"
 import { naturalCompare } from "@/lib/natural-sort"
 import {
+  moveToBottom,
+  moveToMain,
   parseLayout,
-  resolveSidebar,
+  placeSidebar,
   setHidden,
   type SidebarLayout,
 } from "@/lib/sidebar-layout"
@@ -235,6 +239,8 @@ type NavSection = {
   id: string
   label: string
   icon: React.ComponentType<{ className?: string }>
+  /** Kept at the bottom of the menu unless the user moves it (#589). */
+  bottom?: boolean
   clusters: NavCluster[]
 }
 
@@ -248,11 +254,14 @@ export type SidebarEntry = {
   icon?: React.ComponentType<{ className?: string }>
   /** Plugin entries name a Lucide icon instead. */
   iconName?: string
+  /** Ships as its own row at the bottom (a plugin's `bottom=True`). */
+  bottom?: boolean
 }
 export type SidebarSection = {
   id: string
   label: string
   icon: React.ComponentType<{ className?: string }>
+  bottom?: boolean
   clusters: { label?: string; items: SidebarEntry[] }[]
 }
 
@@ -305,6 +314,7 @@ export function useSidebarModel(): SidebarSection[] {
       id: section.id,
       label: section.label,
       icon: section.icon,
+      bottom: section.bottom,
       clusters: section.clusters
         .map((cluster) => ({
           label: cluster.label,
@@ -333,13 +343,18 @@ export function useSidebarModel(): SidebarSection[] {
       title: item.title,
       url: item.url,
       iconName: item.icon,
+      bottom: item.bottom,
     })
   }
+  const atBottom = new Set(
+    (pluginUi.data?.sections ?? []).filter((s) => s.bottom).map((s) => s.title)
+  )
   const plugins: SidebarSection[] = Array.from(pluginGroups.entries()).map(
     ([label, items]) => ({
       id: `plugin:${label}`,
       label,
       icon: Puzzle,
+      bottom: atBottom.has(label),
       clusters: [{ items }],
     })
   )
@@ -352,6 +367,7 @@ export function useSidebarModel(): SidebarSection[] {
           id: "admin",
           label: "Admin",
           icon: UserCog,
+          bottom: true,
           clusters: [{ items: ADMIN_ITEMS }],
         },
       ]
@@ -374,7 +390,7 @@ export function useSidebarLayout() {
   }
 }
 
-function EntryIcon({
+export function EntryIcon({
   entry,
   className,
 }: {
@@ -1413,6 +1429,7 @@ export const sections: NavSection[] = [
     id: "governance",
     label: "Governance",
     icon: ShieldCheck,
+    bottom: true,
     clusters: [
       {
         items: [
@@ -1468,6 +1485,7 @@ export const sections: NavSection[] = [
     id: "customize",
     label: "Customize",
     icon: SquareStack,
+    bottom: true,
     clusters: [
       {
         items: [
@@ -1536,6 +1554,7 @@ export const sections: NavSection[] = [
     id: "integrations",
     label: "Integrations",
     icon: Webhook,
+    bottom: true,
     clusters: [
       {
         items: [
@@ -1642,6 +1661,80 @@ export const sections: NavSection[] = [
   },
 ]
 
+/** A low window has no height to split, and as icons every page is a row:
+ * there the menu's two parts scroll as one list. */
+const ONE_LIST_FRAME =
+  "group-data-[collapsible=icon]:no-scrollbar group-data-[collapsible=icon]:overflow-x-hidden group-data-[collapsible=icon]:overflow-y-auto [@media(max-height:699px)]:no-scrollbar [@media(max-height:699px)]:overflow-y-auto"
+const ONE_LIST_PART =
+  "group-data-[collapsible=icon]:max-h-none group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:overflow-visible! [@media(max-height:699px)]:max-h-none [@media(max-height:699px)]:flex-none [@media(max-height:699px)]:overflow-visible!"
+
+const DASHBOARD: SidebarEntry = {
+  id: "/",
+  title: "Dashboard",
+  url: "/",
+  icon: LayoutDashboard,
+}
+
+const sectionUrls = (section: SidebarSection) =>
+  section.clusters.flatMap((c) => c.items).map((i) => i.url)
+
+/** The bottom of the menu, over the signed-in user. */
+function SidebarBottom({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      data-sidebar="bottom"
+      className={cn(
+        "no-scrollbar flex max-h-1/2 shrink-0 flex-col gap-1 overflow-y-auto border-t border-sidebar-border py-1",
+        ONE_LIST_PART
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** A single page among the category headers (Dashboard, a page kept at the
+ * bottom): their height and weight, without a chevron, since there is nothing
+ * to fold (#166). The icon rail keeps an ordinary icon button, as headers hide
+ * there. */
+function PageRow({ entry, active }: { entry: SidebarEntry; active: boolean }) {
+  return (
+    <SidebarGroup className="py-0">
+      <SidebarGroupLabel
+        asChild
+        className={cn(
+          "h-8 rounded-md px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent",
+          active && "bg-sidebar-band hover:bg-sidebar-band"
+        )}
+      >
+        <Link
+          to={entry.url as never}
+          activeOptions={{ exact: entry.url === "/" }}
+          className="flex w-full items-center gap-2 hover:text-foreground"
+        >
+          <EntryIcon entry={entry} className="size-4 shrink-0 opacity-80" />
+          <span className="truncate">{entry.title}</span>
+        </Link>
+      </SidebarGroupLabel>
+      <SidebarGroupContent className="hidden group-data-[collapsible=icon]:block">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip={entry.title} isActive={active}>
+              <Link
+                to={entry.url as never}
+                activeOptions={{ exact: entry.url === "/" }}
+              >
+                <EntryIcon entry={entry} />
+                <span>{entry.title}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  )
+}
+
 // A sidebar category group whose label toggles its items open/closed. State
 // is lifted to AppSidebar (persisted per browser) so collapse-all/expand-all
 // can drive every group at once (#43); reloads keep your arrangement.
@@ -1652,6 +1745,8 @@ function NavGroup({
   open,
   onOpenChange,
   onHide,
+  atBottom = false,
+  onMove,
   children,
 }: {
   label: string
@@ -1661,6 +1756,9 @@ function NavGroup({
   onOpenChange: (open: boolean) => void
   /** Hide this section from your sidebar (#285). */
   onHide?: () => void
+  /** Kept at the bottom of the menu; `onMove` takes it there or back. */
+  atBottom?: boolean
+  onMove?: () => void
   children: React.ReactNode
 }) {
   const { state } = useSidebar()
@@ -1674,9 +1772,20 @@ function NavGroup({
     prevActive.current = hasActive
   }, [hasActive, onOpenChange])
   const shown = iconMode || open
+  // The bottom is a short pane that scrolls by itself: a category opened there
+  // comes into view with its pages, instead of unfolding below the edge.
+  const root = React.useRef<HTMLDivElement>(null)
+  const wasOpen = React.useRef(open)
+  React.useLayoutEffect(() => {
+    if (atBottom && open && !wasOpen.current) {
+      const pane = root.current?.parentElement
+      if (pane && root.current) revealIn(pane, root.current)
+    }
+    wasOpen.current = open
+  }, [atBottom, open])
 
   return (
-    <SidebarGroup className="py-0">
+    <SidebarGroup ref={root} className="py-0">
       {/* Overrides live on SidebarGroupLabel itself: its base classes
           (text-xs, /70 foreground) win the tailwind-merge against anything
           on the inner button, which is why the first pass changed nothing. */}
@@ -1728,6 +1837,16 @@ function NavGroup({
                   <EyeOff className="size-4" />
                   Hide section
                 </DropdownMenuItem>
+                {onMove && (
+                  <DropdownMenuItem onClick={onMove}>
+                    {atBottom ? (
+                      <ArrowUp className="size-4" />
+                    ) : (
+                      <ArrowDown className="size-4" />
+                    )}
+                    {atBottom ? "Move up" : "Keep at the bottom"}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <Link to="/settings/preferences" hash="sidebar">
                     <SlidersHorizontal className="size-4" />
@@ -1762,6 +1881,14 @@ function NavGroup({
       )}
     </SidebarGroup>
   )
+}
+
+/** Scroll `pane` so all of `el` shows, or its top when it is the taller. */
+export function revealIn(pane: HTMLElement, el: HTMLElement) {
+  const top = el.offsetTop - pane.offsetTop
+  const below = top + el.offsetHeight - pane.clientHeight
+  if (pane.scrollTop < below) pane.scrollTop = below
+  if (pane.scrollTop > top) pane.scrollTop = top
 }
 
 const NAV_GROUPS_KEY = "danbyte-nav-groups"
@@ -1814,27 +1941,39 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // convenience only - the pages still open by URL.
   const model = useSidebarModel()
   const { layout, save: saveLayout } = useSidebarLayout()
-  const visibleSections = resolveSidebar(model, layout)
+  const placed = placeSidebar<SidebarEntry, SidebarSection>(model, layout)
+  const visibleSections = [
+    ...placed.main,
+    ...placed.bottom.flatMap((r) => (r.kind === "section" ? [r.section] : [])),
+  ]
   // Active state for a nav item: its page, or any page nested under it
   // (a device detail keeps Devices lit), but only the most specific entry
   // lights - /planning/calendar is Calendar, not Planning too (#418). Every
   // menu button passes this; the sidebar's data-active styling otherwise
   // never fires.
-  const activeUrl = activeNavUrl(
-    pathname,
-    visibleSections.flatMap((s) =>
-      s.clusters.flatMap((c) => c.items.map((i) => i.url))
-    )
-  )
+  const activeUrl = activeNavUrl(pathname, [
+    ...visibleSections.flatMap(sectionUrls),
+    ...placed.bottom.flatMap((r) => (r.kind === "page" ? [r.item.url] : [])),
+  ])
   const isPage = (u: string) => u === activeUrl
-  const sectionUrls = (section: SidebarSection) =>
-    section.clusters.flatMap((c) => c.items).map((i) => i.url)
   const hideSection = (section: SidebarSection) => {
     const before = layout
     saveLayout(setHidden(layout, section.id, true))
     toast.success(`${section.label} hidden`, {
       action: { label: "Undo", onClick: () => saveLayout(before) },
     })
+  }
+
+  // Up from the bottom, or down to it: the same move the Preferences editor
+  // makes by drag and drop.
+  const moveSection = (section: SidebarSection, down: boolean) => {
+    const before = layout
+    const shown = placed.bottom.map((r) => r.id)
+    saveLayout((down ? moveToBottom : moveToMain)(layout, shown, section.id))
+    toast.success(
+      down ? `${section.label} is at the bottom` : `${section.label} moved up`,
+      { action: { label: "Undo", onClick: () => saveLayout(before) } }
+    )
   }
 
   const groupLabels = visibleSections.map((x) => x.label)
@@ -1844,6 +1983,66 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         ? Object.fromEntries(groupLabels.map((l) => [l, l === label]))
         : { [label]: open }
     )
+  const group = (section: SidebarSection, atBottom: boolean) => (
+    <NavGroup
+      key={section.id}
+      label={section.label}
+      icon={section.icon}
+      hasActive={inGroup(sectionUrls(section))}
+      open={openGroups[section.label] ?? inGroup(sectionUrls(section))}
+      onOpenChange={(o) => openGroup(section.label, o)}
+      onHide={() => hideSection(section)}
+      atBottom={atBottom}
+      onMove={() => moveSection(section, !atBottom)}
+    >
+      {section.clusters.map((cluster, i) => (
+        <div key={cluster.label ?? i}>
+          {/* Cluster sub-heading. Hidden in the icon-rail (where
+                    there's no room for text) and omitted for unlabelled
+                    clusters so short sections stay flat. */}
+          {cluster.label && (
+            <div
+              className={cn(
+                "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden",
+                i === 0 ? "pt-1" : "pt-3"
+              )}
+            >
+              {cluster.label}
+            </div>
+          )}
+          <SidebarMenu className="gap-0.5">
+            {cluster.items.map((item) => (
+              <SidebarMenuItem
+                key={item.id}
+                className={cn(
+                  isPage(item.url) &&
+                    "before:absolute before:inset-y-1 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
+                )}
+              >
+                <SidebarMenuButton
+                  asChild
+                  size="sm"
+                  className="h-6.5 text-[13px]"
+                  tooltip={item.title}
+                  isActive={isPage(item.url)}
+                >
+                  <Link to={item.url as never}>
+                    {/* Icon only in the collapsed icon-rail; the expanded
+                              list is plain text (category labels carry the icons). */}
+                    <EntryIcon
+                      entry={item}
+                      className="hidden group-data-[collapsible=icon]:block"
+                    />
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </div>
+      ))}
+    </NavGroup>
+  )
   return (
     <Sidebar collapsible="icon" {...props}>
       {/* Header: tenant switcher.
@@ -1854,143 +2053,76 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SiteSwitcher />
       </SidebarHeader>
 
-      <SidebarContent className="gap-1">
-        {/* Collapse/expand every category at once (#43). One state-aware
+      {/* Two parts: the list that scrolls, and what stays at the bottom
+          (#589). The bottom takes the rows it needs, up to half of the height,
+          and scrolls by itself past that. On a low window, and as icons, the
+          two are one scrolling list. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col", ONE_LIST_FRAME)}>
+        <SidebarContent className={cn("gap-1", ONE_LIST_PART)}>
+          {/* Collapse/expand every category at once (#43). One state-aware
             button: the label names the action that is available. Hidden in
             the icon rail, where groups are always shown. */}
-        {(() => {
-          const anyOpen = visibleSections.some(
-            (s) => openGroups[s.label] ?? inGroup(sectionUrls(s))
-          )
-          // Styled exactly like a NavGroup label row, so it reads as part
-          // of the list rather than a stray floating link.
-          return (
-            <SidebarGroup className="py-0.5 group-data-[collapsible=icon]:hidden">
-              <SidebarGroupLabel asChild>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setGroupsOpen(
-                      Object.fromEntries(groupLabels.map((l) => [l, !anyOpen]))
-                    )
-                  }
-                  className="flex w-full items-center gap-2 text-[13px] hover:text-foreground"
-                  title={anyOpen ? "Collapse all" : "Expand all"}
-                >
-                  {anyOpen ? (
-                    <ChevronsDownUp className="size-4 shrink-0 opacity-60" />
-                  ) : (
-                    <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
-                  )}
-                  <span>{anyOpen ? "Collapse all" : "Expand all"}</span>
-                </button>
-              </SidebarGroupLabel>
-            </SidebarGroup>
-          )
-        })()}
-        <FavoritesSection />
+          {(() => {
+            const anyOpen = visibleSections.some(
+              (s) => openGroups[s.label] ?? inGroup(sectionUrls(s))
+            )
+            // Styled exactly like a NavGroup label row, so it reads as part
+            // of the list rather than a stray floating link.
+            return (
+              <SidebarGroup className="py-0.5 group-data-[collapsible=icon]:hidden">
+                <SidebarGroupLabel asChild>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGroupsOpen(
+                        Object.fromEntries(
+                          groupLabels.map((l) => [l, !anyOpen])
+                        )
+                      )
+                    }
+                    className="flex w-full items-center gap-2 text-[13px] hover:text-foreground"
+                    title={anyOpen ? "Collapse all" : "Expand all"}
+                  >
+                    {anyOpen ? (
+                      <ChevronsDownUp className="size-4 shrink-0 opacity-60" />
+                    ) : (
+                      <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
+                    )}
+                    <span>{anyOpen ? "Collapse all" : "Expand all"}</span>
+                  </button>
+                </SidebarGroupLabel>
+              </SidebarGroup>
+            )
+          })()}
+          <FavoritesSection />
 
-        {/* Dashboard sits above the grouped sections. It is a single page,
+          {/* Dashboard sits above the grouped sections. It is a single page,
             not a category, but it looks like the category headers (#166) -
             same height and weight - without a chevron, since there is
             nothing to fold. The icon rail keeps an ordinary icon button, as
             headers hide there. */}
-        <SidebarGroup className="py-0">
-          <SidebarGroupLabel
-            asChild
-            className={cn(
-              "h-8 rounded-md px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent",
-              pathname === "/" && "bg-sidebar-band hover:bg-sidebar-band"
-            )}
-          >
-            <Link
-              to="/"
-              activeOptions={{ exact: true }}
-              className="flex w-full items-center gap-2 hover:text-foreground"
-            >
-              <LayoutDashboard className="size-4 shrink-0 opacity-80" />
-              <span>Dashboard</span>
-            </Link>
-          </SidebarGroupLabel>
-          <SidebarGroupContent className="hidden group-data-[collapsible=icon]:block">
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  tooltip="Dashboard"
-                  isActive={pathname === "/"}
-                >
-                  <Link to="/" activeOptions={{ exact: true }}>
-                    <LayoutDashboard />
-                    <span>Dashboard</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+          <PageRow entry={DASHBOARD} active={pathname === "/"} />
 
-        {/* Core, plugin-contributed (server-driven) and Admin sections, all
+          {/* Core, plugin-contributed (server-driven) and Admin sections, all
             RBAC-gated in useSidebarModel and laid out by the user. */}
-        {visibleSections.map((section) => (
-          <NavGroup
-            key={section.id}
-            label={section.label}
-            icon={section.icon}
-            hasActive={inGroup(sectionUrls(section))}
-            open={openGroups[section.label] ?? inGroup(sectionUrls(section))}
-            onOpenChange={(o) => openGroup(section.label, o)}
-            onHide={() => hideSection(section)}
-          >
-            {section.clusters.map((cluster, i) => (
-              <div key={cluster.label ?? i}>
-                {/* Cluster sub-heading. Hidden in the icon-rail (where
-                    there's no room for text) and omitted for unlabelled
-                    clusters so short sections stay flat. */}
-                {cluster.label && (
-                  <div
-                    className={cn(
-                      "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden",
-                      i === 0 ? "pt-1" : "pt-3"
-                    )}
-                  >
-                    {cluster.label}
-                  </div>
-                )}
-                <SidebarMenu className="gap-0.5">
-                  {cluster.items.map((item) => (
-                    <SidebarMenuItem
-                      key={item.id}
-                      className={cn(
-                        isPage(item.url) &&
-                          "before:absolute before:inset-y-1 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
-                      )}
-                    >
-                      <SidebarMenuButton
-                        asChild
-                        size="sm"
-                        className="h-6.5 text-[13px]"
-                        tooltip={item.title}
-                        isActive={isPage(item.url)}
-                      >
-                        <Link to={item.url as never}>
-                          {/* Icon only in the collapsed icon-rail; the expanded
-                              list is plain text (category labels carry the icons). */}
-                          <EntryIcon
-                            entry={item}
-                            className="hidden group-data-[collapsible=icon]:block"
-                          />
-                          <span>{item.title}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </div>
-            ))}
-          </NavGroup>
-        ))}
-      </SidebarContent>
+          {placed.main.map((section) => group(section, false))}
+        </SidebarContent>
+        {placed.bottom.length > 0 && (
+          <SidebarBottom>
+            {placed.bottom.map((r) =>
+              r.kind === "section" ? (
+                group(r.section, true)
+              ) : (
+                <PageRow
+                  key={r.id}
+                  entry={r.item}
+                  active={isPage(r.item.url)}
+                />
+              )
+            )}
+          </SidebarBottom>
+        )}
+      </div>
 
       {/* Footer: just the signed-in user - Preferences / Settings / Docs all
           live in its popover now, so the nav stays focused on data pages. */}

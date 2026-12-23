@@ -17,6 +17,14 @@ describe("navPath", () => {
 })
 
 describe("app sidebar sections", () => {
+  it("keeps the set-up sections at the bottom", () => {
+    expect(sections.filter((s) => s.bottom).map((s) => s.id)).toEqual([
+      "governance",
+      "customize",
+      "integrations",
+    ])
+  })
+
   it("lists the map pages under Maps, in order", () => {
     expect(urlsOf("Maps")).toEqual([
       "/site-map",

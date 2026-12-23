@@ -68,8 +68,8 @@ DEFAULTS: dict[str, Any] = {
     "nav_one_open":   False,       # Sidebar: opening a category closes the
                                    # others (the menu's original behaviour,
                                    # #166); off = groups stay as you left them.
-    "sidebar":        None,        # Personal menu layout (#285): hidden ids and
-                                   # section/entry order, validated by
+    "sidebar":        None,        # Personal menu layout (#285): hidden ids,
+                                   # section/entry order and the bottom, validated by
                                    # auth_api.sidebar_prefs. None = the menu as
                                    # shipped.
     "tab_pins":       None,        # Tabs kept on the bar of a detail page (#586):

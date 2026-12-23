@@ -869,7 +869,7 @@
     {
       "key": "prefs.sidebar",
       "label": "Sidebar",
-      "description": "Hide and reorder menu sections and pages",
+      "description": "Hide and reorder menu sections and pages, and what stays at the bottom",
       "page": "preferences",
       "keywords": [
         "sidebar",
@@ -884,6 +884,7 @@
       "key": "prefs.table-layouts",
       "label": "Table layouts",
       "description": "Your saved column layouts, and resetting one",
+        "bottom",
       "page": "preferences",
       "keywords": ["columns", "reset", "layout"]
     },

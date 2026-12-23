@@ -150,6 +150,7 @@ safe. Do **all** your registrations here (or in modules it imports).
 | Monitoring check kind | `@danbyte_checks.base.register` on a `Checker` | validates + runs via core & Outposts |
 | Secret store | `monitoring.secret_store.register_secret_store(kind, label, factory, fields=…)` | selectable under Settings → Security with its own fields |
 | Nav item | `plugins.ui_registry.register_nav_item(NavItemSpec(...))` | sidebar entry (RBAC-gated) |
+| Menu section | `plugins.ui_registry.register_nav_section(NavSectionSpec(...))` | optional: where a section of your nav items sits |
 | Page (list/detail) | `plugins.ui_registry.register_page(PageSpec(...))` | server-driven page at `/p/<slug>/…` |
 | Dashboard panel | `plugins.ui_registry.register_dashboard_panel(PanelSpec(...))` | dashboard tile |
 
@@ -214,6 +215,35 @@ and optional `PanelSpec`; the generic renderer builds the standard
 `DataTable` / `DetailShell` from them, served under the reserved `/p/<slug>/…`
 route. Nav items carry an `object_type`/`perm` so they're hidden from users who
 can't view the target, exactly like core nav.
+
+#### Where a menu entry sits
+
+Nav items are grouped by their `section` in the part of the menu that scrolls.
+What is set up once and rarely opened can start at the bottom instead, with
+Governance and Admin:
+
+```python
+from plugins.ui_registry import (
+    NavItemSpec, NavSectionSpec, register_nav_item, register_nav_section,
+)
+
+# A single page, as a row of its own at the bottom.
+register_nav_item(NavItemSpec(
+    plugin="acme", title="On call", url="/p/acme/on-call", icon="phone",
+    section="Acme", object_type="oncall", bottom=True,
+))
+
+# Or the whole section, named as your items name it.
+register_nav_section(NavSectionSpec(plugin="acme", title="Acme", bottom=True))
+```
+
+`bottom` is `False` unless you set it, and takes only `True` or `False`:
+anything else stops the plugin from loading, with its name in the error. It is
+where the entry starts out - people [arrange their own
+menu](../features/catalogs-and-settings.md#sidebar), and that wins. The bottom
+is short: use it for one entry, not for a plugin's main pages.
+`GET /api/plugins/ui/` returns it as `bottom` on each `nav` item and, for
+sections, in `sections`.
 
 See the bundled reference plugin `danbyte_example_plugin/` - it exercises every
 capability above and is the recommended starting point.

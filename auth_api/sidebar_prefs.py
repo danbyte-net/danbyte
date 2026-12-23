@@ -6,11 +6,16 @@ tenants, and it cascades user → ``Tenant.prefs`` → none like every other
 preference. ``PUT /api/me/prefs/ {"sidebar": …}`` saves it and
 ``{"sidebar": null}`` resets it.
 
-Only ids are stored - hidden ids, the section order and the entry order per
-section - never a snapshot of the menu. The client merges them over the menu
+Only ids are stored - hidden ids, the section order, the entry order per
+section, and what is kept at the bottom of the menu - never a snapshot of the menu. The client merges them over the menu
 it ships, so a page added in a later release still shows up for someone with a
 saved layout. Section and entry ids are frontend concepts and are not checked
 against a catalog here; the client ignores ids it does not know.
+
+``bottom`` holds the section and entry ids kept at the bottom, in order, and
+``main`` those that ship there and were moved up (#589). Both are left out when
+empty: a layout saved before there was a bottom has neither, and gets the one
+that ships.
 
 Hiding is a menu convenience only: routes and permissions are untouched.
 
@@ -52,8 +57,8 @@ def _ids(value, field: str) -> list[str]:
 
 
 def clean_layout(data) -> dict:
-    """A ``{v: 1, order, hidden, items}`` layout, validated and stripped to
-    known keys. Raises ``ValueError`` with a readable message."""
+    """A ``{v: 1, order, hidden, items, bottom?, main?}`` layout, validated and
+    stripped to known keys. Raises ``ValueError`` with a readable message."""
     if not isinstance(data, dict) or data.get("v") != VERSION:
         raise ValueError(f"sidebar must be a {{v: {VERSION}, …}} layout")
     items = data.get("items", {})
@@ -66,12 +71,21 @@ def clean_layout(data) -> dict:
         if not isinstance(section, str) or not section or len(section) > _MAX_ID_LEN:
             raise ValueError("items keys must be section ids")
         clean_items[section] = _ids(entries, f"items.{section}")
-    return {
+    out = {
         "v": VERSION,
         "order": _ids(data.get("order", []), "order"),
         "hidden": _ids(data.get("hidden", []), "hidden"),
         "items": clean_items,
     }
+    bottom = _ids(data.get("bottom", []), "bottom")
+    main = _ids(data.get("main", []), "main")
+    if both := set(bottom) & set(main):
+        raise ValueError(f"{sorted(both)[0]} is in both bottom and main")
+    if bottom:
+        out["bottom"] = bottom
+    if main:
+        out["main"] = main
+    return out
 
 
 @require_http_methods(["GET", "PUT", "DELETE"])
