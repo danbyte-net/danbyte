@@ -168,15 +168,22 @@ record.
 
 **Close** puts a set away without merging; it can be reopened.
 
-A set holds up to 1,000 changes. A review that takes more than 45 seconds is
-undone and says so: split the set.
+A review saves nothing, so nobody waits for it. When somebody saves an object it
+has in hand, it gives way and starts over with what they saved. While you review,
+others can create, edit and add to the set. A set that changed since its review
+says so, and is reviewed again before it goes live.
+
+A set holds up to 1,000 changes, and what it holds can be reviewed and merged. A
+large one takes from seconds to a minute.
 
 A set of more than 100 changes, or one whose review took more than 10 seconds,
-merges as a [background run](import-export.md#large-files): the button counts
-along, you can close the page, and the bell says whether it went live. It is
-the same single step - all of it or nothing - and may take up to 90 seconds.
-Until it is through, others can't create objects of the types it makes. Such a
-merge can be cancelled from **Integrations → Import**, and then nothing of it
+is reviewed, approved and merged as a [background run](import-export.md#large-files): the button counts
+along, you can close the page, and the bell says how it ended. A review that was
+overtaken by a new change says so. A merge is still a single step, all of it or
+nothing. Until it is through, others can't save the objects it edits; they are
+told so after ten seconds. Everything else goes on. The numbers of its new
+objects are taken when it starts, so one that fails may leave a gap. A
+run can be cancelled from **Integrations → Import**, and then nothing of it
 goes live.
 
 ## Undo a merge {#undo}
@@ -199,8 +206,7 @@ a time: the button opens the one that exists. While it waits for a review or an
 approval, it is in the list of change sets.
 
 The undo of a large merge is reviewed, approved and carried out as a background
-run: the button counts along, and you can leave the page. It may take up to ten
-minutes, so what could be merged can also be undone.
+run in the same way, so what could be merged can also be undone.
 
 **Work done since the merge is kept**, unless you choose otherwise:
 
@@ -596,7 +602,7 @@ them to the people who should review and decide.
 | `POST /api/change-sets/` | Start one: `name`, optional `description`, `risk` (`low`, `medium`, `high`), `planned_from` with `planned_to`, `impact`, `rollback`, `change_number`, `change_url` |
 | `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden`. `approval` has the approvals it needs as `asks`, with who gave them |
 | `GET /api/change-sets/{id}/compare/?with={other}` | The objects both sets change: `here` and `there` (`update` or `delete`), the `fields` both change, and `clash` when merging both ends in a conflict |
-| `POST /api/change-sets/{id}/review/` | Review it. With `background: true`, here and on `approve/`, a large undo answers `202` with a `run`; while that goes on, `changes/` has it as `run` |
+| `POST /api/change-sets/{id}/review/` | Review it. With `background: true`, here and on `approve/`, a set that is too large for one request answers `202` with a `run`; while that goes on, `changes/` has it as `run`. Without it, a review stops after 45 seconds with `409` and `too_long`. `changes/` has `outdated` instead of `review` once the set changed |
 | `POST /api/change-sets/{id}/submit/` | Ask for approval |
 | `POST /api/change-sets/{id}/approve/` | `{token}`: give the technical approval to what was reviewed, with an optional `comment` |
 | `POST /api/change-sets/{id}/approve-business/` | `{token, plan}`: give the business approval, with an optional `comment`. `plan` is `approval.plan` of `changes/`: a mark of the risk, time and texts you were shown |

@@ -13510,6 +13510,8 @@ export interface ChangeSetChanges {
   changes: ChangeSetChange[]
   /** Changes on objects the reader can't see. */
   hidden: number
+  /** Reviewed, and changed since. Then `review` is null. */
+  outdated?: { at: string | null; by: string } | null
   review: {
     ok: boolean
     errors: string[]

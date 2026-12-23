@@ -1,8 +1,9 @@
-"""Merging a large change set as a background run (``jobs.runs``): the same
-one transaction, without a web request waiting for it. The undo of one is
-reviewed and approved that way too."""
+"""Reviewing, approving and merging a large change set as a background run
+(``jobs.runs``): the same one transaction, without a web request waiting for it.
+What a set may hold has to fit, so a run gets many times what a request does."""
 from __future__ import annotations
 
+from django.db.models import F
 from rest_framework.exceptions import APIException
 
 from jobs.models import BackgroundRun
@@ -12,23 +13,15 @@ from . import approval, undo
 from . import change_sets as engine
 from .models import ChangeSet, ChangeSetState
 
-#: A set this large, or one whose review took this long, merges as a run.
+#: A set this large, or one whose review took this long, is a run.
 LARGE = 100
 SLOW_REVIEW = 10
-#: A merge does what the review did and then some, so a set whose review just
-#: fitted gets twice the review's time. Not more: the numbers it hands out
-#: stay locked until it is through, and nobody can create those types.
-MERGE_SECONDS = 2 * engine.RUN_SECONDS
-#: What fitted a merge must fit its undo, or a person is left with a set that
-#: can't be undone. An undo is not the same work (one deleted site may bring
-#: back thousands of rows), so it gets many times a merge's time instead of a
-#: promise that it is as fast. It hands out no numbers, so nobody waits to
-#: create something meanwhile; only the rows it touches are locked.
-UNDO_SECONDS = 10 * 60
-
-
-def seconds_for(cs) -> int:
-    return UNDO_SECONDS if cs.undoes_id else MERGE_SECONDS
+#: Nobody waits for a review (core.trial), and a merge takes its numbers
+#: beforehand (core.numbers): only who edits the same objects has to wait for
+#: it. So this is a limit for what went wrong, not for what is large.
+RUN_SECONDS = 10 * 60
+#: A page that asked for a run after all: how long the request tries first.
+TRY_SECONDS = 20
 
 
 def is_large(cs) -> bool:
@@ -46,15 +39,16 @@ def start(request, cs, token, why):
         total=cs.changes().count())
 
 
-def start_review(request, cs, token=""):
-    """Review an undo. With the review's ``token``, approve it. Asking twice
-    gets the run that is going on."""
+def start_review(request, cs, token="", comment=""):
+    """Review it. With the review's ``token``, approve it. Asking twice gets
+    the run that is going on."""
     going = reviewing(cs, request.user)
     if going is not None and going.params["token"] == token:
         return going
     return create(
         request, cs.tenant, kind="review", title=cs.name, object_type="changeset",
-        params={"change_set": str(cs.pk), "token": token}, total=cs.changes().count())
+        params={"change_set": str(cs.pk), "token": token, "comment": str(comment or "")[:2000]},
+        total=cs.changes().count())
 
 
 def reviewing(cs, user):
@@ -95,17 +89,20 @@ class ReviewRun(_SetRun):
         from .change_set_api import NOT_MERGED, merge_problem
 
         token = run.params["token"]
-        seconds = UNDO_SECONDS
         try:
             cs = self.found(request, "approve" if token else "review", run.params["change_set"])
-            seconds = seconds_for(cs)
-            how = {"outer": request, "seconds": seconds, "tick": beat}
+            how = {"outer": request, "seconds": RUN_SECONDS, "tick": beat}
             if token:
-                approval.approve(tenant, request.user, cs, token=token, **how)
+                approval.approve(tenant, request.user, cs, token=token,
+                                 comment=run.params.get("comment", ""), **how)
             else:
                 engine.review(tenant, request.user, cs, **how)
+                if ChangeSet.objects.filter(
+                        pk=cs.pk).exclude(review_revision=F("revision")).exists():
+                    raise Stop("It was changed while it was reviewed. Review it again.")
         except NOT_MERGED as exc:
-            raise Stop(merge_problem(tenant, request.user, exc=exc, seconds=seconds)[0]) from None
+            raise Stop(merge_problem(
+                tenant, request.user, exc=exc, seconds=RUN_SECONDS)[0]) from None
         except APIException as exc:
             raise Stop(_said(exc)) from None
         run.done = run.total
@@ -137,16 +134,14 @@ class MergeRun(_SetRun):
             run.done = run.total
             run.counts = {"merged": run.total}
             return
-        seconds = MERGE_SECONDS
         try:
             cs = self.found(request, "merge", pk)
-            seconds = seconds_for(cs)
             report = engine.merge(tenant, request.user, cs, token=run.params["token"],
-                                  outer=request, seconds=seconds, tick=beat,
+                                  outer=request, seconds=RUN_SECONDS, tick=beat,
                                   **run.params["why"])
         except NOT_MERGED as exc:
             raise Stop(merge_problem(
-                tenant, request.user, exc=exc, seconds=seconds)[0]) from None
+                tenant, request.user, exc=exc, seconds=RUN_SECONDS)[0]) from None
         except APIException as exc:
             raise Stop(_said(exc)) from None
         if not report["merged"]:
