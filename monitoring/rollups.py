@@ -68,15 +68,13 @@ _DOWN_CLASS = {"down", "stale"}
 class CountingRules:
     """What each status counts as, for availability.
 
-    The defaults are today's history strip: degraded counts as up. Stale -
-    the probe went blind - is *unmeasured*, not down: a contract should not
-    charge the customer for our Outpost losing its network. (The live
-    history strip still draws stale as down; that is a picture of now, this
-    is an account.)
+    The same as the history strip: degraded counts as up, and stale - down
+    for long (:mod:`monitoring.state`) - as down. Time in which nobody could
+    look is neither; it is ``unknown_s`` (:mod:`monitoring.gaps`).
     """
 
-    degraded: str = "up"      # "up" | "down"
-    stale: str = "unmeasured"  # "down" | "unmeasured"
+    degraded: str = "up"  # "up" | "down"
+    stale: str = "down"   # "down" | "unmeasured"
 
 
 def classify(row, rules: CountingRules = CountingRules()) -> dict:

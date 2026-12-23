@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 
 from django.db.models import F, Max, Q, Sum
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from .models import LATENCY_EDGES, CheckRollupDaily, CheckRollupHourly
@@ -141,7 +142,8 @@ def _aggregates(only=None) -> dict:
     return {_P + k: v for k, v in {
         **{k: Sum(k) for k in _SECONDS},
         "incidents": Sum("incidents"),
-        "blind_incidents": Sum("blind_incidents"),
+        # Rows from before 0.17 only have ``incidents``.
+        "blind_incidents": Sum(Greatest("blind_incidents", "incidents")),
         "samples": Sum("samples"),
         "spikes": Sum("spikes"),
         "lat_n": Sum("samples", filter=has_lat),
@@ -205,8 +207,8 @@ def figures(row: dict, rules: CountingRules = CountingRules()) -> dict:
     """What a summed row says: availability, coverage, incidents, time to
     recover, latency."""
     c = classify(row, rules)
-    # Incidents follow the same rules as the seconds: going blind is one
-    # only where stale counts as down.
+    # Incidents follow the same rules as the seconds: one that goes on as
+    # stale is not a second one, and one that is found stale counts.
     incidents = int(row.get("blind_incidents" if rules.stale == "down" else "incidents") or 0)
     n = row.get("lat_n") or 0
 

@@ -91,17 +91,17 @@ There are two ways to count, because the raw data isn't kept for ever.
 | Used for | The address's tab, strips, SLAs | Checks, Performance, dashboard |
 | Reaches | 365 days | Always, by day |
 | Exact | To the second | To the hour or day |
-| Stale counts as | Down | Not measured |
+| Stale counts as | Down | Down |
 
 Availability is measured in time and not in answers, so that a slow interval doesn't change it.
 
-!!! warning "The two disagree on stale"
-    `uptime.py` counts stale as down. `rollups.classify` counts it as not measured unless it is told otherwise. For a host that has been down for a long time, **Checks** then shows a higher figure than the address's own page.
+Stale is a label for *down for long*, not a third answer: it comes from failed answers only (`state.py`), so it counts as down in both. Until 0.22 the stored figures left it out, and **Checks** then showed a higher figure
+than the address's own page. The seconds were always stored apart, so past figures changed with the rule and nothing was written again.
 
 **Stored figures.** Every five minutes the open hour is written, and each day when it has ended, in UTC. A row has the seconds in each status, the incidents, the latency (lowest, average, p50, p95, p99, highest) and a histogram with
 limits at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000 and 5000 ms. Hours are kept 30 days and days for ever. Writing a row again is always safe.
 
-- An incident counts when a check goes down.
+- An incident counts when a check goes down. Going from down to stale is the same incident.
 - Percentiles over a longer time are a weighted mean of those of each hour or day. That is near the real value but not equal.
 - A period such as a month starts at local midnight. The hours at its ends come from the hourly rows, so once those are gone, the hours before the first UTC midnight aren't counted.
 
