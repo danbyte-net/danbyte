@@ -14,6 +14,7 @@ from rest_framework.serializers import ValidationError
 
 MOVED = "Enter it again: the address changed."
 CHECKS_OFF = "Enter it again: certificate checks are off now."
+KEY_CHANGED = "Enter it again: the host key changed."
 PLAIN = "Enter it again: the connection is not encrypted now."
 
 _DEFAULT_PORTS = {"http": 80, "https": 443, "ldap": 389, "ldaps": 636}

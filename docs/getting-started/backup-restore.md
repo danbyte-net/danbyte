@@ -102,7 +102,8 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 Danbyte prefers the Ed25519 key, then ECDSA, then RSA. Once a fingerprint is
 saved, a server presenting another key is refused - Test, backups, restores
 and retention alike - and the error names both fingerprints. If the key was
-replaced on purpose, clear the fingerprint on the target and Test again.
+replaced on purpose, clear the fingerprint on the target, type the password
+again if it signs in with one, and Test again.
 
 **Outbound rules.** The host follows the same outbound connection rules as
 webhooks and the other integrations: an address on a private network (the

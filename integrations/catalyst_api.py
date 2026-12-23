@@ -26,6 +26,7 @@ from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.status_registry import status_offered
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from core.stored_secret import require_again
 
 from . import catalyst_apply as apply_
 from . import catalyst_sync as sync_
@@ -126,11 +127,10 @@ class CatalystConnectionSerializer(AddressPlacementSerializerMixin, serializers.
         current = self.instance
         stored = (current.credentials or {}) if current is not None else {}
         moved = current is not None and attrs.get("address", current.address) != current.address
-        if moved and not given["password"]:
-            # Otherwise a stored password could be sent to a host of the
-            # editor's choosing.
-            raise serializers.ValidationError(
-                {"password": "Enter it again: the address changed."})
+        require_again(
+            "password", current, attrs, given=given["password"], stored=stored.get("password"),
+            address=("address",), checks=("verify_ssl",),
+        )
         creds = {k: given[k] or stored.get(k, "") for k in given}
         # An edit that leaves the login alone does not have to repeat it.
         if not stored or given["username"] or given["password"]:
