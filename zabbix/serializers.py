@@ -228,7 +228,7 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
         read_only_fields = [
             "id", "api_url", "token_set", "supported", "engine_names", "version",
             "last_checked_at", "last_error", "last_sync_at", "last_sync_summary",
-            "last_status_sync_at", "created_at", "updated_at",
+            "last_status_sync_at", "last_maintenance_sync_at", "created_at", "updated_at",
         ]
 
 

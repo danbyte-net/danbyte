@@ -343,7 +343,7 @@ class ReceiveTests(_Base):
         self.assertEqual((e.status, e.serial_number), (self.staged, "KEEP"))
         # In stock at the site it was ordered for.
         self.assertEqual((p.status, p.serial_number, p.site), (self.shelf, "S1", self.a))
-        entries = ChangeLogEntry.objects.filter(action="update")
+        entries = ChangeLogEntry.objects.filter(action="update", access=False)
         self.assertEqual(entries.count(), 3)
         self.assertEqual(set(entries.get(object_id=str(d.pk)).changes),
                          {"status", "serial_number", "asset_tag"})

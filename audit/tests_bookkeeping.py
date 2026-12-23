@@ -81,6 +81,25 @@ class PlacedTests(TestCase):
                          set())
 
 
+    def test_nobody_can_write_one_through_the_api(self):
+        """A column a person sets in a form is a change, whatever its name."""
+        from auth_api.tests_people_sweep import api_routes
+
+        found = set()
+        for _route, callback in api_routes():
+            cls = getattr(callback, "cls", None)
+            ser = getattr(cls, "serializer_class", None)
+            model = getattr(getattr(ser, "Meta", None), "model", None)
+            if model is None:
+                continue
+            own = bookkeeping.fields_of(model._meta.label_lower)
+            if own:
+                found |= {f"{model._meta.label_lower}.{f.source}"
+                          for f in ser().fields.values() if not f.read_only and f.source in own}
+        # A script that reports what it found says when it saw it.
+        self.assertEqual(found, {"api.installedsoftware.last_seen"})
+
+
 class ChangesTests(Base):
     def test_a_poll_is_no_change_by_any_path(self):
         self.poll()

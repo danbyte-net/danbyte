@@ -72,7 +72,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
         "last_full_at", "synced_through", "queued_at", "retry_at", "unmatched_models"),
     "integrations.servicenowlink": ("last_seen_at",),
     "integrations.virtualizationsource": (
-        *_SYNC, "last_sync_log", "last_sync_skipped", "last_sync_counts", "services",
+        *_SYNC, "last_sync_log", "last_sync_skipped", "last_sync_counts",
         "diagnostics", "unplaced"),
     "integrations.windowsserverconnection": (*_SYNC, "last_sync_skipped"),
     "monitoring.certificate": ("last_seen",),
@@ -125,6 +125,8 @@ CHANGES: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "integrations.catalystconnection": ("setup_at",),
     "integrations.netboximportrun": ("finished_at", "started_at"),
     "integrations.servicenowconnection": ("setup_at",),
+    # Which servers somebody chose. What an account holds is written past it.
+    "integrations.virtualizationsource": ("services",),
     "monitoring.maintenanceevent": ("ends_at", "starts_at"),
     "monitoring.silence": ("ends_at", "starts_at"),
     "monitoring.slaagreement": ("objectives_in_state",),
