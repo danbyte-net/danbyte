@@ -6,6 +6,7 @@ from rest_framework.test import APITestCase
 
 from auth_api.models import ObjectPermission, UserProfile
 
+from .effective_settings import effective_digest
 from .models import DeploymentSettings, Organization, Tenant, TenantSettings
 
 URL = "/api/deployment/own-values/"
@@ -47,6 +48,27 @@ class OwnValuesTests(APITestCase):
                               {"order": [], "hidden": []}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(self.client.get("/api/prefs/presets/").status_code, 403)
+
+    def test_a_tenant_is_not_told_who_gets_the_summary_for_all(self):
+        dep = DeploymentSettings.load()
+        dep.digest_enabled = True
+        dep.digest_recipients = "boss@msp.example"
+        dep.cert_digest_recipients = "certs@msp.example"
+        dep.save()
+        self.client.force_login(self.root)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.a.pk)
+        s.save()
+        res = self.client.get("/api/tenant-settings/")
+        self.assertTrue(res.json()["deployment_defaults"]["digest_enabled"])
+        self.assertNotContains(res, "msp.example")
+        # Its own instead: said on the card for all tenants.
+        self.client.put("/api/tenant-settings/", {
+            "override_digest": True, "digest_enabled": True,
+            "digest_recipients": "noc@alpha.example"}, format="json")
+        self.assertEqual(self.client.get(URL).json()["digest"], ["Alpha"])
+        self.assertEqual(effective_digest(self.a).digest_recipients, "noc@alpha.example")
+        self.assertEqual(effective_digest(self.b).digest_recipients, "boss@msp.example")
 
     def test_locking_keeps_what_is_published(self):
         self.client.force_login(self.root)

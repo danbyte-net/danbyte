@@ -22,7 +22,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { Loading } from "@/components/loading"
 import { useDiscoveryStatus } from "./status"
 
-// Host discovery settings (#451), under Monitoring → Settings beside the
+// Host discovery settings (#451), under Settings → Monitoring beside the
 // address discovery sweep: the deployment switch (stored, or locked by
 // DANBYTE_DISCOVERY_ENABLED), the tenant switch's state (changed on
 // Settings → Integrations), the transports discovery may log in with,

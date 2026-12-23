@@ -862,6 +862,7 @@ OWN_VALUES = {
     "datetime": "override_datetime",
     "floorplan_popover": "override_floorplan_popover",
     "topology_card": "override_topology_card",
+    "digest": "override_digest",
 }
 
 

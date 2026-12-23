@@ -9,7 +9,7 @@ import { Field, FormCombobox } from "@/components/forms"
 import { LinksMissing } from "@/components/settings/address-card"
 import { EmailPreviewFrame } from "@/components/settings/email-preview-frame"
 import { useTenantSettings } from "@/components/settings/levels"
-import { EmailDigestCard } from "@/components/settings/monitoring-deployment"
+import { SummaryEmailCard } from "@/components/settings/summary-email-card"
 import { SettingsPage, Shown } from "@/components/settings/settings-page"
 import { MailServerCard } from "@/components/settings/mail-server-card"
 import { SettingsCard, SettingsGrid } from "@/components/settings/settings-card"
@@ -37,7 +37,7 @@ function EmailPage() {
               <SettingsGrid>
                 <MailServerCard />
                 <Shown card="email.digest">
-                  <EmailDigestCard />
+                  <SummaryEmailCard />
                 </Shown>
               </SettingsGrid>
             </>

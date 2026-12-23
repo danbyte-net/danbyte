@@ -9,7 +9,7 @@ and a **service scan** of a prefix. Both start with the same two switches.
 What each field means in full is in [Scope and safety](discovery-safety.md#profile-fields).
 
 !!! info "Where to find it"
-    - **Host discovery** settings: **Monitoring → Settings**
+    - **Host discovery** settings: **Settings → Monitoring → Discovery**
       (`/monitoring/settings`), section **Host discovery**.
     - **Discovery** card: **Settings → Integrations**.
     - Profiles: **Monitoring → Discovery** (`/discovery`), tab **Profiles**.

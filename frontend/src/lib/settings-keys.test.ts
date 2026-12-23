@@ -61,8 +61,6 @@ const ELSEWHERE: Record<string, string> = {
   change_sets_need_approval: "change-sets/rules/",
   // Read only, though not listed as such.
   document_builtin_extensions: "read only",
-  // The tenant's own summary email has no card yet.
-  override_digest: "to come",
 }
 
 describe("settings keys", () => {
@@ -77,5 +75,28 @@ describe("settings keys", () => {
       .map((key) => [key, ...savedFrom(key)])
       .filter((row) => row.length !== 2)
     expect(wrong).toEqual([])
+  })
+
+  it("has every monitoring setting on one card", () => {
+    const api = readFileSync(join(SRC, "lib/api.ts"), "utf8")
+    const at = api.indexOf("export interface MonitoringSettings {")
+    const keys = [
+      ...api
+        .slice(at, api.indexOf("\n}", at))
+        .matchAll(/^ {2}([a-z_0-9]+)\??:/gm),
+    ]
+      .map((m) => m[1])
+      // Read only, or the written form of a field that is read as an object.
+      .filter((k) => !/_detail$|_set$|_vrf_id$|^updated_at$/.test(k))
+      // On the page of the engines.
+      .filter((k) => !["default_engine", "outpost_repo_url"].includes(k))
+    const cards = readFileSync(
+      join(SRC, "components/monitoring/settings-cards.tsx"),
+      "utf8"
+    )
+    const onCards = [...cards.matchAll(/fields=\{\[([^\]]*)\]\}/g)].flatMap(
+      (m) => [...m[1].matchAll(/"([a-z_0-9]+)"/g)].map((k) => k[1])
+    )
+    expect([...onCards].sort()).toEqual([...keys].sort())
   })
 })

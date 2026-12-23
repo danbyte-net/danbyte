@@ -27,11 +27,13 @@ Everything is agentless. This page covers the ground rules they all share.
 ## Turning it on
 
 Every integration ships **off**. A tenant admin enables them under
-**Settings → Integrations** - one card each for DHCP sync, DNS sync, and one
+**Settings → Integrations** - one row each for DHCP sync, DNS sync, and one
 per hypervisor: **Proxmox VE sync**, **vCenter sync**, **Cloud Director
 sync** and **Datalix sync** are separate switches, so an install running more than one can stop
 one without touching the others' sources. (Upgrading from the single combined switch turns both on if
-it was on, so nothing changes.) A toggle governs the **sync machinery
+it was on, so nothing changes.) A row also says how it is doing: **Off**, **No connection**,
+**Not read yet**, **Working** or **Failed**, with a link to the connection and the
+last time it was read (`GET /api/integrations/settings/connections/`). A toggle governs the **sync machinery
 only**: while it's
 off, the connection pages, drift views and scheduled syncs are hidden and
 idle. Opening one of those pages by link or bookmark says the integration is
@@ -107,10 +109,10 @@ address that passed the check.
 Danbyte names other people's products the way their owners ask, and ships a
 logo only where its owner has said yes in writing.
 
-- **The mark goes on the most prominent mention** - the integration card, the
+- **The mark goes on the most prominent mention** - the row on the Integrations page, the
   picker option, the page heading - and is dropped in running text.
   `frontend/src/lib/vendors.ts` holds both forms per vendor, so the rule is
-  applied in one place: `Proxmox® Virtual Environment` on a card,
+  applied in one place: `Proxmox® Virtual Environment` on the row,
   `Proxmox VE` in a sentence.
 - **Never as a bare noun, never invented.** It is "Proxmox Virtual
   Environment", not "Proxmox"; "for Proxmox Virtual Environment", never
@@ -118,10 +120,10 @@ logo only where its owner has said yes in writing.
 - **Logos need permission.** Naming a product to say what Danbyte connects to
   is referential use and needs none; redistributing a mark to every install
   is a different question. Proxmox Server Solutions GmbH gave that permission
-  for the Proxmox brandmark, so it ships. Every other card's logo slot is
+  for the Proxmox brandmark, so it ships. Every other row's logo slot is
   empty unless an operator drops a file into
   `frontend/public/branding/vendors/` for their own install - see the README
-  there - and a card with no file shows no logo rather than an empty box.
+  there - and a row with no file shows no logo rather than an empty box.
 - The Integrations page carries one attribution line naming the owners, and
   states that Danbyte is not affiliated with or endorsed by any of them.
 

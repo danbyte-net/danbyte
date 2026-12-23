@@ -735,7 +735,7 @@ export function ProfileDialog({
                   (o) => o.value === "builtin" || nmapOn || engine === "nmap"
                 )}
                 error={fieldErrors.scan_engine}
-                info="Built-in needs nothing installed. nmap recognises more services and versions; it is offered once a tenant admin switches it on under Monitoring → Settings → Monitoring → Host discovery."
+                info="Built-in needs nothing installed. nmap recognises more services and versions; it is offered once a tenant admin switches it on under Settings → Monitoring → Discovery."
               />
               {engine === "nmap" && (
                 <FormSelect

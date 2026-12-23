@@ -488,7 +488,7 @@
         "certificate digest",
         "send an email digest"
       ],
-      "scopes": ["deployment"],
+      "scopes": ["deployment", "tenant"],
       "fields": [
         "Frequency",
         "Day of week",
@@ -1221,7 +1221,8 @@
       ],
       "fields": ["Download from URL", "Download with my browser"],
       "scopes": ["deployment"],
-      "was": ["/settings/admin#mac-vendors"]
+      "was": ["/settings/admin#mac-vendors"],
+      "tab": "snmp"
     },
     {
       "key": "monitoring.drift",
@@ -1237,7 +1238,8 @@
         "run every n minutes"
       ],
       "scopes": ["deployment"],
-      "fields": ["Check on a schedule", "Every (minutes)"]
+      "fields": ["Check on a schedule", "Every (minutes)"],
+      "tab": "checks"
     },
     {
       "key": "monitoring.address-discovery",
@@ -1258,7 +1260,8 @@
         "grace period (days)"
       ],
       "scopes": ["tenant"],
-      "fields": ["Every", "Largest prefix", "Not seen for (days)"]
+      "fields": ["Every", "Largest prefix", "Not seen for (days)"],
+      "tab": "discovery"
     },
     {
       "key": "monitoring.host-discovery",
@@ -1289,7 +1292,8 @@
         "Deny subnets",
         "All tenants",
         "Never scan these prefixes"
-      ]
+      ],
+      "tab": "discovery"
     },
     {
       "key": "monitoring.mac-tracking",
@@ -1316,7 +1320,8 @@
         "MAC addresses shown per port",
         "Uplink if more than",
         "Delete MACs not seen for"
-      ]
+      ],
+      "tab": "snmp"
     },
     {
       "key": "monitoring.schedule",
@@ -1332,7 +1337,9 @@
         "outpost offline",
         "availability",
         "stale after n scans",
-        "availability window"
+        "availability window",
+        "sub-minute checks",
+        "checks under a minute"
       ],
       "scopes": ["tenant"],
       "fields": [
@@ -1340,8 +1347,10 @@
         "Outpost offline after",
         "Stale after failed checks",
         "Stale after days down",
-        "Availability period"
-      ]
+        "Availability period",
+        "Checks under a minute"
+      ],
+      "tab": "checks"
     },
     {
       "key": "monitoring.skip",
@@ -1357,7 +1366,8 @@
         "skip these ip statuses"
       ],
       "scopes": ["tenant"],
-      "was": ["/settings/monitoring#skip-these-ip-statuses"]
+      "was": ["/settings/monitoring#skip-these-ip-statuses"],
+      "tab": "checks"
     },
     {
       "key": "monitoring.reverse-dns",
@@ -1373,12 +1383,13 @@
         "lookup"
       ],
       "scopes": ["tenant"],
-      "fields": ["Nameservers"]
+      "fields": ["Nameservers"],
+      "tab": "checks"
     },
     {
       "key": "monitoring.alerting",
       "label": "Alerting",
-      "description": "Grouping, repeats, escalation and flapping of alerts",
+      "description": "Grouping, reminders, escalation and root cause of alerts",
       "page": "monitoring",
       "keywords": [
         "alert",
@@ -1387,16 +1398,11 @@
         "escalation",
         "renotify",
         "repeat",
-        "flapping",
         "root cause",
         "too many alerts",
         "group threshold",
         "renotify every (min)",
-        "escalate after (min)",
-        "sub-minute checks",
-        "flap threshold",
-        "flap window (min)",
-        "quiet for (min)"
+        "escalate after (min)"
       ],
       "scopes": ["tenant"],
       "fields": [
@@ -1409,7 +1415,30 @@
         "Flapping after (failures)",
         "Within (minutes)",
         "Stable for (minutes)"
-      ]
+      ],
+      "tab": "alerts"
+    },
+    {
+      "key": "monitoring.flapping",
+      "label": "Flapping",
+      "description": "Checks that go up and down all the time",
+      "page": "monitoring",
+      "keywords": [
+        "flapping",
+        "flap threshold",
+        "flap window (min)",
+        "quiet for (min)",
+        "unstable",
+        "up and down",
+        "never flapping"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Flapping after (failures)",
+        "Within (minutes)",
+        "Stable for (minutes)"
+      ],
+      "tab": "alerts"
     },
     {
       "key": "monitoring.snmp-discovery",
@@ -1418,7 +1447,8 @@
       "page": "monitoring",
       "keywords": ["snmp", "poll", "interfaces", "ports", "vrf", "mac address"],
       "scopes": ["tenant"],
-      "fields": ["Default VRF for discovered IPs"]
+      "fields": ["Default VRF for discovered IPs"],
+      "tab": "snmp"
     },
     {
       "key": "monitoring.arp-sources",
@@ -1444,7 +1474,8 @@
         "Location",
         "Routers for the ARP table"
       ],
-      "was": ["/settings/monitoring#switch-link-suggestions"]
+      "was": ["/settings/monitoring#switch-link-suggestions"],
+      "tab": "snmp"
     },
     {
       "key": "lifecycle.vulnerabilities",

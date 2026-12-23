@@ -455,7 +455,7 @@ export function PrefixScanGroup({
 /**
  * Compact auto-discover toggle for a single prefix - usable in the prefix
  * detail header. Reflects + flips `Prefix.auto_discover`. Periodic discovery
- * also needs the global switch on (Monitoring → Settings); the title says so.
+ * also needs the global switch on (Settings → Monitoring); the title says so.
  */
 export function AutoDiscoverButton({
   prefixId,

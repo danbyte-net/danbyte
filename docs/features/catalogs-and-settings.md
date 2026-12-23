@@ -143,7 +143,7 @@ You see the pages and cards that you may change.
 | | **Security** | *Sessions*, *Confirm it's you*, *SSH terminal*, *Personal logins*, *API tokens and saved passwords*, *Secret store* |
 | | **Sites & people** | *Site separation*, *Site access*, *Deliveries*, *Last seen* |
 | | **Changes** | *Approval rules*, *Changes by tokens, scripts and assistants* |
-| Operations | **Monitoring** | *Schedule*, *Alerting*, *Address discovery*, *SNMP discovery* and more |
+| Operations | **Monitoring** | **Checks**, **Alerts**, **Discovery**, **SNMP** ([the cards](monitoring.md#the-settings-tab)) |
 | | **Vulnerabilities & lifecycle** | *Vulnerability data*, *priority* and *notifications*, *End-of-life data*, *Support coverage* |
 | | **Integrations** | **Integrations**, **Assistant**, **Plugins** |
 | This installation | **Network** | *Address of Danbyte*, *Site certificate*, *Notification channels*, *Allowed internal addresses* |

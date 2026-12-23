@@ -132,6 +132,7 @@ from integrations.catalyst_api import (
     CatalystConnectionViewSet,
     CatalystLinkViewSet,
 )
+from integrations.connection_state import integration_connections
 from integrations.connections_api import (
     VirtualizationSourceViewSet,
     WindowsServerConnectionViewSet,
@@ -798,6 +799,8 @@ urlpatterns = [
     path("io/<slug:slug>/export/", io_export_view, name="io-export"),
     path("io/<slug:slug>/import/", io_import_view, name="io-import"),
     # NetBox instance migration (tenant-admin; runs on the RQ low queue).
+    path("integrations/settings/connections/", integration_connections,
+         name="integration-connections"),
     path("integrations/settings/", integration_settings,
          name="integration-settings"),
     path("provider-facts/", provider_facts, name="provider-facts"),

@@ -13,7 +13,7 @@ import type { DiscoverySettings, DiscoveryStatus } from "@/lib/api"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { HostDiscoveryBody } from "./host-discovery-settings"
 
-// Host discovery settings (#451, Monitoring → Settings): the deployment
+// Host discovery settings (#451, Settings → Monitoring): the deployment
 // switch in its three states, the tenant switch read-only, the transport
 // switches most secure first, nmap and the deny subnets.
 

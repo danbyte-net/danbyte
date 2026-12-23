@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 import type { InventoryProfile, InventoryRun } from "@/lib/api"
+import { toSetting } from "@/lib/settings-catalog"
 import { apiAll } from "@/lib/api-all"
 import { objCan, useMe } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -27,7 +28,7 @@ import { useDiscoveryStatus } from "./status"
 
 // Discovery under Monitoring (#451): the tenant's discovery profiles and the
 // latest runs, on /discovery; Findings and Open ports are the tabs beside it
-// (DiscoveryFrame). Its settings are under Monitoring → Settings → Host
+// (DiscoveryFrame). Its settings are under Settings → Monitoring → Host
 // discovery.
 
 /** Whether the Monitoring page shows the Discovery tab: Discovery on for
@@ -106,9 +107,7 @@ export function DiscoveryTab() {
         <>
           {canManage && (
             <Button size="sm" variant="outline" asChild>
-              <Link to="/monitoring/settings" hash="host-discovery">
-                Settings
-              </Link>
+              <Link {...toSetting("monitoring.host-discovery")}>Settings</Link>
             </Button>
           )}
           {canDo("inventoryprofile", "add") && (

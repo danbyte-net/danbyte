@@ -9,7 +9,15 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { MonitoringSettingsForm } from "./settings-form"
+import {
+  AddressDiscoveryCard,
+  AlertingCard,
+  HostDiscoveryCard,
+  MacTrackingCard,
+  ReverseDnsCard,
+  ScheduleCard,
+  SwitchPortCard,
+} from "./settings-cards"
 import type { MonitoringSettings } from "@/lib/api"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
@@ -138,17 +146,17 @@ function numberField(label: string): HTMLInputElement {
   return input
 }
 
-describe("MonitoringSettingsForm - MAC tracking", () => {
+describe("monitoring settings: MAC tracking", () => {
   it("loads the four settings and saves them back", async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     render(
       <QueryClientProvider client={qc}>
-        <MonitoringSettingsForm />
+        <MacTrackingCard />
       </QueryClientProvider>
     )
-    expect(await screen.findByText("MAC tracking")).toBeTruthy()
+    expect(await screen.findByText("Uplink if more than")).toBeTruthy()
     expect(numberField("MAC addresses shown per port").value).toBe("4")
     expect(numberField("Uplink if more than").value).toBe("4")
     expect(numberField("Delete MACs not seen for").value).toBe("30")
@@ -167,9 +175,7 @@ describe("MonitoringSettingsForm - MAC tracking", () => {
         name: /Ports with a switch as LLDP neighbour are uplinks/,
       })
     )
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save monitoring settings" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Save MAC tracking" }))
 
     await vi.waitFor(() =>
       expect(
@@ -186,7 +192,7 @@ describe("MonitoringSettingsForm - MAC tracking", () => {
   })
 })
 
-describe("MonitoringSettingsForm - ARP sources", () => {
+describe("monitoring settings: ARP sources", () => {
   it("adds every ticked device once and saves the list", async () => {
     apiMock.mockImplementation(async (path, init) => {
       if (path === "/api/monitoring/settings/" && !init?.method)
@@ -203,7 +209,7 @@ describe("MonitoringSettingsForm - ARP sources", () => {
     })
     render(
       <QueryClientProvider client={qc}>
-        <MonitoringSettingsForm />
+        <SwitchPortCard />
       </QueryClientProvider>
     )
     fireEvent.click(
@@ -214,7 +220,7 @@ describe("MonitoringSettingsForm - ARP sources", () => {
     expect(screen.getByText("fw-1")).toBeTruthy()
     expect(screen.getByText("fw-2")).toBeTruthy()
     fireEvent.click(
-      screen.getByRole("button", { name: "Save monitoring settings" })
+      screen.getByRole("button", { name: "Save Switch port suggestions" })
     )
     await vi.waitFor(() =>
       expect(
@@ -228,8 +234,8 @@ describe("MonitoringSettingsForm - ARP sources", () => {
   })
 })
 
-describe("MonitoringSettingsForm - Poll devices every", () => {
-  it("shows the stored interval and saves it back", async () => {
+describe("monitoring settings: Poll devices every", () => {
+  it("shows the stored interval", async () => {
     apiMock.mockImplementation(async (path, init) => {
       if (path === "/api/monitoring/settings/" && !init?.method)
         return { ...SETTINGS, snmp_poll_interval_minutes: 30 }
@@ -241,7 +247,7 @@ describe("MonitoringSettingsForm - Poll devices every", () => {
     })
     render(
       <QueryClientProvider client={qc}>
-        <MonitoringSettingsForm />
+        <MacTrackingCard />
       </QueryClientProvider>
     )
     const label = await screen.findByText("Poll devices every")
@@ -249,22 +255,14 @@ describe("MonitoringSettingsForm - Poll devices every", () => {
     expect(field?.querySelector("[role=combobox]")?.textContent).toContain(
       "30 minutes"
     )
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save monitoring settings" })
-    )
-    await vi.waitFor(() =>
-      expect(
-        apiMock.mock.calls.some(([, init]) => init?.method === "PATCH")
-      ).toBe(true)
-    )
-    const [, init] = apiMock.mock.calls.find(([, i]) => i?.method === "PATCH")!
-    expect(JSON.parse(String(init?.body))).toMatchObject({
-      snmp_poll_interval_minutes: 30,
-    })
+    // Nothing changed, so there is nothing to save.
+    expect(
+      screen.getByRole("button", { name: "Save MAC tracking" })
+    ).toHaveProperty("disabled", true)
   })
 })
 
-describe("MonitoringSettingsForm - Nameservers", () => {
+describe("monitoring settings: Nameservers", () => {
   it("keeps a typed comma and saves every address", async () => {
     apiMock.mockImplementation(async (path, init) => {
       if (path === "/api/monitoring/settings/" && !init?.method)
@@ -281,7 +279,7 @@ describe("MonitoringSettingsForm - Nameservers", () => {
     })
     render(
       <QueryClientProvider client={qc}>
-        <MonitoringSettingsForm />
+        <ReverseDnsCard />
       </QueryClientProvider>
     )
     const input = (await screen.findByLabelText(
@@ -293,9 +291,7 @@ describe("MonitoringSettingsForm - Nameservers", () => {
     expect(input.value).toBe("10.0.0.45,")
     fireEvent.change(input, { target: { value: "10.0.0.45, 10.0.0.46" } })
     expect(input.value).toBe("10.0.0.45, 10.0.0.46")
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save monitoring settings" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Save Reverse DNS" }))
     await vi.waitFor(() =>
       expect(
         apiMock.mock.calls.some(([, init]) => init?.method === "PATCH")
@@ -308,17 +304,20 @@ describe("MonitoringSettingsForm - Nameservers", () => {
   })
 })
 
-describe("MonitoringSettingsForm - accessible names (#461)", () => {
+describe("monitoring settings: accessible names (#461)", () => {
   it("names every input and select by its visible label", async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     render(
       <QueryClientProvider client={qc}>
-        <MonitoringSettingsForm />
+        <>
+          <ScheduleCard />
+          <MacTrackingCard />
+        </>
       </QueryClientProvider>
     )
-    expect(await screen.findByText("MAC tracking")).toBeTruthy()
+    expect(await screen.findByText("Uplink if more than")).toBeTruthy()
     // The fields axe flagged: NumberFields and a CadenceSelect.
     expect(
       screen.getByRole("spinbutton", { name: "Stale after failed checks" })
@@ -345,7 +344,7 @@ describe("MonitoringSettingsForm - accessible names (#461)", () => {
   })
 })
 
-describe("MonitoringSettingsForm - discovery", () => {
+describe("monitoring settings: discovery", () => {
   // #451: host discovery's settings live here, beside the address sweep,
   // and nowhere else.
   it("holds host discovery's controls next to address discovery", async () => {
@@ -390,7 +389,10 @@ describe("MonitoringSettingsForm - discovery", () => {
     render(
       <QueryClientProvider client={qc}>
         <TooltipProvider>
-          <MonitoringSettingsForm />
+          <>
+            <AddressDiscoveryCard />
+            <HostDiscoveryCard />
+          </>
         </TooltipProvider>
       </QueryClientProvider>
     )
@@ -416,16 +418,16 @@ describe("MonitoringSettingsForm - discovery", () => {
   })
 })
 
-describe("MonitoringSettingsForm - root cause", () => {
-  // #450: the switch, the hold and when it applies, saved together.
-  it("saves the switch, hold seconds and hold mode", async () => {
+describe("monitoring settings: root cause", () => {
+  // #450: the switch, the hold and when it applies.
+  it("saves only what changed", async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     render(
       <QueryClientProvider client={qc}>
         <TooltipProvider>
-          <MonitoringSettingsForm />
+          <AlertingCard />
         </TooltipProvider>
       </QueryClientProvider>
     )
@@ -436,19 +438,15 @@ describe("MonitoringSettingsForm - root cause", () => {
     const hold = screen.getByRole("spinbutton", { name: "Hold alerts for" })
     fireEvent.change(hold, { target: { value: "90" } })
     expect(screen.getByRole("combobox", { name: /^Hold when/ })).toBeTruthy()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save monitoring settings" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Save Alerting" }))
     await waitFor(() =>
       expect(
         apiMock.mock.calls.some(([, init]) => init?.method === "PATCH")
       ).toBe(true)
     )
     const [, init] = apiMock.mock.calls.find(([, i]) => i?.method === "PATCH")!
-    expect(JSON.parse(String(init?.body))).toMatchObject({
-      root_cause_enabled: true,
+    expect(JSON.parse(String(init?.body))).toEqual({
       root_cause_hold_seconds: 90,
-      root_cause_hold_mode: "smart",
     })
     // Off hides the hold.
     fireEvent.click(box)

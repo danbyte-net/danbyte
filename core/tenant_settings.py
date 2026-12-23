@@ -308,6 +308,10 @@ def _deployment_defaults() -> dict:
         # Resolved for the "inherit" summary - blank means the server default.
         "display_timezone": dep.display_timezone or settings.TIME_ZONE,
         "one_timezone": dep.one_timezone,
+        "digest_enabled": dep.digest_enabled,
+        "digest_frequency": dep.digest_frequency,
+        "digest_weekday": dep.digest_weekday,
+        "cert_digest_enabled": dep.cert_digest_enabled,
     }
 
 
