@@ -103,6 +103,16 @@ function Way({
           Jobs
         </Link>
       )
+    case "scheduled":
+      return (
+        <Link
+          to="/jobs"
+          search={{ tab: "scheduled", job: "discover" }}
+          className={look}
+        >
+          Scheduled jobs
+        </Link>
+      )
     case "services":
       return (
         <Link {...toSetting("install.services")} className={look}>

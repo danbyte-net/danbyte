@@ -244,7 +244,7 @@ function Squares({
                     s.state === "not_monitored" &&
                       "border border-foreground/40",
                     s.state === "excluded" && "bg-muted-foreground/40",
-                    s.dim && "opacity-20",
+                    s.dim && "opacity-40",
                     ((hot && s.id === hot) || at === n) &&
                       "ring-2 ring-foreground"
                   )}

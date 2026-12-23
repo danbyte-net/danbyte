@@ -163,7 +163,7 @@ class MatchingTests(Base):
         self.assertEqual(self.names(self.a, user=user), [])
 
 
-class ApiTests(APITestCase, Base):
+class _Api(APITestCase, Base):
     client_class = ProvedClient
 
     URL = "/api/monitoring/shared-credentials/"
@@ -186,6 +186,8 @@ class ApiTests(APITestCase, Base):
         self.login(user)
         return user
 
+
+class ApiTests(_Api):
     def test_secret_is_write_only_and_redacted(self):
         self.login(self.su)
         store = mock.MagicMock()
@@ -288,6 +290,104 @@ class ApiTests(APITestCase, Base):
                                           format="json").json()["count"], 0)
         s = self.shared("s", sites=[self.branch])
         self.assertEqual(self.client.get(f"{self.URL}{s.pk}/matches/").json()["count"], 1)
+
+
+class OnHostsTests(_Api):
+    """A login set on hosts one by one: from the host's tab and from its own dialog."""
+
+    def allow(self, user, *types, sites=()):
+        perm = ObjectPermission.objects.create(name=f"h-{user}-{types}", object_types=list(types),
+                                               actions=["view", "change"])
+        perm.users.add(user)
+        perm.tenants.add(self.tenant)
+        perm.sites.set(sites)
+
+    def test_a_host_says_what_brings_each_login(self):
+        self.a.tags.add(self.tag)
+        by_hand = self.shared("by-hand")
+        by_hand.devices.add(self.a)
+        self.shared("rule", roles=[self.linux], sites=[self.hq], tags=[self.tag])
+        both = self.shared("both", all_hosts=True)
+        both.devices.add(self.a)
+        self.shared("elsewhere", sites=[self.branch])
+        self.login(self.su)
+
+        def why(**q):
+            rows = self.client.get(self.URL, q).json()["results"]
+            return {r["name"]: r["why"] and [(w["by"], w["name"]) for w in r["why"]]
+                    for r in rows}
+
+        self.assertEqual(why(device=self.a.pk), {
+            "by-hand": [("host", "")], "both": [("host", ""), ("all", "")],
+            "rule": [("role", "Linux"), ("site", "HQ"), ("tag", "ops")]})
+        self.assertEqual(why(virtual_machine=self.v.pk), {"both": [("all", "")]})
+        self.assertIsNone(why()["rule"])
+
+    def test_the_dialog_saves_the_hosts_with_the_login(self):
+        self.login(self.su)
+        r = self.client.post(self.URL, {
+            "name": "new", "kind": "ssh_password", "username": "ops", "secret_managed": False,
+            "secret_path": "ext/new", "device_ids": [str(self.a.pk)],
+            "virtual_machine_ids": [str(self.v.pk)]}, format="json")
+        self.assertEqual((r.status_code, r.json()["named_hosts"]), (201, 2), r.content)
+        row = SharedCredential.objects.get(name="new")
+        r = self.client.patch(f"{self.URL}{row.pk}/", {"device_ids": [str(self.b.pk)]},
+                              format="json")
+        self.assertEqual((r.status_code, r.json()["named_hosts"]), (200, 2), r.content)
+        self.assertEqual((list(row.devices.all()), list(row.virtual_machines.all())),
+                         ([self.b], [self.v]))
+        said = ChangeLogEntry.objects.filter(object_id=str(self.a.pk),
+                                             changes__has_key="login").order_by("timestamp")
+        self.assertEqual([bool(e.changes["login"]["new"]) for e in said], [True, False])
+        r = self.client.post(f"{self.URL}preview/", {"device_ids": [str(self.b.pk)],
+                                                     "role_ids": [str(self.linux.pk)]},
+                             format="json").json()
+        self.assertEqual((r["count"], [h["name"] for h in r["sample"]]), (3, ["a", "b", "v"]))
+
+    def test_only_hosts_that_are_yours_to_change(self):
+        row = self.shared("s", sites=[self.hq])
+        row.devices.add(self.b)
+        user = self.member("ed", ["view", "add", "change"])
+        self.allow(user, "device", sites=[self.hq])
+        self.login(user)
+        r = self.client.patch(f"{self.URL}{row.pk}/", {"device_ids": [str(self.a.pk)]},
+                              format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        # The one at the other site isn't theirs to see, so it stays.
+        self.assertEqual({d.name for d in row.devices.all()}, {"a", "b"})
+        for body in ({"device_ids": [str(self.a.pk), str(self.b.pk)]},
+                     {"virtual_machine_ids": [str(self.v.pk)]}):
+            for r in (self.client.patch(f"{self.URL}{row.pk}/", body, format="json"),
+                      self.client.post(f"{self.URL}{row.pk}/hosts/", body, format="json"),
+                      self.client.post(self.URL, {
+                          "name": "x", "kind": "ssh_password", "username": "u",
+                          "password": SECRET, **body}, format="json")):
+                self.assertEqual(r.status_code, 400, (body, r.content))
+                self.assertIn("You can't change some of these hosts.", str(r.json()))
+        self.assertFalse(SharedCredential.objects.filter(name="x").exists())
+        theirs = Device.objects.create(tenant=self.other, name="t")
+        self.login(self.su)
+        r = self.client.patch(f"{self.URL}{row.pk}/", {"device_ids": [str(theirs.pk)]},
+                              format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_more_hosts_take_a_proof_and_fewer_do_not(self):
+        from auth_api import prove
+
+        row = self.shared("s", secret_managed=True, secret_path="shared-credentials/x")
+        row.devices.add(self.a)
+        self.login(self.su)
+        s = self.client.session
+        del s[prove.KEY]
+        s.save()
+        url = f"{self.URL}{row.pk}/"
+        r = self.client.patch(url, {"device_ids": [str(self.a.pk), str(self.b.pk)]},
+                              format="json")
+        self.assertEqual((r.status_code, r.json()["code"]), (403, "proof_required"), r.content)
+        self.assertEqual(row.devices.count(), 1)
+        self.assertEqual(self.client.patch(url, {"device_ids": []}, format="json").status_code,
+                         200)
+        self.assertEqual(row.devices.count(), 0)
 
 
 class RotationTests(TestCase):

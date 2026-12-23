@@ -2,7 +2,14 @@ import type { DiscoveryWhy as Why } from "@/lib/api"
 
 /** Where a way out leads. */
 export type WayOutLink =
-  "setting" | "deny" | "children" | "engines" | "jobs" | "services" | "docs"
+  | "setting"
+  | "deny"
+  | "children"
+  | "engines"
+  | "jobs"
+  | "scheduled"
+  | "services"
+  | "docs"
 
 export interface WayOut {
   /** What to do, in a sentence or two. */
@@ -69,6 +76,10 @@ export function wayOut(why: Why, can: Hands): WayOut {
       return can.engines
         ? { text: "Update the Outpost.", links: ["engines"] }
         : ask("update the Outpost")
+    case "job_switched":
+      return can.jobs
+        ? { text: "Turn it on under Jobs › Scheduled.", links: ["scheduled"] }
+        : ask("turn on the job Discover addresses")
     case "job_off":
     case "scheduler_down": {
       const off = why.code === "job_off"

@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useState } from "react"
 
-import { GroupedTabs } from "./grouped-tabs"
+import { groupCount, GroupedTabs } from "./grouped-tabs"
 import type { GroupedTab } from "./grouped-tabs"
 
 class ResizeObserverStub {
@@ -111,11 +111,24 @@ describe("GroupedTabs", () => {
     expect(button("Connections").getAttribute("aria-current")).toBeNull()
   })
 
+  it("shows what is in a group together while none of it is open", async () => {
+    await mount()
+    expect(button("Monitoring 3")).toBeTruthy()
+    // Nothing counted, nothing shown.
+    expect(button("Connections")).toBeTruthy()
+    const of = (...counts: GroupedTab["count"][]) =>
+      groupCount(
+        counts.map((count, i) => ({ value: `${i}`, label: "", count }))
+      )
+    expect(of(2, undefined, "3", null, 0)).toBe(5)
+    expect(of(0, undefined, "-")).toBeUndefined()
+  })
+
   it("opens the tab last used in a group, else its first", async () => {
     await mount("snmp")
     press(button("Connections"))
     expect(tab()).toBe("routing")
-    press(button("Monitoring"))
+    press(button("Monitoring 3"))
     expect(tab()).toBe("snmp")
     expect(menu()).toBeNull()
     // The open group's own name shows its menu instead.
@@ -128,7 +141,7 @@ describe("GroupedTabs", () => {
   it("opens on hover after a rest, swaps at once, and closes on leaving", async () => {
     await mount()
     vi.useFakeTimers()
-    move(button("Monitoring"), 100)
+    move(button("Monitoring 3"), 100)
     expect(menu()).toBeNull()
     await wait(130)
     expect(within(menu()!).getByText("SNMP")).toBeTruthy()
@@ -145,7 +158,7 @@ describe("GroupedTabs", () => {
   it("opens nothing for a pointer that only passes", async () => {
     await mount()
     vi.useFakeTimers()
-    move(button("Monitoring"), 100)
+    move(button("Monitoring 3"), 100)
     await wait(60)
     move(button("Overview"), 20)
     await wait(300)
@@ -155,7 +168,7 @@ describe("GroupedTabs", () => {
   it("leaves a pressed group closed until the pointer has left it", async () => {
     await mount()
     vi.useFakeTimers()
-    const group = button("Monitoring")
+    const group = button("Monitoring 3")
     move(group, 100)
     press(group)
     move(group, 140)
@@ -171,7 +184,7 @@ describe("GroupedTabs", () => {
     await mount()
     screen.getByLabelText("Search").focus()
     vi.useFakeTimers()
-    move(button("Monitoring"), 100)
+    move(button("Monitoring 3"), 100)
     await wait(130)
     expect(menu()).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByLabelText("Search"))
@@ -183,7 +196,7 @@ describe("GroupedTabs", () => {
 
   it("opens the menu on the first touch", async () => {
     await mount()
-    press(button("Monitoring"), "touch")
+    press(button("Monitoring 3"), "touch")
     expect(menu()).toBeTruthy()
     expect(tab()).toBe("overview")
   })
@@ -192,7 +205,7 @@ describe("GroupedTabs", () => {
     await mount()
     button("Overview").focus()
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })
-    expect(document.activeElement).toBe(button("Monitoring"))
+    expect(document.activeElement).toBe(button("Monitoring 3"))
     fireEvent.keyDown(document.activeElement!, { key: "Enter" })
     const first = await screen.findByRole("menuitem", { name: "Checks" })
     await waitFor(() => expect(document.activeElement).toBe(first))
