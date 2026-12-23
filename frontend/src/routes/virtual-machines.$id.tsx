@@ -49,6 +49,12 @@ import { VmTopologyCard } from "@/components/vm-topology-card"
 import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
 import { ConfigContextPanel } from "@/components/config-context-panel"
 import { VmConfigBackups } from "@/components/oxidized/device-config-backups"
+import {
+  countWithFound,
+  FindingsNotice,
+  HostFindings,
+  useHostFindings,
+} from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
@@ -182,6 +188,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
   const vuln = useVulnSettings()
   const drift = useVmDrift(vm.id, vm.drift_count > 0)
   const pkgs = usePackagesTab("virtual_machine", vm.id)
+  const found = useHostFindings({ kind: "virtual_machine", id: vm.id })
   // Where the provider says SSH listens, unless it is the usual port.
   const rentedPort = useProviderFacts({ virtual_machine: vm.id }).data?.facts
     .port
@@ -344,7 +351,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           value: "services",
           label: "Services",
           group: "Monitoring",
-          count: vm.service_count,
+          count: countWithFound(vm.service_count, found.services.length),
         },
         {
           value: "routing",
@@ -361,7 +368,10 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           group: "Software",
           // The Overview card's query is live after an edit on the tab; the
           // payload's figure stands in until it lands.
-          count: software.data?.count ?? vm.install_count,
+          count: countWithFound(
+            software.data?.count ?? vm.install_count,
+            found.software.length
+          ),
         },
         ...(pkgs.show
           ? [
@@ -404,6 +414,9 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
+        <div className="mb-4 empty:hidden">
+          <FindingsNotice host={{ kind: "virtual_machine", id: vm.id }} />
+        </div>
         <VmOverview vm={vm} onTab={setTab} />
       </DetailTab>
       <DetailTab value="ips">
@@ -440,10 +453,16 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
         </div>
       </DetailTab>
       <DetailTab value="services">
-        <ServicesPane parent={{ kind: "vm", id: vm.id }} />
+        <div className="space-y-6">
+          <ServicesPane parent={{ kind: "vm", id: vm.id }} />
+          <HostFindings findings={found.services} />
+        </div>
       </DetailTab>
       <DetailTab value="software">
-        <InstalledSoftwarePane parent={{ kind: "vm", id: vm.id }} />
+        <div className="space-y-6">
+          <InstalledSoftwarePane parent={{ kind: "vm", id: vm.id }} />
+          <HostFindings findings={found.software} />
+        </div>
       </DetailTab>
       <DetailTab value="flows">
         <ApplicationFlowPane scope={{ kind: "vm", id: vm.id }} />

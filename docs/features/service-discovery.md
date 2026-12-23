@@ -231,6 +231,8 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
   on that port and one install of the application. A link that is there is never
   changed. Software read by a package inventory has no port of its own; it is
   linked when a service scan sees the same product on a port.
+- Software that answers on several ports, such as nginx on 80 and 443, is not
+  linked by itself. Its *Service* column says *On 2 ports: choose the service*.
 - Services and software show their **Source** and when they were **Last seen**.
   When a later scan finds the port closed, the service stays and shows *Not seen
   since* with the date. Danbyte never removes it.
@@ -241,6 +243,23 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
   recognised, proposes nothing; it shows under **Open ports** only.
 
 *Nothing to review* means there is no open proposal you may see.
+
+### On the page of the device or VM
+
+What was found on a device or VM also waits on its own page, for users who may
+accept it:
+
+- the **Services** and **Software** tabs count it beside what is recorded:
+  `2 · 5 found`
+- under the list, **Found, not accepted yet** has the findings, each with
+  **Accept** and **Ignore**, and **Accept all** and **Ignore all**
+- the **Overview** has one line, *5 findings to review*, that leads there
+
+Users who may not accept a finding see none of this.
+
+A platform can decide which [shared login](device-access.md) a host gets. When
+accepting **Set platform** makes a shared login cover the host, the row names that
+login before you accept.
 
 ## The nmap engine
 

@@ -8,6 +8,7 @@ import { dash } from "@/components/cells/dash"
 import { EolBadge, eolColumn } from "@/components/cells/eol-cell"
 import { LifetimeBar } from "@/components/cells/lifecycle-cell"
 import { timeAgoColumn } from "@/components/cells/time-ago"
+import { severalPorts } from "@/components/columns/service-scan-columns"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
@@ -207,6 +208,10 @@ export function buildInstalledSoftwareColumns<
               {row.original.service.protocol}/
               {row.original.service.ports.join(", ")}
             </span>
+          </span>
+        ) : row.original.on_ports ? (
+          <span className="text-xs whitespace-nowrap text-muted-foreground">
+            {severalPorts(row.original.on_ports)}
           </span>
         ) : (
           dash

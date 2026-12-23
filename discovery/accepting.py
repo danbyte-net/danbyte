@@ -36,6 +36,9 @@ NEEDS = {"service": ("service", "add"), "software": ("installedsoftware", "add")
 WHAT = {"service": "add services", "software": "add installed software",
         "join": "change installed software", "cpe": "change applications",
         "application": "add applications", "link": "change applications"}
+#: Where on the host's page the result would stand: the page shows a finding
+#: there while it waits. A new kind names its place and is shown.
+PLACE = {"service": "services", "platform": "platform"}
 NOT_THERE = "Not found."
 
 
@@ -89,11 +92,48 @@ def inventory_rows(request, tenant, ids, hosts_q) -> dict:
 # ─── who may ─────────────────────────────────────────────────────────────────
 
 
+def mark_logins(user, tenant, rows) -> None:
+    """Say on a platform finding which shared logins start to cover the host
+    with it (``logins``): a login can be scoped by platform. A login the reader
+    may not see is counted, not named."""
+    from api.models import Device, Platform, VirtualMachine
+    from monitoring.credentials import CredentialResolver
+    from monitoring.models import DeviceCredential, SharedCredential
+
+    rows = [r for r in rows if r["kind"] == "platform" and r["proposal"]["platform"]]
+    if not rows or not SharedCredential.objects.filter(
+            tenant=tenant, enabled=True,
+            platforms__in={r["proposal"]["platform"]["id"] for r in rows}).exists():
+        return
+    resolver = CredentialResolver(tenant, kinds=[k for k, _l in DeviceCredential.Kind.choices])
+    sees = user.is_superuser or rbac.has_action(user, tenant, "sharedcredential", "view")
+    platforms = {str(p.pk): p for p in Platform.objects.filter(
+        tenant=tenant, pk__in=[r["proposal"]["platform"]["id"] for r in rows])}
+    hosts = {}
+    for kind, model in (("device", Device), ("virtual_machine", VirtualMachine)):
+        hosts.update({str(h.pk): h for h in model.objects.filter(
+            tenant=tenant, pk__in=[r["host"]["id"] for r in rows if r["host"]["kind"] == kind]
+        ).prefetch_related("tags")})
+    for r in rows:
+        host = hosts.get(r["host"]["id"])
+        platform = platforms.get(r["proposal"]["platform"]["id"])
+        if host is None or platform is None:
+            continue
+        before = {c.pk for c in resolver.shared_for(host)}
+        host.platform = platform  # only here, never saved
+        new = [c.name for c in resolver.shared_for(host) if c.pk not in before]
+        if new:
+            r["logins"] = new if sees else [""] * len(new)
+
+
 def mark_acceptable(user, tenant, rows) -> None:
     """Set ``can_accept`` on each row: whether ``user`` may accept it. The
     object itself is checked again when it is accepted."""
     from api.models import Device, VirtualMachine
 
+    for r in rows:
+        r["place"] = PLACE.get(r["kind"], "software")
+    mark_logins(user, tenant, rows)
     if user.is_superuser:
         for r in rows:
             r["can_accept"] = True

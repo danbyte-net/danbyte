@@ -3275,6 +3275,8 @@ export interface InstalledSoftware extends EffectiveOsDates {
     protocol: ServiceProtocol
     ports: number[]
   } | null
+  /** Without a service because a scan sees it on this many ports; 0 else. */
+  on_ports: number
   release_date: string | null
   end_of_support: string | null
   /** End-of-life status of the (application, cycle); null while off. */
@@ -22574,6 +22576,8 @@ export interface ObservedService {
   run: string | null
 }
 
+export type FindingPlace = "services" | "software" | "platform"
+
 export type FindingKind =
   | "service"
   | "software"
@@ -22623,6 +22627,8 @@ export interface DiscoveryFinding {
     application?: { id: string; name: string } | null
     application_name?: string
     version?: string
+    /** `software`: the ports of the host the product answers on. */
+    on_ports?: number
     identifier?: string
     /** `platform`: the tenant's platform (null: create one), its name, the
      * host's platform now and the end-of-life cycle it gets. */
@@ -22648,6 +22654,11 @@ export interface DiscoveryFinding {
   ignored: boolean
   /** Whether the reader may accept it. */
   can_accept: boolean
+  /** Where on the host's page its result would stand. */
+  place: FindingPlace
+  /** `platform`: the shared logins that cover the host once it is accepted;
+   * "" for one the reader may not see. */
+  logins?: string[]
   evidence: FindingEvidence[]
 }
 

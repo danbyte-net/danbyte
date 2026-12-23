@@ -8,14 +8,15 @@ from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils import timezone
 
-from api.models import Application, InstalledSoftware, Service
+from api.models import Application, InstalledSoftware, Platform, Service
 from auth_api.models import ObjectPermission
 from jobs import runs
 from jobs.models import BackgroundRun
+from monitoring.models import SharedCredential
 from vulnerabilities.models import ProductMapping, VulnerabilitySettings
 
 from . import findings_runs
-from .models import AcceptedFinding, FindingDecision, ObservedService
+from .models import AcceptedFinding, FindingDecision, HostOsFact, ObservedService
 from .tests_discovery import ApiBase
 
 ACCEPT = "/api/discovery/findings/accept/"
@@ -184,6 +185,45 @@ class LinkTests(AcceptBase):
         ObservedService.objects.update(gone_at=timezone.now())
         s = self.client.get(f"/api/services/{Service.objects.get(name='ssh').pk}/").data
         self.assertTrue(s["seen"]["closed"])
+
+
+class HostPageTests(AcceptBase):
+    def test_a_host_shows_its_own_and_only_to_who_may_accept(self):
+        self.port(self.b, 80, "http")
+        rows = self.found(device=self.a.pk, acceptable="true")
+        self.assertEqual({f["place"] for f in rows.values()}, {"services", "software"})
+        self.assertEqual({f["host"]["name"] for f in rows.values()}, {"a"})
+        self.member("look", {"ipaddress": ["view"], "installedsoftware": ["view"]})
+        self.assertEqual(len(self.found(device=self.a.pk)), 2)
+        self.assertEqual(self.found(device=self.a.pk, acceptable="true"), {})
+
+    def test_two_ports_say_choose(self):
+        self.port(self.a, 2222, "ssh", "OpenSSH", "9.6p1")
+        rows = self.found(kind="software")
+        self.assertEqual({f["proposal"]["on_ports"] for f in rows.values()}, {2})
+        self.post(ACCEPT, list(self.found()))
+        [inst] = self.client.get(f"/api/installed-software/?device={self.a.pk}").data["results"]
+        self.assertEqual((inst["service"], inst["on_ports"]), (None, 2))
+        # Chosen: nothing left to say.
+        InstalledSoftware.objects.update(service=Service.objects.filter(ports=[22]).first())
+        [inst] = self.client.get(f"/api/installed-software/?device={self.a.pk}").data["results"]
+        self.assertEqual(inst["on_ports"], 0)
+
+    def test_a_platform_that_brings_a_login_says_so(self):
+        debian = Platform.objects.create(tenant=self.tenant, name="Debian 13", slug="debian-13")
+        HostOsFact.objects.create(tenant=self.tenant, device=self.a, os_id="debian",
+                                  version_id="13", pretty_name="Debian 13",
+                                  collected_at=timezone.now())
+        [row] = self.found(kind="platform").values()
+        self.assertNotIn("logins", row)
+        login = SharedCredential.objects.create(tenant=self.tenant, name="Debian root",
+                                                kind="ssh_password", username="root")
+        login.platforms.add(debian)
+        [row] = self.found(kind="platform").values()
+        self.assertEqual((row["logins"], row["place"]), (["Debian root"], "platform"))
+        self.member("chg", {"device": ["view", "change"], "installedsoftware": ["view"]})
+        [row] = self.found(kind="platform").values()
+        self.assertEqual(row["logins"], [""])
 
 
 class TakeBackTests(AcceptBase):

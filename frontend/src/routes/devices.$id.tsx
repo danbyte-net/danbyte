@@ -216,6 +216,12 @@ import {
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { DeviceConfigBackups } from "@/components/oxidized/device-config-backups"
 import { DeviceStoredConfigs } from "@/components/device-stored-configs"
+import {
+  countWithFound,
+  FindingsNotice,
+  HostFindings,
+  useHostFindings,
+} from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
@@ -428,6 +434,7 @@ function Body({ device: d }: { device: Device }) {
   // The Overview's Software card query, live after an edit on the tab; the
   // payload's figure stands in until it lands.
   const software = useSoftwareSummary({ kind: "device", id: d.id })
+  const found = useHostFindings({ kind: "device", id: d.id })
   const goBack = useCallback(() => nav({ to: "/devices" }), [nav])
   // PRTG's sensors get a tab once PRTG has a device for this one; the links
   // come back empty while the integration is off.
@@ -669,7 +676,7 @@ function Body({ device: d }: { device: Device }) {
           value: "services",
           label: "Services",
           group: "Monitoring",
-          count: d.service_count || undefined,
+          count: countWithFound(d.service_count, found.services.length),
         },
         {
           value: "routing",
@@ -703,7 +710,10 @@ function Body({ device: d }: { device: Device }) {
           value: "software",
           label: "Installed",
           group: "Software",
-          count: (software.data?.count ?? d.install_count) || undefined,
+          count: countWithFound(
+            software.data?.count ?? d.install_count,
+            found.software.length
+          ),
         },
         ...(pkgs.show
           ? [
@@ -755,6 +765,9 @@ function Body({ device: d }: { device: Device }) {
       <DetailTab value="overview">
         <div className="mb-6 empty:hidden">
           <UpcomingMaintenancePanel objectType="device" objectId={d.id} />
+        </div>
+        <div className="mb-4 empty:hidden">
+          <FindingsNotice host={{ kind: "device", id: d.id }} />
         </div>
         {/* Marks any attribute a task plans to change, so the Overview says
             "this value might change soon" where the value actually is. */}
@@ -864,16 +877,22 @@ function Body({ device: d }: { device: Device }) {
         </DetailTab>
       )}
       <DetailTab value="services">
-        <ServicesPane
-          parent={{ kind: "device", id: d.id }}
-          parentHasPrimaryIp={!!d.primary_ip}
-        />
+        <div className="space-y-6">
+          <ServicesPane
+            parent={{ kind: "device", id: d.id }}
+            parentHasPrimaryIp={!!d.primary_ip}
+          />
+          <HostFindings findings={found.services} />
+        </div>
       </DetailTab>
       <DetailTab value="dependencies">
         <DeviceDependenciesTab device={{ id: d.id, name: d.name }} />
       </DetailTab>
       <DetailTab value="software">
-        <InstalledSoftwarePane parent={{ kind: "device", id: d.id }} />
+        <div className="space-y-6">
+          <InstalledSoftwarePane parent={{ kind: "device", id: d.id }} />
+          <HostFindings findings={found.software} />
+        </div>
       </DetailTab>
       <DetailTab value="flows">
         <ApplicationFlowPane scope={{ kind: "device", id: d.id }} />

@@ -97,6 +97,9 @@ function Host({
   return dash
 }
 
+/** Why software has no service: a scan sees it on several. */
+export const severalPorts = (n: number) => `On ${n} ports: choose the service`
+
 const confidenceFacet = <T extends { confidence: ServiceConfidence }>() => ({
   kind: "enum" as const,
   label: "Confidence",
@@ -308,6 +311,19 @@ function inventoryNote(f: DiscoveryFinding): string {
   return ""
 }
 
+/** What to know before accepting. */
+function findingNote(f: DiscoveryFinding): string {
+  if (f.kind === "software" && (f.proposal.on_ports ?? 0) > 1)
+    return severalPorts(f.proposal.on_ports ?? 0)
+  if (f.logins?.length) {
+    const names = f.logins.filter(Boolean)
+    return names.length
+      ? `Danbyte will then sign in to this host with ${names.join(", ")}`
+      : "A shared login will then be used for this host"
+  }
+  return ""
+}
+
 /** The review queue, read left to right: where, which port, what is
  * proposed, how sure, from what, the evidence (the elastic column), when.
  * Actions stay pinned at the right edge. */
@@ -406,6 +422,11 @@ export function buildFindingColumns(
               </TruncatedText>
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
+            {findingNote(f) && (
+              <span className="text-warning text-xs whitespace-normal">
+                {findingNote(f)}
+              </span>
+            )}
             {opts.reasons?.has(f.id) && (
               <span className="text-xs whitespace-normal text-destructive">
                 {opts.reasons.get(f.id)}

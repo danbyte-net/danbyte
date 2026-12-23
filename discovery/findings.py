@@ -194,7 +194,12 @@ def build(tenant, observations, *, vulnerabilities_on: bool, include_ignored=Fal
                             "title": f"Add installed software {label}",
                             "proposal": {"application": _ref(app),
                                          "application_name": o.product[:128],
-                                         "version": o.version[:64]},
+                                         "version": o.version[:64],
+                                         # On more than one the software is
+                                         # linked to none: which is it?
+                                         "on_ports": len(on_ports.get((
+                                             o.device_id, o.virtual_machine_id,
+                                             o.product.lower()), ()))},
                             "confidence": o.confidence, "ignored": ign, "evidence": [ev]})
         else:
             here = installs[(app.pk, o.device_id, o.virtual_machine_id)]

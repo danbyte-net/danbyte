@@ -443,6 +443,7 @@ class InstalledSoftwareSerializer(
         write_only=True, required=False, allow_null=True,
     )
     service = serializers.SerializerMethodField()
+    on_ports = serializers.SerializerMethodField()
     service_id = TenantScopedPrimaryKeyRelatedField(
         source="service", queryset=Service.objects.all(),
         write_only=True, required=False, allow_null=True,
@@ -469,7 +470,7 @@ class InstalledSoftwareSerializer(
         model = InstalledSoftware
         fields = ["id", "application", "application_id", "device", "device_id",
                   "virtual_machine", "virtual_machine_id", "version", "cycle",
-                  "cycle_manual", "service", "service_id", "release_date",
+                  "cycle_manual", "service", "service_id", "on_ports", "release_date",
                   "end_of_support", "eol", "effective_release", "effective_end",
                   "effective_source", "license", "effective_license", "purl", "cpe",
                   "effective_purl", "effective_cpe",
@@ -495,6 +496,20 @@ class InstalledSoftwareSerializer(
         return _ref(obj.virtual_machine)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_on_ports(self, obj) -> int:
+        """The open ports a scan sees it on, when that is why it has no
+        service: more than one (``discovery.seen``)."""
+        known = self.context.get("_on_ports")
+        if known is None:
+            from discovery.seen import ports_of
+
+            page = self.parent.instance if self.parent is not None else None
+            page = page if isinstance(page, list) and obj in page else [obj]
+            known = ports_of(obj.tenant, page)
+            if len(page) > 1:
+                self.context["_on_ports"] = known
+        return known.get(obj.pk, 0)
+
     def get_service(self, obj):
         svc = obj.service
         return None if svc is None else {

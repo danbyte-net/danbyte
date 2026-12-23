@@ -58,6 +58,7 @@ const finding = (over: Partial<DiscoveryFinding>): DiscoveryFinding => ({
   confidence: "high",
   ignored: false,
   can_accept: true,
+  place: "software",
   evidence: [],
   ...over,
 })
