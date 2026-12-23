@@ -50,6 +50,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   // Multi-step wizards: they create several objects in sequence, which is not a
   // single-object save and has no meaning as one planned change.
   "components/automation-target-wizard.tsx",
+  // How a check runs in one prefix. Monitoring can't be planned, and the button
+  // that opens it is off inside a change set.
+  "components/monitoring/edit-prefix-check-dialog.tsx",
   // Seats a transceiver in a port: creates the item, takes the old one out
   // and seats the new one - several writes in sequence, not one object's
   // form, and no plan path leads to the interface page's Transceiver row.

@@ -1402,7 +1402,7 @@ class TenantSettings(SettingsRow):
     # ─── per-group override toggles (off = inherit deployment default) ────
     override_email = models.BooleanField(default=False)
     override_ldap = models.BooleanField(default=False)
-    override_human_ids = models.BooleanField(default=False)
+    override_human_ids = models.BooleanField(db_default=False, default=False)
     override_device_fields = models.BooleanField(default=False, db_default=False)
     override_sharing = models.BooleanField(default=False)
 
