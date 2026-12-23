@@ -626,6 +626,8 @@ export interface Me {
   /** Deployment-tier admin (global email/LDAP/updates). Stricter than
    * can_manage_users - a tenant-narrowed grant doesn't qualify. */
   can_manage_deployment?: boolean
+  /** The installation has one tenant. Only said to administrators. */
+  one_tenant?: boolean
   /** May set/clear is_superuser - superuser, or an UNSCOPED grant carrying
    * the grant_superuser verb on users. */
   can_grant_superuser?: boolean
@@ -12765,7 +12767,8 @@ export interface TenantSettingsDefaults {
 
 export interface TenantSettings {
   override_email: boolean
-  override_ui: boolean
+  override_human_ids: boolean
+  override_device_fields: boolean
   override_sharing: boolean
   override_separation: boolean
   enhanced_site_separation: boolean

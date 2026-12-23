@@ -12,7 +12,7 @@ import { SETTINGS_PAGES } from "./settings-catalog"
 const SRC = join(process.cwd(), "src")
 
 /** A card is one of these elements with a `title`. */
-const CARDS = new Set(["SettingsCard", "Section", "OverrideCard"])
+const CARDS = new Set(["SettingsCard", "Section", "LevelCard"])
 
 /** Settings routes that are lists or steps of a page, not settings. */
 const NOT_SETTINGS = /device-library_|vulnerabilities\.sync/

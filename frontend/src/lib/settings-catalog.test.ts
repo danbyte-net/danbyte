@@ -9,7 +9,6 @@ import {
   SETTINGS_CARDS,
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
-  cardAt,
   scoreOf,
   searchSettings,
   settingsDoor,
@@ -75,7 +74,7 @@ describe("settings catalog", () => {
         "Name,Kind,Enabled,Edit,Delete,Add,When,From,Default,Description," +
         "Provider,Port,Version scheme,Search,Reason,Mail,CPE,Package URL," +
         "File kind,Dashboard,Restart,Risk,Give this right,This deployment," +
-        "Tables,Presets,Horizon,Wave,Crest,Address,Ask,Target,Hours,All devices"
+        "Tables,Presets,Horizon,Wave,Crest,Address,Ask,Target,Hours,All devices,Site"
       ).split(",")
     )
     const lost: string[] = []
@@ -147,7 +146,7 @@ describe("settings search", () => {
     expect(keys("last seen", { ...ALL, superuser: false })).not.toContain(
       "separation.last-seen"
     )
-    expect(keys("hide field", TENANT)).toContain("tenant.ui")
+    expect(keys("hide field", TENANT)).toContain("data.device-fields")
     expect(keys("mail server", SITE)).toContain("email.server")
     expect(keys("clock", PERSON)).toEqual(["prefs.dates"])
     // Tags only for who may see them.
@@ -157,35 +156,14 @@ describe("settings search", () => {
     ).toContain("tags")
   })
 
-  it("links a card at the level it is on", () => {
-    const target = (q: string, key: string, held = ALL) =>
-      searchSettings(held, q).find((h) => h.key === key)?.target
-    expect(target("drift", "monitoring.drift")).toEqual({
-      to: "/settings/monitoring",
-      hash: "config-drift",
-      search: { scope: "deployment" },
-    })
-    expect(target("mail server", "email.server", TENANT)?.search).toEqual({
+  it("links a card by its page and name", () => {
+    expect(
+      searchSettings(ALL, "drift").find((h) => h.key === "monitoring.drift")
+        ?.target
+    ).toEqual({ to: "/settings/monitoring", hash: "config-drift" })
+    expect(toSetting("email.server", "tenant").search).toEqual({
       scope: "tenant",
     })
-    expect(target("mail server", "email.server", SITE)?.search).toEqual({
-      scope: "site",
-    })
-    expect(target("deliveries", "separation.deliveries")?.search).toEqual({
-      scope: "tenant",
-    })
-  })
-
-  it("opens an old link without a level at the right one", () => {
-    const level = (path: string, hash: string, held = ALL) =>
-      cardAt(path, hash, held)?.level
-    expect(level("/settings/monitoring", "config-drift")).toBe("deployment")
-    expect(level("/settings/monitoring", "schedule")).toBeUndefined()
-    expect(level("/settings/separation", "deliveries")).toBe("tenant")
-    // Not theirs: nothing to open.
-    expect(level("/settings/monitoring", "config-drift", TENANT)).toBe(
-      undefined
-    )
   })
 })
 
@@ -197,7 +175,7 @@ describe("the way into Settings", () => {
       return page.key
     }
     expect(door(ALL)).toBe("branding")
-    expect(door(TENANT)).toBe("tenant-policy")
+    expect(door(TENANT)).toBe("branding")
     expect(door(SITE)).toBe("email")
     expect(door(PERSON)).toBe("preferences")
     expect(visiblePages(PERSON)).toHaveLength(1)

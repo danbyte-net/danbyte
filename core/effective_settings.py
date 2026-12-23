@@ -128,13 +128,11 @@ def forget_separation(*args, **kwargs) -> None:
         memo.pop("separation", None)
 
 
-def effective_ui(tenant):
-    """The object whose ``human_ids_enabled`` / ``device_field_visibility``
-    apply."""
+def human_ids_enabled(tenant) -> bool:
+    """Whether object numbers are shown in this tenant."""
     ts = _tenant_row(tenant)
-    if ts is not None and ts.override_ui:
-        return ts
-    return _deployment()
+    row = ts if ts is not None and ts.override_human_ids else _deployment()
+    return bool(row.human_ids_enabled)
 
 
 def effective_digest(tenant):
@@ -153,7 +151,9 @@ def effective_device_fields(tenant) -> dict:
     from core.deployment import DEVICE_FIELD_VISIBILITY_DEFAULTS
 
     out = dict(DEVICE_FIELD_VISIBILITY_DEFAULTS)
-    stored = effective_ui(tenant).device_field_visibility or {}
+    ts = _tenant_row(tenant)
+    row = ts if ts is not None and ts.override_device_fields else _deployment()
+    stored = row.device_field_visibility or {}
     for key, val in stored.items():
         if key in out:
             out[key] = bool(val)
@@ -298,9 +298,7 @@ def cable_ways_mode(tenant) -> str:
 def effective_floorplan_row(tenant):
     """The object whose floor-plan popover config applies.
 
-    Its own override group, NOT ``override_ui`` - that one also governs
-    device-field visibility and human IDs, and a tenant shouldn't have to
-    override those just to change what a tile popover shows.
+    Its own override group, like the others.
     """
     ts = _tenant_row(tenant)
     if ts is not None and ts.override_floorplan_popover:

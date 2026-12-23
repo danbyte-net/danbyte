@@ -20,9 +20,12 @@ backend builder, the sharing gates) accept either object unchanged.
 
 Resolution lives in `core/effective_settings.py`:
 `effective_email(tenant, site=None)` / `effective_sharing(tenant)` /
-`effective_ui(tenant)` / `effective_separation(tenant)` /
-`effective_datetime(tenant)` return the most specific row whose toggle is on,
+`effective_separation(tenant)` / `effective_datetime(tenant)` return the most specific row whose toggle is on,
 else `DeploymentSettings.load()`.
+`human_ids_enabled(tenant)` and `effective_device_fields(tenant)` return the
+value itself; each has its own toggle (`override_human_ids`,
+`override_device_fields`). Until 0.22 they shared `override_ui`: a write to
+it still sets both, and it reads as on when both are.
 (`separation_enabled(tenant)` is the bool shortcut the RBAC fencing reads -
 see [Enhanced site separation](../access/site-separation.md). Within one HTTP
 request it is read once and kept in the per-request RBAC memo; saving either

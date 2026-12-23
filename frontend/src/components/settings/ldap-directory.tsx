@@ -30,6 +30,7 @@ import {
 import { DataTable, SortHeader } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
 import { useLocksLogins } from "@/components/settings/locks-logins"
+import { OwnSwitch } from "@/components/settings/levels"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
 
@@ -93,13 +94,22 @@ export function LdapDirectory({
     if (q.data) setForm(q.data)
   }, [q.data])
 
+  // Only what was changed is sent, so nobody else's change is put back.
+  const changed = Object.fromEntries(
+    Object.entries(form ?? {}).filter(
+      ([k, v]) =>
+        JSON.stringify(v) !== JSON.stringify(q.data?.[k as keyof AnyLdap])
+    )
+  )
+  const dirty = Object.keys(changed).length > 0 || !!password
+
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<AnyLdap>(endpoints.settings, {
         method: "PUT",
         body: JSON.stringify({
-          ...form,
+          ...changed,
           ...(password ? { ldap_bind_password: password } : {}),
         }),
       }),
@@ -137,6 +147,18 @@ export function LdapDirectory({
           so each card names its group rather than the page. */}
       <SettingsCard
         title="Connection"
+        locked={tenantMode && !form.override_ldap}
+        bar={
+          tenantMode && (
+            <OwnSwitch
+              level="tenant"
+              label="Own LDAP server"
+              off="Uses the LDAP server for all tenants, if there is one."
+              own={!!form.override_ldap}
+              onChange={(v) => set("override_ldap", v)}
+            />
+          )
+        }
         description={
           tenantMode
             ? "This tenant's own directory. Logins routed here auto-provision accounts owned by this tenant and grant membership to it only."
@@ -146,7 +168,7 @@ export function LdapDirectory({
           <>
             <Button
               onClick={() => void locks.ask(form, () => save.mutate())}
-              disabled={save.isPending || locks.checking}
+              disabled={!dirty || save.isPending || locks.checking}
             >
               {save.isPending && <Spinner className="size-4" />}
               Save connection
@@ -166,24 +188,6 @@ export function LdapDirectory({
           </>
         }
       >
-        {tenantMode && (
-          <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-card p-3 text-sm">
-            <Checkbox
-              checked={!!form.override_ldap}
-              onCheckedChange={(v) => set("override_ldap", !!v)}
-              className="mt-0.5"
-            />
-            <span className="flex flex-col">
-              <span className="font-medium">
-                Use this tenant's own directory
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                When off, logins only try the deployment directory (if any).
-              </span>
-            </span>
-          </label>
-        )}
-
         <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-card p-3 text-sm">
           <Checkbox
             checked={form.ldap_enabled}

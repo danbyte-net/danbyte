@@ -109,13 +109,8 @@ def _score(query: str, entry: dict) -> int:
 
 
 def card_url(card: dict, page: dict) -> str:
-    """The card's address: page, level where the page has them as tabs, anchor."""
-    if card.get("to"):
-        return card["to"]
-    scopes = card.get("scopes", page["scopes"])
-    opens = page.get("defaultScope")
-    level = "" if not opens or opens in scopes else f"?scope={scopes[0]}"
-    return f"{page['to']}{level}#{anchor(card['label'])}"
+    """The card's address. It opens on the level that counts by itself."""
+    return card.get("to") or f"{page['to']}#{anchor(card['label'])}"
 
 
 def find(query: str, limit: int = 8) -> list[dict]:
@@ -137,7 +132,7 @@ def find(query: str, limit: int = 8) -> list[dict]:
                 "what": card["description"],
                 "page": page["label"],
                 "url": card_url(card, page),
-                "scopes": card.get("scopes", page["scopes"]),
+                "scopes": card["scopes"],
                 **({"who": card["who"]} if card.get("who") else {}),
             }))
 

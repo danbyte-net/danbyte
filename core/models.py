@@ -1331,7 +1331,8 @@ class TenantSettings(TimestampedModel):
     # ─── per-group override toggles (off = inherit deployment default) ────
     override_email = models.BooleanField(default=False)
     override_ldap = models.BooleanField(default=False)
-    override_ui = models.BooleanField(default=False)
+    override_human_ids = models.BooleanField(default=False)
+    override_device_fields = models.BooleanField(default=False, db_default=False)
     override_sharing = models.BooleanField(default=False)
 
     # Default dashboard widget layout for NEW users of this tenant (a list of
@@ -1349,15 +1350,13 @@ class TenantSettings(TimestampedModel):
     smtp_username = models.CharField(max_length=255, blank=True, default="")
     email_from = models.CharField(max_length=255, blank=True, default="")
 
-    # ─── UI policy (mirrors DeploymentSettings) ────────────────────────────
+    # ─── device fields, object numbers (mirror DeploymentSettings) ─────────
     device_field_visibility = models.JSONField(default=dict, blank=True)
     human_ids_enabled = models.BooleanField(default=True)
 
     # ─── floor-plan popover (its OWN override group) ───────────────────────
-    # Deliberately not under `override_ui`: that group also carries device-field
-    # visibility and human IDs, so riding it would force a tenant to override
-    # those just to change the popover. Tenants genuinely differ here, so it
-    # gets its own switch.
+    # Each group has a switch of its own, so a tenant that changes one does not
+    # stop following the others.
     override_floorplan_popover = models.BooleanField(default=False)
     floorplan_popover_fields = models.JSONField(default=list, blank=True)
     floorplan_popover_tile_overrides = models.JSONField(default=dict, blank=True)
@@ -1621,6 +1620,12 @@ class TenantSettings(TimestampedModel):
 
     def __str__(self) -> str:
         return f"Settings for {self.tenant.name}"
+
+    @property
+    def override_ui(self) -> bool:
+        """The switch the API had for object numbers and device fields
+        together, before each got its own."""
+        return self.override_human_ids and self.override_device_fields
 
     @classmethod
     def for_tenant(cls, tenant) -> "TenantSettings":

@@ -78,19 +78,19 @@ class EffectiveConfigTests(TestCase):
         )
 
     def test_popover_override_is_independent_of_the_ui_group(self):
-        # override_ui also governs device fields + human IDs. A tenant must be
+        # Device fields and object numbers have switches too. A tenant must be
         # able to take the popover WITHOUT overriding those, and vice versa.
         dep = DeploymentSettings.load()
         dep.floorplan_popover_fields = ["name"]
         dep.save()
         ts = TenantSettings.for_tenant(self.tenant)
-        ts.override_ui = True  # UI group taken…
+        ts.override_device_fields = True  # another group taken…
         ts.override_floorplan_popover = False  # …but not the popover
         ts.floorplan_popover_fields = ["size"]
         ts.save()
         self.assertEqual(effective_floorplan_popover(self.tenant)["fields"], ["name"])
 
-        ts.override_ui = False  # UI group inherited…
+        ts.override_device_fields = False  # the other inherited…
         ts.override_floorplan_popover = True  # …popover taken
         ts.save()
         self.assertEqual(effective_floorplan_popover(self.tenant)["fields"], ["size"])

@@ -3,12 +3,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import {
-  api,
-  type DeploymentSettings,
-  type OuiImportRun,
-  type OuiStatus,
-} from "@/lib/api"
+import { api, type OuiImportRun, type OuiStatus } from "@/lib/api"
 import { timeAgo } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
 import type { PortLabelSource } from "@/lib/api"
@@ -31,58 +26,40 @@ import {
   SettingsGrid,
   SettingsHeader,
 } from "@/components/settings/settings-card"
-import { ZoneChoice } from "@/components/settings/zone-choice"
+import { Loading } from "@/components/loading"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
+import { DateTimeCard } from "@/components/settings/date-time-card"
+import { ObjectNumbersCard } from "@/components/settings/object-numbers-card"
 import { ChangeLogCard } from "@/components/settings/change-log-card"
 import { EolSettingsCard } from "@/components/settings/eol-settings-card"
 import { VulnerabilitySettingsCard } from "@/components/settings/vulnerability-settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
-
-const DATE_FORMAT_OPTIONS = [
-  { value: "YYYY-MM-DD", label: "2026-01-31 (ISO)" },
-  { value: "DD.MM.YYYY", label: "31.01.2026" },
-  { value: "DD/MM/YYYY", label: "31/01/2026" },
-  { value: "MM/DD/YYYY", label: "01/31/2026" },
-  { value: "DD MMM YYYY", label: "31 Jan 2026" },
-]
-
-const TIME_STYLE_OPTIONS = [
-  { value: "24h", label: "24-hour (14:30)" },
-  { value: "12h", label: "12-hour (2:30 PM)" },
-]
 
 export const Route = createFileRoute("/settings/admin")({
   component: AdminPage,
 })
 
 function AdminPage() {
-  const { canManageDeployment: canManage, isLoading } = useMe()
-  if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>
-  }
-  if (!canManage) {
+  const { canManage, canManageDeployment, isLoading } = useMe()
+  if (isLoading) return <Loading />
+  if (!canManage)
     return (
       <p className="text-sm text-muted-foreground">
-        You need the <span className="font-mono">users.manage</span> permission
-        to manage deployment settings.
+        Only administrators can open this page.
       </p>
     )
-  }
   return (
     <div className="space-y-6">
-      <SettingsHeader title="General">
-        Core identity, formats, and IDs for this whole install. Each card saves
-        on its own - the button only writes the fields above it.
-      </SettingsHeader>
+      <SettingsHeader title="General" />
       <SettingsGrid>
-        <IdentityCard />
-        <ChangeLogCard />
+        {canManageDeployment && <IdentityCard />}
+        {canManageDeployment && <ChangeLogCard />}
         <DateTimeCard />
-        <HumanIdsCard />
-        <FaceplatesCard />
-        <MacVendorsCard />
-        <EolSettingsCard />
-        <VulnerabilitySettingsCard />
+        <ObjectNumbersCard />
+        {canManageDeployment && <FaceplatesCard />}
+        {canManageDeployment && <MacVendorsCard />}
+        {canManageDeployment && <EolSettingsCard />}
+        {canManageDeployment && <VulnerabilitySettingsCard />}
       </SettingsGrid>
     </div>
   )
@@ -130,110 +107,6 @@ function IdentityCard() {
       </Field>
       <FaviconField faviconUrl={data.favicon_url} />
       <LogoField logoUrl={data.login_logo_url} />
-    </SettingsCard>
-  )
-}
-
-function DateTimeCard() {
-  const { data, save, savingKey } = useDeploymentSettings()
-  const [dateFormat, setDateFormat] = useState<string>("YYYY-MM-DD")
-  const [timeStyle, setTimeStyle] = useState<string>("24h")
-  const [displayTz, setDisplayTz] = useState("")
-  const [oneTz, setOneTz] = useState(false)
-
-  useEffect(() => {
-    if (data) {
-      setDateFormat(data.date_format)
-      setTimeStyle(data.time_style)
-      setDisplayTz(data.display_timezone)
-      setOneTz(data.one_timezone)
-    }
-  }, [data])
-
-  if (!data) return null
-  return (
-    <SettingsCard
-      title="Date & time"
-      own="datetime"
-      description="Default date format and clock for the whole install, and whose time zone people see. Tenants can override under Settings → This tenant; users under Preferences."
-      onSave={() =>
-        save.mutate({
-          key: "datetime",
-          patch: {
-            date_format: dateFormat as DeploymentSettings["date_format"],
-            time_style: timeStyle as DeploymentSettings["time_style"],
-            display_timezone: displayTz,
-            one_timezone: oneTz,
-          },
-        })
-      }
-      dirty={
-        dateFormat !== data.date_format ||
-        timeStyle !== data.time_style ||
-        displayTz !== data.display_timezone ||
-        oneTz !== data.one_timezone
-      }
-      saving={savingKey === "datetime"}
-      saveLabel="Save date & time"
-    >
-      <FormSelect
-        label="Date format"
-        value={dateFormat}
-        onChange={(v) => v && setDateFormat(v)}
-        options={DATE_FORMAT_OPTIONS}
-      />
-      <FormSelect
-        label="Clock"
-        value={timeStyle}
-        onChange={(v) => v && setTimeStyle(v)}
-        options={TIME_STYLE_OPTIONS}
-      />
-      <ZoneChoice
-        value={{ one_timezone: oneTz, display_timezone: displayTz }}
-        onChange={(patch) => {
-          if (patch.one_timezone !== undefined) setOneTz(patch.one_timezone)
-          if (patch.display_timezone !== undefined)
-            setDisplayTz(patch.display_timezone)
-        }}
-      />
-    </SettingsCard>
-  )
-}
-
-function HumanIdsCard() {
-  const { data, save, savingKey } = useDeploymentSettings()
-  const [humanIds, setHumanIds] = useState(true)
-
-  useEffect(() => {
-    if (data) setHumanIds(data.human_ids_enabled)
-  }, [data])
-
-  if (!data) return null
-  return (
-    <SettingsCard
-      title="Human-readable IDs"
-      own="ui"
-      description={
-        <>
-          Show a short per-tenant number (e.g. <span className="num">#27</span>)
-          alongside each object's ID - handy when migrating from a tool whose
-          integer IDs are printed on physical labels. Numbers are assigned per
-          tenant, so each tenant counts from 1 independently.
-        </>
-      }
-      onSave={() =>
-        save.mutate({ key: "ids", patch: { human_ids_enabled: humanIds } })
-      }
-      dirty={humanIds !== data.human_ids_enabled}
-      saving={savingKey === "ids"}
-      saveLabel="Save IDs"
-    >
-      <FormCheckbox
-        label="Show human-readable object numbers"
-        checked={humanIds}
-        onChange={setHumanIds}
-        hint="Turning this off hides the numbers in the UI; it does not delete them."
-      />
     </SettingsCard>
   )
 }

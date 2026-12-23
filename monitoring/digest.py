@@ -382,7 +382,7 @@ def on_the_list(tenant_name: str) -> dict:
     """The foot of both digests."""
     return {
         "why": f"This address is on the digest list of {tenant_name}.",
-        "off": ek.Off("/settings/monitoring?scope=deployment#email-digest", "Change who gets it",
+        "off": ek.Off("/settings/monitoring#email-digest", "Change who gets it",
                       "Settings, Monitoring, Email digest"),
     }
 

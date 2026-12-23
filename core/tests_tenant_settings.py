@@ -9,7 +9,7 @@ from core.effective_settings import (
     effective_device_fields,
     effective_email,
     effective_sharing,
-    effective_ui,
+    human_ids_enabled,
 )
 from core.models import DeploymentSettings, Organization, Tenant, TenantSettings
 
@@ -25,7 +25,7 @@ class ResolutionTests(APITestCase):
 
     def test_no_row_inherits_deployment(self):
         self.assertIsInstance(effective_email(self.t), DeploymentSettings)
-        self.assertIsInstance(effective_ui(self.t), DeploymentSettings)
+        self.assertTrue(human_ids_enabled(self.t))
         self.assertIsInstance(effective_sharing(self.t), DeploymentSettings)
 
     def test_toggle_off_inherits(self):
@@ -38,7 +38,7 @@ class ResolutionTests(APITestCase):
         )
         self.assertEqual(effective_email(self.t).smtp_host, "tenant.example.com")
         # UI group not overridden → still deployment.
-        self.assertIsInstance(effective_ui(self.t), DeploymentSettings)
+        self.assertTrue(human_ids_enabled(self.t))
 
     def test_none_tenant_is_deployment(self):
         self.assertIsInstance(effective_email(None), DeploymentSettings)
@@ -52,12 +52,64 @@ class ResolutionTests(APITestCase):
         self.assertTrue(merged["comments"])  # server default
         # Tenant override flips it back off.
         TenantSettings.objects.create(
-            tenant=self.t, override_ui=True,
+            tenant=self.t, override_device_fields=True,
             device_field_visibility={"cluster": False, "airflow": True},
         )
         merged = effective_device_fields(self.t)
         self.assertFalse(merged["cluster"])
         self.assertTrue(merged["airflow"])
+
+
+class SplitSwitchTests(APITestCase):
+    """Object numbers and device fields had one switch before 0.22."""
+
+    def setUp(self):
+        org = Organization.objects.create(name="Org", slug="org")
+        self.t = Tenant.objects.create(org=org, name="Acme", slug="acme")
+        self.client.force_login(User.objects.create_superuser("root", password="x"))
+        s = self.client.session
+        s["current_tenant_id"] = str(self.t.pk)
+        s.save()
+
+    def _put(self, **body):
+        r = self.client.put("/api/tenant-settings/", body, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_each_has_its_own(self):
+        got = self._put(override_human_ids=True, human_ids_enabled=False)
+        self.assertFalse(human_ids_enabled(self.t))
+        self.assertFalse(got["override_device_fields"])
+        self.assertFalse(got["override_ui"])
+        self.assertTrue(effective_device_fields(self.t)["comments"])
+
+    def test_the_old_switch_still_sets_both(self):
+        got = self._put(override_ui=True)
+        self.assertTrue(got["override_human_ids"] and got["override_device_fields"])
+        self.assertTrue(got["override_ui"])
+        got = self._put(override_ui=False)
+        self.assertFalse(got["override_human_ids"] or got["override_device_fields"])
+
+    def test_what_was_read_can_be_sent_back(self):
+        got = self._put(override_device_fields=True, device_field_visibility={"airflow": True})
+        again = self._put(override_ui=got["override_ui"],
+                          device_field_visibility=got["device_field_visibility"])
+        self.assertTrue(again["override_device_fields"])
+        self.assertFalse(again["override_human_ids"])
+        self.assertEqual(got["device_field_visibility"], effective_device_fields(self.t))
+
+    def test_nobody_changes_with_the_upgrade(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        other = Tenant.objects.create(org=self.t.org, name="B", slug="b")
+        TenantSettings.objects.create(tenant=self.t, override_human_ids=True)
+        TenantSettings.objects.create(tenant=other)
+        import_module("core.migrations.0091_split_ui_override").same_for_both(apps, None)
+        self.assertEqual(
+            dict(TenantSettings.objects.values_list("tenant__name", "override_device_fields")),
+            {"Acme": True, "B": False})
 
 
 class EndpointGatingTests(APITestCase):

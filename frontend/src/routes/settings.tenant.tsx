@@ -9,8 +9,7 @@ import { api, type TenantSettings } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import { openSetupWizard } from "@/components/setup/setup-wizard"
-import { Checkbox } from "@/components/ui/checkbox"
-import { FormSelect, FormText } from "@/components/forms"
+import { FormText } from "@/components/forms"
 import {
   SettingsCard,
   SettingsHeader,
@@ -18,7 +17,6 @@ import {
 import { QueryError } from "@/components/query-error"
 import { ApprovalRulesCard } from "@/components/change-sets/approval-rules"
 import { WriteModeCard } from "@/components/settings/write-mode-card"
-import { ZoneChoice } from "@/components/settings/zone-choice"
 import { ReportCoverCard } from "@/components/settings/report-cover-card"
 import { VulnerabilityPolicyCard } from "@/components/vulnerabilities/policy-card"
 import { Loading } from "@/components/loading"
@@ -27,41 +25,6 @@ import { apiErrorToast } from "@/lib/api-toast"
 export const Route = createFileRoute("/settings/tenant")({
   component: TenantGeneralPage,
 })
-
-const DATE_FORMAT_OPTIONS = [
-  { value: "YYYY-MM-DD", label: "2026-01-31 (ISO)" },
-  { value: "DD.MM.YYYY", label: "31.01.2026" },
-  { value: "DD/MM/YYYY", label: "31/01/2026" },
-  { value: "MM/DD/YYYY", label: "01/31/2026" },
-  { value: "DD MMM YYYY", label: "31 Jan 2026" },
-]
-
-const TIME_STYLE_OPTIONS = [
-  { value: "24h", label: "24-hour (14:30)" },
-  { value: "12h", label: "12-hour (2:30 PM)" },
-]
-
-const DEVICE_FIELDS: { key: string; label: string; hint: string }[] = [
-  { key: "comments", label: "Comments", hint: "Long-form notes on a device" },
-  {
-    key: "location",
-    label: "Location",
-    hint: "Link a device to a sub-site Location",
-  },
-  {
-    key: "cluster",
-    label: "Cluster",
-    hint: "Link a device to its virtualization cluster",
-  },
-  { key: "airflow", label: "Airflow", hint: "Chassis airflow direction" },
-  {
-    key: "cooling_method",
-    label: "Cooling method",
-    hint: "A device's own cooling, over its type's",
-  },
-  { key: "latitude", label: "Latitude", hint: "GPS coordinates (for maps)" },
-  { key: "longitude", label: "Longitude", hint: "GPS coordinates (for maps)" },
-]
 
 /** "DWG, .bin" → ["bin", "dwg"], the shape the server stores. */
 function parseExtensions(text: string): string[] {
@@ -115,16 +78,10 @@ function TenantGeneralPage() {
   if (q.isError) return <QueryError error={q.error} />
   if (!form) return <Loading />
 
-  const dep = form.deployment_defaults
   const set = <K extends keyof TenantSettings>(
     key: K,
     value: TenantSettings[K]
   ) => setForm((f) => (f ? { ...f, [key]: value } : f))
-
-  const fieldOn = (key: string) =>
-    form.device_field_visibility[key] ??
-    dep.device_field_visibility[key] ??
-    false
 
   const server = q.data
   return (
@@ -145,139 +102,6 @@ function TenantGeneralPage() {
         }
       >
         <></>
-      </SettingsCard>
-
-      <SettingsCard
-        title="UI policy"
-        description="Optional device fields and human-readable object numbers."
-        inherit={{
-          overridden: form.override_ui,
-          onChange: (v) => set("override_ui", v),
-          summary: (
-            <span>
-              Human IDs {dep.human_ids_enabled ? "on" : "off"} · visible device
-              fields:{" "}
-              {DEVICE_FIELDS.filter((f) => dep.device_field_visibility[f.key])
-                .map((f) => f.label)
-                .join(", ") || "none"}
-            </span>
-          ),
-        }}
-        layout="plain"
-        onSave={() =>
-          save.mutate({
-            override_ui: form.override_ui,
-            device_field_visibility: form.device_field_visibility,
-            human_ids_enabled: form.human_ids_enabled,
-          })
-        }
-        dirty={
-          !!server &&
-          (form.override_ui !== server.override_ui ||
-            form.human_ids_enabled !== server.human_ids_enabled ||
-            JSON.stringify(form.device_field_visibility) !==
-              JSON.stringify(server.device_field_visibility))
-        }
-        saving={save.isPending}
-        saveLabel="Save UI policy"
-      >
-        <div className="space-y-4">
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={form.human_ids_enabled}
-              onCheckedChange={(v) => set("human_ids_enabled", !!v)}
-            />
-            Human-readable object numbers (numid)
-          </label>
-          <div>
-            <p className="mb-2 text-xs font-medium text-muted-foreground">
-              Optional device fields
-            </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {DEVICE_FIELDS.map((f) => (
-                <label key={f.key} className="flex items-start gap-2 text-sm">
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={fieldOn(f.key)}
-                    onCheckedChange={(v) =>
-                      set("device_field_visibility", {
-                        ...form.device_field_visibility,
-                        [f.key]: !!v,
-                      })
-                    }
-                  />
-                  <span>
-                    {f.label}
-                    <span className="block text-[11px] text-muted-foreground">
-                      {f.hint}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
-        </div>
-      </SettingsCard>
-
-      <SettingsCard
-        title="Date & time"
-        description="How dates and times render here - each person can still pick their own under Preferences."
-        inherit={{
-          overridden: form.override_datetime,
-          onChange: (v) => set("override_datetime", v),
-          summary: (
-            <span>
-              Dates {dep.date_format} ·{" "}
-              {dep.time_style === "12h" ? "12-hour" : "24-hour"} clock ·{" "}
-              {dep.one_timezone
-                ? `everybody in ${dep.display_timezone}`
-                : "each person's own time zone"}
-            </span>
-          ),
-        }}
-        layout="plain"
-        onSave={() =>
-          save.mutate({
-            override_datetime: form.override_datetime,
-            date_format: form.date_format,
-            time_style: form.time_style,
-            display_timezone: form.display_timezone,
-            one_timezone: form.one_timezone,
-          })
-        }
-        dirty={
-          !!server &&
-          (form.override_datetime !== server.override_datetime ||
-            form.date_format !== server.date_format ||
-            form.time_style !== server.time_style ||
-            form.one_timezone !== server.one_timezone ||
-            form.display_timezone !== server.display_timezone)
-        }
-        saving={save.isPending}
-        saveLabel="Save date & time"
-      >
-        <div className="grid gap-4 sm:max-w-md">
-          <FormSelect
-            label="Date format"
-            value={form.date_format}
-            onChange={(v) =>
-              v && set("date_format", v as TenantSettings["date_format"])
-            }
-            options={DATE_FORMAT_OPTIONS}
-          />
-          <FormSelect
-            label="Clock"
-            value={form.time_style}
-            onChange={(v) =>
-              v && set("time_style", v as TenantSettings["time_style"])
-            }
-            options={TIME_STYLE_OPTIONS}
-          />
-          <ZoneChoice
-            value={form}
-            onChange={(patch) => setForm({ ...form, ...patch })}
-          />
-        </div>
       </SettingsCard>
 
       <ApprovalRulesCard

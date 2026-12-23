@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
+import type { ReactNode } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -8,9 +9,16 @@ import { apiAll } from "@/lib/api-all"
 import type { DeviceRole, TopologyCardSettings } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDeviceFieldVisibility } from "@/lib/list-fields"
-import { openingScope } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
-import { useUrlEnum, useUrlPatch, useUrlText } from "@/lib/use-url-state"
+import {
+  LevelChoice,
+  LevelMark,
+  OwnSettings,
+  OwnSwitch,
+  useCardLevel,
+} from "@/components/settings/levels"
+import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
+import { useUrlPatch, useUrlText } from "@/lib/use-url-state"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -21,7 +29,6 @@ import {
   FieldScopeRow,
   useCustomFieldMeta,
 } from "@/components/settings/field-list-editor"
-import type { FieldMeta } from "@/components/settings/field-list-editor"
 import {
   SettingsCard,
   SettingsHeader,
@@ -62,15 +69,7 @@ const CARD_LINE_ORDER = "Device, then view, then role, then All devices."
 type Mode = "inherit" | "custom"
 
 function TopologySettingsPage() {
-  const { canManage, canManageDeployment, isLoading } = useMe()
-  const allowed = TIERS.filter((t) =>
-    t === "deployment" ? canManageDeployment : canManage
-  )
-  const [tierParam, setTier] = useUrlEnum<Tier>(
-    "scope",
-    openingScope("topology", allowed) ?? "tenant",
-    TIERS
-  )
+  const { canManage, isLoading } = useMe()
 
   // `?scope=role:<slug>` is read as `?role=<slug>`, so a link written
   // either way lands on the role.
@@ -82,13 +81,12 @@ function TopologySettingsPage() {
   }, [rawScope, patch])
 
   if (isLoading) return <Loading />
-  if (allowed.length === 0)
+  if (!canManage)
     return (
       <p className="text-sm text-muted-foreground">
-        Admin required to change the topology card lines.
+        Only administrators can open this page.
       </p>
     )
-  const tier = allowed.includes(tierParam) ? tierParam : allowed[0]
 
   return (
     <div className="space-y-6">
@@ -98,21 +96,40 @@ function TopologySettingsPage() {
       >
         What a Diagram card shows
       </SettingsHeader>
-
-      {allowed.length > 1 && (
-        <SegmentedTabs
-          value={tier}
-          onValueChange={setTier}
-          items={[
-            { value: "tenant", label: "This tenant" },
-            { value: "deployment", label: "Deployment default" },
-          ]}
-        />
-      )}
-
-      {/* Keyed by tier, so an unsaved edit never leaks into the other. */}
-      <CardLines key={tier} tier={tier} />
+      <CardLinesCard />
     </div>
+  )
+}
+
+/** The lines of a device's card on the Diagram, for all tenants or this one. */
+export function CardLinesCard() {
+  const held = useSettingsScopes()
+  const own = useQuery({
+    queryKey: ["tenant-topology-card"],
+    queryFn: () =>
+      api<TopologyCardSettings>("/api/tenant-settings/topology-card/"),
+    enabled: held.tenant,
+  })
+  const { levels, level, setLevel } = useCardLevel(
+    "Card lines",
+    ["deployment", "tenant"],
+    held.tenant ? own.data?.override : false
+  )
+  if (own.isError) return <QueryError error={own.error} />
+  if (!level || level === "site") return <Loading />
+  // Keyed by level, so an unsaved edit never leaks into the other.
+  return (
+    <CardLines
+      key={level}
+      tier={level}
+      aside={
+        levels.length > 1 ? (
+          <LevelChoice levels={levels} value={level} onChange={setLevel} />
+        ) : (
+          <LevelMark level={level} />
+        )
+      }
+    />
   )
 }
 
@@ -141,7 +158,7 @@ const sameDraft = (a: Draft, b: Draft) =>
   JSON.stringify(Object.entries(a.roles).sort()) ===
     JSON.stringify(Object.entries(b.roles).sort())
 
-function CardLines({ tier }: { tier: Tier }) {
+function CardLines({ tier, aside }: { tier: Tier; aside: ReactNode }) {
   const qc = useQueryClient()
   const editingTenant = tier === "tenant"
   const queryKey = [
@@ -170,15 +187,35 @@ function CardLines({ tier }: { tier: Tier }) {
   // A role's own list before it went back to Inherit, to put back on Custom.
   const [kept, setKept] = useState<Record<string, string[]>>({})
 
+  /** What a save sends: the changed lists. Going back to the default leaves
+   * the lines the tenant had; own lines are sent whole when they begin. */
+  const changes = (d: Draft) => {
+    const was = q.data && fromData(q.data)
+    const starts = !!d.override && !was?.override
+    return {
+      ...(editingTenant && d.override !== was?.override
+        ? { override: d.override }
+        : {}),
+      ...(editingTenant && !d.override
+        ? {}
+        : {
+            ...(starts ||
+            d.isDefault !== was?.isDefault ||
+            JSON.stringify(d.fields) !== JSON.stringify(was.fields)
+              ? { card_fields: d.isDefault ? null : d.fields }
+              : {}),
+            ...(starts || JSON.stringify(d.roles) !== JSON.stringify(was?.roles)
+              ? { role_overrides: d.roles }
+              : {}),
+          }),
+    }
+  }
+
   const save = useMutation({
     mutationFn: (d: Draft) =>
       api<TopologyCardSettings>(url, {
         method: "PUT",
-        body: JSON.stringify({
-          card_fields: d.isDefault ? null : d.fields,
-          role_overrides: d.roles,
-          ...(editingTenant ? { override: d.override } : {}),
-        }),
+        body: JSON.stringify(changes(d)),
       }),
     onSuccess: (data) => {
       qc.setQueryData(queryKey, data)
@@ -186,7 +223,9 @@ function CardLines({ tier }: { tier: Tier }) {
       // The Diagram and the device form read the effective lines.
       void qc.invalidateQueries({ queryKey: ["topology"] })
       void qc.invalidateQueries({ queryKey: ["topology-card"] })
-      toast.success("Card lines updated")
+      void qc.invalidateQueries({ queryKey: ["tenant-topology-card"] })
+      void qc.invalidateQueries({ queryKey: ["deployment-own-values"] })
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -195,8 +234,22 @@ function CardLines({ tier }: { tier: Tier }) {
   if (!q.data) return <Loading />
   const data = q.data
   const saved = fromData(data)
-  const cur = draft ?? saved
-  const dirty = draft !== null && !sameDraft(draft, saved)
+  const mine = draft ?? saved
+  // While the tenant follows the default, that is what is shown.
+  const inheriting = editingTenant && !mine.override
+  const cur: Draft =
+    inheriting && data.deployment_defaults
+      ? {
+          fields: data.deployment_defaults.card_fields,
+          isDefault: data.deployment_defaults.is_default,
+          roles: data.deployment_defaults.role_overrides,
+          override: false,
+        }
+      : mine
+  const dirty =
+    draft !== null &&
+    (draft.override !== saved.override ||
+      (!inheriting && !sameDraft(draft, saved)))
   const update = (next: Partial<Draft>) => setDraft({ ...cur, ...next })
 
   const roleList = roles.data?.results ?? []
@@ -219,8 +272,6 @@ function CardLines({ tier }: { tier: Tier }) {
     hiddenCardLines(deviceFields)
   )
 
-  // While this tenant inherits, the card shows what it inherits instead.
-  const inheriting = editingTenant && !cur.override
   const overriding = !inheriting && (isGlobal || scope in cur.roles)
   const current = isGlobal ? cur.fields : (cur.roles[scope] ?? cur.fields)
   const nameOnly = current.length === 0
@@ -267,38 +318,27 @@ function CardLines({ tier }: { tier: Tier }) {
   return (
     <SettingsCard
       title="Card lines"
-      own={editingTenant ? undefined : "topology_card"}
       layout="flush"
-      inherit={
-        editingTenant
-          ? {
-              overridden: cur.override,
-              onChange: (next) =>
-                update({
-                  override: next,
-                  // Start from what it was inheriting, not a blank slate.
-                  ...(next && data.deployment_defaults
-                    ? {
-                        fields: data.deployment_defaults.card_fields,
-                        isDefault: data.deployment_defaults.is_default,
-                        roles: data.deployment_defaults.role_overrides,
-                      }
-                    : {}),
-                }),
-              labels: { on: "This tenant", off: "Deployment default" },
-              summary: (
-                <InheritedLines
-                  defaults={data.deployment_defaults}
-                  meta={meta}
-                  badge={scopeBadge}
-                />
-              ),
+      aside={aside}
+      locked={inheriting}
+      bar={
+        editingTenant ? (
+          <OwnSwitch
+            level="tenant"
+            own={cur.override}
+            // Own lines start as what the tenant has until now.
+            onChange={(override) =>
+              setDraft(override ? { ...cur, override } : { ...saved, override })
             }
-          : undefined
+          />
+        ) : (
+          <OwnSettings group="topology_card" />
+        )
       }
       onSave={() => save.mutate(cur)}
       dirty={dirty}
       saving={save.isPending}
+      saveLabel="Save"
       footer={
         <>
           <Button
@@ -414,33 +454,5 @@ function CardLines({ tier }: { tier: Tier }) {
         </div>
       </div>
     </SettingsCard>
-  )
-}
-
-/** What a tenant gets while it inherits: the deployment's lines, for every
- * device and for each role that has its own. */
-function InheritedLines({
-  defaults,
-  meta,
-  badge,
-}: {
-  defaults: TopologyCardSettings["deployment_defaults"]
-  meta: (key: string) => FieldMeta
-  badge: (scope: string) => React.ReactNode
-}) {
-  if (!defaults) return <span>Inheriting the deployment default.</span>
-  const lines = (keys: string[]) =>
-    keys.length ? keys.map((k) => meta(k).label).join(" · ") : "Name only"
-  return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5">
-      <span className="text-foreground">All devices</span>
-      <span>{lines(defaults.card_fields)}</span>
-      {Object.entries(defaults.role_overrides).map(([scope, keys]) => (
-        <Fragment key={scope}>
-          <span>{badge(scope)}</span>
-          <span>{lines(keys)}</span>
-        </Fragment>
-      ))}
-    </div>
   )
 }

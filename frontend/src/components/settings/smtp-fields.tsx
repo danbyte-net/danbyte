@@ -32,7 +32,7 @@ export function SmtpFields({
   passwordError,
 }: {
   value: SmtpValues
-  onChange: <K extends keyof SmtpValues>(key: K, v: SmtpValues[K]) => void
+  onChange: (key: keyof SmtpValues, v: SmtpValues[keyof SmtpValues]) => void
   password: string
   onPasswordChange: (v: string) => void
   passwordError?: string

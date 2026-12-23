@@ -28,6 +28,7 @@ import { DevicePicker } from "@/components/device-picker"
 import { Loading } from "@/components/loading"
 import { InfoTip } from "@/components/ui/info-tip"
 import { SettingsGrid, cardAnchor } from "@/components/settings/settings-card"
+import { CatalogLevel } from "@/components/settings/levels"
 import { HostDiscoverySettings } from "@/components/discovery/host-discovery-settings"
 import { INTERVALS } from "./check-fields"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -959,7 +960,10 @@ function Section({
       className="scroll-mt-6 rounded-lg border border-border bg-card"
     >
       <header className="border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold">{title}</h3>
+        <div className="flex items-start justify-between gap-4">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          <CatalogLevel title={title} />
+        </div>
         {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
       </header>
       <div className="space-y-3 p-4">{children}</div>

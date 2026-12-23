@@ -39,10 +39,15 @@ vi.mock("@/lib/api", async (orig) => ({
 }))
 vi.mock("@/lib/use-me", () => ({
   useMe: () => ({
+    me: { active_tenant: { name: "Acme" } },
     canManage: true,
     canManageDeployment: true,
     isLoading: false,
   }),
+}))
+vi.mock("@tanstack/react-router", async (orig) => ({
+  ...(await orig<object>()),
+  useSearch: () => ({ scope: url.scope }),
 }))
 vi.mock("@/lib/use-url-state", () => ({
   useUrlEnum: (key: string, fallback: string) => useState(url[key] ?? fallback),
@@ -157,25 +162,23 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("topology card-line settings", () => {
-  it("shows the deployment's lines while the tenant inherits", async () => {
+  it("shows the lines for all tenants, shut, while the tenant has none", async () => {
+    url.scope = "tenant"
     renderPage()
-    await screen.findByText("IP · Loopback")
-    // The role's own list, under its colour badge.
-    expect(screen.getByText("Spine")).toBeTruthy()
+    await screen.findByText("Uses the settings for all tenants.")
+    expect(scopes().closest("fieldset")?.disabled).toBe(true)
     expect(screen.getByText("Loopback")).toBeTruthy()
-    // No editor while inheriting.
-    expect(screen.queryByText("Applies to")).toBeNull()
   })
 
-  it("seeds a new tenant override from the deployment", async () => {
+  it("starts a tenant's own lines as what it had", async () => {
+    url.scope = "tenant"
     renderPage()
-    await screen.findByText("IP · Loopback")
-    fireEvent.click(screen.getByRole("switch"))
+    fireEvent.click(await screen.findByRole("switch", { name: "Own settings" }))
     await screen.findByText("Applies to")
     expect(
       within(scopes()).getByText("Spine").closest("button")?.textContent
     ).toBe("SpineCustom")
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]).toEqual({
       path: "/api/tenant-settings/topology-card/",
@@ -207,10 +210,9 @@ describe("topology card-line settings", () => {
     expect(
       screen.getByText("The card shows just the device name.")
     ).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0].body).toEqual({
-      card_fields: ["primary_ip", "loopback"],
       role_overrides: { "role:spine": ["loopback"], "role:leaf": [] },
     })
     const keys = invalidate.mock.calls.map(([f]) => f?.queryKey)
@@ -237,7 +239,7 @@ describe("topology card-line settings", () => {
     await screen.findByText("1 of 8")
     fireEvent.click(screen.getByRole("button", { name: "Inherit" }))
     expect(screen.getByText("From All devices")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0].body.role_overrides).toEqual({})
   })
@@ -274,9 +276,9 @@ describe("topology card-line settings", () => {
     renderPage()
     await screen.findByText("Applies to")
     fireEvent.click(screen.getByRole("button", { name: "Restore defaults" }))
-    fireEvent.click(screen.getByRole("button", { name: "Save card lines" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(puts()).toHaveLength(1))
-    expect(puts()[0].body.card_fields).toBeNull()
+    expect(puts()[0].body).toEqual({ card_fields: null })
   })
 
   it("offers visible device custom fields only", async () => {

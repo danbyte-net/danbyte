@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import type { ReactNode } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { RotateCcw } from "lucide-react"
@@ -13,8 +14,15 @@ import type {
   TenantSettings,
 } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
+import {
+  LevelChoice,
+  LevelMark,
+  OwnSettings,
+  OwnSwitch,
+  useCardLevel,
+} from "@/components/settings/levels"
+import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { Button } from "@/components/ui/button"
-import { SegmentedTabs } from "@/components/segmented-tabs"
 import { TileBadge } from "@/components/floorplan/tile-badge"
 import { QueryError } from "@/components/query-error"
 import { Loading } from "@/components/loading"
@@ -145,13 +153,65 @@ export const Route = createFileRoute("/settings/floorplan")({
 })
 
 function FloorplanSettingsPage() {
-  const { canManage, canManageDeployment } = useMe()
+  const { canManage, isLoading } = useMe()
+  if (isLoading) return <Loading />
+  if (!canManage)
+    return (
+      <p className="text-sm text-muted-foreground">
+        Only administrators can open this page.
+      </p>
+    )
+  return (
+    <div className="space-y-6">
+      <SettingsHeader title="Floor plans" />
+      <TilePopoverCard />
+      <PanelLayoutsCard />
+      <CableLengthsCard />
+      <CableWaysCard />
+    </div>
+  )
+}
+
+/** What shows when somebody points at a tile, for all tenants or this one. */
+export function TilePopoverCard() {
+  const held = useSettingsScopes()
+  const own = useQuery({
+    queryKey: ["tenant-floorplan-popover"],
+    queryFn: () =>
+      api<FloorplanPopoverSettings>("/api/tenant-settings/floorplan-popover/"),
+    enabled: held.tenant,
+  })
+  const { levels, level, setLevel } = useCardLevel(
+    "Tile popover",
+    ["deployment", "tenant"],
+    held.tenant ? own.data?.override : false
+  )
+  if (own.isError) return <QueryError error={own.error} />
+  if (!level || level === "site") return <Loading />
+  return (
+    <TilePopover
+      key={level}
+      layer={level}
+      aside={
+        levels.length > 1 ? (
+          <LevelChoice levels={levels} value={level} onChange={setLevel} />
+        ) : (
+          <LevelMark level={level} />
+        )
+      }
+    />
+  )
+}
+
+function TilePopover({
+  layer,
+  aside,
+}: {
+  layer: "tenant" | "deployment"
+  aside: ReactNode
+}) {
   const qc = useQueryClient()
 
-  // Which layer is being edited. Tenants genuinely differ, so THIS TENANT is the
-  // default; the deployment default is what a tenant inherits when it doesn't
-  // override, and only a deployment admin can touch it.
-  const [layer, setLayer] = useState<"tenant" | "deployment">("tenant")
   const editingTenant = layer === "tenant"
 
   const q = useQuery({
@@ -164,7 +224,6 @@ function FloorplanSettingsPage() {
           ? "/api/tenant-settings/floorplan-popover/"
           : "/api/deployment/floorplan-popover/"
       ),
-    enabled: editingTenant ? canManage : canManageDeployment,
   })
   const tileTypes = useQuery({
     queryKey: ["floor-tile-types-picker"],
@@ -180,10 +239,11 @@ function FloorplanSettingsPage() {
   const cfMeta = useCustomFieldMeta(CF_MODELS)
 
   // Local working copy of BOTH layers; saved together.
-  const [fields, setFields] = useState<string[] | null>(null)
-  const [overrides, setOverrides] = useState<Record<string, string[]> | null>(
-    null
-  )
+  const [own, setFields] = useState<string[] | null>(null)
+  const [ownOverrides, setOverrides] = useState<Record<
+    string,
+    string[]
+  > | null>(null)
   const [override, setOverride] = useState<boolean | null>(null)
   const [scope, setScope] = useState<string>(GLOBAL)
   useEffect(() => {
@@ -214,23 +274,22 @@ function FloorplanSettingsPage() {
       // The canvas reads the effective config - refresh so it takes effect
       // without a reload.
       qc.invalidateQueries({ queryKey: ["floorplan-popover"] })
-      toast.success("Floor-plan popover updated")
+      void qc.invalidateQueries({ queryKey: ["tenant-floorplan-popover"] })
+      void qc.invalidateQueries({ queryKey: ["deployment-own-values"] })
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
 
-  if (!canManage)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Admin required to change the floor-plan popover.
-      </p>
-    )
   if (q.isError) return <QueryError error={q.error} />
-  if (!q.data || fields === null || overrides === null) return <Loading />
+  if (!q.data || own === null || ownOverrides === null) return <Loading />
 
   // When this tenant inherits, the whole editor is a read-only preview of what
   // it's inheriting.
   const inheriting = editingTenant && override === false
+  const defaults = q.data.deployment_defaults
+  const fields = (inheriting && defaults?.popover_fields) || own
+  const overrides = (inheriting && defaults?.tile_overrides) || ownOverrides
 
   const meta = (key: string): FieldMeta =>
     FIELD_META[key] ?? cfMeta[key] ?? { label: key, hint: "" }
@@ -256,10 +315,14 @@ function FloorplanSettingsPage() {
     setOverrides(next)
   }
 
+  const changed = (now: unknown, key: "popover_fields" | "tile_overrides") =>
+    JSON.stringify(now) !== JSON.stringify(q.data[key])
+  const starts = !!override && !q.data.override
   const dirty =
-    JSON.stringify(fields) !== JSON.stringify(q.data.popover_fields) ||
-    JSON.stringify(overrides) !== JSON.stringify(q.data.tile_overrides) ||
-    override !== (q.data.override ?? null)
+    override !== (q.data.override ?? null) ||
+    (!inheriting &&
+      (changed(fields, "popover_fields") ||
+        changed(overrides, "tile_overrides")))
 
   const scopeRow = (
     key: string,
@@ -280,175 +343,158 @@ function FloorplanSettingsPage() {
   )
 
   return (
-    <div className="space-y-6">
-      <SettingsHeader title="Floor plans">
-        What the tile popover shows when you hover or click a tile on a floor
-        plan.
-      </SettingsHeader>
-
-      {/* Tenants genuinely differ here, so THIS TENANT is the default layer; the
-          deployment default is what a tenant inherits when it doesn't override. */}
-      {canManageDeployment && (
-        <SegmentedTabs
-          value={layer}
-          onValueChange={setLayer}
-          items={[
-            { value: "tenant", label: "This tenant" },
-            { value: "deployment", label: "Deployment default" },
-          ]}
-        />
-      )}
-
-      <SettingsCard
-        title="Tile popover"
-        own={editingTenant ? undefined : "floorplan_popover"}
-        description="The fields, and their order, for every tile or for one type."
-        layout="flush"
-        inherit={
-          editingTenant
-            ? {
-                overridden: !!override,
-                onChange: (next) => {
-                  setOverride(next)
-                  // Seed the override from what it was inheriting, so you start
-                  // from the current look rather than a blank slate.
-                  if (next && q.data.deployment_defaults) {
-                    setFields(q.data.deployment_defaults.popover_fields)
-                    setOverrides(q.data.deployment_defaults.tile_overrides)
-                  }
-                },
-                labels: { on: "This tenant", off: "Deployment default" },
-                summary: inheritedSummary(q.data.deployment_defaults, meta),
+    <SettingsCard
+      title="Tile popover"
+      layout="flush"
+      aside={aside}
+      locked={inheriting}
+      bar={
+        editingTenant ? (
+          <OwnSwitch
+            level="tenant"
+            own={!!override}
+            onChange={(next) => {
+              setOverride(next)
+              // Own fields start as what the tenant has until now.
+              if (next && defaults) {
+                setFields(defaults.popover_fields)
+                setOverrides(defaults.tile_overrides)
               }
-            : undefined
-        }
-        onSave={() =>
-          save.mutate({
-            popover_fields: fields,
-            tile_overrides: overrides,
-            ...(editingTenant ? { override: !!override } : {}),
-          })
-        }
-        dirty={dirty}
-        saving={save.isPending}
-        saveLabel="Save popover"
-        footer={
-          <>
+            }}
+          />
+        ) : (
+          <OwnSettings group="floorplan_popover" />
+        )
+      }
+      onSave={() =>
+        save.mutate({
+          // Only what changed. Back to the default leaves the fields the
+          // tenant had; its own are sent whole when they begin.
+          ...(!inheriting && (starts || changed(fields, "popover_fields"))
+            ? { popover_fields: fields }
+            : {}),
+          ...(!inheriting && (starts || changed(overrides, "tile_overrides"))
+            ? { tile_overrides: overrides }
+            : {}),
+          ...(editingTenant && override !== q.data.override
+            ? { override: !!override }
+            : {}),
+        })
+      }
+      dirty={dirty}
+      saving={save.isPending}
+      saveLabel="Save"
+      footer={
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!dirty}
+            onClick={() => {
+              setFields(q.data.popover_fields)
+              setOverrides(q.data.tile_overrides)
+              setOverride(q.data.override ?? null)
+            }}
+          >
+            Reset
+          </Button>
+          {isGlobal && !inheriting && (
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
-              disabled={!dirty}
-              onClick={() => {
-                setFields(q.data.popover_fields)
-                setOverrides(q.data.tile_overrides)
-              }}
+              onClick={() => setFields(q.data.defaults)}
             >
-              Reset
+              Restore defaults
             </Button>
-            {isGlobal && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setFields(q.data.defaults)}
-              >
-                Restore defaults
-              </Button>
-            )}
-          </>
-        }
-      >
-        <div className="flex">
-          {/* Scopes. A type without its own list inherits the default, so you
+          )}
+        </>
+      }
+    >
+      <div className="flex">
+        {/* Scopes. A type without its own list inherits the default, so you
               only configure the ones that genuinely differ. */}
-          <aside className="w-56 shrink-0 border-r border-border p-3">
-            <FieldScopeHeading first>Applies to</FieldScopeHeading>
-            {scopeRow(GLOBAL, "All tiles (default)", null, false)}
+        <aside className="w-56 shrink-0 border-r border-border p-3">
+          <FieldScopeHeading first>Applies to</FieldScopeHeading>
+          {scopeRow(GLOBAL, "All tiles (default)", null, false)}
 
-            {(tileTypes.data?.results.length ?? 0) > 0 && (
-              <FieldScopeHeading>Tile types</FieldScopeHeading>
-            )}
-            {tileTypes.data?.results.map((t) =>
-              scopeRow(
-                `tt:${t.slug}`,
-                t.name,
-                { color: t.color, icon: t.icon },
-                `tt:${t.slug}` in overrides
-              )
-            )}
+          {(tileTypes.data?.results.length ?? 0) > 0 && (
+            <FieldScopeHeading>Tile types</FieldScopeHeading>
+          )}
+          {tileTypes.data?.results.map((t) =>
+            scopeRow(
+              `tt:${t.slug}`,
+              t.name,
+              { color: t.color, icon: t.icon },
+              `tt:${t.slug}` in overrides
+            )
+          )}
 
-            {(roles.data?.results.length ?? 0) > 0 && (
-              <FieldScopeHeading>Device roles</FieldScopeHeading>
-            )}
-            {roles.data?.results.map((r) =>
-              // Roles carry no icon - the badge falls back to a colour chip.
-              scopeRow(
-                `role:${r.slug}`,
-                r.name,
-                { color: r.color },
-                `role:${r.slug}` in overrides
-              )
-            )}
-          </aside>
+          {(roles.data?.results.length ?? 0) > 0 && (
+            <FieldScopeHeading>Device roles</FieldScopeHeading>
+          )}
+          {roles.data?.results.map((r) =>
+            // Roles carry no icon - the badge falls back to a colour chip.
+            scopeRow(
+              `role:${r.slug}`,
+              r.name,
+              { color: r.color },
+              `role:${r.slug}` in overrides
+            )
+          )}
+        </aside>
 
-          <div className="min-w-0 flex-1 p-4">
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold">
-                  {isGlobal
-                    ? "All tiles"
-                    : scopeLabel(
-                        scope,
-                        tileTypes.data?.results,
-                        roles.data?.results
-                      )}
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {isGlobal
-                    ? "Shown in this order. A field with nothing to say for a tile is skipped automatically."
-                    : overriding
-                      ? "This type shows its own fields instead of the default."
-                      : "Inherits the default. Override only if this type needs different fields."}
-                </p>
-              </div>
-              {!isGlobal &&
-                (overriding ? (
-                  <Button variant="outline" size="sm" onClick={resetToInherit}>
-                    <RotateCcw className="h-3.5 w-3.5" /> Inherit
-                  </Button>
-                ) : (
-                  <Button variant="outline" size="sm" onClick={startOverride}>
-                    Override
-                  </Button>
-                ))}
+        <div className="min-w-0 flex-1 p-4">
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">
+                {isGlobal
+                  ? "All tiles"
+                  : scopeLabel(
+                      scope,
+                      tileTypes.data?.results,
+                      roles.data?.results
+                    )}
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {isGlobal
+                  ? "Shown in this order. A field with nothing to say for a tile is skipped automatically."
+                  : overriding
+                    ? "This type shows its own fields instead of the default."
+                    : "Inherits the default. Override only if this type needs different fields."}
+              </p>
             </div>
-
-            <FieldListEditor
-              value={current}
-              onChange={setCurrent}
-              editable={overriding}
-              meta={meta}
-              groups={[
-                ...GROUPS,
-                ...(cfKeys.length
-                  ? [{ title: "Custom fields", keys: cfKeys }]
-                  : []),
-              ]}
-              available={allKeys}
-              // Insert in the vocabulary's canonical order, so ticking a field
-              // on doesn't scramble the layout you already arranged.
-              insert="canonical"
-              empty="No fields - the popover shows just the tile's name."
-            />
+            {!isGlobal &&
+              (overriding ? (
+                <Button variant="outline" size="sm" onClick={resetToInherit}>
+                  <RotateCcw className="h-3.5 w-3.5" /> Inherit
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" onClick={startOverride}>
+                  Override
+                </Button>
+              ))}
           </div>
+
+          <FieldListEditor
+            value={current}
+            onChange={setCurrent}
+            editable={overriding}
+            meta={meta}
+            groups={[
+              ...GROUPS,
+              ...(cfKeys.length
+                ? [{ title: "Custom fields", keys: cfKeys }]
+                : []),
+            ]}
+            available={allKeys}
+            // Insert in the vocabulary's canonical order, so ticking a field
+            // on doesn't scramble the layout you already arranged.
+            insert="canonical"
+            empty="No fields - the popover shows just the tile's name."
+          />
         </div>
-      </SettingsCard>
-
-      <PanelLayoutsCard />
-
-      <CableLengthsCard />
-
-      <CableWaysCard />
-    </div>
+      </div>
+    </SettingsCard>
   )
 }
 
@@ -614,23 +660,6 @@ function CableWaysCard() {
         />
       </div>
     </SettingsCard>
-  )
-}
-
-/** What a tenant gets while it inherits: the deployment fields, in order. */
-function inheritedSummary(
-  defaults: FloorplanPopoverSettings["deployment_defaults"],
-  meta: (key: string) => { label: string }
-) {
-  if (!defaults) return <span>Inheriting the deployment default.</span>
-  const labels = defaults.popover_fields.map((k) => meta(k).label)
-  const types = Object.keys(defaults.tile_overrides).length
-  return (
-    <span>
-      {labels.length ? labels.join(" · ") : "Just the tile name"}
-      {types > 0 &&
-        ` · ${types} type ${types === 1 ? "override" : "overrides"}`}
-    </span>
   )
 }
 

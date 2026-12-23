@@ -841,7 +841,8 @@ class DeviceFieldVisibilitySerializer(serializers.Serializer):
 #: the switch on TenantSettings.
 OWN_VALUES = {
     "email": "override_email",
-    "ui": "override_ui",
+    "human_ids": "override_human_ids",
+    "device_fields": "override_device_fields",
     "sharing": "override_sharing",
     "separation": "override_separation",
     "datetime": "override_datetime",
