@@ -36,8 +36,12 @@ def active_token_count(user) -> int:
 def may_reveal_something(user, tenant) -> bool:
     from .rbac import effective_actions
 
-    return bool(user.is_superuser or any(
-        "reveal" in actions for actions in effective_actions(user, tenant).values()))
+    if user.is_superuser:
+        return True
+    actions = effective_actions(user, tenant)
+    # A certificate request's key comes with changing the request.
+    return any("reveal" in given for given in actions.values()) \
+        or "change" in actions.get("certificaterequest", ())
 
 
 class SessionOnly(BasePermission):

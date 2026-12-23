@@ -664,6 +664,12 @@ def _reading_tokens():
         "user", "tenant").order_by("tenant__name", "user__username", "name")
 
 
+def _no_schedules() -> bool:
+    from discovery.models import InventoryProfile
+
+    return not InventoryProfile.objects.filter(interval_hours__gt=0).exists()
+
+
 def _no_token_reads() -> bool:
     return not _reading_tokens().exists()
 
@@ -759,7 +765,9 @@ NOTES: tuple[UpgradeNote, ...] = (
         version="0.22.0",
         title="Check which API tokens read stored secrets",
         body=(
-            "An API token now reads a stored password or key only when it was allowed to. "
+            "An API token now reads a stored password or key, or the private key of a "
+            "certificate request, only when it was allowed to. The same goes for "
+            "accepting SSH host keys and moving stored logins. "
             "Tokens that may have read one in the last 90 days, by the change log, were "
             "allowed, so push tools keep working. Each person changes their own under "
             "Preferences → API tokens. To forbid it for the whole install: Settings → "
@@ -775,13 +783,25 @@ NOTES: tuple[UpgradeNote, ...] = (
         title="Accept the SSH host keys of your machines",
         body=(
             "The browser terminal now sends a stored login only to a machine whose SSH "
-            "host key somebody accepted. A key that was only observed is no longer "
-            "enough. Whoever may change SSH host keys can accept it while connecting; "
-            "others are refused until then."
+            "host key somebody accepted, at the address it was accepted for. Keys "
+            "accepted before now count for the address each machine has today. A key "
+            "that was only observed is no longer enough. Whoever may change SSH host "
+            "keys can accept it while connecting; others are refused until then."
         ),
         says=_machines_without_key,
         docs="features/device-access/#which-machine-a-login-goes-to",
         check=_no_machine_without_key,
+    ),
+    UpgradeNote(
+        id="0.22.0-schedules-need-scan",
+        version="0.22.0",
+        title="Give scan to who sets up discovery schedules",
+        body=(
+            "Authorising a discovery profile or starting its schedule now takes the scan "
+            "permission, as Run now does. Schedules that run already go on."
+        ),
+        docs="features/discovery-safety/#permissions",
+        check=_no_schedules,
     ),
     UpgradeNote(
         id="0.22.0-changelog-detail",

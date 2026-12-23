@@ -243,7 +243,7 @@ class WhatIsLoggedTests(Base):
         self.assertFalse(entries(access=True).exists())
         self.send("post", "/api/auth/mfa/totp/confirm/", {"code": pyotp.TOTP(secret).now()})
         self.assertEqual(self.one().changes, {"two_step_app": {"old": False, "new": True}})
-        self.send("post", "/api/auth/mfa/totp/disable/", {"password": PASSWORD})
+        self.send("post", "/api/auth/mfa/totp/disable/")
         self.assertEqual(entries(access=True).last().changes,
                          {"two_step_app": {"old": True, "new": False}})
         self.assertNotIn(secret, dump())

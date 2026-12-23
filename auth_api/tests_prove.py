@@ -211,16 +211,9 @@ class NoBrowserTests(_Base):
         User.objects.filter(pk=self.user.pk).update(is_superuser=False)
         self.assertIn(got(), (403, 404))  # its user may no longer reveal
 
-    def test_even_an_allowed_one_reads_no_personal_login_and_no_certificate_key(self):
-        from monitoring.models import CertificateRequest
-
+    def test_even_an_allowed_one_reads_no_personal_login(self):
         auth = {"HTTP_AUTHORIZATION": f"Token {self._token(reads_secrets=True)}"}
-        req = CertificateRequest.objects.create(tenant=self.tenant, common_name="x")
-        client = APIClient()
-        for r in (client.get("/api/me/logins/", **auth),
-                  client.get(f"/api/monitoring/certificate-requests/{req.pk}/private-key/",
-                             **auth)):
-            self.assertIn(r.status_code, (401, 403))
+        self.assertIn(APIClient().get("/api/me/logins/", **auth).status_code, (401, 403))
 
     def test_nor_does_an_in_process_call_that_carries_one(self):
         self._token(reads_secrets=True)
@@ -313,22 +306,34 @@ class AuthenticatorProofTests(_Base):
                for _ in range(16)]
         self.assertEqual((got[0], got[-1]), (400, 429))
 
-    def test_an_authenticator_enrolled_from_a_stolen_session_proves_nothing(self):
+    def test_a_stolen_session_neither_adds_nor_replaces_nor_removes_one(self):
+        self._sign_in_with_code()
+        for act in ("setup", "confirm", "disable"):
+            r = self.client.post(f"/api/auth/mfa/totp/{act}/", {"code": self._code(1)},
+                                 format="json")
+            self.assertEqual((r.status_code, r.json()["code"]), (403, "proof_required"), act)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.secrets, {"totp": self.secret})
         self.profile.secrets, self.profile.mfa_totp_confirmed = {}, False
         self.profile.save()
-        self.sign_in()
-        secret = self.client.post("/api/auth/mfa/totp/setup/").json()["secret"]
-        code = pyotp.TOTP(secret).now()
-        self.assertEqual(self.client.post("/api/auth/mfa/totp/confirm/", {"code": code},
-                                          format="json").status_code, 200)
-        self.assertEqual(self.client.get(URL).json()["method"], "password")
+        thief = self.sign_in(APIClient())
+        self.assertEqual(thief.post("/api/auth/mfa/totp/setup/").status_code, 403)
+        self.assertEqual(thief.get(URL).json()["method"], "password")
 
-    def test_nor_one_put_in_the_place_of_the_real_one(self):
+    def test_replacing_it_takes_the_old_one_and_goes_on_with_the_new(self):
         self._sign_in_with_code()
+        # The next code, so the new authenticator's comes from a step the old
+        # one spent already.
+        self.assertEqual(self.client.post(URL, {"code": self._code(1)}, format="json").status_code,
+                         200)
         secret = self.client.post("/api/auth/mfa/totp/setup/").json()["secret"]
-        code = pyotp.TOTP(secret).at(time.time() + 30)
-        self.client.post("/api/auth/mfa/totp/confirm/", {"code": code}, format="json")
-        self.assertEqual(self.client.get(URL).json()["method"], "password")
+        r = self.client.post("/api/auth/mfa/totp/confirm/", {"code": pyotp.TOTP(secret).now()},
+                             format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.client.get(URL).json()["method"], "totp")
+        proved(self.client, ago=1000)
+        self.assertEqual(self.client.post(URL, {"code": self._code(1)}, format="json").status_code,
+                         400)
 
 
 class UpgradeTests(_Base):
@@ -382,6 +387,20 @@ class UpgradeTests(_Base):
         self.assertIn("pushes (root, T)", note.says())
         ApiToken.objects.update(reads_secrets=False)
         self.assertTrue(note.check())
+
+    def test_who_fetched_a_certificate_key_keeps_it_too(self):
+        """auth_api 0081."""
+        self._token("certs")
+        self._token("reads only", scope="read")
+        keep = import_module("auth_api.migrations.0081_tokens_that_read_keys").keep_who_read_keys
+        kept = lambda: set(ApiToken.objects.filter(  # noqa: E731
+            reads_secrets=True).values_list("name", flat=True))
+        self._read(days=5)
+        keep(apps, None)
+        self.assertEqual(kept(), set())
+        self._read(days=5, object_type="monitoring.certificaterequest")
+        keep(apps, None)
+        self.assertEqual(kept(), {"certs"})
 
     def test_the_host_key_note_counts_machines(self):
         from core.upgrade_notes import NOTES
@@ -439,7 +458,7 @@ class OidcProofTests(_Base):
 
     def test_the_same_person_signing_in_now_proves_it(self):
         self.assertEqual(self.client.get(URL).json(),
-                         {"method": "sso", "provider": "Entra", "seconds_left": 0})
+                         {"method": "sso", "provider": "Entra", "seconds_left": 0, "said": ""})
         r = self._answer(self._start()["state"], {"sub": "u-1", "auth_time": int(time.time())})
         self.assertEqual(r["Location"], "/confirmed")
         self.assertEqual(self.reveal().status_code, 200)
@@ -454,6 +473,19 @@ class OidcProofTests(_Base):
                 r = self._answer(self._start()["state"], claims)
                 self.assertIn("/confirmed?error=", r["Location"])
                 self.assertEqual(self.reveal().status_code, 403)
+                # The page that asked can say why.
+                self.assertTrue(self.client.get(URL).json()["said"])
+        self._answer(self._start()["state"], {"sub": "u-1"})
+        self.assertIn("auth_time", self.client.get(URL).json()["said"])
+
+    def test_another_browser_with_the_same_session_does_not_finish_it(self):
+        """A copied cookie starts it and has the person themselves sign in."""
+        state = self._start()["state"]
+        person = APIClient()
+        person.cookies["sessionid"] = self.client.cookies["sessionid"].value
+        claims = {"sub": "u-1", "auth_time": int(time.time())}
+        self.assertIn("error", self._answer(state, claims, person)["Location"])
+        self.assertEqual(self.client.get(URL).json()["seconds_left"], 0)
 
     def test_the_answer_signs_nobody_in_and_is_spent(self):
         state = self._start()["state"]
@@ -511,15 +543,32 @@ class SamlProofTests(_Base):
         self.assertNotIn("_auth_user_id", client.session)
         return r
 
-    def test_the_asking_session_picks_the_answer_up_once(self):
+    def _hand_in(self, answer, client=None):
+        ticket = parse_qs(urlparse(answer["Location"]).query)["ticket"][0]
+        return (client or self.client).post(URL, {"ticket": ticket}, format="json")
+
+    def test_the_asking_browser_hands_the_answer_in_once(self):
         rid = self._start()
         other = self.sign_in(APIClient())
-        self.assertEqual(self._answer(rid)["Location"], "/confirmed")
-        self.assertEqual(other.get(URL).json()["seconds_left"], 0)
+        got = self._answer(rid)
+        self.assertEqual(self._hand_in(got, other).status_code, 403)
+        self.assertEqual(self._hand_in(got).status_code, 200)
         self.assertGreater(self.client.get(URL).json()["seconds_left"], 290)
         self.assertEqual(self.reveal().status_code, 200)
         self.assertEqual(self.reveal(other).status_code, 403)
+        proved(self.client, ago=1000)
+        self.assertEqual(self._hand_in(got).status_code, 403)
         self.assertIn("/login", self._answer(rid)["Location"])
+
+    def test_a_sign_in_in_another_browser_proves_nothing(self):
+        """A copied cookie asks, and the person themselves is sent the link: they
+        sign in there, in their own browser and even their own session."""
+        got = self._answer(self._start())
+        self.assertEqual(self.client.get(URL).json()["seconds_left"], 0)
+        person = APIClient()
+        person.cookies["sessionid"] = self.client.cookies["sessionid"].value
+        self.assertEqual(self._hand_in(got, person).json()["code"], "not_here")
+        self.assertEqual(self.reveal().status_code, 403)
 
     def test_another_person_or_an_old_sign_in_does_not_count(self):
         self.assertIn("error", self._answer(self._start(), subject="u-2")["Location"])

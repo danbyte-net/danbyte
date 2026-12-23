@@ -21,11 +21,13 @@ otherwise enrol their own and prove it's them.
 """
 from __future__ import annotations
 
+import hashlib
 import secrets
 import time
 
+from django.conf import settings
 from django.contrib.auth import authenticate
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from drf_spectacular.types import OpenApiTypes
@@ -39,12 +41,19 @@ from rest_framework.views import APIView
 from .token_auth import ApiTokenAuthentication
 
 SECONDS = 300
+#: How long the same proof lets somebody use a login of their own.
+LATELY = 12 * 3600
 #: The proof in the session: ``{"user", "at"}``.
 KEY = "proved"
 #: Which authenticator this session signed in with (a fingerprint).
 TOTP_KEY = "signed_in_with_totp"
 #: A sign-in at the identity provider that was started as a proof.
 SSO_KEY = "prove_sso"
+#: The browser that started it. The session alone doesn't tell: whoever copied its
+#: cookie can start one and have the person themselves finish it.
+SSO_COOKIE = "danbyte_prove"
+#: Why the last one failed, for the page that asked.
+SAID_KEY = "prove_said"
 #: Clock difference allowed between here and the identity provider.
 SKEW = 60
 
@@ -76,12 +85,18 @@ def require_browser(request) -> None:
         raise PermissionDenied({"detail": BROWSER_ONLY, "code": "browser_only"})
 
 
-def seconds_left(request) -> int:
-    proof = request.session.get(KEY)
-    if not isinstance(proof, dict) or proof.get("user") != request.user.pk:
+def proved_within(session, user_id, seconds: int) -> int:
+    """How many of ``seconds`` are left since ``user_id`` proved it in this
+    browser session; 0 when over, or never."""
+    proof = session.get(KEY) if session is not None else None
+    if not isinstance(proof, dict) or proof.get("user") != user_id:
         return 0
     age = time.time() - float(proof.get("at") or 0)
-    return int(SECONDS - age) if 0 <= age < SECONDS else 0
+    return int(seconds - age) if 0 <= age < seconds else 0
+
+
+def seconds_left(request) -> int:
+    return proved_within(request.session, request.user.pk, SECONDS)
 
 
 def require_proof(request) -> None:
@@ -89,7 +104,7 @@ def require_proof(request) -> None:
     require_browser(request)
     if not seconds_left(request):
         raise PermissionDenied({
-            "detail": "Prove it's you to see this.", "code": "proof_required"})
+            "detail": "Prove it's you first.", "code": "proof_required"})
 
 
 def require_reader(request) -> None:
@@ -123,8 +138,18 @@ def reader(request) -> dict:
     return {}
 
 
-def mark(session, user) -> None:
-    session[KEY] = {"user": user.pk, "at": time.time()}
+def mark(session, user, at: float | None = None) -> None:
+    session[KEY] = {"user": user.pk, "at": at or time.time()}
+    session.pop(SAID_KEY, None)
+
+
+def refusal(request, user):
+    """For the plain Django views about one's own account: ``None`` when
+    ``user`` proved it in this session, else the answer the browser asks at."""
+    if proved_within(request.session, user.pk, SECONDS):
+        return None
+    return JsonResponse({"detail": "Prove it's you to change this.",
+                         "code": "proof_required"}, status=403)
 
 
 # ─── how ─────────────────────────────────────────────────────────────────────
@@ -163,16 +188,17 @@ def method(request) -> tuple[str, object | None]:
 
 class ProveView(APIView):
     """``GET``: how to prove it and how long the last proof still counts.
-    ``POST {password}`` or ``{code}``: prove it."""
+    ``POST {password}`` or ``{code}``: prove it. ``POST {ticket}``: what a SAML
+    sign-in brought back to the browser that asked for it."""
 
     authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def _state(self, request):
-        _finish_saml(request)
         how, provider = method(request)
         return {"method": how, "provider": provider.name if provider else "",
-                "seconds_left": seconds_left(request)}
+                "seconds_left": seconds_left(request),
+                "said": "" if seconds_left(request) else request.session.get(SAID_KEY, "")}
 
     @extend_schema(tags=["auth"], request=None, responses=OpenApiTypes.OBJECT,
                    summary="How the signed-in person proves it's them")
@@ -186,6 +212,9 @@ class ProveView(APIView):
         require_browser(request)
         how, _provider = method(request)
         data = request.data if isinstance(request.data, dict) else {}
+        if data.get("ticket"):
+            _finish_ticket(request, str(data["ticket"]))
+            return Response(self._state(request))
         if how == "password":
             self._password(request, data.get("password"))
         elif how == "totp":
@@ -271,17 +300,33 @@ def start_sso(request):
                 fresh=True)
     except (SamlError, SsoError) as exc:
         return _done(str(exc))
+    browser = secrets.token_urlsafe(32)
+    started["browser"] = _digest(browser)
     request.session[SSO_KEY] = started
-    return HttpResponseRedirect(url)
+    request.session.pop(SAID_KEY, None)
+    answer = HttpResponseRedirect(url)
+    answer.set_cookie(SSO_COOKIE, browser, max_age=SECONDS, path="/api/auth/", httponly=True,
+                      samesite="Lax", secure=settings.SESSION_COOKIE_SECURE)
+    return answer
 
 
-def _started(request, provider) -> dict | None:
-    """What this session started at ``provider`` for the person it still
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+NOT_HERE = "This wasn't started in this browser, or took too long. Try again."
+
+
+def _started(request, provider=None) -> dict | None:
+    """What this browser, in this session, started for the person it still
     belongs to, not too long ago."""
     kept = request.session.get(SSO_KEY)
     if (not isinstance(kept, dict) or not request.user.is_authenticated
             or kept.get("user") != request.user.pk
-            or kept.get("provider") != str(provider.pk)
+            or (provider is not None and kept.get("provider") != str(provider.pk))
+            or not kept.get("browser")
+            or not constant_time_compare(
+                kept["browser"], _digest(request.COOKIES.get(SSO_COOKIE) or ""))
             or time.time() - float(kept.get("at") or 0) > SECONDS):
         return None
     return kept
@@ -302,7 +347,7 @@ def finish_oidc(request, provider):
     kept = _started(request, provider)
     request.session.pop(SSO_KEY, None)
     if kept is None:
-        return _done("That took too long. Try again.")
+        return _done(NOT_HERE)
     if request.GET.get("error"):
         return _done("The identity provider didn't confirm it.")
     try:
@@ -320,6 +365,7 @@ def finish_oidc(request, provider):
         elif not kept["at"] - SKEW <= at <= time.time() + SKEW:
             problem = "The identity provider didn't ask you to sign in again."
     if problem:
+        request.session[SAID_KEY] = problem
         return _done(problem)
     mark(request.session, request.user)
     return _done()
@@ -335,8 +381,9 @@ def _same_person(user, provider, subject: str) -> str:
 
 def finish_saml(row, provider, claims: dict, authn_at):
     """The provider's answer to a SAML proof. It arrives without this
-    browser's session (a cross-site POST), so it is only noted here; the
-    session that asked for it picks it up (:func:`_finish_saml`)."""
+    browser's session (a cross-site POST) and could come from any browser, so
+    nothing is proved yet: our page hands the ticket in, and only the browser
+    and session that asked can (:func:`_finish_ticket`)."""
     from .sso import _subject
 
     problem = _same_person(row.proof_user, provider, _subject(claims))
@@ -345,26 +392,24 @@ def finish_saml(row, provider, claims: dict, authn_at):
         problem = "The identity provider didn't ask you to sign in again."
     if problem:
         return _done(problem)
-    row.proof_at = timezone.now()
-    row.save(update_fields=["proof_at"])
-    return _done()
+    ticket = secrets.token_urlsafe(32)
+    row.proof_at, row.proof_ticket = timezone.now(), _digest(ticket)
+    row.save(update_fields=["proof_at", "proof_ticket"])
+    return HttpResponseRedirect(f"/confirmed?ticket={ticket}")
 
 
-def _finish_saml(request) -> None:
+def _finish_ticket(request, ticket: str) -> None:
     from .models import SamlLoginState
 
-    kept = request.session.get(SSO_KEY)
-    if not isinstance(kept, dict) or not kept.get("request_id"):
-        return
-    if kept.get("user") != request.user.pk:
-        request.session.pop(SSO_KEY, None)
-        return
+    kept = _started(request)
     row = SamlLoginState.objects.filter(
-        request_id=kept["request_id"], proof_user=request.user, proof_at__isnull=False).first()
-    if row is None:
-        return
+        request_id=kept["request_id"], proof_user=request.user, proof_at__isnull=False,
+        proof_ticket=_digest(ticket)).first() if kept and kept.get("request_id") else None
+    if row is None or time.time() - row.proof_at.timestamp() >= SECONDS:
+        raise PermissionDenied({"detail": NOT_HERE, "code": "not_here"})
     at = row.proof_at.timestamp()
-    row.delete()
+    # Handed in once.
+    if not SamlLoginState.objects.filter(pk=row.pk, proof_ticket=row.proof_ticket).delete()[0]:
+        raise PermissionDenied({"detail": NOT_HERE, "code": "not_here"})
     request.session.pop(SSO_KEY, None)
-    if time.time() - at < SECONDS:
-        request.session[KEY] = {"user": request.user.pk, "at": at}
+    mark(request.session, request.user, at)
