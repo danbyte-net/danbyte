@@ -1,4 +1,4 @@
-import type { PrefixDiscovery } from "@/lib/api"
+import type { DiscoveryWhy as Why } from "@/lib/api"
 
 const MINUTE = 60_000
 
@@ -27,8 +27,6 @@ export function nextChange(ms: number): number {
   return ms <= 0 ? 0 : ms % MINUTE || MINUTE
 }
 
-type Why = NonNullable<PrefixDiscovery["why"]>
-
 /** What the button says instead of a time. */
 export function whyShort({ code }: Why): string {
   switch (code) {
@@ -44,6 +42,8 @@ export function whyShort({ code }: Why): string {
       return "Outpost not connected"
     case "outpost_ssh":
       return "not on this Outpost"
+    case "outpost_old":
+      return "Outpost too old"
     case "scheduler_down":
       return "scheduler not running"
     case "job_off":
@@ -73,6 +73,8 @@ export function whyLong(
       return `The Outpost ${engine ?? ""} scans this prefix and is not connected.${last}`
     case "outpost_ssh":
       return `The Outpost ${engine ?? ""} is reached over SSH. Such an Outpost runs checks but can't discover addresses.`
+    case "outpost_old":
+      return `The Outpost ${engine ?? ""} runs release ${why.release}, which can't discover addresses. Update it.`
     case "scheduler_down":
       return `The scheduler on the Danbyte server is not running.${
         why.at ? ` Its last job started on ${time(why.at)}.` : ""

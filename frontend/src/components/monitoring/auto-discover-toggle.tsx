@@ -36,7 +36,7 @@ const SETTLE_MS = 1_500
 
 type Said = PrefixDiscovery & { skew: number }
 
-function useDiscovery(prefixId: string) {
+export function useDiscovery(prefixId: string) {
   const q = useQuery({
     queryKey: ["prefix-discovery", prefixId],
     queryFn: async (): Promise<Said> => {
@@ -172,6 +172,17 @@ function Steady({ text, widest }: { text: string; widest: string }) {
   )
 }
 
+/** "when Edge asks for work at 20:55", for a Discover now it doesn't have yet. */
+export function contactText(
+  said: PrefixDiscovery,
+  time: (iso: string) => string
+): string {
+  const { contact_at } = said.by_hand
+  return contact_at
+    ? `when ${said.engine} asks for work at ${time(contact_at)}`
+    : `when ${said.engine} is connected again`
+}
+
 /** What there is to say about it: the tooltip's rows, and the tab's. */
 function useDiscoveryRows(said: PrefixDiscovery, left: number | null) {
   const { formatDateTime, formatTime } = useDateFormat()
@@ -181,9 +192,11 @@ function useDiscoveryRows(said: PrefixDiscovery, left: number | null) {
     said.state === "running"
       ? "Running now"
       : said.state === "waiting"
-        ? said.engine
-          ? `When ${said.engine} asks for work, within 10 minutes`
-          : "Due now, waiting for its turn"
+        ? said.by_hand.asked
+          ? contactText(said, formatTime).replace(/^w/, "W")
+          : said.engine
+            ? `When ${said.engine} asks for work, within 10 minutes`
+            : "Due now, waiting for its turn"
         : said.next_at
           ? left !== null && left < 20 * 3_600_000
             ? formatTime(said.next_at)
@@ -261,6 +274,7 @@ const FIX: Partial<
   denied: { to: "/monitoring/settings", text: "Monitoring settings" },
   outpost_down: { to: "/monitoring-engines", text: "Monitoring engines" },
   outpost_ssh: { to: "/monitoring-engines", text: "Monitoring engines" },
+  outpost_old: { to: "/monitoring-engines", text: "Monitoring engines" },
   scheduler_down: { to: "/jobs", text: "Jobs" },
   failing: { to: "/jobs", text: "Jobs" },
 }
@@ -307,7 +321,11 @@ function Facts({ said, left }: { said: Said; left: number | null }) {
                     ),
                   },
                 ]),
-            ...rows,
+            // A long one takes a second line.
+            ...rows.map((r) => ({
+              ...r,
+              value: <span className="whitespace-normal">{r.value}</span>,
+            })),
           ]}
         />
       </div>

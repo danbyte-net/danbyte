@@ -4,6 +4,8 @@ import { Link } from "@tanstack/react-router"
 import type { CheckStatus, MonitoredAddress } from "@/lib/api"
 import { TimeCell } from "@/components/cells/time-ago"
 import { SortHeader } from "@/components/data-table"
+import { TruncatedText } from "@/components/ui/truncated-text"
+import { cn } from "@/lib/utils"
 import { CheckBadges } from "@/components/monitoring/check-badges"
 import { AddressStateBadge } from "@/components/monitoring/address-state"
 import { ExternalChips } from "@/components/monitoring/external-chips"
@@ -21,6 +23,10 @@ export type MonitoredAddressColumn =
   | "latency"
   | "since"
   | "last_checked"
+
+/** As wide as the table can give (lib/fit-table.ts); the whole name shows when
+ * pointed at. */
+const NARROW = "block max-w-(--fit-name,18rem)"
 
 const header =
   (label: string): Column["header"] =>
@@ -80,10 +86,13 @@ export function monitoredAddressColumns({
       accessorFn: (r) => r.dns_name || r.description,
       header: header("Name"),
       cell: ({ row: { original: r } }) =>
-        r.dns_name ||
-        (r.description ? (
-          <span className="text-muted-foreground">{r.description}</span>
-        ) : null),
+        (r.dns_name || r.description) && (
+          <TruncatedText
+            className={cn(NARROW, !r.dns_name && "text-muted-foreground")}
+          >
+            {r.dns_name || r.description}
+          </TruncatedText>
+        ),
     },
     {
       id: "device",
@@ -97,7 +106,7 @@ export function monitoredAddressColumns({
             search={{ tab: "monitoring" }}
             className="link"
           >
-            {r.device.name}
+            <TruncatedText className={NARROW}>{r.device.name}</TruncatedText>
           </Link>
         ) : r.virtual_machine ? (
           <Link
@@ -106,7 +115,9 @@ export function monitoredAddressColumns({
             search={{ tab: "monitoring" }}
             className="link"
           >
-            {r.virtual_machine.name}
+            <TruncatedText className={NARROW}>
+              {r.virtual_machine.name}
+            </TruncatedText>
           </Link>
         ) : null,
     },
@@ -133,7 +144,7 @@ export function monitoredAddressColumns({
       header: "7 days",
       cell: ({ row: { original: r } }) =>
         strip && r.segments.length > 0 ? (
-          <span className="block w-full min-w-28">
+          <span className="block w-full min-w-12">
             <StatusStrip
               segments={r.segments}
               since={strip.since}

@@ -8,6 +8,7 @@ prefixes ten minutes after it last did.
 """
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from django.conf import settings
@@ -34,14 +35,19 @@ def describe(prefix, now=None) -> dict:
         "next_at": None, "why": None, "every_minutes": conf.discovery_interval_minutes,
         "last": _last(prefix, row),
     }
+    engine = engine_for_prefix(prefix)
+    remote = engine.kind == MonitoringEngine.REMOTE
+    if remote:
+        out["engine"] = engine.name
+    out["by_hand"] = {"why": cannot_by_hand(prefix, conf, engine), "asked": False}
     if sweeps.running(row, now):
         # By hand or by itself: it is being swept.
         return {**out, "state": "running"}
+    if remote and sweeps.waiting(row, now):
+        out["by_hand"] |= {"asked": True, "contact_at": _contact(engine, now)}
+        return {**out, "state": "waiting"}
     if through is None:
         return out
-    engine = engine_for_prefix(prefix)
-    if engine.kind == MonitoringEngine.REMOTE:
-        out["engine"] = engine.name
     why = _blocked(prefix, conf, engine, now)
     if why:
         return {**out, "state": "blocked", "why": why}
@@ -83,11 +89,58 @@ def _last(prefix, row) -> dict | None:
 
 
 def _blocked(prefix, conf, engine, now) -> dict | None:
-    from api.models import is_enumerable, usable_host_count
-
-    remote = engine.kind == MonitoringEngine.REMOTE
     if not conf.discovery_enabled:
         return {"code": "off"}
+    remote = engine.kind == MonitoringEngine.REMOTE
+    return _not_this_prefix(prefix, conf, remote) or (
+        _outpost_down(engine, now) if remote else _scheduler_down(now))
+
+
+#: The first Outpost release that sweeps, and the first that comes for a sweep
+#: when it is told there is one, instead of every ten minutes.
+SWEEPS_SINCE, TOLD_SINCE = (0, 3), (0, 5)
+
+
+def _release(engine) -> tuple[int, ...] | None:
+    numbers = re.findall(r"\d+", engine.agent_version or "")[:2]
+    return tuple(map(int, numbers)) if len(numbers) == 2 else None
+
+
+def _cant_sweep(engine) -> dict | None:
+    if engine.transport == MonitoringEngine.SSH:
+        return {"code": "outpost_ssh"}
+    release = _release(engine)
+    if release is not None and release < SWEEPS_SINCE:
+        return {"code": "outpost_old", "release": engine.agent_version}
+    return None
+
+
+def cannot_by_hand(prefix, conf, engine) -> dict | None:
+    """Why *Discover now* can't work on this prefix. An Outpost that is not
+    connected is no reason: it gets the job when it is back."""
+    remote = engine.kind == MonitoringEngine.REMOTE
+    return _not_this_prefix(prefix, conf, remote) or (_cant_sweep(engine) if remote else None)
+
+
+def _contact(engine, now):
+    """When the Outpost comes for the job, as far as that is known."""
+    if _outpost_down(engine, now):
+        return None
+    release = _release(engine)
+    if release is not None and release < TOLD_SINCE:
+        from .outpost_views import SWEEP_INTERVAL_SECONDS
+
+        last, every = engine.sweep_polled_at, SWEEP_INTERVAL_SECONDS
+    else:
+        last, every = engine.last_seen_at, engine.poll_interval_seconds
+    if last is None:
+        return None
+    return max(now, last + timedelta(seconds=every))
+
+
+def _not_this_prefix(prefix, conf, remote) -> dict | None:
+    from api.models import is_enumerable, usable_host_count
+
     net = prefix.network
     if net is None or not usable_host_count(net):
         return {"code": "no_addresses"}
@@ -100,12 +153,12 @@ def _blocked(prefix, conf, engine, now) -> dict | None:
     # An Outpost leaves out the whole prefix, the server only the addresses.
     if any(net.overlaps(d) if remote else net.subnet_of(d) for d in denies):
         return {"code": "denied"}
-    return _outpost_down(engine, now) if remote else _scheduler_down(now)
+    return None
 
 
 def _outpost_down(engine, now) -> dict | None:
-    if engine.transport == MonitoringEngine.SSH:
-        return {"code": "outpost_ssh"}
+    if why := _cant_sweep(engine):
+        return why
     silent = max(timedelta(minutes=3), 3 * timedelta(seconds=engine.poll_interval_seconds))
     if engine.last_seen_at is None or engine.last_seen_at < now - silent:
         return {"code": "outpost_down", "at": engine.last_seen_at}

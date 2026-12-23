@@ -23,12 +23,31 @@ log = logging.getLogger("monitoring.discovery")
 CUT_OFF = timedelta(minutes=15)
 
 
+#: *Discover now* for an Outpost that never comes back is forgotten after this.
+ASKED = timedelta(days=1)
+
+
+def ask(prefix) -> None:
+    """Have the prefix's Outpost sweep it at its next contact."""
+    PrefixSweep.objects.update_or_create(
+        prefix=prefix, defaults={"requested_at": timezone.now()})
+
+
+def asked_for(tenant, now) -> list:
+    """The prefixes somebody pressed *Discover now* on, for their Outposts."""
+    from api.models import Prefix
+
+    return list(Prefix.objects.filter(tenant=tenant, pk__in=PrefixSweep.objects.filter(
+        requested_at__gt=now - ASKED).values("prefix_id")).select_related("vrf"))
+
+
 def begin(prefix, parts: int = 1):
     """A sweep of ``prefix`` starts now, in ``parts``. Returns what its reports
     are known by. What answered before stays, to compare with."""
     run = uuid.uuid4()
     PrefixSweep.objects.update_or_create(prefix=prefix, defaults={
         "run": run, "started_at": timezone.now(), "finished_at": None, "parts_left": parts,
+        "requested_at": None,
         "hosts": 0, "responders": 0, "created": 0, "gone": 0})
     return run
 
@@ -88,10 +107,16 @@ def reported(prefix, alive, created: int, now) -> None:
     net = prefix.network
     if net is None:
         return
-    row = PrefixSweep.objects.filter(prefix=prefix, finished_at=None).first()
+    row = PrefixSweep.objects.filter(
+        prefix=prefix, finished_at=None, started_at__isnull=False).first()
     report(prefix, row.run if row else begin(prefix), alive, created,
            count=usable_host_count(net))
 
 
 def running(row, now) -> bool:
-    return row is not None and row.finished_at is None and row.started_at > now - CUT_OFF
+    return (row is not None and row.finished_at is None and row.started_at is not None
+            and row.started_at > now - CUT_OFF)
+
+
+def waiting(row, now) -> bool:
+    return row is not None and row.requested_at is not None and row.requested_at > now - ASKED

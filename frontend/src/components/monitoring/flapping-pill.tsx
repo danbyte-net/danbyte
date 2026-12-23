@@ -13,7 +13,8 @@ export function FlappingPill({ count }: { count?: number }) {
   return (
     <Badge variant="warning" className="gap-1">
       <Activity className="h-3 w-3" />
-      Flapping
+      {/* The mark alone where the table is short of room (lib/fit-table.ts). */}
+      <span className="group-data-tight/fit:sr-only">Flapping</span>
       {count != null && count > 1 && <span className="num">{count}</span>}
     </Badge>
   )

@@ -45,11 +45,15 @@ it("shows the failing ones of many, in the same order, and counts the rest", () 
 
 it("colours what is wrong and says it in words too", () => {
   render(<CheckBadges checks={checks("up", "down")} />)
-  const [good, bad] = [/Check 0/, /Check 1/].map((n) => screen.getByText(n))
+  const [good, bad] = [/Check 0/, /Check 1/].map((n) =>
+    screen.getByText(n).closest("a")!
+  )
   expect(good.style.backgroundColor).toBe("")
   expect(bad.style.backgroundColor).not.toBe("")
   expect(bad.textContent).toBe("Check 1, Down")
   cleanup()
   render(<CheckBadges checks={checks("down")} excluded />)
-  expect(screen.getByText(/Check 0/).style.backgroundColor).toBe("")
+  expect(screen.getByText(/Check 0/).closest("a")!.style.backgroundColor).toBe(
+    ""
+  )
 })

@@ -6,8 +6,17 @@ import { toast } from "sonner"
 
 import { Spinner } from "@/components/ui/spinner"
 
-import { api, type CheckRun, type DiscoverRun } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { CheckRun, DiscoverRun, DiscoveryWhy } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useDateFormat } from "@/lib/datetime"
+import { foundText, whyLong } from "@/lib/next-discovery"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { contactText, useDiscovery } from "./auto-discover-toggle"
 
 export type ScanResult = {
   scanned?: number
@@ -21,6 +30,8 @@ export type ScanResult = {
   shards?: number
   /** The prefix is served by a remote Outpost - it sweeps there, not on the core. */
   queued_on_outpost?: boolean
+  /** With `skipped`: what stands in the way. */
+  why?: DiscoveryWhy
   engine?: { id: string; name: string }
 }
 
@@ -272,6 +283,25 @@ export function PrefixScanGroup({
     onError: (err) => apiErrorToast(err),
   })
 
+  const { formatDateTime, formatTime } = useDateFormat()
+  const { data: said } = useDiscovery(prefixId)
+  const asked = !!said?.by_hand.asked
+  const cannot = said?.by_hand.why
+  const away = !!said?.engine && said.state === "running"
+  // An Outpost's sweep ends out of our sight: told when its result is there.
+  const awaited = useRef<{ before?: string } | null>(null)
+  useEffect(() => {
+    if (asked) awaited.current ??= { before: said?.last?.at }
+    else if (awaited.current && said && said.state !== "running") {
+      const { before } = awaited.current
+      awaited.current = null
+      if (said.last?.took !== undefined && said.last.at !== before)
+        toast.success(
+          `${said.engine ?? "Outpost"}: ${foundText(said.last)}, ${(said.last.responders ?? 0).toLocaleString()} answered`
+        )
+    }
+  }, [asked, said])
+
   const discover = useMutation({
     mutationFn: () =>
       api<ScanResult>(`/api/monitoring/prefixes/${prefixId}/discover/`, {
@@ -279,13 +309,15 @@ export function PrefixScanGroup({
       }),
     onSuccess: (r) => {
       if (r.skipped) {
-        toast.warning(describeScan(r))
+        toast.warning(
+          r.why
+            ? whyLong(r.why, r.engine?.name, formatDateTime)
+            : describeScan(r)
+        )
         return
       }
       if (r.queued_on_outpost) {
-        // It scans when it asks for work; the Auto-discover button beside
-        // this one says when it does.
-        toast.success(`Discovery requested on ${r.engine?.name ?? "Outpost"}`)
+        // The button says when the Outpost comes for it, and what it found.
         qc.invalidateQueries({ queryKey: ["prefix-discovery"] })
         return
       }
@@ -330,16 +362,38 @@ export function PrefixScanGroup({
         <DiscoverProgress run={run} />
       ) : (
         <WriteGate writes="POST /api/monitoring/prefixes/{}/discover/">
-          <button
-            type="button"
-            disabled={discover.isPending}
-            onClick={() => discover.mutate()}
-            className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            title="ICMP-sweep this prefix now and create IPs for new responders"
-          >
-            <ScanSearch className="h-3.5 w-3.5" />
-            {discover.isPending ? "Scanning…" : "Discover now"}
-          </button>
+          <Tooltip>
+            {/* The span has the tooltip: a disabled button shows none. */}
+            <TooltipTrigger asChild>
+              <span
+                className="inline-flex"
+                tabIndex={cannot || asked ? 0 : undefined}
+              >
+                <button
+                  type="button"
+                  disabled={discover.isPending || asked || away || !!cannot}
+                  onClick={() => discover.mutate()}
+                  className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                >
+                  <ScanSearch className="h-3.5 w-3.5" />
+                  {asked
+                    ? `Waiting for ${said.engine}`
+                    : away
+                      ? `${said.engine} discovers…`
+                      : discover.isPending
+                        ? "Discovering…"
+                        : "Discover now"}
+                </button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent variant="panel" side="bottom">
+              {cannot
+                ? whyLong(cannot, said?.engine, formatDateTime)
+                : asked
+                  ? `Starts ${contactText(said, formatTime)}.`
+                  : `${said?.engine ? `The Outpost ${said.engine} pings` : "Pings"} every address in this prefix now and adds the ones that answer.`}
+            </TooltipContent>
+          </Tooltip>
         </WriteGate>
       )}
     </div>

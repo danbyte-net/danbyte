@@ -10,6 +10,7 @@ import type {
   MonitoredAddresses,
   MonitoringBoard,
 } from "@/lib/api"
+import { useFitTable } from "@/lib/fit-table"
 import { ListToolbarContext } from "@/lib/list-toolbar"
 import { useUrlPatch } from "@/lib/use-url-state"
 import { useUserPrefs } from "@/lib/use-user-prefs"
@@ -135,6 +136,8 @@ export function MonitoredAddressSection({
         ?.scrollIntoView({ block: "nearest" })
   }, [at, q.isPlaceholderData, d])
 
+  const table = useFitTable(d)
+
   if (atLeast && (!d || d.total < atLeast)) return null
   return (
     <div className="space-y-6">
@@ -143,13 +146,13 @@ export function MonitoredAddressSection({
           className={cn(
             "grid items-start gap-6",
             squares
-              ? "grid-cols-[minmax(0,1fr)_auto] min-[1400px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+              ? "grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
               : "lg:grid-cols-2"
           )}
         >
           <ProblemSection board={board} onAll={setState} />
           {squares && (
-            <div className="row-span-2 min-[1400px]:order-last min-[1400px]:row-span-1">
+            <div className="row-span-2 xl:order-last xl:row-span-1">
               <Section title="By address">
                 <StatusBoard
                   board={squares}
@@ -246,53 +249,55 @@ export function MonitoredAddressSection({
               </>
             }
           >
-            <DataTable<MonitoredAddress>
-              columns={columns}
-              data={d.results}
-              tableId="monitored-addresses"
-              exportName="monitored-addresses"
-              flexColumn="strip"
-              refreshing={q.isPlaceholderData}
-              rowClassName={(r) =>
-                r.id === at ? "asked-for bg-muted" : undefined
-              }
-              onRowHover={(r) => setHot(r?.id ?? null)}
-              onRowClick={(r) =>
-                void navigate({
-                  to: "/ips/$id",
-                  params: { id: r.id },
-                  search: { tab: "monitoring" },
-                })
-              }
-              exportAll={async () => {
-                const out: MonitoredAddress[] = []
-                const all = new URLSearchParams(params)
-                all.delete("at")
-                all.set("page_size", "200")
-                for (let n = 1; n <= 50; n++) {
-                  all.set("page", String(n))
-                  const r = await api<MonitoredAddresses>(
-                    `/api/monitoring/addresses/?${all}`
-                  )
-                  out.push(...r.results)
-                  if (out.length >= r.count || !r.results.length) break
+            <div ref={table} className="group/fit">
+              <DataTable<MonitoredAddress>
+                columns={columns}
+                data={d.results}
+                tableId="monitored-addresses"
+                exportName="monitored-addresses"
+                flexColumn="strip"
+                refreshing={q.isPlaceholderData}
+                rowClassName={(r) =>
+                  r.id === at ? "asked-for bg-muted" : undefined
                 }
-                return out
-              }}
-              serverPagination={{
-                page: d.page,
-                pageCount: Math.max(1, Math.ceil(d.count / size)),
-                totalRows: d.count,
-                onPageChange: turn,
-              }}
-              serverSorting={{
-                sorting,
-                onSortingChange: (s) => {
-                  setSorting(s)
-                  turn(1)
-                },
-              }}
-            />
+                onRowHover={(r) => setHot(r?.id ?? null)}
+                onRowClick={(r) =>
+                  void navigate({
+                    to: "/ips/$id",
+                    params: { id: r.id },
+                    search: { tab: "monitoring" },
+                  })
+                }
+                exportAll={async () => {
+                  const out: MonitoredAddress[] = []
+                  const all = new URLSearchParams(params)
+                  all.delete("at")
+                  all.set("page_size", "200")
+                  for (let n = 1; n <= 50; n++) {
+                    all.set("page", String(n))
+                    const r = await api<MonitoredAddresses>(
+                      `/api/monitoring/addresses/?${all}`
+                    )
+                    out.push(...r.results)
+                    if (out.length >= r.count || !r.results.length) break
+                  }
+                  return out
+                }}
+                serverPagination={{
+                  page: d.page,
+                  pageCount: Math.max(1, Math.ceil(d.count / size)),
+                  totalRows: d.count,
+                  onPageChange: turn,
+                }}
+                serverSorting={{
+                  sorting,
+                  onSortingChange: (s) => {
+                    setSorting(s)
+                    turn(1)
+                  },
+                }}
+              />
+            </div>
           </OneToolbar>
         )}
       </Section>

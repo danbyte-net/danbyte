@@ -1593,7 +1593,8 @@ From top to bottom:
   filters. An address with one check down and another degraded is counted under both.
   Each check is a badge with its name: an outline when it is fine, in the colour of its
   status when it isn't. With more than three, the failing ones are shown and the others
-  counted. Point at a badge for since when, and the last answer.
+  counted. Point at a badge for since when, and the last answer. On a narrow window
+  names and check names are cut, and show whole when you point at them.
 - **Checks**: what runs in the prefix, how often, and where each check is set: on this
   prefix, on a prefix around it, by a monitoring policy or on the address.
 - **SLAs**: the agreements that count the prefix.
@@ -1654,11 +1655,20 @@ When it is on but can't run, the button says why instead of a time, and the
 | not allowed | A deny subnet covers the prefix |
 | Outpost not connected | Look at the Outpost under **Monitoring engines** |
 | not on this Outpost | An Outpost reached over SSH runs checks but can't discover |
+| Outpost too old | Outposts discover since release 0.3. Update it |
 | scheduler not running | Start the scheduler on the Danbyte server |
 | job is off | The discovery job is switched off on the Danbyte server |
 | last run failed | Its message is on the **Jobs** page |
 
 `GET /api/monitoring/prefixes/<id>/discovery/` returns the same.
+
+**Behind an Outpost**, **Discover now** goes to the Outpost, whether the prefix is on
+auto-discover or not. The Outpost gets it when it next asks for work, usually within
+seconds. Until then the button says *Waiting for* and its name, then that it
+discovers, and at the end what it found. When the Outpost is not connected the job
+waits for it for a day. An Outpost that can't discover has the button switched off,
+and pointing at it says why. In the prefix list, **Discover now** over a selection
+sends each prefix to the Outpost it belongs to.
 
 **Controls:** the bar of each prefix's page has an **Auto-discover** switch and
 **Discover now**. Small prefixes scan instantly;
