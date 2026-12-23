@@ -186,7 +186,7 @@ change leaves those columns out. What a sync changes stays logged by
 **System**: a DHCP reservation that moved, a connection that was turned off.
 
 A company that wants a record of everything sets **Change log detail** to
-**Everything** under **Settings → Branding & identity**. Only a superuser can,
+**Everything** under **Settings → General**. Only a superuser can,
 and the switch is an entry itself.
 
 | | Changes (default) | Everything |
@@ -212,7 +212,7 @@ High-volume data such as individual check results is never in the change log.
 #### Entries of syncs from before 0.22
 
 They stay until a superuser removes them, with **Remove…** under **Settings →
-Updates → After this upgrade** or **Settings → Branding & identity**, or on the
+Updates → After this upgrade** or **Settings → General**, or on the
 server:
 
 ```bash
@@ -247,7 +247,7 @@ kept for **1825 days** (five years), and never shorter than the others.
 Entries of [syncs and polls](#syncs-and-polls), if you log them, are kept for
 **30 days**.
 
-A deployment administrator changes these under **Settings → Branding & identity**; 0 keeps
+A deployment administrator changes these under **Settings → General**; 0 keeps
 entries forever.
 
 ## Related

@@ -301,6 +301,7 @@ function FloorplanSettingsPage() {
 
       <SettingsCard
         title="Tile popover"
+        own={editingTenant ? undefined : "floorplan_popover"}
         description="The fields, and their order, for every tile or for one type."
         layout="flush"
         inherit={

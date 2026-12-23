@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type { DiscoverySettings, DiscoveryStatus } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -357,7 +358,7 @@ function TenantRow({ status }: { status: DiscoveryStatus }) {
         <Badge variant={status.enabled ? "success" : "secondary"}>
           {status.enabled ? "On" : "Off"}
         </Badge>
-        <Link to="/settings/integrations" className="link text-xs">
+        <Link {...toSetting("integrations.discovery")} className="link text-xs">
           Integrations
         </Link>
       </span>

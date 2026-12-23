@@ -23,6 +23,10 @@
     {
       "key": "install",
       "label": "This install"
+    },
+    {
+      "key": "you",
+      "label": "You"
     }
   ],
   "pages": [
@@ -52,7 +56,16 @@
       "to": "/settings/security",
       "group": "access",
       "scopes": ["deployment"],
-      "keywords": ["session", "vault", "ssrf", "proxy", "ssh", "secret store", "prove", "proof"]
+      "keywords": [
+        "session",
+        "vault",
+        "ssrf",
+        "proxy",
+        "ssh",
+        "secret store",
+        "prove",
+        "proof"
+      ]
     },
     {
       "key": "separation",
@@ -72,7 +85,7 @@
       "group": "notifications",
       "scopes": ["deployment", "tenant", "site"],
       "defaultScope": "deployment",
-      "keywords": ["smtp", "relay", "587", "starttls", "from address", "digest"]
+      "keywords": ["smtp", "relay", "587", "starttls", "from address"]
     },
     {
       "key": "monitoring",
@@ -82,14 +95,7 @@
       "group": "devices",
       "scopes": ["deployment", "tenant"],
       "defaultScope": "tenant",
-      "keywords": [
-        "checks",
-        "alerts",
-        "drift",
-        "digest",
-        "flapping",
-        "interval"
-      ]
+      "keywords": ["checks", "alerts", "flapping"]
     },
     {
       "key": "integrations",
@@ -131,7 +137,7 @@
       "description": "Default columns for every table",
       "to": "/settings/table-defaults",
       "group": "data",
-      "scopes": ["deployment"],
+      "scopes": ["tenant", "deployment"],
       "keywords": ["columns", "table", "default", "layout", "lock"]
     },
     {
@@ -246,7 +252,7 @@
     },
     {
       "key": "branding",
-      "label": "Branding & identity",
+      "label": "General",
       "description": "Name, logo, IDs and faceplates",
       "to": "/settings/admin",
       "group": "install",
@@ -257,7 +263,13 @@
         "name",
         "numid",
         "faceplate",
-        "mac vendor"
+        "mac vendor",
+        "branding",
+        "identity",
+        "change log",
+        "retention",
+        "vulnerabilities",
+        "end of life"
       ]
     },
     {
@@ -284,7 +296,8 @@
         "service",
         "upgrade",
         "version",
-        "worker"
+        "worker",
+        "certificate"
       ]
     },
     {
@@ -298,12 +311,22 @@
     },
     {
       "key": "preferences",
-      "label": "Your preferences",
+      "label": "Preferences",
       "description": "Your profile, display, menu, sign-in and API tokens",
       "to": "/settings/preferences",
-      "group": "install",
+      "group": "you",
       "scopes": ["user"],
-      "keywords": ["theme", "timezone", "2fa", "token", "columns", "display"]
+      "keywords": [
+        "theme",
+        "timezone",
+        "2fa",
+        "token",
+        "columns",
+        "display",
+        "profile",
+        "your preferences",
+        "my settings"
+      ]
     }
   ],
   "cards": [
@@ -312,7 +335,29 @@
       "label": "Mail server",
       "description": "Host, port, credentials and the From address",
       "page": "email",
-      "keywords": ["smtp", "relay", "587", "465", "starttls", "from address"]
+      "keywords": [
+        "smtp",
+        "relay",
+        "587",
+        "465",
+        "starttls",
+        "from address",
+        "mail",
+        "email",
+        "email not sent",
+        "mail not arriving",
+        "sender",
+        "outlook",
+        "office 365",
+        "gmail"
+      ],
+      "fields": [
+        "SMTP host",
+        "Security",
+        "Username",
+        "Password",
+        "From address"
+      ]
     },
     {
       "key": "email.address",
@@ -324,29 +369,47 @@
         "base url",
         "deep link",
         "links",
-        "public url"
-      ]
+        "public url",
+        "wrong link",
+        "domain",
+        "hostname",
+        "fqdn"
+      ],
+      "scopes": ["deployment"]
     },
     {
       "key": "email.test",
       "label": "Send a test",
       "description": "Check the relay actually works",
       "page": "email",
-      "keywords": ["test email", "verify", "try"]
+      "keywords": ["test email", "verify", "try"],
+      "fields": ["Recipient"]
     },
     {
       "key": "email.templates",
       "label": "Templates",
       "description": "See every message Danbyte writes, and send yourself a sample",
       "page": "email",
-      "keywords": ["template", "preview", "digest", "invite", "sample"]
+      "keywords": ["template", "preview", "digest", "invite", "sample"],
+      "scopes": ["deployment"],
+      "fields": ["Recipient"]
     },
     {
       "key": "security.sessions",
       "label": "Sessions",
       "description": "Idle timeout, and signing everyone out",
       "page": "security",
-      "keywords": ["session", "idle", "timeout", "sign out", "logout"]
+      "keywords": [
+        "session",
+        "idle",
+        "timeout",
+        "sign out",
+        "logout",
+        "log out",
+        "logged out",
+        "auto logout"
+      ],
+      "fields": ["Idle timeout (minutes)"]
     },
     {
       "key": "security.secrets",
@@ -360,84 +423,207 @@
       "label": "Outbound connections",
       "description": "Internal hosts the server may reach despite the SSRF guard",
       "page": "security",
-      "keywords": ["ssrf", "allowlist", "internal", "cidr", "egress"]
+      "keywords": ["ssrf", "allowlist", "internal", "cidr", "egress"],
+      "fields": ["Allowed addresses / CIDRs"]
     },
     {
       "key": "security.delivery",
       "label": "Outbound delivery",
       "description": "Webhook timeout and proxy",
       "page": "security",
-      "keywords": ["proxy", "webhook timeout"]
+      "keywords": [
+        "proxy",
+        "webhook timeout",
+        "http proxy",
+        "internet access",
+        "firewall",
+        "notifications"
+      ],
+      "fields": ["Webhook timeout", "Outbound proxy"]
     },
     {
       "key": "security.ssh",
       "label": "In-browser SSH terminal",
       "description": "Whether operators can open a shell from a device page",
       "page": "security",
-      "keywords": ["ssh", "terminal", "console", "shell"]
+      "keywords": [
+        "ssh",
+        "terminal",
+        "console",
+        "shell",
+        "terminal closes",
+        "terminal timeout",
+        "browser terminal",
+        "web ssh"
+      ],
+      "fields": ["Enable the in-browser SSH terminal"]
     },
     {
       "key": "security.model",
       "label": "Assistant model",
       "description": "Which model the in-app chat and MCP server talk to",
       "page": "security",
-      "keywords": ["ai", "llm", "anthropic", "openai", "ollama", "local model"]
+      "keywords": [
+        "ai",
+        "llm",
+        "anthropic",
+        "openai",
+        "ollama",
+        "local model",
+        "chat",
+        "assistant",
+        "own model",
+        "gpt",
+        "claude"
+      ],
+      "fields": ["Model", "Endpoint", "API key", "Verify the TLS certificate"]
     },
     {
       "key": "branding.identity",
       "label": "Identity",
       "description": "Install name, logo and favicon",
       "page": "branding",
-      "keywords": ["logo", "favicon", "name", "brand", "login page"]
+      "keywords": [
+        "logo",
+        "favicon",
+        "name",
+        "brand",
+        "login page",
+        "login logo",
+        "icon",
+        "title",
+        "app name",
+        "white label",
+        "branding",
+        "rename"
+      ],
+      "fields": ["Deployment name", "Browser-tab icon", "Login-page logo"]
     },
     {
       "key": "branding.datetime",
       "label": "Date & time",
       "description": "Deployment default date format, clock and timezone",
       "page": "branding",
-      "keywords": ["timezone", "date format", "clock", "24h", "12h"]
+      "keywords": [
+        "timezone",
+        "date format",
+        "clock",
+        "24h",
+        "12h",
+        "time",
+        "time zone",
+        "wrong time",
+        "times",
+        "24-hour",
+        "am pm"
+      ],
+      "fields": ["Date format", "Clock", "Display time zone"]
     },
     {
       "key": "branding.numids",
       "label": "Human-readable IDs",
       "description": "Short per-tenant numbers beside UUIDs",
       "page": "branding",
-      "keywords": ["numid", "id", "number", "short id"]
+      "keywords": [
+        "numid",
+        "id",
+        "number",
+        "short id",
+        "object number",
+        "object numbers",
+        "numbers"
+      ],
+      "fields": ["Show human-readable object numbers"]
     },
     {
       "key": "branding.faceplates",
       "label": "Faceplates",
       "description": "How device front and rear panels are drawn",
       "page": "branding",
-      "keywords": ["faceplate", "panel", "render", "port drawing"]
+      "keywords": ["faceplate", "panel", "render", "port drawing"],
+      "fields": [
+        "Light up ports marked connected",
+        "Show interface prefixes on rendered faceplates",
+        "Port labels",
+        "Label colour"
+      ]
     },
     {
       "key": "branding.macvendors",
       "label": "MAC vendors",
       "description": "The OUI database behind MAC vendor lookup",
       "page": "branding",
-      "keywords": ["oui", "mac", "vendor", "ieee"]
+      "keywords": ["oui", "mac", "vendor", "ieee"],
+      "fields": ["Fetch from URL", "Fetch through the browser"]
     },
     {
       "key": "branding.vulnerabilities",
       "label": "Vulnerability data",
       "description": "Known vulnerabilities, and where the records come from",
       "page": "branding",
-      "keywords": ["cve", "nvd", "osv", "kev", "epss", "browser sync"]
+      "keywords": [
+        "cve",
+        "nvd",
+        "osv",
+        "kev",
+        "epss",
+        "browser sync",
+        "vulnerabilities",
+        "turn on cve"
+      ],
+      "fields": [
+        "Update source",
+        "NVD API key",
+        "Fetch EPSS scores",
+        "Fetch the CISA KEV catalog",
+        "Fetch Microsoft's Windows data",
+        "Use mirrors"
+      ]
     },
     {
       "key": "tenant.ui",
       "label": "UI policy",
       "description": "Optional device fields and human-readable numbers",
       "page": "tenant-policy",
-      "keywords": ["device fields", "numid", "optional fields"]
+      "keywords": [
+        "device fields",
+        "numid",
+        "optional fields",
+        "object number",
+        "object numbers",
+        "human-readable ids",
+        "hide field",
+        "hide fields",
+        "device field visibility"
+      ],
+      "fields": [
+        "Human-readable object numbers",
+        "Comments",
+        "Location",
+        "Cluster",
+        "Airflow",
+        "Cooling method",
+        "Latitude",
+        "Longitude"
+      ]
     },
     {
       "key": "tenant.datetime",
       "label": "Date & time",
       "description": "This tenant's date format, clock and timezone",
       "page": "tenant-policy",
-      "keywords": ["timezone", "date format", "clock"]
+      "keywords": [
+        "timezone",
+        "date format",
+        "clock",
+        "time",
+        "time zone",
+        "wrong time",
+        "times",
+        "24-hour",
+        "am pm"
+      ],
+      "fields": ["Date format", "Clock", "Display time zone"]
     },
     {
       "key": "tenant.rack-capacity",
@@ -451,14 +637,15 @@
         "power",
         "warning",
         "critical"
-      ]
+      ],
+      "fields": ["Warning level", "Critical level"]
     },
     {
       "key": "tenant.onboarding",
       "label": "First-time setup",
       "description": "Re-open the guided setup wizard",
       "page": "tenant-policy",
-      "keywords": ["wizard", "onboarding", "getting started"]
+      "keywords": ["wizard", "onboarding", "getting started", "guide", "setup"]
     },
     {
       "key": "tenant.report-cover",
@@ -473,7 +660,8 @@
         "image",
         "waves",
         "background"
-      ]
+      ],
+      "fields": ["Background", "Cover image"]
     },
     {
       "key": "tenant.stored-configs",
@@ -487,56 +675,93 @@
         "versions",
         "backup",
         "prune"
-      ]
+      ],
+      "fields": ["Keep for", "Keep at most"]
     },
     {
       "key": "tenant.vuln-priority",
       "label": "Vulnerability priority",
       "description": "When a matched record reads as Fix first, High or Medium",
       "page": "tenant-policy",
-      "keywords": ["cve", "cvss", "epss", "kev", "fix first", "threshold"]
+      "keywords": ["cve", "cvss", "epss", "kev", "fix first", "threshold"],
+      "fields": ["CISA KEV entries are Fix first", "CVSS", "EPSS"]
     },
     {
       "key": "tenant.vuln-notifications",
       "label": "Vulnerability notifications",
       "description": "Which new matches go to the notification channels",
       "page": "tenant-policy",
-      "keywords": ["cve", "kev", "critical", "notify", "webhook"]
+      "keywords": ["cve", "kev", "critical", "notify", "webhook"],
+      "fields": ["Send notifications", "New matches that are"]
     },
     {
       "key": "separation.sites",
       "label": "Site separation",
       "description": "Each site behaves like a mini-tenant for site-scoped users",
       "page": "separation",
-      "keywords": ["site scoped", "isolation", "mini tenant", "boundary"]
+      "keywords": ["site scoped", "isolation", "mini tenant", "boundary"],
+      "fields": [
+        "Enhanced site separation",
+        "Let site admins manage their site's settings",
+        "Names people see",
+        "Pages for people"
+      ]
     },
     {
       "key": "separation.delegation",
       "label": "Delegation",
       "description": "Whether site editors may invite their own viewers",
       "page": "separation",
-      "keywords": ["delegate", "invite", "viewer", "site admin"]
+      "keywords": ["delegate", "invite", "viewer", "site admin"],
+      "fields": [
+        "Let site editors invite their own viewers",
+        "Allow site editors to invite viewers to their sites"
+      ]
     },
     {
       "key": "separation.last-seen",
       "label": "Last seen",
       "description": "Whether Danbyte keeps when each person last used it",
       "page": "separation",
-      "keywords": ["presence", "online", "privacy", "people", "person page"]
+      "keywords": ["presence", "online", "privacy", "people", "person page"],
+      "scopes": ["deployment"],
+      "who": "superuser",
+      "fields": ["Show when people were last seen"]
     },
     {
       "key": "monitoring.drift",
       "label": "Config drift",
       "description": "How often drift runs are dispatched",
       "page": "monitoring",
-      "keywords": ["drift", "baseline", "automation", "interval"]
+      "keywords": ["drift", "baseline", "automation", "interval"],
+      "scopes": ["deployment"],
+      "fields": ["Schedule config-drift checks", "Run every N minutes"]
     },
     {
       "key": "monitoring.digest",
       "label": "Email digest",
       "description": "The recurring monitoring summary and who gets it",
       "page": "monitoring",
-      "keywords": ["digest", "summary", "weekly", "recipients"]
+      "keywords": [
+        "digest",
+        "summary",
+        "weekly",
+        "recipients",
+        "report",
+        "manager",
+        "daily mail",
+        "weekly mail",
+        "certificate digest"
+      ],
+      "scopes": ["deployment"],
+      "fields": [
+        "Send an email digest",
+        "Frequency",
+        "Day of week",
+        "Recipients",
+        "Certificate digest (separate email)",
+        "Certificate-digest recipients"
+      ]
     },
     {
       "key": "monitoring.address-discovery",
@@ -551,6 +776,12 @@
         "icmp",
         "cleanup",
         "stale"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Discover interval",
+        "Smallest prefix length",
+        "Grace period (days)"
       ]
     },
     {
@@ -570,6 +801,14 @@
         "package inventory",
         "open ports",
         "deployment switch"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "SSH key login",
+        "SSH password login",
+        "WinRM over HTTPS",
+        "nmap",
+        "Deny subnets"
       ]
     },
     {
@@ -588,6 +827,13 @@
         "lldp",
         "retention",
         "switch port"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "MACs shown per port",
+        "Uplink above",
+        "Forget MACs unseen for",
+        "Poll devices every"
       ]
     },
     {
@@ -595,56 +841,129 @@
       "label": "Providers",
       "description": "Each identity provider offered on the login page",
       "page": "sso",
-      "keywords": ["oidc", "saml", "entra", "okta", "google", "provider"]
+      "keywords": ["oidc", "saml", "entra", "okta", "google", "provider"],
+      "fields": [
+        "Slug",
+        "Protocol",
+        "Issuer URL",
+        "Client ID",
+        "Scopes",
+        "Client secret",
+        "IdP metadata URL",
+        "IdP entity ID",
+        "IdP SSO URL",
+        "IdP X.509 certificate",
+        "Callback URL",
+        "Identifier (Entity ID)",
+        "Reply URL (ACS)",
+        "Sign on URL",
+        "SP metadata URL",
+        "Email claim",
+        "Username claim",
+        "First name claim",
+        "Last name claim",
+        "Groups claim",
+        "Default tenant",
+        "Default group",
+        "Just-in-time provisioning"
+      ]
     },
     {
       "key": "sso.mappings",
       "label": "Group mappings",
       "description": "Which Danbyte group an asserted group grants",
       "page": "sso",
-      "keywords": ["group", "claim", "mapping", "role"]
+      "keywords": ["group", "claim", "mapping", "role"],
+      "fields": ["IdP group", "Danbyte group", "Grants superuser"]
     },
     {
       "key": "sso.local",
       "label": "Local sign-in",
       "description": "Whether the username and password form still shows",
       "page": "sso",
-      "keywords": ["local login", "password", "hide login"]
+      "keywords": ["local login", "password", "hide login"],
+      "fields": ["Hide the local sign-in form"]
     },
     {
       "key": "data.device-fields",
       "label": "Device fields",
       "description": "Which fields a device form and page show",
       "page": "device-fields",
-      "keywords": ["device", "fields", "hide", "show"]
+      "keywords": [
+        "device",
+        "fields",
+        "hide",
+        "show",
+        "hide field",
+        "hide fields",
+        "optional fields",
+        "device field visibility"
+      ],
+      "fields": [
+        "Comments",
+        "Location",
+        "Cluster",
+        "Airflow",
+        "Cooling method",
+        "Latitude",
+        "Longitude"
+      ]
     },
     {
       "key": "data.table-defaults",
       "label": "Tenant defaults",
       "description": "Publish or lock a table's column layout",
       "page": "table-layouts",
-      "keywords": ["columns", "layout", "publish", "lock", "table"]
+      "keywords": [
+        "columns",
+        "layout",
+        "publish",
+        "lock",
+        "table",
+        "same columns",
+        "everybody",
+        "column order"
+      ],
+      "scopes": ["tenant"]
     },
     {
       "key": "data.layout-presets",
       "label": "Layout presets",
       "description": "Share your table layouts with people, groups or everyone",
       "page": "table-layouts",
-      "keywords": ["columns", "layout", "preset", "share", "default", "group"]
+      "keywords": ["columns", "layout", "preset", "share", "default", "group"],
+      "scopes": ["deployment"],
+      "fields": ["Weight", "Assigned to"]
     },
     {
       "key": "data.sidebar-default",
       "label": "Sidebar default",
       "description": "Publish your sidebar layout as the tenant's starting point",
       "page": "table-layouts",
-      "keywords": ["sidebar", "menu", "navigation", "hide", "publish"]
+      "keywords": [
+        "sidebar",
+        "menu",
+        "navigation",
+        "hide",
+        "publish",
+        "left menu",
+        "hide menu"
+      ],
+      "scopes": ["tenant"]
     },
     {
       "key": "data.components",
       "label": "Fields",
       "description": "What a component popover shows, top to bottom",
       "page": "component-details",
-      "keywords": ["popover", "hover", "interface", "port"]
+      "keywords": [
+        "popover",
+        "hover",
+        "interface",
+        "port",
+        "component details",
+        "port popover"
+      ]
     },
     {
       "key": "data.port-counting",
@@ -659,14 +978,21 @@
         "loopback",
         "tunnel",
         "capacity"
-      ]
+      ],
+      "fields": ["Count virtual interfaces"]
     },
     {
       "key": "data.maps",
       "label": "Map tiles",
       "description": "Tile server URLs and attribution",
       "page": "maps",
-      "keywords": ["tiles", "openstreetmap", "osm", "satellite", "esri"]
+      "keywords": ["tiles", "openstreetmap", "osm", "satellite", "esri"],
+      "fields": [
+        "Tile URL",
+        "Attribution",
+        "Satellite URL",
+        "Satellite attribution"
+      ]
     },
     {
       "key": "devices.snmp-profiles",
@@ -681,7 +1007,9 @@
         "credential",
         "per-vlan",
         "mac table",
-        "vlan context"
+        "vlan context",
+        "community string",
+        "snmp password"
       ]
     },
     {
@@ -710,7 +1038,16 @@
       "label": "Shared credentials",
       "description": "One login for every host a scope matches",
       "page": "credentials",
-      "keywords": ["ssh", "password", "key", "role", "device type", "discovery"]
+      "keywords": [
+        "ssh",
+        "password",
+        "key",
+        "role",
+        "device type",
+        "discovery",
+        "device password",
+        "device login"
+      ]
     },
     {
       "key": "install.version",
@@ -731,7 +1068,24 @@
       "label": "Release source",
       "description": "Which repo releases are read from, and automatic updates",
       "page": "updates",
-      "keywords": ["repo", "release", "token", "airgap", "auto update"]
+      "keywords": [
+        "repo",
+        "release",
+        "token",
+        "airgap",
+        "auto update",
+        "proxy",
+        "airgapped",
+        "update check"
+      ],
+      "fields": [
+        "Repository URL",
+        "Airgapped install (disable update check)",
+        "Hide the “update available” badge",
+        "Automatic updates",
+        "Channel",
+        "Days (blank = any)"
+      ]
     },
     {
       "key": "install.whats-new",
@@ -766,14 +1120,31 @@
       "label": "Targets",
       "description": "Where archives are written",
       "page": "backups",
-      "keywords": ["s3", "local", "target", "archive", "bucket"]
+      "keywords": ["s3", "local", "target", "archive", "bucket"],
+      "fields": ["Default target"]
     },
     {
       "key": "install.backup-schedules",
       "label": "Schedules",
       "description": "When backups run and how many are kept",
       "page": "backups",
-      "keywords": ["schedule", "retention", "cron", "nightly"]
+      "keywords": [
+        "schedule",
+        "retention",
+        "cron",
+        "nightly",
+        "automatic backup"
+      ],
+      "fields": [
+        "Components",
+        "Frequency",
+        "Weekday",
+        "Day of month",
+        "Retention",
+        "Keep at most",
+        "Keep for days",
+        "Notify"
+      ]
     },
     {
       "key": "install.plugins",
@@ -788,14 +1159,16 @@
         "upload",
         "apply",
         "built-in"
-      ]
+      ],
+      "scopes": ["tenant"]
     },
     {
       "key": "install.services",
       "label": "Services",
       "description": "Restart the web and worker processes",
       "page": "updates",
-      "keywords": ["service", "restart", "worker", "rq", "daemon", "systemd"]
+      "keywords": ["service", "restart", "worker", "rq", "daemon", "systemd"],
+      "fields": ["Restart Danbyte"]
     },
     {
       "key": "prefs.appearance",
@@ -809,7 +1182,8 @@
         "light mode",
         "link icons",
         "link colour"
-      ]
+      ],
+      "fields": ["Theme", "Show link icon on linked objects", "Link colour"]
     },
     {
       "key": "prefs.tables",
@@ -826,6 +1200,13 @@
         "filters",
         "hide filters",
         "floating filters"
+      ],
+      "fields": [
+        "Table density",
+        "Default page size",
+        "Striped table rows",
+        "Floating filters",
+        "Show filters by default"
       ]
     },
     {
@@ -840,8 +1221,14 @@
         "date format",
         "relative",
         "absolute",
-        "24-hour"
-      ]
+        "24-hour",
+        "time",
+        "time zone",
+        "wrong time",
+        "times",
+        "am pm"
+      ],
+      "fields": ["Timestamps", "Date format", "Clock", "Time zone"]
     },
     {
       "key": "prefs.navigation",
@@ -860,6 +1247,13 @@
         "compact menu",
         "confirm",
         "delete"
+      ],
+      "fields": [
+        "Landing page",
+        "Menu style",
+        "Menu spacing",
+        "One menu category open at a time",
+        "Confirm before deleting"
       ]
     },
     {
@@ -868,7 +1262,17 @@
       "description": "Which planning-task mails reach you",
       "page": "preferences",
       "tab": "profile",
-      "keywords": ["email", "tasks", "mentions", "reminder", "assigned"]
+      "keywords": ["email", "tasks", "mentions", "reminder", "assigned"],
+      "fields": [
+        "Assigned to me",
+        "My team's queue",
+        "Comments",
+        "@mentions",
+        "Daily work reminder",
+        "Change sets",
+        "Changes at sites",
+        "Deliveries"
+      ]
     },
     {
       "key": "prefs.space-map",
@@ -876,7 +1280,8 @@
       "description": "How deep the prefix map draws, per family",
       "page": "preferences",
       "tab": "display",
-      "keywords": ["space map", "subnet", "depth", "ipv4", "ipv6"]
+      "keywords": ["space map", "subnet", "depth", "ipv4", "ipv6"],
+      "fields": ["IPv4", "IPv6"]
     },
     {
       "key": "prefs.whats-new",
@@ -923,7 +1328,8 @@
       "description": "When you work, shown on your page",
       "page": "preferences",
       "tab": "profile",
-      "keywords": ["hours", "availability", "schedule"]
+      "keywords": ["hours", "availability", "schedule"],
+      "fields": ["Time zone"]
     },
     {
       "key": "prefs.site-map",
@@ -931,7 +1337,8 @@
       "description": "The language of the map's labels",
       "page": "preferences",
       "tab": "display",
-      "keywords": ["map", "label language", "basemap"]
+      "keywords": ["map", "label language", "basemap"],
+      "fields": ["Label language"]
     },
     {
       "key": "prefs.guides",
@@ -947,7 +1354,8 @@
       "description": "Change your own password",
       "page": "preferences",
       "tab": "sign-in",
-      "keywords": ["password", "sign in"]
+      "keywords": ["password", "sign in"],
+      "fields": ["Current password", "New password", "Confirm new password"]
     },
     {
       "key": "prefs.two-factor",
@@ -963,7 +1371,24 @@
       "description": "Your own passwords and SSH keys for devices",
       "page": "preferences",
       "tab": "sign-in",
-      "keywords": ["ssh key", "personal login", "terminal", "add login"]
+      "keywords": ["ssh key", "personal login", "terminal", "add login"],
+      "fields": [
+        "User name",
+        "Password",
+        "Private key",
+        "Passphrase",
+        "Tag",
+        "Manufacturer",
+        "Type",
+        "Role",
+        "Status",
+        "Site",
+        "Location",
+        "Region",
+        "Cluster",
+        "Platform",
+        "Artwork"
+      ]
     },
     {
       "key": "prefs.api-tokens",
@@ -971,7 +1396,8 @@
       "description": "Keys for scripts and other programs",
       "page": "preferences",
       "tab": "sign-in",
-      "keywords": ["token", "api key", "ansible", "script"]
+      "keywords": ["token", "api key", "ansible", "script"],
+      "fields": ["Tenant", "What it may do", "May read stored secrets"]
     },
     {
       "key": "directory.connection",
@@ -985,7 +1411,24 @@
         "active directory",
         "port 389",
         "636",
-        "starttls"
+        "starttls",
+        "ad",
+        "ldaps",
+        "domain controller"
+      ],
+      "fields": [
+        "Server URI",
+        "Login domains",
+        "Bind DN",
+        "Bind password",
+        "User search base",
+        "User search filter",
+        "First name attr",
+        "Last name attr",
+        "Email attr",
+        "Group search base",
+        "Group type",
+        "Require group"
       ]
     },
     {
@@ -993,14 +1436,30 @@
       "label": "Test a user login",
       "description": "Dry-run a real directory login and read the trace",
       "page": "directory",
-      "keywords": ["test", "login", "debug", "cannot sign in", "trace"]
+      "keywords": ["test", "login", "debug", "cannot sign in", "trace"],
+      "fields": ["Username", "Password"]
     },
     {
       "key": "directory.mappings",
       "label": "Group mappings",
       "description": "Which Danbyte group a directory group grants",
       "page": "directory",
-      "keywords": ["group", "mapping", "membership", "ou", "security group"]
+      "keywords": [
+        "group",
+        "mapping",
+        "membership",
+        "ou",
+        "security group",
+        "ad group",
+        "access",
+        "permissions"
+      ],
+      "fields": [
+        "Directory group DN",
+        "Display name (optional)",
+        "Danbyte group",
+        "Grants superuser"
+      ]
     },
     {
       "key": "data.floorplan-popover",
@@ -1021,6 +1480,13 @@
         "service loop",
         "route",
         "floor plan"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Slack",
+        "Service loop",
+        "Round up to",
+        "Standalone port height"
       ]
     },
     {
@@ -1044,7 +1510,8 @@
       "label": "Proxmox VE sync",
       "description": "Import clusters, hosts and VMs from Proxmox VE",
       "page": "integrations",
-      "keywords": ["proxmox", "pve", "virtualization", "hypervisor", "sync"]
+      "keywords": ["proxmox", "pve", "virtualization", "hypervisor", "sync"],
+      "scopes": ["tenant"]
     },
     {
       "key": "integrations.vcenter",
@@ -1058,14 +1525,16 @@
         "virtualization",
         "hypervisor",
         "sync"
-      ]
+      ],
+      "scopes": ["tenant"]
     },
     {
       "key": "integrations.dhcp",
       "label": "DHCP sync",
       "description": "Read leases and scopes from Windows DHCP",
       "page": "integrations",
-      "keywords": ["dhcp", "leases", "scopes", "windows", "microsoft"]
+      "keywords": ["dhcp", "leases", "scopes", "windows", "microsoft"],
+      "scopes": ["tenant"]
     },
     {
       "key": "integrations.dns",
@@ -1079,35 +1548,542 @@
         "windows",
         "microsoft",
         "active directory"
-      ]
+      ],
+      "scopes": ["tenant"]
     },
     {
       "key": "integrations.prtg",
       "label": "PRTG monitoring",
       "description": "Read monitoring status from PRTG",
       "page": "integrations",
-      "keywords": ["prtg", "paessler", "sensors", "monitoring", "api key"]
+      "keywords": ["prtg", "paessler", "sensors", "monitoring", "api key"],
+      "scopes": ["tenant"]
     },
     {
       "key": "integrations.agent",
       "label": "Agent access (MCP)",
       "description": "Let an assistant read this tenant over MCP",
       "page": "integrations",
-      "keywords": ["mcp", "ai", "agent", "assistant", "token", "api"]
+      "keywords": ["mcp", "ai", "agent", "assistant", "token", "api"],
+      "scopes": ["tenant"]
     },
     {
       "key": "integrations.agent-writes",
       "label": "Agent access: allow writes",
       "description": "Whether an agent may change data",
       "page": "integrations",
-      "keywords": ["mcp", "ai", "agent", "writes", "read only"]
+      "keywords": ["mcp", "ai", "agent", "writes", "read only", "allow writes"],
+      "scopes": ["tenant"]
     },
     {
       "key": "integrations.chat",
       "label": "Assistant chat",
       "description": "The in-app assistant",
       "page": "integrations",
-      "keywords": ["ai", "chat", "assistant", "llm", "model"]
+      "keywords": ["ai", "chat", "assistant", "llm", "model"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "security.prove",
+      "label": "Prove it's you",
+      "description": "When people confirm their password again",
+      "page": "security",
+      "keywords": [
+        "confirm password",
+        "re-enter password",
+        "step up",
+        "reauthenticate",
+        "sudo",
+        "proof",
+        "2fa"
+      ],
+      "fields": ["How long a proof counts, in minutes"]
+    },
+    {
+      "key": "security.personal-logins",
+      "label": "Personal logins",
+      "description": "Which own logins people may keep for devices",
+      "page": "security",
+      "keywords": ["my logins", "ssh key", "own password", "reveal", "expire"],
+      "fields": [
+        "People may keep",
+        "Longest age in days",
+        "People may show their own"
+      ]
+    },
+    {
+      "key": "security.token-secrets",
+      "label": "API tokens and secrets",
+      "description": "Whether a token may read stored secrets",
+      "page": "security",
+      "keywords": [
+        "api token",
+        "secret",
+        "password",
+        "reveal",
+        "ansible",
+        "automation"
+      ],
+      "fields": ["A token can be allowed to read stored secrets"]
+    },
+    {
+      "key": "separation.deliveries",
+      "label": "Deliveries",
+      "description": "Whether sites may send equipment to any site",
+      "page": "separation",
+      "keywords": ["delivery", "shipment", "send", "stock", "transfer"],
+      "scopes": ["tenant"],
+      "fields": ["Sites may send to any site"]
+    },
+    {
+      "key": "integrations.vcloud",
+      "label": "Cloud Director sync",
+      "description": "Import VMs from VMware Cloud Director",
+      "page": "integrations",
+      "keywords": [
+        "vcloud",
+        "vcd",
+        "vmware",
+        "cloud",
+        "virtualization",
+        "sync"
+      ],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "integrations.datalix",
+      "label": "Datalix sync",
+      "description": "Import servers from Datalix",
+      "page": "integrations",
+      "keywords": ["datalix", "vps", "hosting", "virtualization", "sync"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "integrations.zabbix",
+      "label": "Zabbix monitoring",
+      "description": "Read monitoring status from Zabbix",
+      "page": "integrations",
+      "keywords": ["zabbix", "triggers", "problems", "monitoring"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "integrations.oxidized",
+      "label": "Oxidized config backups",
+      "description": "Read device configs from Oxidized",
+      "page": "integrations",
+      "keywords": [
+        "oxidized",
+        "config backup",
+        "running config",
+        "network backup"
+      ],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "integrations.servicenow",
+      "label": "ServiceNow",
+      "description": "Exchange devices and sites with ServiceNow",
+      "page": "integrations",
+      "keywords": ["servicenow", "snow", "cmdb", "itsm", "ticket"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "integrations.catalyst",
+      "label": "Catalyst Center",
+      "description": "Import devices from Cisco Catalyst Center",
+      "page": "integrations",
+      "keywords": ["catalyst", "dna center", "dnac", "cisco", "sync"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "integrations.discovery",
+      "label": "Discovery",
+      "description": "Let this tenant scan its hosts",
+      "page": "integrations",
+      "keywords": [
+        "scan",
+        "nmap",
+        "host discovery",
+        "network scan",
+        "find devices"
+      ],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "data.basemap",
+      "label": "Basemap",
+      "description": "Which map the site map draws on, and the language of its labels",
+      "page": "maps",
+      "keywords": [
+        "map",
+        "vector",
+        "openstreetmap",
+        "osm",
+        "offline map",
+        "language"
+      ],
+      "fields": ["Vector source", "Attribution", "Label language"]
+    },
+    {
+      "key": "data.panel-layouts",
+      "label": "Detail panels",
+      "description": "What the panels beside a floor plan show",
+      "page": "floorplans",
+      "keywords": ["panel", "layout", "side panel", "tile"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "data.cable-ways",
+      "label": "Cable ways",
+      "description": "Whether a cable's way through a rack is proposed or recorded",
+      "page": "floorplans",
+      "keywords": ["cable", "route", "pathway", "rack"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "monitoring.schedule",
+      "label": "Schedule",
+      "description": "How often checks run, and when a result is too old",
+      "page": "monitoring",
+      "keywords": [
+        "check interval",
+        "ping",
+        "polling",
+        "how often",
+        "stale",
+        "outpost offline",
+        "availability"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Default check interval",
+        "Stale after N scans",
+        "Stale after N days",
+        "Outpost offline after",
+        "Availability window"
+      ]
+    },
+    {
+      "key": "monitoring.skip",
+      "label": "Skip these IP statuses",
+      "description": "Which addresses are not checked",
+      "page": "monitoring",
+      "keywords": ["exclude", "ignore", "reserved", "status", "ip address"],
+      "scopes": ["tenant"]
+    },
+    {
+      "key": "monitoring.reverse-dns",
+      "label": "Reverse DNS",
+      "description": "Filling DNS names from PTR records",
+      "page": "monitoring",
+      "keywords": [
+        "ptr",
+        "dns",
+        "nameserver",
+        "hostname",
+        "dns name",
+        "lookup"
+      ],
+      "scopes": ["tenant"],
+      "fields": ["Nameservers"]
+    },
+    {
+      "key": "monitoring.alerting",
+      "label": "Alerting",
+      "description": "Grouping, repeats, escalation and flapping of alerts",
+      "page": "monitoring",
+      "keywords": [
+        "alert",
+        "alarm",
+        "notification",
+        "escalation",
+        "renotify",
+        "repeat",
+        "flapping",
+        "root cause",
+        "too many alerts"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Group threshold",
+        "Hold",
+        "Renotify every (min)",
+        "Escalate after (min)",
+        "Sub-minute checks",
+        "Flap threshold",
+        "Flap window (min)",
+        "Quiet for (min)"
+      ]
+    },
+    {
+      "key": "monitoring.snmp-discovery",
+      "label": "SNMP discovery",
+      "description": "What a poll fills in on ports and addresses",
+      "page": "monitoring",
+      "keywords": ["snmp", "poll", "interfaces", "ports", "vrf", "mac address"],
+      "scopes": ["tenant"],
+      "fields": ["Default VRF for discovered IPs"]
+    },
+    {
+      "key": "monitoring.arp-sources",
+      "label": "Switch-link suggestions",
+      "description": "Devices whose ARP tables are read for link suggestions",
+      "page": "monitoring",
+      "keywords": [
+        "arp",
+        "link",
+        "neighbour",
+        "neighbor",
+        "lldp",
+        "cable suggestion"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Add ARP sources",
+        "Tag",
+        "Manufacturer",
+        "Type",
+        "Role",
+        "Status",
+        "Site",
+        "Location",
+        "Region"
+      ]
+    },
+    {
+      "key": "branding.change-log",
+      "label": "Change log",
+      "description": "What the change log records, and for how many days",
+      "page": "branding",
+      "keywords": [
+        "changelog",
+        "audit",
+        "audit log",
+        "history",
+        "retention",
+        "growing",
+        "disk",
+        "database size",
+        "sync entries",
+        "syslog",
+        "logs"
+      ],
+      "fields": ["Change log detail"]
+    },
+    {
+      "key": "branding.eol",
+      "label": "End-of-life data",
+      "description": "Where end-of-life and support dates come from",
+      "page": "branding",
+      "keywords": [
+        "eol",
+        "end of support",
+        "end of sale",
+        "lifecycle",
+        "endoflife.date",
+        "offline",
+        "import"
+      ],
+      "fields": ["Source URL", "Warning window"]
+    },
+    {
+      "key": "branding.browser-sync",
+      "label": "Browser sync",
+      "description": "Fetching vulnerability data through your own browser",
+      "page": "branding",
+      "keywords": [
+        "browser",
+        "offline",
+        "airgapped",
+        "vulnerability",
+        "cve",
+        "import",
+        "sync"
+      ],
+      "to": "/settings/vulnerabilities/sync"
+    },
+    {
+      "key": "tenant.change-sets",
+      "label": "Change sets",
+      "description": "Who may approve a change set, and what one has to say",
+      "page": "tenant-policy",
+      "keywords": [
+        "approve",
+        "approval",
+        "approver",
+        "review",
+        "four eyes",
+        "rules",
+        "change request"
+      ]
+    },
+    {
+      "key": "tenant.write-mode",
+      "label": "Tokens, scripts and assistants",
+      "description": "How much tokens, scripts and assistants may change",
+      "page": "tenant-policy",
+      "keywords": [
+        "api token",
+        "script",
+        "agent",
+        "assistant",
+        "mcp",
+        "read only",
+        "write",
+        "limit"
+      ]
+    },
+    {
+      "key": "tenant.support-coverage",
+      "label": "Support coverage",
+      "description": "How early the end of support or warranty is announced",
+      "page": "tenant-policy",
+      "keywords": [
+        "support",
+        "warranty",
+        "contract",
+        "expiring",
+        "warn",
+        "days"
+      ],
+      "fields": ["Warning window"]
+    },
+    {
+      "key": "tenant.file-types",
+      "label": "Document file types",
+      "description": "Extra file types that may be uploaded as documents",
+      "page": "tenant-policy",
+      "keywords": [
+        "upload",
+        "attachment",
+        "extension",
+        "file",
+        "dwg",
+        "document"
+      ],
+      "fields": ["Extra extensions"]
+    },
+    {
+      "key": "install.last-upgrade",
+      "label": "Last upgrade",
+      "description": "The report of the last upgrade",
+      "page": "updates",
+      "keywords": ["upgrade report", "upgrade log", "failed upgrade"]
+    },
+    {
+      "key": "install.certificate",
+      "label": "Site certificate",
+      "description": "The HTTPS certificate browsers see",
+      "page": "updates",
+      "keywords": [
+        "certificate",
+        "https",
+        "tls",
+        "ssl",
+        "acme",
+        "let's encrypt",
+        "self-signed",
+        "private key",
+        "expired"
+      ],
+      "who": "superuser",
+      "fields": ["Self-signed", "Certificate", "Private key", "Chain"]
+    },
+    {
+      "key": "install.backups",
+      "label": "Backups",
+      "description": "The archives there are, and Back up now",
+      "page": "backups",
+      "keywords": ["archive", "download", "back up now", "backup"],
+      "fields": ["Components"]
+    },
+    {
+      "key": "install.restores",
+      "label": "Restores",
+      "description": "Restores that ran",
+      "page": "backups",
+      "keywords": ["restore", "recover"]
+    },
+    {
+      "key": "install.housekeeping",
+      "label": "Housekeeping",
+      "description": "How many upgrade backups and logs are kept, and what takes up disk",
+      "page": "backups",
+      "keywords": [
+        "cleanup",
+        "disk space",
+        "logs",
+        "retention",
+        "rotate",
+        "disk full"
+      ],
+      "fields": ["Upgrade backups kept", "Rotated logs kept (days)"]
+    }
+  ],
+  "elsewhere": [
+    {
+      "key": "users",
+      "label": "Users",
+      "description": "Accounts, and what each may do",
+      "to": "/users",
+      "keywords": ["user", "account", "invite", "disable", "password reset"],
+      "needs": "admin"
+    },
+    {
+      "key": "groups",
+      "label": "Groups",
+      "description": "Groups of people and their permissions",
+      "to": "/groups",
+      "keywords": ["group", "role", "team", "ad group"],
+      "needs": "admin"
+    },
+    {
+      "key": "permissions",
+      "label": "Permissions",
+      "description": "Who may view, change or reveal what",
+      "to": "/permissions",
+      "keywords": [
+        "permission",
+        "rights",
+        "access",
+        "reveal",
+        "connect",
+        "rbac",
+        "allow"
+      ],
+      "needs": "admin"
+    },
+    {
+      "key": "tags",
+      "label": "Tags",
+      "description": "The tags objects can carry",
+      "to": "/tags",
+      "keywords": ["tag", "label"],
+      "needs": "tag"
+    },
+    {
+      "key": "statuses",
+      "label": "Statuses",
+      "description": "The statuses objects can have",
+      "to": "/statuses",
+      "keywords": ["status", "state", "colour"],
+      "needs": "status"
+    },
+    {
+      "key": "custom-fields",
+      "label": "Custom fields",
+      "description": "Fields of your own on any object",
+      "to": "/custom-fields",
+      "keywords": ["custom field", "own field", "extra field"],
+      "needs": "customfield"
+    },
+    {
+      "key": "webhooks",
+      "label": "Webhooks",
+      "description": "Calls to other systems when something changes",
+      "to": "/webhooks",
+      "keywords": ["webhook", "http", "callback", "event"],
+      "needs": "webhook"
     }
   ]
 }

@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type {
   Application,
@@ -302,9 +303,6 @@ type CycleRow = ApplicationEolDetailCycle & {
   idle?: boolean
 }
 
-/** The settings card where the end-of-life source is configured. */
-const EOL_SETTINGS_HASH = "end-of-life-data"
-
 /** "End of life" card on the application page: the product the application
  * is mapped to, linked to the source's page, and a table of its cycles -
  * each with its dates, time left and the installs on it, linked to the
@@ -373,7 +371,7 @@ export function ApplicationEolCard({
       value: d.custom ? (
         <Badge variant="secondary">Custom</Badge>
       ) : canManageDeployment ? (
-        <Link to="/settings/admin" hash={EOL_SETTINGS_HASH} className="link">
+        <Link {...toSetting("branding.eol")} className="link">
           {d.source_label ?? d.source}
         </Link>
       ) : (

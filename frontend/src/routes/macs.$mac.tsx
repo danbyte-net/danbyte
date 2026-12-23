@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import { toSetting } from "@/lib/settings-catalog"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { type ColumnDef } from "@tanstack/react-table"
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react"
@@ -247,7 +248,7 @@ function Body({ data }: { data: MacDetail }) {
       ) : oui.data && oui.data.prefixes === 0 ? (
         <span className="text-xs text-muted-foreground">
           No OUI registry loaded -{" "}
-          <Link to="/settings/admin" className="link">
+          <Link {...toSetting("branding.macvendors")} className="link">
             load it under MAC vendors
           </Link>
           .

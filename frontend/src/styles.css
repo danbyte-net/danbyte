@@ -982,3 +982,20 @@ path.leaflet-interactive:focus:not(:focus-visible) {
     animation: none;
   }
 }
+
+/* The settings card a link leads to (components/settings/use-card-link.ts):
+   ringed for a moment, so it is found among the others. */
+@layer components {
+  [data-marked] {
+    animation: card-mark 2.5s ease-out;
+  }
+  @keyframes card-mark {
+    0%,
+    60% {
+      box-shadow: 0 0 0 2px var(--ring);
+    }
+    100% {
+      box-shadow: 0 0 0 2px transparent;
+    }
+  }
+}

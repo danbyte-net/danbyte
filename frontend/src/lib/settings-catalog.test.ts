@@ -1,72 +1,23 @@
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
 import { describe, expect, it } from "vitest"
 
 import { cardAnchor } from "@/components/settings/settings-card"
+import { INTEGRATION_CARDS } from "@/components/settings/integration-catalog"
 import {
   SETTINGS_CARDS,
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
-  matchCards,
+  cardAt,
+  scoreOf,
+  searchSettings,
+  settingsDoor,
+  toSetting,
+  visiblePages,
 } from "./settings-catalog"
-
-// Where a page's cards are actually rendered. Most live in the route file;
-// a few were lifted into components so a merged page's route stays thin.
-const EXTRA_SOURCES: Record<string, string[]> = {
-  monitoring: [
-    "src/components/settings/monitoring-deployment.tsx",
-    "src/components/monitoring/settings-form.tsx",
-  ],
-  separation: ["src/components/settings/separation-deployment.tsx"],
-  security: ["src/components/settings/chat-model-card.tsx"],
-  directory: ["src/components/settings/ldap-directory.tsx"],
-  integrations: [
-    "src/components/settings/plugins-section.tsx",
-    "src/components/settings/integration-catalog.ts",
-  ],
-  updates: [
-    "src/components/settings/services-section.tsx",
-    "src/components/settings/whats-new-cards.tsx",
-  ],
-  preferences: [
-    "src/components/settings/sidebar-card.tsx",
-    "src/components/settings/whats-new-cards.tsx",
-    "src/components/settings/picture-card.tsx",
-    "src/components/settings/working-hours-card.tsx",
-    "src/components/setup/guides-card.tsx",
-    "src/components/password-section.tsx",
-    "src/components/two-factor-section.tsx",
-    "src/components/logins/my-logins-card.tsx",
-    "src/components/api-tokens-section.tsx",
-  ],
-  "table-layouts": ["src/components/settings/layout-presets-card.tsx"],
-  "tenant-policy": [
-    "src/components/settings/report-cover-card.tsx",
-    "src/components/vulnerabilities/policy-card.tsx",
-  ],
-  email: ["src/components/settings/address-card.tsx"],
-  branding: ["src/components/settings/vulnerability-settings-card.tsx"],
-}
-
-function sourcesFor(pageKey: string): string {
-  const page = SETTINGS_PAGES.find((p) => p.key === pageKey)
-  if (!page) throw new Error(`no page ${pageKey}`)
-  const route = page.to.replace(/^\/settings\/?/, "") || "index"
-  const paths = [
-    `src/routes/settings.${route}.tsx`,
-    ...(EXTRA_SOURCES[pageKey] ?? []),
-  ]
-  return paths
-    .map((p) => {
-      try {
-        return readFileSync(join(process.cwd(), p), "utf8")
-      } catch {
-        return ""
-      }
-    })
-    .join("\n")
-}
+import type { HeldScopes } from "./settings-catalog"
+import { sourceCards, strayRoutes } from "./settings-sources"
 
 describe("settings catalog", () => {
   it("gives every page a group that exists", () => {
@@ -101,28 +52,200 @@ describe("settings catalog", () => {
     }
   })
 
-  // The one that earns its keep: renaming a card in the JSX without updating
-  // the catalog would leave a search result linking to an anchor that no
-  // longer exists, and nothing else would notice.
-  //
-  // Three spellings, because three things render a card heading: `title` on a
-  // SettingsCard, `label` on a page that maps its own list (Integrations draws
-  // one section per vendor), and a bare `cardAnchor("…")` where a section is
-  // not a SettingsCard but still has to own the anchor a result links to.
-  it("still finds every card's title in the page that renders it", () => {
-    const missing: string[] = []
-    for (const card of SETTINGS_CARDS) {
-      const source = sourcesFor(card.page)
-      const spellings = [
-        `title="${card.label}"`,
-        `label: "${card.label}"`,
-        `cardAnchor("${card.label}")`,
-      ]
-      if (!spellings.some((s) => source.includes(s))) {
-        missing.push(`${card.key} → title="${card.label}"`)
-      }
+  // Renaming a card in the JSX without the catalog leaves a result linking to
+  // nothing; adding one without an entry leaves it unfindable.
+  it("has an entry for every card on a settings page, and no other", () => {
+    const inCatalog = SETTINGS_CARDS.filter((c) => !c.to).map(
+      (c) => `${c.page}: ${c.label}`
+    )
+    const inSource = [
+      ...sourceCards().map((c) => `${c.page}: ${c.title}`),
+      // One card each, from a list.
+      ...INTEGRATION_CARDS.map((c) => `integrations: ${c.label}`),
+      "integrations: Plugins",
+    ]
+    expect(inSource.length).toBeGreaterThan(110)
+    expect(inCatalog.sort()).toEqual([...new Set(inSource)].sort())
+  })
+
+  it("finds every field by its label, on its own card", () => {
+    // On so many cards that the word leads nowhere.
+    const everywhere = new Set(
+      (
+        "Name,Kind,Enabled,Edit,Delete,Add,When,From,Default,Description," +
+        "Provider,Port,Version scheme,Search,Reason,Mail,CPE,Package URL," +
+        "File kind,Dashboard,Restart,Risk,Give this right,This deployment," +
+        "Tables,Presets,Horizon,Wave,Crest,Address,Ask,Target,Hours,All devices"
+      ).split(",")
+    )
+    const lost: string[] = []
+    for (const card of sourceCards()) {
+      const entry = SETTINGS_CARDS.find(
+        (c) => c.page === card.page && c.label === card.title
+      )
+      for (const field of card.fields)
+        if (entry && !everywhere.has(field) && !scoreOf(entry, field))
+          lost.push(`${card.page} › ${card.title}: "${field}"`)
     }
-    expect(missing).toEqual([])
+    expect(lost).toEqual([])
+  })
+
+  it("has a page for every settings address that is no redirect", () => {
+    expect(strayRoutes()).toEqual([])
+  })
+})
+
+const ALL: HeldScopes = {
+  user: true,
+  site: true,
+  tenant: true,
+  deployment: true,
+  superuser: true,
+}
+const TENANT = { ...ALL, deployment: false, superuser: false }
+const SITE = { ...TENANT, tenant: false }
+const PERSON = { ...SITE, site: false }
+
+const first = (q: string, held = ALL) => searchSettings(held, q).at(0)?.key
+const keys = (q: string, held = ALL) =>
+  searchSettings(held, q).map((h) => h.key)
+
+describe("settings search", () => {
+  it.each([
+    ["logo", "branding.identity"],
+    ["proxy", "security.delivery"],
+    ["syslog", "branding.change-log"],
+    ["clock", "branding.datetime"],
+    ["certificate", "install.certificate"],
+    ["change log", "branding.change-log"],
+    ["where do I change the logo", "branding.identity"],
+    ["email not sent", "email.server"],
+    ["approve", "tenant.change-sets"],
+    ["reveal", "security.personal-logins"],
+    ["datalix", "integrations.datalix"],
+    ["warranty", "tenant.support-coverage"],
+    ["hide field", "data.device-fields"],
+    ["terminal closes", "security.ssh"],
+    ["idle timeout", "security.sessions"],
+    ["bind dn", "directory.connection"],
+    ["Default check interval", "monitoring.schedule"],
+    ["email", "email"],
+  ])("%s", (query, key) => {
+    expect(keys(query).slice(0, 3)).toContain(key)
+  })
+
+  it("matches whole beginnings of words", () => {
+    expect(first("logo")).toBe("branding.identity")
+    expect(keys("logo")).not.toContain("security.sessions")
+    expect(keys("port")).not.toContain("tenant.report-cover")
+    // The global search shows six.
+    expect(keys("reveal", TENANT)).toContain("permissions")
+  })
+
+  it("offers nobody a card they can't open", () => {
+    expect(keys("digest", TENANT)).not.toContain("monitoring.digest")
+    expect(keys("last seen", { ...ALL, superuser: false })).not.toContain(
+      "separation.last-seen"
+    )
+    expect(keys("hide field", TENANT)).toContain("tenant.ui")
+    expect(keys("mail server", SITE)).toContain("email.server")
+    expect(keys("clock", PERSON)).toEqual(["prefs.dates"])
+    // Tags only for who may see them.
+    expect(keys("tag")).not.toContain("tags")
+    expect(
+      searchSettings(PERSON, "tag", (t) => t === "tag").map((h) => h.key)
+    ).toContain("tags")
+  })
+
+  it("links a card at the level it is on", () => {
+    const target = (q: string, key: string, held = ALL) =>
+      searchSettings(held, q).find((h) => h.key === key)?.target
+    expect(target("drift", "monitoring.drift")).toEqual({
+      to: "/settings/monitoring",
+      hash: "config-drift",
+      search: { scope: "deployment" },
+    })
+    expect(target("mail server", "email.server", TENANT)?.search).toEqual({
+      scope: "tenant",
+    })
+    expect(target("mail server", "email.server", SITE)?.search).toEqual({
+      scope: "site",
+    })
+    expect(target("deliveries", "separation.deliveries")?.search).toEqual({
+      scope: "tenant",
+    })
+  })
+
+  it("opens an old link without a level at the right one", () => {
+    const level = (path: string, hash: string, held = ALL) =>
+      cardAt(path, hash, held)?.level
+    expect(level("/settings/monitoring", "config-drift")).toBe("deployment")
+    expect(level("/settings/monitoring", "schedule")).toBeUndefined()
+    expect(level("/settings/separation", "deliveries")).toBe("tenant")
+    // Not theirs: nothing to open.
+    expect(level("/settings/monitoring", "config-drift", TENANT)).toBe(
+      undefined
+    )
+  })
+})
+
+describe("the way into Settings", () => {
+  it("is a page the person may use", () => {
+    const door = (held: HeldScopes) => {
+      const page = settingsDoor(held)
+      expect(visiblePages(held)).toContain(page)
+      return page.key
+    }
+    expect(door(ALL)).toBe("branding")
+    expect(door(TENANT)).toBe("tenant-policy")
+    expect(door(SITE)).toBe("email")
+    expect(door(PERSON)).toBe("preferences")
+    expect(visiblePages(PERSON)).toHaveLength(1)
+  })
+
+  it("lets a tenant administrator to the table layouts, not the presets", () => {
+    expect(visiblePages(TENANT).map((p) => p.key)).toContain("table-layouts")
+    expect(keys("layout presets", TENANT)).not.toContain("data.layout-presets")
+  })
+})
+
+// Links in the app: by key (`toSetting`, checked when it runs), or to a page.
+describe("links into Settings", () => {
+  const files = readdirSync(join(process.cwd(), "src"), { recursive: true })
+    .map(String)
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.|routeTree/.test(f))
+    .map((f) => [f, readFileSync(join(process.cwd(), "src", f), "utf8")])
+
+  it("resolves every card named by key", () => {
+    const named = files.flatMap(([, s]) =>
+      [...s.matchAll(/toSetting\(\s*"([^"]+)"/g)].map((m) => m[1])
+    )
+    expect(named.length).toBeGreaterThan(15)
+    for (const key of named) expect(() => toSetting(key), key).not.toThrow()
+  })
+
+  it("names no card by its address", () => {
+    // Two copies of an anchor drift apart.
+    const byHand = files
+      .filter(([, s]) =>
+        /to="\/settings\/[^"]*"\s+(hash=|search=\{\{ scope)/.test(s)
+      )
+      .map(([f]) => f)
+    expect(byHand).toEqual([])
+  })
+
+  it("goes to settings pages that exist", () => {
+    const routes = readdirSync(join(process.cwd(), "src/routes"))
+    const dead = files.flatMap(([f, s]) =>
+      [...s.matchAll(/(?:to|href)[=:]\s*"(\/settings\/[a-z/-]+)"/g)]
+        .map((m) => m[1])
+        .filter((to) => {
+          const name = to.slice(1).replaceAll("/", ".")
+          return !routes.some((r) => r.replaceAll("_", "") === `${name}.tsx`)
+        })
+        .map((to) => `${f}: ${to}`)
+    )
+    expect(dead).toEqual([])
   })
 })
 
@@ -131,12 +254,9 @@ describe("discovery settings search", () => {
   // settings (#451); a search for any of them lands there.
   it("finds the host discovery section for its words", () => {
     for (const q of ["nmap", "WinRM", "deny subnets", "discovery"]) {
-      const keys = matchCards(SETTINGS_PAGES, q).map((m) => m.card.key)
-      expect(keys, q).toContain("monitoring.host-discovery")
+      expect(keys(q), q).toContain("monitoring.host-discovery")
     }
-    const sweep = matchCards(SETTINGS_PAGES, "ping sweep").map(
-      (m) => m.card.key
-    )
+    const sweep = keys("ping sweep")
     expect(sweep).toContain("monitoring.address-discovery")
   })
 })

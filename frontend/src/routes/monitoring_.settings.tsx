@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
 import { usePageTitle } from "@/lib/page-title"
 import { Button } from "@/components/ui/button"
 import { MonitoringSettingsForm } from "@/components/monitoring/settings-form"
+import { useCardLink } from "@/components/settings/use-card-link"
 import { MonitoringTabs } from "@/components/monitoring/monitoring-tabs"
 
 // Monitoring → Settings: the tenant's monitoring settings, beside the pages
@@ -17,6 +19,7 @@ export const Route = createFileRoute("/monitoring_/settings")({
 function SettingsPage() {
   usePageTitle("Monitoring settings")
   const { canManage, canManageDeployment } = useMe()
+  useCardLink()
   return (
     <MonitoringTabs label="Settings" padded banner={false}>
       {canManage && (
@@ -27,10 +30,7 @@ function SettingsPage() {
                 install, on the deployment half of Settings → Monitoring. */}
             {canManageDeployment && (
               <Button size="sm" variant="outline" className="ml-auto" asChild>
-                <Link
-                  to="/settings/monitoring"
-                  search={{ scope: "deployment" }}
-                >
+                <Link {...toSetting("monitoring.drift")}>
                   Deployment settings
                 </Link>
               </Button>

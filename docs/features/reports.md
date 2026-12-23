@@ -130,7 +130,7 @@ paper size and orientation, with no running header or footer. The cover is
 a full-page background with white text on it:
 
 - at the top, the deployment's logo - the **Login-page logo** under
-  **Settings → Branding & identity** when one is uploaded, else the white
+  **Settings → General** when one is uploaded, else the white
   Danbyte wordmark - over a thin translucent rule;
 - in the middle, the tenant's name in spaced capitals (or the
   **Organisation or project** you type), the **Cover title** large and

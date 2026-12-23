@@ -25,6 +25,7 @@ import {
   Printer,
 } from "lucide-react"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { ApiError, api, apiErrorMessage } from "@/lib/api"
 import type {
   ObjectReportColumn,
@@ -981,8 +982,7 @@ function ReportForm({
                   />
                   {canManage && (
                     <Link
-                      to="/settings/tenant"
-                      hash="report-cover"
+                      {...toSetting("tenant.report-cover")}
                       className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       data-part="cover-settings-link"
                     >

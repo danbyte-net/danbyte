@@ -174,6 +174,8 @@ import {
   reloadsWithTerminals,
 } from "@/lib/terminal-sessions"
 import { useMe } from "@/lib/use-me"
+import { settingsDoor, toSetting } from "@/lib/settings-catalog"
+import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
 import { usePluginUi } from "@/lib/plugins"
@@ -1800,7 +1802,7 @@ export function SectionMenu({
           </DropdownMenuItem>
         )}
         <DropdownMenuItem asChild>
-          <Link to="/settings/preferences" hash="sidebar">
+          <Link {...toSetting("prefs.sidebar")}>
             <SlidersHorizontal className="size-4" />
             Customize sidebar
           </Link>
@@ -2644,7 +2646,8 @@ export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
 // ─── Signed-in user (bottom) ─────────────────────────────────────────────
 
 export function UserMenu() {
-  const { me, canManage, canManageDeployment } = useMe()
+  const { me, canManageDeployment } = useMe()
+  const door = settingsDoor(useSettingsScopes())
   const qc = useQueryClient()
   const navigate = useNavigate()
   const name = me.username || "Account"
@@ -2724,9 +2727,9 @@ export function UserMenu() {
             Preferences
           </Link>
         </DropdownMenuItem>
-        {canManage && (
+        {door.key !== "preferences" && (
           <DropdownMenuItem asChild>
-            <Link to="/settings/admin">
+            <Link to={door.to}>
               <SettingsIcon className="size-4" />
               Settings
             </Link>

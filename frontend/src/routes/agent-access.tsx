@@ -9,6 +9,7 @@ import {
 import { Check, Copy } from "lucide-react"
 import { toast } from "sonner"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type {
   AgentCall,
@@ -71,7 +72,10 @@ function AgentAccessPage() {
             {data.enabled ? "On" : "Off"}
           </Badge>
           <WriteModeBadge mode={data.mode} />
-          <Link to="/settings/integrations" className="link text-xs">
+          <Link
+            {...toSetting("integrations.agent-writes")}
+            className="link text-xs"
+          >
             Change in Settings → Integrations
           </Link>
         </div>
@@ -172,9 +176,7 @@ function TokenCard() {
         <li>Revoke a token to cut an assistant off immediately.</li>
       </ul>
       <Button size="sm" variant="outline" asChild>
-        <Link to="/settings/preferences" hash="api-tokens">
-          Manage API tokens
-        </Link>
+        <Link {...toSetting("prefs.api-tokens")}>Manage API tokens</Link>
       </Button>
     </SettingsCard>
   )

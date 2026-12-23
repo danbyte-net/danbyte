@@ -161,7 +161,7 @@ tenant counterpart by design - updates patch the shared process.
 tab **title**, and the login page. The tab **icon** is the `favicon` image:
 blank = the shipped default (the blue Danbyte "D", `frontend/public/favicon.*`),
 else the uploaded file served from media. Both live on `DeploymentSettings` and
-are set from Settings → Branding & identity → **Identity** (`users.manage`). The favicon
+are set from Settings → General → **Identity** (`users.manage`). The favicon
 uploads via `POST /api/deployment/favicon/` (multipart; `DELETE` clears it) -
 only Pillow-decodable raster images are accepted, which rules out SVG so no
 active content lands on the media origin. `me_json` returns `favicon_url`
@@ -268,6 +268,7 @@ ordered **directory chain** (`ldap_directory_chain(username)`):
   2 MB; an SVG is sanitised), `DELETE` removes it, `GET` serves it back
   sandboxed for the Settings preview. Both writes answer the tenant settings.
 - `GET /api/device-fields/` - effective device-field visibility (any member).
+- `GET /api/deployment/own-values/` - which tenants override each group, by name
 - `GET/PUT /api/deployment/topology-card/` - deployment card lines
   (`can_manage_deployment`); `GET/PUT /api/tenant-settings/topology-card/` -
   this tenant's, with `override` and `deployment_defaults` (tenant admin);

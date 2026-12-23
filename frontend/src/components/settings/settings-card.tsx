@@ -14,7 +14,10 @@ import { PageGate } from "@/components/change-sets/write-gate"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { CARD_GAP, arrangeCards, columnsFor } from "@/lib/card-columns"
+import { cardAnchor } from "@/lib/card-anchor"
 import { cn } from "@/lib/utils"
+import { OwnValues } from "@/components/settings/own-values"
+import type { OwnGroup } from "@/components/settings/own-values"
 
 /**
  * The settings surface primitives.
@@ -186,6 +189,9 @@ export interface SettingsInherit {
   /** Defaults read "Overriding" / "Using deployment default"; a site-level
    * card inherits from the tenant, so it says so. */
   labels?: { on: string; off: string }
+  /** Whose value `summary` is, shown while overriding. Default the
+   * deployment's. */
+  from?: string
 }
 
 /**
@@ -202,15 +208,7 @@ export interface SettingsInherit {
  */
 export type SettingsLayout = "stack" | "rows" | "plain" | "flush"
 
-/** A card's anchor: the slug of its title, so a search result can link
- * straight to it without every call site declaring an id. */
-export function cardAnchor(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-}
+export { cardAnchor }
 
 export function SettingsCard({
   title,
@@ -230,6 +228,8 @@ export function SettingsCard({
   footer,
   /** Turns the card into an inherit/override group. */
   inherit,
+  /** On a deployment's card: says which tenants have values of their own. */
+  own,
   layout = "stack",
   className,
 }: {
@@ -243,6 +243,7 @@ export function SettingsCard({
   saveLabel?: string
   footer?: React.ReactNode
   inherit?: SettingsInherit
+  own?: OwnGroup
   layout?: SettingsLayout
   className?: string
 }) {
@@ -279,6 +280,14 @@ export function SettingsCard({
             <p className="mt-0.5 text-xs text-muted-foreground">
               {description}
             </p>
+          )}
+          {own && <OwnValues group={own} />}
+          {/* While it inherits, the body says the same. */}
+          {inherit?.overridden && (
+            <div className="mt-0.5 flex flex-wrap gap-x-1 text-xs text-muted-foreground">
+              <span>{inherit.from ?? "Deployment"}:</span>
+              {inherit.summary}
+            </div>
           )}
         </div>
         {inherit && (

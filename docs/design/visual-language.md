@@ -544,6 +544,13 @@ in `lib/first-paint-prefs.ts`, so no page opens one way and turns into the other
 
 ## Settings pages
 
+Each card needs an entry in `lib/settings-catalog.json`: its name, its fields,
+the words people use for it, and `scopes` where it is not at all levels of its
+page. Link to a card with `toSetting("email.server")`, never by its address, so
+the link follows the card when it moves. A card that a tenant can override
+passes `own="<group>"` to `SettingsCard` on the deployment's side, which names
+the tenants that do not follow it.
+
 Cards go in `SettingsGrid`, which measures them and fills one to three columns
 that end at about the same height (`lib/card-columns.ts`): never a hole beside a
 tall card, never a form wider than about 1000 px. It keeps the cards where they

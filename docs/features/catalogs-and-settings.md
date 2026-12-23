@@ -126,32 +126,41 @@ local to a site. See [Prefixes → Prefix roles](prefix-crud.md#prefix-roles).
 
 ## Finding a setting
 
-**Settings** opens on a grid of every page you can reach, grouped by what a
-setting is *about* - Identity & access, Integrations, Notifications, Your
-data, Devices & polling, This install - rather than by which admin tier owns
-it. Monitoring, for one, sits under Devices & polling beside the SNMP
-profiles and sensors: most of its page is about polling and discovery, and
-alerting is one card on it. Which tier a setting belongs to is a control on the page itself: a page
-that exists at more than one scope, like Email or Directory, carries a
-**Deployment / This tenant / This site** switch, and a card that is
-inheriting shows the value it would fall back to.
+**Settings** in the user menu opens the first page you may use: **General** for
+an install administrator, **Tenant policy** for a tenant administrator,
+**Email** for the local IT of a site. Everybody else has only
+[**Preferences**](#display-preferences).
 
-The **search box** above the sidebar filters both the grid and the rail as
-you type, and matches individual settings as well as pages: type "session
-timeout" and the result is the **Sessions** card, not a list of pages to go
-hunting through. Picking one opens its page scrolled to that card. It
-matches a name, its description and its keywords, so "relay", "587" or
-"starttls" all find the mail server.
+The pages are grouped by what a setting is *about*, not by which administrator
+owns it. A page with settings at more than one level, like Email or Directory,
+carries a **Deployment / This tenant / This site** switch. Where a level has a
+value of its own, the cards say so on both sides:
 
-The [global search](search-and-macs.md) reaches the same catalog, so you can
-type "session timeout" from anywhere without opening Settings first.
+- a card for the whole deployment names the tenants that do not follow it:
+  *Danbyte Demo has its own*. Changing it there does nothing for them;
+- a tenant's card with its own value still shows the deployment's.
+
+### Search {#search}
+
+The **search box** above the pages finds single settings: by the name of a card
+or a field, and by the words people use for it. "logo" gives **Identity**,
+"warranty" gives **Support coverage**. Picking a result opens the page at the
+right tab and level, brings the card into view and marks it for a moment. Only
+what you may change is found. Users, groups, permissions, tags, statuses, custom
+fields and webhooks are found too, though they are in the main menu.
+
+The [global search](search-and-macs.md) reaches the same list, so you can type
+"session timeout" from anywhere without opening Settings first.
+
+Links go to a card by its name: `/settings/email#mail-server`. Where the page has
+levels, `?scope=deployment`, `tenant` or `site` picks one. Without it, the page
+opens at the level the card is at.
 
 Every page and card is declared once in
 `frontend/src/lib/settings-catalog.json` - JSON because two languages read
-it: the SPA builds both navigations and both searches from it, and the
-assistant answers "where do I change X" from the same file. A page cannot
-appear in one and be missing from another, and a test fails the build if a
-card is renamed there without being renamed in the page that draws it.
+it: the SPA builds the menu and both searches from it, and the assistant
+answers "where do I change X" from the same file. A test fails when a card has
+no entry there, when an entry has no card, or when a field can't be found.
 
 ## Managing the catalogs
 
@@ -211,7 +220,7 @@ users. Each acts as a personal override on top of the tenant default.
 
 Date format and clock default to **Auto (tenant default)**: they
 follow the *Date & time* card under **Settings → Tenant policy**, which in
-turn inherits the deployment default (**Settings → Branding & identity →
+turn inherits the deployment default (**Settings → General →
 Date & time**) until a tenant admin overrides it. Pick an explicit value to
 override just for yourself; set it back to Auto to inherit again. Date pickers
 across the app display dates in whatever format resolves for you (the value
@@ -227,7 +236,7 @@ Everybody sees times where they are. A person's time zone is, in this order:
 3. the install's or tenant's.
 
 **Display time zone** on the *Date & time* card (install: **Settings →
-Branding & identity**; tenant: **Settings → Tenant policy**) is **Each
+General**; tenant: **Settings → Tenant policy**) is **Each
 person's own** or **One zone for everybody**. The zone beside it is what
 everybody gets, or, with each person's own, what is used where no one person
 reads: scheduled reports, digests and mails to a channel.

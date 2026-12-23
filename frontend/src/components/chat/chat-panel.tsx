@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, History, Plus, Send, Trash2 } from "lucide-react"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type { ChatConversation, ChatConversationDetail } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -142,7 +143,7 @@ export function ChatPanel({
             {!configured ? (
               <EmptyState title="No model is configured">
                 A deployment admin connects one under{" "}
-                <Link to="/settings/security" className="link">
+                <Link {...toSetting("security.model")} className="link">
                   Settings → Security
                 </Link>
                 .
