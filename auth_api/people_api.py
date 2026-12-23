@@ -153,15 +153,19 @@ def tenant_groups(tenant, user=None):
     """Groups with a member in ``tenant``, groups holding a grant scoped to
     it, and ``user``'s own groups; every group when ``user`` works across
     tenants."""
+    from .models import ObjectPermission
+
     if _sees_everyone(user):
         return Group.objects.all()
     members = tenant_members(tenant).values("pk")
-    q = Q(user__in=members) | Q(
-        object_permissions__enabled=True, object_permissions__tenants=tenant
-    )
+    held = ObjectPermission.groups.through.objects.filter(
+        objectpermission__in=ObjectPermission.objects.filter(enabled=True, tenants=tenant))
+    # No joins: members times grants would be the rows to sort out (#613).
+    q = Q(pk__in=get_user_model().groups.through.objects.filter(
+        user__in=members).values("group_id")) | Q(pk__in=held.values("group_id"))
     if user is not None and getattr(user, "is_authenticated", False):
         q |= Q(pk__in=user.groups.values("pk"))
-    return Group.objects.filter(q).distinct()
+    return Group.objects.filter(q)
 
 
 class PersonSerializer(serializers.Serializer):

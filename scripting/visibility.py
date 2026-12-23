@@ -16,16 +16,20 @@ def visible_filter(user) -> Q:
         return Q()
     if not getattr(user, "is_authenticated", False):
         return Q(pk__in=[])
+    from .models import Script
+
     return (
         Q(visibility="global")
         | Q(owner=user)
-        | Q(visibility="users", shared_users=user)
-        | Q(visibility="groups", shared_groups__in=user.groups.all())
+        | Q(visibility="users", pk__in=Script.shared_users.through.objects.filter(
+            user_id=user.pk).values("script_id"))
+        | Q(visibility="groups", pk__in=Script.shared_groups.through.objects.filter(
+            group__in=user.groups.all()).values("script_id"))
     )
 
 
 def visible_scripts(qs, user):
-    return qs.filter(visible_filter(user)).distinct()
+    return qs.filter(visible_filter(user))
 
 
 def can_see(script, user) -> bool:

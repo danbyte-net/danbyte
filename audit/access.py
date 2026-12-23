@@ -649,7 +649,9 @@ class Reader:
 
         here = ObjectPermission.objects.filter(Q(tenants=self.tenant) | Q(tenants__isnull=True))
         return frozenset(str(i) for i in Group.objects.filter(
-            Q(object_permissions__in=here) | Q(site_access__tenant=self.tenant)
+            Q(pk__in=ObjectPermission.groups.through.objects.filter(
+                objectpermission__in=here).values("group_id"))
+            | Q(site_access__tenant=self.tenant)
         ).values_list("pk", flat=True))
 
     def _may_name(self, ref) -> bool:
