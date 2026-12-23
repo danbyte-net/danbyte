@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from unittest import mock
 
 import pyotp
@@ -615,8 +616,14 @@ class OverlappingAttemptTests(TestCase):
                 statuses.append(attempt().status_code)
             return real(*args, **kwargs)
 
-        with mock.patch.object(login_api, target, side_effect=checking):
-            statuses.append(attempt().status_code)
+        # Each attempt starts inside the one before: requests as deep as `total`.
+        deep = sys.getrecursionlimit()
+        sys.setrecursionlimit(5 * deep)
+        try:
+            with mock.patch.object(login_api, target, side_effect=checking):
+                statuses.append(attempt().status_code)
+        finally:
+            sys.setrecursionlimit(deep)
         return calls["n"], statuses
 
     def test_parallel_wrong_passwords(self):
