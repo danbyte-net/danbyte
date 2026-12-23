@@ -15,6 +15,7 @@ from django.core.exceptions import FieldError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.utils import timezone
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -38,7 +39,7 @@ from core.secret_routes import (
     outposts_that_get_it,
 )
 
-from . import host_key_trust, policy_scopes
+from . import gaps, host_key_trust, policy_scopes
 from .models import (
     PortUtilizationRule,
     AlertRule,
@@ -53,9 +54,11 @@ from .models import (
     SSHHostKey,
     CertificateBinding,
     CheckAssignment,
+    CheckState,
     CheckTemplate,
     MonitoringDenySubnet,
     MonitoringEngine,
+    MonitoringGap,
     MonitoringPolicy,
     MonitoringProfile,
     NotificationChannel,
@@ -84,6 +87,7 @@ from .serializers import (
     CheckTemplateSerializer,
     MonitoringDenySubnetSerializer,
     MonitoringEngineSerializer,
+    MonitoringGapSerializer,
     MonitoringPolicySerializer,
     MonitoringProfileSerializer,
     NotificationChannelSerializer,
@@ -155,7 +159,43 @@ class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         if instance.is_local:
             raise ValidationError("The built-in local engine can't be deleted.")
-        instance.delete()
+        with transaction.atomic():
+            # What it missed stays with the checks it ran.
+            gaps.moved(list(CheckState.objects.filter(engine=instance).select_related("engine")),
+                       timezone.now())
+            CheckState.objects.filter(engine=instance).update(engine_since=timezone.now())
+            instance.delete()
+
+    @action(detail=True, methods=["get", "post"], url_path="not-measured")
+    def not_measured(self, request, pk=None):
+        """When this engine could not look: the times Danbyte noticed, newest
+        first, and those an administrator marked (POST ``starts_at``, ``ends_at``,
+        ``reason``), for an Outpost that ran but was cut off from its network."""
+        engine = self.get_object()
+        if request.method == "GET":
+            rows = MonitoringGap.objects.filter(removed_at__isnull=True, states__isnull=True)
+            rows = rows.filter(
+                Q(kind=MonitoringGap.SERVER) & (Q(tenant=None) | Q(tenant=engine.tenant))
+                if engine.is_local else Q(engine=engine)).select_related("created_by")[:50]
+            return Response({"results": MonitoringGapSerializer(rows, many=True).data})
+        serializer = MonitoringGapSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        gap = serializer.save(
+            kind=MonitoringGap.SERVER if engine.is_local else MonitoringGap.ENGINE,
+            tenant=engine.tenant, engine=engine, name=engine.name, by_hand=True, lane_too=True,
+            created_by=request.user)
+        return Response(MonitoringGapSerializer(gap).data, status=201)
+
+    @action(detail=True, methods=["delete"], url_path=r"not-measured/(?P<gap_id>[0-9a-f-]{36})")
+    def measured_after_all(self, request, pk=None, gap_id=None):
+        """Take back a time that was marked by hand."""
+        gap = MonitoringGap.objects.filter(
+            pk=gap_id, engine=self.get_object(), by_hand=True, removed_at__isnull=True).first()
+        if gap is None:
+            raise NotFound("Only a time somebody marked can be taken back.")
+        gap.removed_at, gap.rolled, gap.rolled_to = timezone.now(), False, None
+        gap.save(update_fields=["removed_at", "rolled", "rolled_to"])
+        return Response(status=204)
 
     @action(detail=True, methods=["post"])
     def enroll(self, request, pk=None):

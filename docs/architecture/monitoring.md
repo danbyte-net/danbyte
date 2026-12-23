@@ -108,6 +108,17 @@ limits at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000 and 5000 ms. Hours are 
 **Spikes.** An answer is a spike when it is slower than both the usual × factor, and the usual + a floor. The usual is the median of the hourly p50 over the last seven days. The factor is 3. The floor is 5 ms for ping, 20 ms for TCP and
 UDP and 50 ms for the others. A new check has no usual value, so it has no spikes in its first hour.
 
+**Gaps.** No answer isn't an answer. `MonitoringGap` has the time an engine or the scheduler was away (`gaps.py`). `check_engine_health` opens and closes the rows of engines against what is stored, so a restart loses nothing. `dispatch`
+writes one when the round before it ended more than three minutes ago. `timeline.segments_for_pairs` lays them over the segments as `skipped` with the note `away`, and the stored rows are written from those segments. With no gap in the window
+this costs one query.
+
+- A check loses the time from its first missed turn, and only when it missed two. Its place in the interval is known (`worker.turn_in`).
+- A check has the gaps of the engine that runs it, since `CheckState.engine_since`. When it moves, the gaps of the old engine are copied for the checks by id (`gaps.moved`), also when the engine is deleted.
+- An Outpost with a fast lane keeps probes while it is cut off. When it reports them, the gap ends for those checks at the first one (`gaps.answered`).
+- The fast lane of the server is its own service. A result from the middle of a stop shows that it ran.
+- `gaps.rewrite` writes the hours and days of a gap again when it opens, ends or is taken back, 48 hours a run and never further back than raw results are kept.
+- Not noticed: background workers that stand still while the scheduler runs, and an Outpost that is cut off from its network but not from Danbyte. The second can be marked by hand.
+
 **Reset.** *Counts from* is a date on the address and is applied when figures are read (`counting.py`). Nothing is rewritten, so moving or clearing it is always safe. Stored figures count from the next whole hour.
 
 **Pruning.** The newest status change of each check is kept however old it is, because it says which status the kept time begins with.

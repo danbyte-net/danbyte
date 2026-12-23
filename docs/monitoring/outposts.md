@@ -511,9 +511,12 @@ the tenant's SSH Outposts. Reactivating the tenant lets the same token back in.
     window is 3× the shortest interval among **its checks**, not the poll
     interval, which is an Outpost's setting and meant nothing for it. A
     failed call is deliberately not a sighting, so a Zabbix that is actually
-    down still raises the alarm. Checks behind a
-  dead Outpost keep their last state rather than flipping down - no results
-  means no transitions - until the ordinary staleness rules age them.
+    down still raises the alarm.
+
+    Checks behind an Outpost that is away keep the status of their last answer.
+    They don't go down or stale, as those come from answers that failed. The time
+    is written down and counts as [not measured](../features/monitoring.md#not-measured),
+    from the last contact until the Outpost is back.
 - **Attribution (shipped)** - results and status changes an Outpost phones in
   are stamped with that Outpost, so the Checks list, an address's history and
   the recent-changes list can say which agent saw a host go down. A row with

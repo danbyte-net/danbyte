@@ -10552,6 +10552,18 @@ export interface MonitoringDenySubnet {
 
 /** A monitoring engine - the built-in `local` (core workers) or a remote
  * **Outpost** installed at a site. GET /api/monitoring/engines/. */
+/** Time in which an engine could not look. */
+export interface MonitoringGap {
+  id: string
+  starts_at: string
+  /** Null while it lasts. */
+  ends_at: string | null
+  by_hand: boolean
+  reason: string
+  why: string
+  created_by_name: string | null
+}
+
 export interface MonitoringEngine {
   id: string
   name: string
@@ -11030,9 +11042,10 @@ export interface StatusSegment {
   start: string
   end: string
   status: CheckStatus
-  /** Why it is not counted: before an availability reset, or while the
-   * address was excluded from monitoring. */
-  note?: "not_counted" | "excluded"
+  /** Why it is not counted: before an availability reset, while the address
+   * was excluded from monitoring, or when nobody could look (`why`). */
+  note?: "not_counted" | "excluded" | "away"
+  why?: string
 }
 
 export interface TransitionRow {

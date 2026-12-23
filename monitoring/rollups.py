@@ -36,6 +36,7 @@ from .models import (
     CheckState,
     MonitoringSettings,
 )
+from .gaps import AWAY
 from .timeline import segments_for_pairs
 
 _HIST_FIELDS = tuple(f"lat_le_{e}" for e in LATENCY_EDGES)
@@ -156,14 +157,15 @@ def _samples_expr():
 
 
 def roll(tenant_id, size: timedelta, start: datetime, end: datetime,
-         *, now: datetime | None = None) -> int:
+         *, now: datetime | None = None, only=None) -> int:
     """Compute every ``size`` bucket in ``[start, end)`` for one tenant and
     upsert it. Returns the rows written. Buckets that have not ended by
-    ``now`` are written open, and rewritten on the next run."""
+    ``now`` are written open, and rewritten on the next run. ``only``: a
+    queryset of the checks to write."""
     now = now or timezone.now()
     model = CheckRollupDaily if size == DAY else CheckRollupHourly
     states = list(
-        CheckState.objects.filter(tenant_id=tenant_id)
+        (CheckState.objects if only is None else only).filter(tenant_id=tenant_id)
         .values_list("target_ip_id", "template_id", "kind")
     )
     if not states:
@@ -225,6 +227,8 @@ def roll(tenant_id, size: timedelta, start: datetime, end: datetime,
                 length = (seg["end"] - max(seg["start"], bucket)).total_seconds()
                 if length > 0:
                     secs[_SECONDS_FIELD.get(seg["status"], "unknown_s")] += length
+                if seg.get("note") == AWAY:
+                    continue  # down before and after it is one incident
                 if prev is not None:
                     if seg["status"] == "down" and prev != "down":
                         incidents += 1
@@ -331,6 +335,9 @@ def refresh(now: datetime | None = None) -> dict:
                 out["daily"] += roll(t, DAY, day, day + DAY, now=now)
             day += DAY
         out["histogram_days"] = out.get("histogram_days", 0) + _fill_histograms(t, now)
+    from .gaps import rewrite
+
+    out["gaps"] = rewrite(now)
     return out
 
 
