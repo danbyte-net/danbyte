@@ -15,7 +15,7 @@ What each field means in full is in [Scope and safety](discovery-safety.md#profi
     - Profiles: **Monitoring → Discovery** (`/discovery`), tab **Profiles**.
     - A device's own credentials: its **Logins** tab, under **This device**. A
       VM's: its **Checks** tab, **Credentials** card.
-    - Shared credentials: **Settings → Devices & polling → Credentials**.
+    - Shared logins: **DCIM → Device access**.
     - A host's recorded SSH keys: the **SSH host keys** panel on a device's
       **Certificates & keys** tab, a VM's **Certificates** tab.
 
@@ -32,21 +32,20 @@ What each field means in full is in [Scope and safety](discovery-safety.md#profi
 ## 1. Allow Discovery on the deployment
 
 A deployment admin (a superuser, or an admin grant without tenant narrowing)
-switches on **This deployment** in **Host discovery**. The switch shows even
+switches on **All tenants** in **Host discovery**. The switch shows even
 while the tenant switch is still off, and the line under it says who last
 changed it and when.
 
 When the server environment sets `DANBYTE_DISCOVERY_ENABLED`, the switch is
-greyed out and reads *Locked on by the deployment* or *Locked off by the
-deployment*; change the variable instead
+greyed out and reads *On, set on the server* or *Off, set on the server*; change the variable instead
 ([Settings](discovery-settings.md#environment-variables)).
 
 ## 2. Turn it on for the tenant
 
 A tenant admin switches on the **Discovery** card. While step 1 is missing the
-card says *Off for this deployment* and a toast says so when you switch it on.
+card says *Off for all tenants* and a toast says so when you switch it on.
 Once both are on, the card's **Discovery** button opens the Discovery page, and
-**Host discovery** shows the transports, **nmap** and **Deny subnets**.
+**Host discovery** shows the transports, **nmap** and **Never scan these prefixes**.
 
 With either switch off, every Discovery page and API answers *not found*, no
 schedule runs, and existing package matches resolve.
@@ -69,11 +68,11 @@ Danbyte its key. Then either:
 - add a credential of kind **SSH key** (or **SSH password**) to each device
   or VM on its **Credentials** card, or
 - add one **shared credential** under **Credentials** for many hosts: kind,
-  **User name**, the key, and a **Scope** (**Devices**, **Virtual
+  **Username**, the key, and a **Scope** (**Devices**, **Virtual
   machines**, then **Roles**, **Device types**, **Platforms**, **Sites**,
   **Tags**, or **All hosts**). The dialog counts the hosts it matches.
 
-**User name** is required on an SSH credential; nothing guesses `root`.
+**Username** is required on an SSH credential; nothing guesses `root`.
 
 Which login a host gets when it has several is on
 [Credentials and host keys](discovery-credentials.md#which-login-a-host-gets).
@@ -140,7 +139,7 @@ refused with *Outside the profile's window.*
 The run opens on its **Overview** tab:
 
 - A summary line by reason: *12 read, 3 without a credential, 1 unreachable*,
-  with **Shared credentials** or **Review host keys** when those are the
+  with **Shared logins** or **Review host keys** when those are the
   reason.
 - **Run**: status, who started it, where it ran, when it was queued and
   finished, how long it took, and the authorisation it ran under (the

@@ -66,7 +66,7 @@ def agent_settings(request):
     row, _ = AgentSettings.objects.get_or_create(tenant=tenant)
     if request.method == "PUT":
         if not can_manage_admin(request.user, tenant):
-            return Response({"detail": "Tenant admin required."}, status=403)
+            return Response({"detail": "Only tenant administrators can do this."}, status=403)
         ser = AgentSettingsSerializer(row, data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         ser.save()
@@ -87,7 +87,7 @@ def agent_calls(request):
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return Response({"detail": "Tenant admin required."}, status=403)
+        return Response({"detail": "Only tenant administrators can do this."}, status=403)
     qs = AgentCall.objects.filter(tenant=tenant).select_related("user")
     if request.query_params.get("tool"):
         qs = qs.filter(tool=request.query_params["tool"])

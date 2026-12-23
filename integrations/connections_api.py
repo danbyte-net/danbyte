@@ -100,7 +100,7 @@ def integration_settings(request):
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return Response({"detail": "Tenant admin required."}, status=403)
+        return Response({"detail": "Only tenant administrators can do this."}, status=403)
     obj, _ = IntegrationSettings.objects.get_or_create(tenant=tenant)
     if request.method == "PUT":
         ser = IntegrationSettingsSerializer(obj, data=request.data, partial=True)

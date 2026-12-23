@@ -800,7 +800,7 @@ export function ProfileDialog({
                   : []),
               ]}
               error={fieldErrors.shared_credential_id}
-              info="A shared credential tried for every host right after the host's own device credential, before the shared credentials whose scope matches."
+              info="Tried on every host after the host's own login, before the other shared logins."
             />
           )}
           <FormCheckbox

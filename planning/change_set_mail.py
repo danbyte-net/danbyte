@@ -52,7 +52,7 @@ def ask_words(name: str, who: str, *, business: bool = False) -> Words:
         (False, True): f"{who} asks you to approve this.",
         (False, False): "This waits for your approval.",
         (True, True): f"{who} asks whether this may go live.",
-        (True, False): "Somebody has to decide whether this may go live.",
+        (True, False): "Someone has to decide whether this may go live.",
     }[business, bool(who)]
     return Words(f"Approve: {name}", f"{lead} Nothing changes until it is approved and merged.",
                  _APPROVES, action="Review the change", decide=True)
@@ -93,7 +93,7 @@ def merged_words(name: str, who: str, reason: str, *, rules=(), unapproved: str 
 
 def withdrawn_words(name: str, who: str, why: str, *, waits: bool = True) -> Words:
     return Words(f"Approval withdrawn: {name}", f"{who} withdrew their approval." + (
-        " It can't be merged until somebody approves it again." if waits else ""),
+        " It can't be merged until someone approves it again." if waits else ""),
         "You worked on this change set or approved it.", quotes=[("Their reason", why)])
 
 

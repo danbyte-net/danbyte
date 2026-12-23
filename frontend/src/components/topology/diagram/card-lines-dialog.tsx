@@ -137,8 +137,8 @@ export function CardLinesEditor({
           value={custom ? "custom" : "inherit"}
           onValueChange={setMode}
           items={[
-            { value: "inherit", label: "Inherit" },
-            { value: "custom", label: "Custom" },
+            { value: "inherit", label: "Use default" },
+            { value: "custom", label: "Own lines" },
           ]}
         />
         {info && <InfoTip>{info}</InfoTip>}
@@ -178,7 +178,7 @@ export function CardLinesEditor({
           groups={compact && !adding ? [] : opts.groups}
           available={opts.available}
           empty={
-            compact ? "Just the name" : "The card shows just the device name."
+            compact ? "Name only" : "Only the name of the device is shown."
           }
           max={max}
         />
@@ -233,7 +233,7 @@ export function ViewCardLinesEditor({
           )}
         </>
       }
-      info="For this view. Inherit uses each device's role lines, else All devices; a device's own lines still win."
+      info="For this view. The default is the lines of the device's role, else of All devices. A device with its own lines keeps them."
     />
   )
 }

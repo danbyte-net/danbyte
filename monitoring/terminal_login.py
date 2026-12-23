@@ -58,13 +58,13 @@ TYPED_PORT = 22  # a typed login never brings a port of its own
 SSH_KINDS = ("ssh_key", "ssh_password")
 
 PICK_ONE = "Pick a login for this {noun}."
-NO_KEY = ("Nobody has accepted this {noun}'s SSH host key yet, so a stored login isn't sent to it. "
-          "{who} can accept it. You can use a login of your own.")
-CHANGED = ("This {noun} showed another SSH host key than the one that was accepted. It may have been "
-           "reinstalled, or something else is answering at its address. Nothing was sent to it.")
-MOVED = ("This {noun}'s SSH host key was accepted for another address or port, so a stored login "
-         "isn't sent to it here. {who} can accept it. You can use a login of your own.")
-PROVE = "Prove it's you to use this login."
+NO_KEY = ("The SSH host key of this {noun} is not accepted yet, so Danbyte does not use a saved "
+          "login here. {who} can accept the key. You can use a personal login.")
+CHANGED = ("The SSH host key of this {noun} has changed. The {noun} may be reinstalled, or another "
+           "host answers at this address. No password or key was sent.")
+MOVED = ("The SSH host key of this {noun} was accepted for another address or port, so Danbyte does "
+         "not use a saved login here. {who} can accept the key. You can use a personal login.")
+PROVE = "Confirm it's you to use this login."
 REFUSED = "The {noun} refused this login."
 
 
@@ -371,7 +371,7 @@ def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_typ
             counts=proof.counts_keys), "")
     return Refused(
         f"This {noun}'s SSH host key was accepted for another address or port." if moved
-        else f"Nobody has accepted this {noun}'s SSH host key yet.", "hostkey_confirm",
+        else f"The SSH host key of this {noun} is not accepted yet.", "hostkey_confirm",
         changed="address" if moved else "key" if keys.elsewhere or (
             keys.seen and fingerprint not in keys.seen) else "",
         accepted=False, whole=True, **shown), ""
@@ -609,7 +609,7 @@ async def open_ssh(pick: Pick, address: str, *, accept: str = "", typed: str | N
             if client.refusal is not None and client.refusal.code == "hostkey_nobody":
                 who = await _quietly(_who_accepts, pick)
                 client.refusal.message = client.refusal.message.format(
-                    noun=pick.noun, who=who or "Somebody who may change SSH host keys")
+                    noun=pick.noun, who=who or "A user who may change SSH host keys")
     await _quietly(_opened, pick, address, client)
     return conn
 

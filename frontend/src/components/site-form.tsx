@@ -470,7 +470,7 @@ export function SiteForm({
                 />
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-[11px] tracking-[0.08em] text-zinc-500 uppercase">
-                    SNMP credentials
+                    SNMP profile
                   </span>
                   <SnmpBindingControl
                     scope="site"

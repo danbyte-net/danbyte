@@ -50,7 +50,7 @@ and goes away once the site has `ssl_protocols` and `ssl_ciphers`.
 
 Danbyte asks a signed-in person for their password or a code again before a stored
 password or key is shown or sent somewhere new, and every 12 hours for using a login
-of their own. Leave **Settings → Security → Prove it's you** on **Always** unless
+of their own. Leave **Settings → Security → Confirm it's you** on **Always** unless
 that gets in the way. **Off** means that a browser somebody left signed in is
 enough to read stored passwords. See [how often it asks](../access/prove-its-you.md#how-often).
 

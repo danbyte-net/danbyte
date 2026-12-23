@@ -240,7 +240,7 @@ describe("HostTerminalDialog on a VM", () => {
   it("asks for a typed login when none is kept", () => {
     open()
     expect(screen.getByText("Terminal - web1")).toBeTruthy()
-    expect(screen.getByLabelText<HTMLInputElement>("User name").value).toBe(
+    expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe(
       "alice"
     )
     // Not a password field: the browser would fill in the Danbyte password.
@@ -248,7 +248,7 @@ describe("HostTerminalDialog on a VM", () => {
       "text"
     )
     expect(
-      screen.getByRole("button", { name: "Save a login of my own" })
+      screen.getByRole("button", { name: "Save as a personal login" })
     ).toBeTruthy()
   })
 
@@ -302,10 +302,12 @@ describe("HostTerminalDialog on a VM", () => {
         }),
       })
       expect(
-        await screen.findByText("First time AD admin goes to web1.")
+        await screen.findByText("AD admin was never used on web1 before.")
       ).toBeTruthy()
       expect(screen.getByText("SHA256:a+b/c")).toBeTruthy()
-      fireEvent.click(screen.getByRole("button", { name: "Trust and connect" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Accept and connect" })
+      )
       await waitFor(() => expect(sockets).toHaveLength(2))
       expect(sockets[1].url).toContain("accept=SHA256%3Aa%2Bb%2Fc")
 

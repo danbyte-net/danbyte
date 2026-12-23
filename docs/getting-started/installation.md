@@ -364,7 +364,7 @@ not enough free space in /opt/.danbyte-upgrade: 4200 MB free, 10920 MB needed
 
 The database is usually the large part. Free space on that filesystem; older
 upgrade backups go with a lower **Settings → Backups → Housekeeping →
-Upgrade backups kept**. An uploaded bundle also needs about three times its
+Upgrade backups to keep**. An uploaded bundle also needs about three times its
 archive size to unpack.
 
 ### Logs

@@ -229,9 +229,9 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
               ]}
               hint={
                 authSource === "ldap"
-                  ? "The directory holds the credential - no password is set here."
+                  ? "The user signs in with the password from LDAP."
                   : authSource === "sso"
-                    ? "The identity provider holds the credential - the account binds on first SSO login."
+                    ? "The user signs in with the identity provider. The first sign-in connects the account."
                     : undefined
               }
               error={fieldErrors.set_auth_source}
@@ -306,7 +306,7 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
               label="Require MFA"
               checked={requireMfa}
               onChange={setRequireMfa}
-              hint="Prompt for a code at login"
+              hint="Asks for a code at sign-in"
             />
           </FormSection>
         </FormColumn>

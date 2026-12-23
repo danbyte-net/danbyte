@@ -603,8 +603,8 @@ describe("cover page", () => {
   it("offers the upload only when there is one", () => {
     expect(coverBackgroundItems(COVERED).map((i) => i.label)).toEqual([
       "Default",
-      "Plain colour",
-      "Your upload",
+      "Plain color",
+      "Own image",
       "None",
     ])
     expect(
@@ -612,13 +612,13 @@ describe("cover page", () => {
         ...COVERED,
         cover: { project: "Acme", upload: false, background: "waves" },
       }).map((i) => i.label)
-    ).toEqual(["Default", "Plain colour", "None"])
+    ).toEqual(["Default", "Plain color", "None"])
     expect(
       coverBackgroundItems({
         ...COVERED,
         cover: { project: "Acme", upload: true, background: "upload" },
       }).map((i) => i.label)
-    ).toEqual(["Default", "Waves", "Plain colour", "None"])
+    ).toEqual(["Default", "Waves", "Plain color", "None"])
     // A remembered upload that is gone falls back to the default.
     const prefs = initialPrefs(
       {
@@ -666,7 +666,7 @@ describe("cover page", () => {
     fireEvent.click(box)
     expect(screen.getByText("Cover title")).toBeTruthy()
     expect(screen.getByDisplayValue("3 devices")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Your upload" }))
+    fireEvent.click(screen.getByRole("button", { name: "Own image" }))
     fireEvent.click(downloadButton())
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0].body.options).toMatchObject({
@@ -968,20 +968,20 @@ describe("cover colours", () => {
   it("hides the colours on a background not drawn in them", async () => {
     openDialog()
     await tickCover()
-    expect(screen.getByText("Cover colours")).toBeTruthy()
+    expect(screen.getByText("Cover colors")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "None" }))
-    expect(screen.queryByText("Cover colours")).toBeNull()
+    expect(screen.queryByText("Cover colors")).toBeNull()
   })
 
   it("links tenant admins to the cover settings", async () => {
     openDialog()
     await tickCover()
-    expect(screen.queryByText("Change cover colours…")).toBeNull()
+    expect(screen.queryByText("Change cover colors…")).toBeNull()
     cleanup()
     me = { ...me, can_manage_users: true }
     openDialog()
     await tickCover()
-    const link = await screen.findByText("Change cover colours…")
+    const link = await screen.findByText("Change cover colors…")
     expect(link.getAttribute("href")).toBe("/settings/tenant#report-cover")
   })
 })

@@ -612,7 +612,7 @@ def _job(run, profile, items, plan, now) -> dict:
                     "known_hosts": p.get("known_hosts"), "first_use": bool(p.get("first_use")),
                     "logins": logins})
     if unreadable:
-        _close_items(unreadable, "no_credential", "The credential's secret cannot be read.",
+        _close_items(unreadable, "no_credential", "The password or key of the login can't be read.",
                      now=now)
     return {"run_id": str(run.pk), "kind": "inventory",
             "concurrency": max(1, min(CONCURRENCY_MAX, profile.max_concurrency or 1)),

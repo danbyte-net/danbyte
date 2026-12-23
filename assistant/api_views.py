@@ -131,7 +131,7 @@ def assistant_connection(request):
     """The model connection. Deployment tier: it decides where the
     conversation is sent and where the key lives."""
     if not can_manage_deployment(request.user):
-        return Response({"detail": "Deployment admin required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     dep = DeploymentSettings.load()
     if request.method == "PUT":
         ser = ConnectionSerializer(data=request.data, partial=True)
@@ -180,17 +180,17 @@ def _connection_payload(dep) -> dict:
              "default_model": providers.DEFAULT_MODELS["anthropic"],
              "default_base_url": providers.DEFAULT_BASE_URLS["anthropic"],
              "needs_key": True,
-             "hint": "The Messages API. Your conversation and the data it reads go to Anthropic."},
+             "hint": "Your questions and the data the chat reads go to Anthropic."},
             {"kind": "openai", "label": "OpenAI-compatible",
              "default_model": providers.DEFAULT_MODELS["openai"],
              "default_base_url": providers.DEFAULT_BASE_URLS["openai"],
              "needs_key": True,
-             "hint": "OpenAI, Azure OpenAI, Groq, OpenRouter and most gateways speak this."},
+             "hint": "For OpenAI, Azure OpenAI, Groq, OpenRouter and similar services."},
             {"kind": "local", "label": "Local model",
              "default_model": providers.DEFAULT_MODELS["local"],
              "default_base_url": providers.DEFAULT_BASE_URLS["local"],
              "needs_key": False,
-             "hint": "Ollama or LM Studio on your own network. Nothing leaves the building."},
+             "hint": "Ollama or LM Studio on your own server. Your data stays in your network."},
         ],
     }
 
@@ -201,7 +201,7 @@ def assistant_test(request):
     """Ask the configured model to say one word, so a misconfiguration is
     obvious here rather than in the chat."""
     if not can_manage_deployment(request.user):
-        return Response({"detail": "Deployment admin required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     try:
         conn = providers.connection_from(DeploymentSettings.load())
         return Response(providers.probe(conn))

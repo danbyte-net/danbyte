@@ -313,8 +313,7 @@ Library files that already write the stack member as NetBox's
 (`{vc_position:N}` as `{position:N}`).
 
 **Server without internet access?** [Browse library](model-packs.md#without-internet)
-works through your browser or from a file. For links, tick **Fetch with my
-browser** in the dialog. The links
+works through your browser or from a file. For links, tick **Download with my browser** in the dialog. The links
 you pasted - single files or a whole `/tree/` folder - are downloaded by your
 browser (GitHub allows that cross-origin) and the YAML text is sent to Danbyte,
 exactly as if you had pasted it; the server never contacts GitHub. The tick is

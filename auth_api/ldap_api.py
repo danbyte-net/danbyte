@@ -34,7 +34,7 @@ def _require_manage(request):
 
 
 def _denied():
-    return Response({"detail": "users.manage required."}, status=403)
+    return Response({"detail": "Only administrators can do this."}, status=403)
 
 
 # ─── Connection settings ─────────────────────────────────────────────────────
@@ -391,7 +391,7 @@ def _tenant_or_denied(request):
     if tenant is None:
         return None, Response({"detail": "No active tenant."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return None, Response({"detail": "Tenant admin required."}, status=403)
+        return None, Response({"detail": "Only tenant administrators can do this."}, status=403)
     return tenant, None
 
 
@@ -709,7 +709,7 @@ class TenantLDAPGroupMappingViewSet(viewsets.ModelViewSet):
 
         tenant = self._tenant()
         if tenant is None or not can_manage_admin(self.request.user, tenant):
-            raise PermissionDenied("Tenant admin required.")
+            raise PermissionDenied("Only tenant administrators can do this.")
         return tenant
 
     def get_queryset(self):
@@ -773,7 +773,7 @@ class LDAPGroupMappingViewSet(viewsets.ModelViewSet):
         if not _require_manage(self.request):
             from rest_framework.exceptions import PermissionDenied
 
-            raise PermissionDenied("users.manage required.")
+            raise PermissionDenied("Only administrators can do this.")
 
     def list(self, request, *a, **k):
         self._check()

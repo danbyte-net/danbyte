@@ -53,8 +53,7 @@ without a row; Settings → Floor plans → Cable lengths;
 `cable_ways_mode(tenant)` returns `"propose"` (the default, no row) or
 `"record"` from `cable_ways_mode`: whether a cable's
 [way through a rack](../dcim/racks.md#cable-ways) waits to be accepted or
-is recorded when the cable's ends are set (Settings → Floor plans → Cable
-ways).
+is recorded when the cable's ends are set (Settings → Floor plans → Cable routes).
 `document_extra_extensions` is the tenant's own list of
 [document file types](../features/documents.md#file-types) on top of the
 built-in ones (tenant only, empty without a row; Settings → Tenant policy →
@@ -64,7 +63,7 @@ still never lets an executable or script in. The GET payload carries the
 built-in list as `document_builtin_extensions`.
 `config_retention_days` and `config_retention_versions` (tenant only, both
 null without a row or when cleared - keep everything; Settings → Tenant
-policy → Stored configs) bound the
+policy → Saved device configs) bound the
 [stored device config](../features/stored-configs.md#retention) versions:
 older than N days, beyond N per device, or either. `prune_stored_configs`
 (in the nightly `danbyte-prune` unit) reads them per tenant through
@@ -196,7 +195,7 @@ from **Settings → Security** (`users.manage`):
   `user_logged_in`), so a session's first request writes nothing either. The value is cached for ~60s (cleared on
   save) to keep it off the hot path; API-token requests carry no session and are
   unaffected.
-- **End all sessions** (`POST /api/deployment/end-all-sessions/`). Deletes every
+- **Sign everyone out** (`POST /api/deployment/end-all-sessions/`). Deletes every
   `django_session` row - an emergency "log everyone out" switch after a
   suspected compromise or a permissions overhaul. It signs the caller out too;
   API tokens keep working.

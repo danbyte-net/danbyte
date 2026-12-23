@@ -724,8 +724,8 @@ they were installed. **Install pack…** adds one; the same button is on the
    reference modules), every error and warning the checker found, and
    [what the pack needs](#requires).
 3. **Install** applies it, again in the background, with an optional
-   **Replace hand-uploaded photos** (the `--replace-photos` of the command
-   below) and **Update from pack** (`--overwrite`: what the dry run lists as
+   **Replace photos you uploaded** (the `--replace-photos` of the command
+   below) and **Overwrite with values from the pack** (`--overwrite`: what the dry run lists as
    *kept* takes the pack's values; see
    [What a re-import changes](#what-a-re-import-changes)). A pack with check
    errors can't be installed in the app; fix the pack, or import it with the
@@ -939,8 +939,8 @@ a pack id, and a pack whose `pack.yaml` `id` or `version` isn't what
 **Install** applies the ticked packs (all of them unless you untick some),
 in the bundle's order, each **in its own transaction**: a pack with check
 errors is skipped and reported, a pack whose install fails is rolled back
-and reported, and the others still install. *Replace hand-uploaded photos*
-and *Update from pack* apply to every ticked pack. Each pack's changes land
+and reported, and the others still install. *Replace photos you uploaded*
+and *Overwrite with values from the pack* apply to every ticked pack. Each pack's changes land
 in the change log with its own *Pack import: <name> <version>* cause. The
 dialog then lists each pack as Installed, Skipped or Failed, with why.
 
@@ -1677,7 +1677,7 @@ A pack can also be imported with a management command, from a folder or a
   mapping on the replaced model is cleared.
 - The run is a **dry run** unless `--apply` is given: everything is read,
   checked and scanned, the report printed, and nothing kept. `--overwrite`
-  is the app's **Update from pack**.
+  is the app's **Overwrite with values from the pack**.
 - Accessory types are matched by folder (vendor) and name, created or
   updated, and get the pack's model. They are reported as *accessory type*
   rows. A field [changed by hand](pluggables.md#changed-by-hand) on the
@@ -1763,7 +1763,7 @@ as its own: missing templates and empty fields are filled in, differences
 are reported as *kept*, and nothing is removed. The record is written then,
 so the next import compares against it.
 
-**Update from pack** (`--overwrite`) lets the YAML win: every *kept* value
+**Overwrite with values from the pack** (`--overwrite`) lets the YAML win: every *kept* value
 takes the pack's, and removed ones come back. A template the YAML doesn't
 have is removed only when **a pack once added it** - some earlier import
 recorded its name on the type - and nothing depends on it, even if it was

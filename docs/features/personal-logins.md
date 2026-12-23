@@ -4,19 +4,19 @@ icon: lucide/user-key
 
 # My logins
 
-Many people reach their machines with an account of their own: a directory
-account, an SSH key. Save it once under **Preferences → Sign-in & keys → My logins**
+Many users sign in to their hosts with their own account: an LDAP account or an
+SSH key. Save it once under **Preferences → Sign-in & keys → My logins**
 and pick it in [Connect](device-access.md#the-in-browser-ssh-terminal) on any
 device or virtual machine you may connect to.
 
 ## Saving one
 
-Give it a name, a user name, and paste the password or the private key. That is
+Give it a name, a username, and paste the password or the private key. That is
 all it needs. A key with a passphrase takes the passphrase too, and is tried
 right away, so a wrong paste shows at once.
 
 - **Port** if the machines don't listen on 22.
-- **Offer first on** single devices and virtual machines, or machines with these
+- **Use first on** single devices and virtual machines, or machines with these
   tags, of these device types or roles, or at these sites. A device type never
   matches a virtual machine. Connect then picks this login there; you can always
   pick another.
@@ -24,9 +24,9 @@ right away, so a wrong paste shows at once.
 A login belongs to the tenant you were working in when you saved it.
 
 To change the password, open the login and paste the new one. The old one is
-removed from the secret store, with its earlier versions. Changing the user
-name, the port, or the tags, device types, roles and sites it is offered first at asks you to
-[prove it's you](../access/prove-its-you.md), since it decides where a kept
+removed from the secret store, with its earlier versions. Changing the
+username, the port, or the tags, device types, roles and sites it is offered first at asks you to
+[confirm it's you](../access/prove-its-you.md), since it decides where a kept
 password goes.
 
 ## On one machine {#on-one-machine}
@@ -70,7 +70,7 @@ The first time a login goes to a machine you are
 [asked whether that machine is the right one](device-access.md#which-machine-a-login-goes-to).
 
 It is locked when somebody else changes how you sign in: a new password set by
-an administrator or through a reset link, another user name, another directory or
+an administrator or through a reset link, another username, another directory or
 identity provider. Whoever did that could sign in as you. Pointing the directory
 or provider at another server locks the logins of everybody who signs in through
 it, and so does turning off StartTLS or the certificate check. Making it stricter
@@ -81,18 +81,18 @@ locks nothing.
 When your account is deactivated, your logins stop working at once and an open
 terminal closes. When it is deleted, they are deleted too.
 
-## Rules for the install
+## Rules for the installation {#rules-for-the-install}
 
 **Settings → Security → Personal logins**:
 
 | Setting | |
 |---|---|
-| **People may keep** | Passwords and SSH keys, SSH keys only, or off |
-| **Longest age in days** | An older one has to be typed again before it is used |
-| **People may show their own** | Off by default: a saved password can only be replaced. On: its owner can read it after proving it's them |
+| **Users can save** | Passwords and SSH keys, SSH keys only, or nothing |
+| **Enter the login again after (days)** | The user must then enter the password or key again. Empty: no limit |
+| **Users can see their own saved passwords** | Off by default: a saved password can only be replaced. On: its owner can see it after confirming who they are |
 
-Whether using one asks its owner to prove it's them, once every 12 hours, is set for
-the install under [Prove it's you](../access/prove-its-you.md#how-often).
+Whether Danbyte asks the owner to confirm who they are, once every 12 hours, is
+set for the installation under [Confirm it's you](../access/prove-its-you.md#how-often).
 
 People can keep logins once a
 [secret store](../monitoring/certificates.md#the-secret-store-for-issuance-keys)
@@ -103,8 +103,7 @@ is on. The card shows only where the SSH terminal is on.
 The password is encrypted with a key of its own before it goes to the secret
 store, local, Vault or Azure Key Vault, as `personal-logins/<id>` in the
 tenant's folder. The encryption is bound to you, the tenant and that one row: a
-row or a stored value copied elsewhere doesn't open. A credential can't point at
-one either.
+row or a stored value copied elsewhere doesn't open. A login of a device can't point at it either.
 
 | Store | When a password is replaced or removed |
 |---|---|
@@ -128,6 +127,9 @@ which login, and on your account, for administrators, that a login was added,
 changed, shown or removed. Never the password.
 
 ## API
+
+In the API a login of a device or a shared login is called a *credential*:
+`/api/monitoring/device-credentials/` and `/api/monitoring/shared-credentials/`.
 
 For a signed-in browser only; an API token gets `403`.
 

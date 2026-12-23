@@ -75,7 +75,7 @@ export function AdvisoryNote({
           {value.mode === "upload"
             ? " Upload an OSV export under Settings → Vulnerability data."
             : value.mode === "browser"
-              ? " A deployment admin runs Sync now from their browser."
+              ? " An administrator runs Sync now from their browser."
               : " The server fetches new packages after each read and daily."}
         </InfoTip>
       </span>

@@ -331,7 +331,7 @@ ITEMS: list[Item] = [
     Item("email", "Set up email delivery", "Alerts, digests and password resets.",
          "/settings/tenant-email", "architecture/tenant-settings/",
          visible=lambda c: c.tenant_admin, done=_email),
-    Item("address", "Set Danbyte's address", "Without it, mails and messages have no links.",
+    Item("address", "Set the address of Danbyte", "Without the address, emails and messages have no links.",
          "/settings/email", "features/monitoring/#danbytes-address",
          visible=lambda c: c.deployment_admin, done=_address),
     Item("backups", "Schedule backups", "Regular archives of the database and media.",

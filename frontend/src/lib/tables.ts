@@ -314,7 +314,7 @@ const ROWS: Row[] = [
   ["check-templates", "Check templates", "Monitoring", "/api/monitoring/templates/"],
   ["maintenance-events", "Maintenance", "Monitoring", "/api/monitoring/maintenance-events/"],
   ["watched-endpoints", "Watched endpoints", "Monitoring", "/api/monitoring/watched-endpoints/"],
-  ["shared-credentials", "Shared credentials", "Monitoring", "/api/monitoring/shared-credentials/"],
+  ["shared-credentials", "Shared logins", "Monitoring", "/api/monitoring/shared-credentials/"],
   ["certificates", "Certificates", "Monitoring", "/api/monitoring/certificates/"],
   ["certificate-requests", "Certificate requests", "Monitoring", "/api/monitoring/certificate-requests/"],
   ["certificate-issuers", "Certificate authorities", "Monitoring", "/api/monitoring/issuers/"],

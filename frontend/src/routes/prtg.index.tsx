@@ -1101,7 +1101,7 @@ function PrtgConnectionForm({
               value={url}
               onChange={setUrl}
               placeholder="https://prtg.example.com"
-              info="The PRTG web interface. An internal address needs a deployment admin to allow it under Settings → Security → Outbound connections."
+              info="The PRTG web interface. An administrator must allow an internal address first, under Settings → Security → Allowed internal addresses."
               error={fieldErrors.url ?? fieldErrors.api_v2_url}
             />
             <FormText

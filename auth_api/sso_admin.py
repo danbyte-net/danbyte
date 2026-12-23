@@ -17,7 +17,7 @@ class DeploymentAdmin(permissions.BasePermission):
     """Only deployment admins (superuser / global users.manage) manage SSO -
     a tenant-narrowed admin grant does not qualify, same as the LDAP config."""
 
-    message = "Deployment admin (users.manage) required."
+    message = "Only administrators can do this."
 
     def has_permission(self, request, view):
         u = request.user

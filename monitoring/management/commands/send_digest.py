@@ -30,7 +30,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opts):
-        with record_run("digest", "Email digest") as run:
+        with record_run("digest", "Summary email") as run:
             from core.models import Tenant
             from monitoring.digest import run_scheduled_digests, send_tenant_digest
 

@@ -54,7 +54,7 @@ Mark one profile **default** for the tenant. Setting a new default automatically
 clears the previous one, so there's always at most one default and switching it
 actually switches it.
 
-**Per-VLAN MAC tables** (Auto / Always / Off) says whether the agent's
+**MAC table per VLAN** (Auto / Always / Off) says whether the agent's
 per-VLAN forwarding tables are read - see [MAC tables](#mac-tables). Saving
 the form keeps the parameters it has no field for (`mac_max_vlans`,
 `mac_budget_s`, a port set over the API).
@@ -532,7 +532,7 @@ re-claim it from each other on every poll.
 The IP comes from the ARP table of **any** polled device - a router, an L3
 switch, a firewall, a virtual router - with the switch's own table asked
 first, then the others in device-name order; the first answer per MAC wins.
-**ARP sources** (Settings → Monitoring → Switch-link suggestions) narrows that
+**ARP sources** (Settings → Monitoring → Switch port suggestions) narrows that
 to the devices you name, in name order, exactly as before: on L2-only
 networks list the gateways and firewalls that actually route. The picker takes
 several devices at once; they apply on **Save**. If two sources
@@ -540,7 +540,7 @@ disagree about a MAC, the first answer in device-name order wins,
 deterministically, rather than flapping between polls.
 
 [Uplinks](#uplinks) never get suggestions: a trunk learns every MAC behind it.
-The old fixed limit of four MACs is now the tenant's **Uplink above** setting,
+The old fixed limit of four MACs is now the tenant's **Uplink if more than** setting,
 and **Uplink: Never** on an interface lets a busy port take suggestions
 anyway. A device not polled since the upgrade keeps answering from its
 pre-0.17 tables, with the same rules, until its next poll.
@@ -580,7 +580,7 @@ last seen and when it went away.
 
 The table comes from the 802.1Q (Q-BRIDGE-MIB) forwarding database, falling
 back to the plain BRIDGE-MIB one. Some agents (Cisco among them) keep one
-table per VLAN; the SNMP profile's **Per-VLAN MAC tables** option decides
+table per VLAN; the SNMP profile's **MAC table per VLAN** option decides
 whether those are read: **Auto** (default) reads them when the agent lists
 them, **Always** reads them anyway - using the VLANs Danbyte has on the
 device's ports when the agent names none - and **Off** never does. Over the
@@ -648,7 +648,7 @@ the error, if any. Credentials never appear in it.
 
 A sighting is open while the MAC is there. A MAC that moves from `Gi1/0/5`
 to `Gi1/0/9` closes one row and opens another, and that pair is its history.
-Rows unseen for longer than **Forget MACs unseen for** (Settings → Monitoring,
+Rows unseen for longer than **Delete MACs not seen for** (Settings → Monitoring,
 default 30 days) are closed and then deleted by the daily prune - so a switch
 that stops answering stops locating MACs once its rows age out - and closed
 rows are deleted once they are that old. A row last seen more than a day ago
@@ -673,9 +673,9 @@ A trunk learns every MAC behind it, so an uplink must never be where a MAC
 2. Its LLDP neighbour is a switch: one whose announced capabilities include
    bridge or router but **not** telephone - an IP phone announces bridge +
    telephone and stays an access port - or a device Danbyte polls with a MAC
-   table. **LLDP switch neighbours mark uplinks** turns this rule off.
+   table. **Ports with a switch as LLDP neighbour are uplinks** turns this rule off.
 3. It is a LAG aggregate or a LAG member.
-4. It learns more distinct MACs, counted across VLANs, than **Uplink above**
+4. It learns more distinct MACs, counted across VLANs, than **Uplink if more than**
    (default 4; 0 turns the count rule off).
 
 **Uplink: Never** on the interface beats rules 2-4, and **Always** beats
@@ -708,7 +708,7 @@ fewest MACs, marked **behind uplink**, so the MAC is still found. See
 On a device that reads a MAC table, the **SNMP** tab's interface table shows
 **Learned MACs** instead of the ports' own hardware addresses:
 
-- Each port lists up to **MACs shown per port** MACs
+- Each port lists up to **MAC addresses shown per port** MACs
   ([Settings → Monitoring](monitoring.md#mac-tracking)), one per line with a
   muted name · IP; a phone seen in its voice and its data VLAN is one line.
   **+N more** opens the port's whole list - MAC, VLAN, IP, name, first seen. A
@@ -745,7 +745,7 @@ refresh: SNMP cannot read one port's MACs without walking the whole table.
 
 | Endpoint | What it returns |
 |---|---|
-| `GET /api/monitoring/devices/<id>/macs/` | Learned MACs per port: each port's uplink state and reasons, its MAC count, how many are located there, and up to "MACs shown per port" MACs with vendor, VLANs, IPs, name, first and last seen, and where each really sits. `?view=observed` gives a stack owner's whole observation - the ports of the members you may view; `?limit=` overrides the per-port count (0 = all). Device view. |
+| `GET /api/monitoring/devices/<id>/macs/` | Learned MACs per port: each port's uplink state and reasons, its MAC count, how many are located there, and up to "MAC addresses shown per port" MACs with vendor, VLANs, IPs, name, first and last seen, and where each really sits. `?view=observed` gives a stack owner's whole observation - the ports of the members you may view; `?limit=` overrides the per-port count (0 = all). Device view. |
 | `GET /api/monitoring/interfaces/<id>/macs/` | One port's MACs, `?state=present` (default) or `all` with the gone history, paged by `?cursor=` and `?limit=`, plus the port's uplink state. Interface view. |
 | `GET /api/monitoring/mac-sightings/` | The network-wide learned table, one row per MAC at its Location - see [the Learned list](search-and-macs.md#the-learned-list). |
 | `POST /api/monitoring/devices/<id>/mac-refresh/` | Starts [Refresh MACs](#refresh-macs): `202 {queued, run_id, running}`, or `{queued_on_outpost}` for an Outpost's device. |
@@ -799,7 +799,7 @@ health MIB, so each vendor exposes disk/PSU/fan status under its own OIDs.
 ### Find the OID by looking, not by reading a MIB {#oid-explorer}
 
 You normally need the vendor's MIB file to know which OID reports health.
-**Explore OIDs** on the *Custom SNMP sensors* card removes that step: it walks
+**Explore OIDs** on the *SNMP sensors* card removes that step: it walks
 down the device's own OID tree with you, one level at a time, and shows a table
 **as the table it came from** the moment you reach one.
 
@@ -901,18 +901,18 @@ API: `GET /api/monitoring/snmp-sensors/export/` and
 
 ### Defining a sensor by hand
 
-On a device's **SNMP tab → Custom SNMP sensors** card (or the device type's
+On a device's **SNMP tab → SNMP sensors** card (or the device type's
 **Sensors** tab), **Add sensor**:
 
 - **OID** - the numeric OID. A **walk** reads a table column (one value per
   component, e.g. per drive); a **scalar** reads one value.
-- **Reading is** - which hardware kind these readings describe (disk, PSU…).
-- **Item name template** - how each reading names/matches its
+- **Measures** - which hardware kind these readings describe (disk, PSU…).
+- **Name of each part** - how each reading names/matches its
   [inventory item](../dcim/device-catalog.md#inventory-items): `{index}` is
   the walk row, `{kind}` the kind (e.g. `Disk {index}` → `Disk 1`, `Disk 2`).
-- **Value → status** - map each raw SNMP value to a status slug, e.g.
+- **Status for each value** - map each raw SNMP value to a status slug, e.g.
   `3 → active`, `4 → failed`. Unmapped values leave the item untouched.
-- **Never reported** - status for parts the sensor covers that the agent never
+- **Status of parts that are not listed** - status for parts the sensor covers that the agent never
   lists. See [empty bays](#absent-bays).
 - **Scope** - limit the sensor to this device type, or apply it to all types
   (define once, reuse across every server of that model).
@@ -943,7 +943,7 @@ That means a part carries **both** states, and you can see them at once:
 Accepting is the only thing that writes.
 
 !!! note "Opt in to automatic application"
-    Tick **Apply readings automatically** on the sensor and it writes straight
+    Tick **Set the status automatically** on the sensor and it writes straight
     through instead - a failing disk turns red with nobody watching. Off by
     default, deliberately: that mode can overwrite a status a human set, so it
     has to be asked for. Flips are journaled either way.
@@ -985,7 +985,7 @@ agent only reports the bays that are *populated*. Without help, the nine empty
 bays on a 7-disk machine keep claiming to hold healthy hardware, on the
 Hardware tab and on the faceplate.
 
-Set **Never reported** on the sensor to a status like *Empty*, and after each
+Set **Status of parts that are not listed** on the sensor to a status like *Empty*, and after each
 poll any part the sensor covers (same kind, same scope) that the agent didn't
 list flips to it. A bay that later gets a disk is picked up and marked healthy
 again on the next poll.
@@ -1021,12 +1021,12 @@ disk-status column is what you point the sensor at.
 Three more per-tenant policies (Monitoring settings → SNMP discovery, all
 off by default) shape how SNMP meets your source of truth:
 
-- **Only update existing interfaces** - SNMP never adds ports; drift and sync
+- **Never add interfaces** - SNMP never adds ports; drift and sync
   only touch fields (MAC, speed, VLAN, enabled) on interfaces you created.
-- **Skip unrouted VLAN pseudo-interfaces** - Cisco lists every L2 VLAN in the
+- **Skip VLANs without routing** - Cisco lists every L2 VLAN in the
   interface table (`unrouted VLAN 401`); with this on they're ignored as the
   VLANs they are. Routed SVIs are unaffected.
-- **Interface MAC from the MAC table** - the MAC drift/sync value becomes the
+- **Use the MAC address of the connected device** - the MAC drift/sync value becomes the
   address *learned* on the port (the attached device, per the switch's MAC
   table) instead of the port's own hardware MAC. Ports with several learned
   MACs are left alone. Since 0.17 it reads the port's present

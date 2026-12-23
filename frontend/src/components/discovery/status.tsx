@@ -46,7 +46,7 @@ export const HOST_STATUS_LABELS: Record<InventoryHostStatus | "ready", string> =
     timeout: "Timed out",
     unsupported: "Unsupported",
     failed: "Failed",
-    no_credential: "No credential",
+    no_credential: "No login",
     no_address: "No address",
     exempt: "Exempt",
     denied: "Deny subnet",

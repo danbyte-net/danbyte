@@ -51,7 +51,7 @@ The key is encrypted at rest and left out of the change log.
     A tenant-configured URL is never a way to reach internal services, so every
     request goes through the outbound guard and redirects are never followed.
     Most PRTG servers are on RFC1918: a deployment admin adds the address under
-    **Settings → Security → Outbound connections** (or `DANBYTE_SSRF_ALLOWLIST`).
+    **Settings → Security → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
 
 PRTG installs with a self-signed certificate. Keep **Verify TLS certificate**
 on and give PRTG a certificate your deployment trusts, rather than switching
@@ -1182,7 +1182,7 @@ copy keeps the original's interface - and need PRTG 26.2.120 or later.
     API key or the certificate check of a connection that sends logins is changed by
     somebody who can't do that, or by an API token that may not read stored secrets,
     the change is saved and no login is sent any more: the connection says
-    **Stored logins: Not sent**, with **Send them again** for who may. In the API
+    **Saved logins: Not sent**, with **Send logins to the new address** for who may. In the API
     that is `logins_held`. The page shows where they would go; the button is refused
     when somebody changed that in the meantime. To release it through the API, send
     `logins_held: false` with `logins_to` as it was read (`409` with the code `moved`

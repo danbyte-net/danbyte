@@ -516,10 +516,10 @@ the rack's 3D view with the cable's way lit.
 - A way someone sets is *manual*: it is never replaced. An automatic one
   follows the cable's ends.
 
-**Propose or record.** Settings → Floor plans → **Cable ways**, per
+**Propose or record.** Settings → Floor plans → **Cable routes**, per
 tenant: *Propose* (the default) shows the worked-out way on the cable until
 someone accepts it, and it counts (Pathways tab, lengths) only then.
-*Record automatically* records it when the cable is made or its ends
+*Save the route* records it when the cable is made or its ends
 change; when the ends change again, an automatic way is worked out again.
 In Propose mode an accepted automatic way whose proposal changes goes back
 to Proposed.
@@ -610,7 +610,7 @@ changed. The Way card shows the estimate.
 
 ### Permissions and API
 
-Ways are the *Cable ways* object type, scoped by the rack's site, and the
+Ways are the *Cable routes* object type, scoped by the rack's site, and the
 cable must be one the reader may view; site roles get it. Every way is
 audited.
 
@@ -677,8 +677,8 @@ the cables along their ways:
 - **In the room** a cable with a way leaves its rack by the entry and the
   room's run carries on from there along its trays to the other rack's entry,
   so it reads as one cable, rack → tray → rack. A cable without a way, or with
-  **Cable ways** on *Hide*, runs port to port as before.
-- **Cable ways: Show / Ghost / Hide** (the rack view's toolbar; the room's
+  **Cable routes** on *Hide*, runs port to port as before.
+- **Cable routes: Show / Ghost / Hide** (the rack view's toolbar; the room's
   View menu) - Ghost draws the cables see-through with the managers and
   entries solid. Kept in this browser, shared by both views.
 - **Fill** marks each manager with a narrow strip down its front, coloured
@@ -840,7 +840,7 @@ one request while the Overview is open (the
   in all three modes, on the face the device is mounted on only - by the
   [port counting rule](devices.md#what-counts-as-a-port): ports cabled or
   reserved, out of its physical interfaces and front ports, plus its virtual
-  interfaces where **Count virtual interfaces** is on. Hover the count for
+  interfaces where **Count virtual interfaces as ports** is on. Hover the count for
   that in words. A device with no counted ports shows none. In Images and
   Render the count goes with the name, so **Text** off clears both.
 
@@ -887,7 +887,7 @@ plan's 3D View menu on this device. **Pluggables** and **Stacks** choose
 how the parts in model ports and a switch stack's
 [stack cables](virtual-chassis.md#in-3d) draw (**Show**, **Ghost** or
 **Hide**, kept in this browser), and **Blanks** shows or hides the
-[blanking fill](#look). **Cable ways** and **Fill** draw the rack's
+[blanking fill](#look). **Cable routes** and **Fill** draw the rack's
 [cables along their ways](#cable-ways-3d) and how full its managers are;
 `?cable=<id>` (the Way card's **Show in rack**) opens it with that cable's
 way lit.
@@ -1026,7 +1026,7 @@ can view that plan. Add `include=ports`, on the list or on one rack's
 two:
 
 - `ports`: the counted interfaces - physical, plus virtual ones where
-  **Count virtual interfaces** is on - of its devices that are not patch
+  **Count virtual interfaces as ports** is on - of its devices that are not patch
   panels;
 - `panel_ports`: its front ports, and every counted port of a device whose
   role is a patch-panel role.

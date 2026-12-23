@@ -55,7 +55,7 @@ def _tenant_or_403(request):
     if tenant is None:
         return None, Response({"detail": "No active tenant."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return None, Response({"detail": "Tenant admin required."}, status=403)
+        return None, Response({"detail": "Only tenant administrators can do this."}, status=403)
     return tenant, None
 
 

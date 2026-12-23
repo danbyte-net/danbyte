@@ -308,8 +308,8 @@ export function coverBackgroundItems(
     label: {
       default: "Default",
       waves: "Waves",
-      plain: "Plain colour",
-      upload: "Your upload",
+      plain: "Plain color",
+      upload: "Own image",
       none: "None",
     }[value],
   }))
@@ -986,7 +986,7 @@ function ReportForm({
                       className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       data-part="cover-settings-link"
                     >
-                      Change cover colours…
+                      Change cover colors…
                     </Link>
                   )}
                 </div>
@@ -1056,7 +1056,7 @@ export function CoverColorPicker({
       )?.key
     : null
   return (
-    <Field label="Cover colours" group>
+    <Field label="Cover colors" group>
       <div
         className="flex flex-wrap items-center gap-1.5"
         data-part="cover-colors"

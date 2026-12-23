@@ -188,7 +188,7 @@ function NetBoxImportPage() {
   if (!canManage)
     return (
       <p className="p-6 text-sm text-muted-foreground">
-        Tenant admin required to import from NetBox.
+        Only tenant administrators can import from NetBox.
       </p>
     )
 

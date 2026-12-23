@@ -206,7 +206,7 @@ class SshTerminalConsumer(TerminalSocket):
 
         settings = DeploymentSettings.load()
         if not settings.ssh_terminal_enabled:
-            return {"error": "The in-browser SSH terminal is disabled."}
+            return {"error": "The SSH terminal is turned off."}
         try:
             user = User.objects.get(pk=user_id)
         except User.DoesNotExist:

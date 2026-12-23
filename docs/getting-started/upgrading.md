@@ -7,12 +7,12 @@ icon: lucide/arrow-up-circle
 Getting a new version, and (optionally) moving an existing install to the
 current `/opt` layout.
 
-!!! tip "You almost never need to move the install directory"
+!!! tip "You almost never need to move the installation directory"
     Version upgrades work **wherever Danbyte already lives** - `/srv/danbyte`,
     `/opt/danbyte`, or a custom path. The systemd units are home-relative
     (`%h/danbyte`), so nothing is hard-wired to a location. The `/opt` default
     only affects **new** installs. Relocating an existing one is cosmetic and
-    entirely optional - see [Move an install to /opt](#move-an-install-to-opt)
+    entirely optional - see [Move an installation to /opt](#move-an-install-to-opt)
     if you want to, and skip it otherwise.
 
 !!! tip "From a terminal"
@@ -29,7 +29,7 @@ current `/opt` layout.
     everything that changes the version: the after-upgrade steps, the
     release source, the bundle upload, and at the bottom the releases with
     their notes - rendered as GitHub Markdown, `#123` linking to the issue
-    in the release repo - and the upgrade button. **This install** holds the host it runs on: the
+    in the release repo - and the upgrade button. **Versions** holds the host it runs on: the
     environment table (Python, Django, PostgreSQL, Redis, platform) with
     **Download SBOM** when the release shipped one ([Danbyte's
     SBOM](sbom.md)), the services and their restart buttons, and the site
@@ -60,9 +60,9 @@ current `/opt` layout.
     missed, once, in a dialog ([What's new](../features/whats-new.md)).
     **Settings → Updates → What's new → Show what's new after updates**
     (on by default, same right as the other update settings) turns that off
-    for the whole install; the user menu still opens it. **Past
+    for the whole installation; the user menu still opens it. **Past
     highlights** on the same page lists every release's highlights. The
-    dialog also tells deployment admins how many after-upgrade steps are
+    dialog also tells administrators how many after-upgrade steps are
     left.
 
 !!! tip "Open tabs reload themselves after an upgrade"
@@ -82,7 +82,7 @@ current `/opt` layout.
 
 === "In-app (recommended, systemd installs)"
 
-    **Settings → Updates → Upgrade** (or **Upgrade from a bundle**, or the
+    **Settings → Updates → Upgrade** (or **Upgrade with a release bundle**, or the
     automatic-update timer, or `danbyte-admin upgrade`). The release you are
     running fetches the new one and hands over to **the new release's own
     upgrade** (`scripts/upgrade/stage.sh`), so a fix to the upgrade reaches
@@ -124,8 +124,7 @@ current `/opt` layout.
       could not be rolled back (the role does not own it, or `pg_restore` is
       missing) - a person can still upgrade from the Updates page, with a
       warning. Automatic updates are skipped on container deployments.
-    - **Airgapped install?** Tick **Settings → Updates → Airgapped install
-      (disable update check)**. Danbyte then never contacts the release repo -
+    - **Airgapped install?** Tick **Settings → Updates → This server has no internet access**. Danbyte then never contacts the release repo -
       no version check, no auto-update - and you upgrade only by uploading a
       bundle (below). Turning it on forces automatic updates off.
 
@@ -257,7 +256,7 @@ a drifted install (e.g. a leftover dev `danbyte-backend`/runserver unit).
     ```
 
 3. **On the server, unpack and run the installer as root.** It auto-detects the
-   existing service user (`danbyte`) and *its* home, so it upgrades the install
+   existing service user (`danbyte`) and *its* home, so it upgrades the installation
    in place - you do **not** pass a path:
 
     ```bash
@@ -349,15 +348,14 @@ a drifted install (e.g. a leftover dev `danbyte-backend`/runserver unit).
     a journal and a recovery unit, which runs at the next boot *before* any
     Danbyte service starts, when the upgrade unit fails, and every five
     minutes. Until it has, every new upgrade, service restart and the
-    *Clear a stuck upgrade* button are refused. To run it now - and to retry
+    *Clear interrupted upgrade* button are refused. To run it now - and to retry
     a database restore that failed - use `danbyte-admin upgrade recover`.
 
     If an older upgrader was interrupted (a killed process, a reboot mid-run),
     its single-slot lock can be left behind and every new upgrade is refused
     with **"An upgrade is already running."**
 
-    **Fix from the UI:** **Settings → Updates → Releases → "Clear a stuck
-    upgrade"**. It removes the stale lock only when no upgrade process is
+    **Fix from the UI:** **Settings → Updates → Releases → "Clear interrupted upgrade"**. It removes the stale lock only when no upgrade process is
     genuinely alive (it refuses while a real upgrade is in progress), then you
     can start a new one.
 
@@ -433,7 +431,7 @@ first (the upgrade has stopped every service already).
 
 ### When the restore fails
 
-The Updates page and the status say *Rollback failed - Danbyte is stopped*.
+The Updates page and the status say *Upgrade failed. Danbyte is stopped.*.
 The previous release's files are back, but its database still has the new
 release's migrations, so its units stay **disabled**, which means nothing
 starts them, not even a reboot. Their unit files stay linked. Recover with:
@@ -519,15 +517,15 @@ deleting prefix <id> with unparseable cidr '10.0.20.0/255.255.255.0' (tenant <id
 deleted 2 prefix(es) whose cidr is not an address
 ```
 
-Most installs had no such prefix. An install that upgraded to 0.19.0 or
+Most installs had no such prefix. An installation that upgraded to 0.19.0 or
 0.19.1 from 0.18 or an early 0.19 pre-release (before dev10) ran it. Where
 the migrations ran one by one - Docker, and `manage.py migrate` by hand -
 the rows were deleted. The host upgrade runs them in one transaction (unless
 `DANBYTE_UPGRADE_ATOMIC_MIGRATE=0`), and
 there the index build after the delete failed on the deleted rows, so the
 upgrade was rolled back with `invalid input syntax for type inet` and
-nothing was lost; such an install is still on 0.18 and upgrades normally
-now. An install that goes straight to 0.19.2 or later runs the repairing
+nothing was lost; such an installation is still on 0.18 and upgrades normally
+now. An installation that goes straight to 0.19.2 or later runs the repairing
 version and lost nothing; its **After upgrade** card does not show this step.
 
 **Keep the backup first.** The pre-upgrade backup the host upgrade took
@@ -596,7 +594,7 @@ be recovered. What the upgrade itself changes in groups and permissions is the
 first entry.
 
 These entries are kept for five years, longer than the rest of the log. Change
-**Keep access changes for** under **Settings → General** if your rules on personal
+**Keep user and permission changes for** under **Settings → General** if your rules on personal
 data ask for less.
 
 ## Syncs in the change log (0.22)
@@ -604,7 +602,7 @@ data ask for less.
 Up to 0.21 every read of a PRTG, Zabbix, Windows, hypervisor or other source was
 logged as an edit of its connection, which could make the change log most of the
 database. From 0.22 only what people change, and what a sync changes on an
-object, is logged. To keep logging each sync, set **Change log detail** to
+object, is logged. To keep logging each sync, set **What to save** to
 **Everything** under **Settings → General**.
 
 Nothing old is removed by itself. See
@@ -617,15 +615,15 @@ Before 0.22 everybody saw times in one zone: the one saved on the *Date &
 time* card, or UTC where nobody had saved one. Now each person sees them in the
 zone of their own computer, or the one they picked under **Preferences**.
 
-- **A zone was saved** on the install or in a tenant: everybody keeps seeing
+- **A zone was saved** on the installation or in a tenant: everybody keeps seeing
   that one. Only an administrator's Save ever stored a zone; the installer and
   the first-time setup never did.
 - **None was saved**: people see their own from now on. Reports, digests and
   mails to a channel stay in UTC.
 
 Check it under **Settings → General → Date & time**, for all tenants and for
-a tenant with its own settings. **Display time zone** is **Each person's
-own** or **One zone for everybody**. See
+a tenant with its own settings. **Display time zone** is **Each user's own** or
+**One for everyone**. See
 [Whose time zone](../features/catalogs-and-settings.md#time-zones).
 
 ## Keys in planned changes (0.22)
@@ -753,7 +751,7 @@ dev1 install by hand once.
 
 Some releases need a step no migration can do - an nginx location, a new
 volume, a system package. Each release ships its list, and after any
-upgrade path (in-app, bundle, automatic, Docker) deployment admins see:
+upgrade path (in-app, bundle, automatic, Docker) administrators see:
 
 - an amber **After upgrade: N steps** badge in the top bar,
 - a card at the top of **Settings → Updates** with each step, its snippet
@@ -762,7 +760,7 @@ upgrade path (in-app, bundle, automatic, Docker) deployment admins see:
 
 A step that can tell it is done (the nginx site has the location, the unit
 file exists) disappears by itself once it is; the others stay until marked
-done. A fresh install starts with nothing pending.
+done. A fresh installation starts with nothing pending.
 
 The steps that need root - nginx, logrotate, the certificate unit - share
 one card, **Run this release's root steps**: it lists what it covers and
@@ -792,7 +790,7 @@ Each run records what it applied in `/etc/danbyte/host-sync.json`; until
 that names this release's files, the steps list *Apply this release's
 nginx, logrotate and certificate-unit files*. A site edited by hand is not
 replaced: the new render lands next to it as `danbyte.conf.new`, and
-`--host-only --adopt` replaces it anyway, keeping a backup. An install made
+`--host-only --adopt` replaces it anyway, keeping a backup. An installation made
 with `--no-nginx` gets no nginx site from it while it has none, and no
 certificate unit either; `sudo make install-tls-unit APP=<app directory>`,
 in the same bundle, installs the unit alone.
@@ -812,7 +810,7 @@ tiles come over `fetch` and it runs a web worker, so the CSP gains
 `worker-src 'self' blob:`. The step *Let the Site map load vector tiles*
 stays up until the site's CSP has `worker-src`. Until then a deployment set
 to vector tiles shows the raster tiles. An upgraded install stays on raster
-tiles until an admin picks vector under **Settings → Site map → Basemap**.
+tiles until an admin picks vector under **Settings → Site map → Street map**.
 
 Also from 0.20, vulnerability data has a [browser
 mode](../features/vulnerabilities.md#browser-mode): an admin's browser
@@ -884,7 +882,7 @@ installer writes `REDIS_URL` alone, which is never affected.
 `--host-only` changes no code, so it takes a git checkout. Download it from
 the releases page, check its SHA-256 and unpack it as root, as above. Or
 make the copy root owns with git - for a checkout between releases, of the
-commit it runs - and run the steps from there, naming the install:
+commit it runs - and run the steps from there, naming the installation:
 
 ```bash
 sudo git clone --depth 1 --branch vX.Y.Z https://github.com/danbyte-net/danbyte /root/danbyte-vX.Y.Z

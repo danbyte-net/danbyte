@@ -18,8 +18,8 @@ from django.conf import settings
 from django.core.exceptions import DisallowedHost
 
 #: Said wherever links are missing.
-MISSING = "Danbyte doesn't know its own address, so its messages have no links."
-WHERE = "Settings, Email, Danbyte's address"
+MISSING = "The address of Danbyte is not set, so messages have no links."
+WHERE = "Settings, Email, Address of Danbyte"
 
 
 def clean(value) -> str:

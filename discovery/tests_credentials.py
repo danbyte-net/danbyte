@@ -85,7 +85,7 @@ class SharedInRunTests(Base):
         SharedCredential.objects.create(tenant=self.tenant, name="2", kind="ssh_password",
                                         username="two", all_hosts=True, weight=2,
                                         secret_managed=False, secret_path="ext/2")
-        refused = inv.InventoryResult(inv.AUTH_FAILED, "The host refused the credential.")
+        refused = inv.InventoryResult(inv.AUTH_FAILED, "The host refused the login.")
         SSHHostKey.objects.filter(device=self.b).delete()
         run, fake = self.go({"10.0.0.1": refused})
         self.assertEqual([c[2]["username"] for c in fake.calls], ["one"])
@@ -322,7 +322,7 @@ class NoUserNameTests(Base):
             known_hosts=None, first_use=False, timeout=5, collect=collect, observe=observe))
         self.assertEqual(calls, [])
         self.assertIsNone(used)
-        self.assertEqual(tried[0]["reason"], "The credential has no user name.")
+        self.assertEqual(tried[0]["reason"], "The login has no username.")
 
 
 class LoginLoopTests(SimpleTestCase):

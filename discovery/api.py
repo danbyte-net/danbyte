@@ -219,7 +219,7 @@ def discovery_deployment(request):
     from core.models import DeploymentSettings
 
     if not can_manage_deployment(request.user):
-        raise PermissionDenied("Deployment admin required.")
+        raise PermissionDenied("Only administrators can do this.")
     if gate.deployment_source() == "env":
         return Response({"detail": "Locked by DANBYTE_DISCOVERY_ENABLED in the server "
                                    "environment."}, status=409)
@@ -288,7 +288,7 @@ def discovery_settings(request):
     nmap_state = nmap_engine.state()
     if request.method == "PATCH":
         if not admin:
-            raise PermissionDenied("Tenant admin required.")
+            raise PermissionDenied("Only tenant administrators can do this.")
         if not isinstance(request.data, dict):
             raise ValidationError({"detail": "A JSON object."})
         fields = []

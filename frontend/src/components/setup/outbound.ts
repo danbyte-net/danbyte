@@ -60,6 +60,6 @@ export const OUTBOUND: OutboundCall[] = [
     label: "Assistant model",
     host: "the configured provider",
     offline: false,
-    info: "Off until a deployment admin picks a provider under Settings → Security.",
+    info: "Off until an administrator picks a provider under Settings → Security.",
   },
 ]

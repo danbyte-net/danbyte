@@ -37,7 +37,7 @@ from . import browser_sync
 from .api import run_dict
 from .browser_sync import Refused
 
-_ADMIN = {"detail": "users.manage required."}
+_ADMIN = {"detail": "Only administrators can do this."}
 
 
 def _bump(key: str, window: int) -> int:

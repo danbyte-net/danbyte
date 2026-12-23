@@ -47,7 +47,7 @@ it and moves on. A save that fails stays on the step and marks the field.
 2. **Connectivity** (deployment) - **Online** or **Offline**.
     - Offline turns on the airgap switch (*Disable update check* on
       Settings → Updates) and turns automatic updates off.
-    - Online turns the update check on and offers **Automatic updates**.
+    - Online turns the update check on and offers **Install updates automatically**.
     - The step lists what Danbyte contacts by itself. See
       [Connectivity](#connectivity) below for which of those Offline stops.
 3. **Use** (tenant) - what you will use Danbyte for: IP address management,
@@ -133,7 +133,7 @@ from a click: the item is done once what it asks for exists in the tenant.
 | Monitor a prefix | Add on check assignments | A check is assigned to a prefix. |
 | Check your data quality | Add on compliance rules | The tenant has a [compliance rule](compliance.md#rule-packs). |
 | Set up email delivery | Tenant admins | The effective email settings are on, with a server. |
-| Set Danbyte's address | Deployment admins | [The address](monitoring.md#danbytes-address) links in mails start with is set. |
+| Set Address of Danbyte | Deployment admins | [The address](monitoring.md#danbytes-address) links in mails start with is set. |
 | Schedule backups | Deployment admins | An enabled backup schedule exists. |
 | Invite people or connect a directory | Tenant admins | Another user has the tenant, or LDAP or single sign-on is set up. |
 | Add people to your site groups | Deployment admins who may add groups | Not listed unless a group made by [Local IT per site](../access/local-it.md) has no members. |

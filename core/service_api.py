@@ -33,7 +33,7 @@ def _require_superuser(request):
 def services_list(request):
     """Manageable systemd user units + live state (superuser only)."""
     if not _require_superuser(request):
-        return Response({"detail": "Superuser required."}, status=403)
+        return Response({"detail": "Only superusers can do this."}, status=403)
     return Response({
         "services": services.list_services(),
         "workers": services.worker_config(),
@@ -54,7 +54,7 @@ def services_list(request):
 def set_workers(request):
     """Persist + apply the RQ worker-pool size (superuser only)."""
     if not _require_superuser(request):
-        return Response({"detail": "Superuser required."}, status=403)
+        return Response({"detail": "Only superusers can do this."}, status=403)
     result = services.set_worker_count(request.data.get("count"))
     # A save that couldn't apply (unmanaged env / drop-in error) still persisted
     # the setting - surface it as 200 with ok=false so the UI can explain.
@@ -76,7 +76,7 @@ def set_workers(request):
 def service_restart(request, key: str):
     """Restart one service by key (superuser only)."""
     if not _require_superuser(request):
-        return Response({"detail": "Superuser required."}, status=403)
+        return Response({"detail": "Only superusers can do this."}, status=403)
     result = services.restart_services([key])
     return Response(result, status=200 if result["ok"] else 409 if result.get("busy") else 400)
 
@@ -95,6 +95,6 @@ def service_restart(request, key: str):
 def restart_danbyte(request):
     """Restart the core Danbyte units together (superuser only)."""
     if not _require_superuser(request):
-        return Response({"detail": "Superuser required."}, status=403)
+        return Response({"detail": "Only superusers can do this."}, status=403)
     result = services.restart_danbyte()
     return Response(result, status=200 if result["ok"] else 409 if result.get("busy") else 400)

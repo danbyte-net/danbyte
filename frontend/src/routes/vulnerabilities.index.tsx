@@ -121,7 +121,7 @@ function FeatureOff({ canManage }: { canManage: boolean }) {
             .
           </>
         ) : (
-          "A deployment admin turns it on."
+          "An administrator turns it on."
         )}
       </EmptyState>
     </ListPageShell>

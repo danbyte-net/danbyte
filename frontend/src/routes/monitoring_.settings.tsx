@@ -30,9 +30,7 @@ function SettingsPage() {
                 install, on the deployment half of Settings → Monitoring. */}
             {canManageDeployment && (
               <Button size="sm" variant="outline" className="ml-auto" asChild>
-                <Link {...toSetting("monitoring.drift")}>
-                  Deployment settings
-                </Link>
+                <Link {...toSetting("monitoring.drift")}>For all tenants</Link>
               </Button>
             )}
           </div>

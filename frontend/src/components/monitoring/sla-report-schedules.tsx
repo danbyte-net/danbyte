@@ -324,8 +324,8 @@ function ScheduleForm({
           options={HOURS}
           info={
             agreementId
-              ? "In the agreement's timezone."
-              : "In the tenant's timezone."
+              ? "In the time zone of the agreement."
+              : "In the time zone of the tenant."
           }
           error={fieldErrors.hour}
         />

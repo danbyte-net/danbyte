@@ -9,7 +9,7 @@ where it runs in the background, and what an existing install needs after an
 upgrade. Profile fields are on [Scope and safety](discovery-safety.md#profile-fields).
 
 !!! info "Where to find it"
-    - **This deployment**, the transports, **nmap**, **Deny subnets**: the
+    - **All tenants**, the transports, **nmap**, **Never scan these prefixes**: the
       **Host discovery** section of **Monitoring → Settings**
       (`/monitoring/settings`, under *Setup*; also **Settings →
       Monitoring**).
@@ -22,18 +22,17 @@ upgrade. Profile fields are on [Scope and safety](discovery-safety.md#profile-fi
 
 | Switch | Scope | Default | Who changes it | Effect |
 |---|---|---|---|---|
-| **This deployment** | deployment | off | deployment admin; nobody while `DANBYTE_DISCOVERY_ENABLED` is set | Whether any tenant may use Discovery. Every change is in the change log; the section shows the last one. |
+| **All tenants** | deployment | off | deployment admin; nobody while `DANBYTE_DISCOVERY_ENABLED` is set | Whether any tenant may use Discovery. Every change is in the change log; the section shows the last one. |
 | **Discovery** card | tenant | off | tenant admin | Discovery for this tenant. **Host discovery** shows it read-only (*On* / *Off*) with a link to **Integrations**. |
 | **SSH key login** | tenant | on | tenant admin | [Transports](discovery-credentials.md#transports) |
 | **SSH password login** | tenant | on | tenant admin | Off stops every password login. |
 | **WinRM over HTTPS** | tenant | off | tenant admin | Only while the deployment allows it and the server can run it. |
 | **nmap** | tenant | off | tenant admin | Service scans may use nmap; only while the server or an Outpost has one and the deployment allows it. |
-| **Deny subnets** | tenant | empty | tenant admin | Up to 500 CIDRs nothing in Discovery contacts. |
+| **Never scan these prefixes** | tenant | empty | tenant admin | Up to 500 CIDRs nothing in Discovery contacts. |
 
 Discovery is on for a tenant only while both the deployment switch and the
 tenant switch are on. Then the **Host discovery** section shows the tenant
-settings; before that it shows the two switches and *Off for this
-deployment* or *Off for this tenant*. Switching either one off hides every
+settings; before that it shows the two switches and *Off for all tenants* or *Off for this tenant*. Switching either one off hides every
 Discovery page (the API answers *not found*), stops schedules, and resolves
 the tenant's package and OS-build matches; switching it back on re-matches.
 The settings save as they change.
@@ -45,7 +44,7 @@ compose services), then restart them.
 
 | Variable | Default | Values | Effect |
 |---|---|---|---|
-| `DANBYTE_DISCOVERY_ENABLED` | unset | unset or empty; `true`, `1`, `yes`, `on`; anything else | Unset: the deployment switch is the stored **This deployment** setting. A true value locks it on (*Locked on by the deployment*); any other value, `False` included, locks it off (*Locked off by the deployment*). The API refuses changes with 409 while it is set. |
+| `DANBYTE_DISCOVERY_ENABLED` | unset | unset or empty; `true`, `1`, `yes`, `on`; anything else | Unset: the deployment switch is the stored **All tenants** setting. A true value locks it on (*On, set on the server*); any other value, `False` included, locks it off (*Off, set on the server*). The API refuses changes with 409 while it is set. |
 | `DANBYTE_DISCOVERY_WINRM_ALLOWED` | `True` | `false`, `0`, `no`, `off` forbid | Forbids WinRM for every tenant; **WinRM over HTTPS** shows *Forbidden by the deployment*. |
 | `DANBYTE_DISCOVERY_WINRM_CA_BUNDLE` | the system CA bundle | path of a PEM file | The CA bundle WinRM server certificates are verified against. Point it at a bundle that holds your internal CA. |
 | `DANBYTE_DISCOVERY_ALLOW_FIRST_USE_KEYS` | `True` | `false`, `0`, `no`, `off` forbid | Removes **Accept new host keys** from **Run now** everywhere; the API refuses it. Scheduled runs never use it either way. |

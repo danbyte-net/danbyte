@@ -350,7 +350,7 @@ class RunnerTests(Base):
         return run, fake, "\n".join(logs.output)
 
     def test_ok_run_stores_and_keeps_no_secret(self):
-        refused = inv.InventoryResult(inv.AUTH_FAILED, "The host refused the credential.")
+        refused = inv.InventoryResult(inv.AUTH_FAILED, "The host refused the login.")
         run, fake, logs = self.run_now({"10.0.0.1": result, "10.0.0.2": refused})
         self.assertEqual(run.status, "partial")
         self.assertEqual(run.counts["ok"], 1)

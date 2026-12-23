@@ -88,7 +88,7 @@ this install has - web or dev runserver, workers, the fast lane, the
 WebSocket process, the frontend, docs - with their live state and a
 **Restart** each; **Restart Danbyte** cycles the core ones together. The
 database is never on the list. A unit that is installed but neither
-running nor enabled reads *not in use here* rather than as a fault, and
+running nor enabled reads *not used here* rather than as a fault, and
 gets no restart: a dev box links the gunicorn and SSR units it never runs,
 a production box the dev runserver, and starting the other one would have
 two processes bind the same port. *Restart Danbyte* skips those too.

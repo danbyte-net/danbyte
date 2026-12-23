@@ -123,7 +123,7 @@ rest checkboxes:
 | **Stack port** | The switch stack runs over this data port (VSF, IRF and the like): the 3D views draw it as a [stack port](virtual-chassis.md#in-3d), its media type unchanged. Dedicated stacking ports need no mark - their type says so. Copied from the interface template; in bulk edit too. |
 | **Mark connected** | A cable is physically in the port, just not documented yet - counts as connected in [port utilization](devices.md#the-device-page) and clears itself when a real cable is attached. |
 | **Reserved** | A [port reservation](cabling.md#port-reservations) - hold the port before the far end is known. Released automatically when a cable lands. |
-| **Uplink** | **Automatic** (default), **Always** or **Never**. Automatic leaves it to the [uplink rules](../features/snmp-discovery.md#uplinks) - an LLDP switch neighbour, a LAG, more learned MACs than *Uplink above*. **Always** marks the port as facing other network gear: discovery never suggests hosts on it, a MAC is located on it only as *behind uplink* when no access port reports it, and topology treats it as an infrastructure link. **Never** keeps a port an access port whatever the rules say - a server bond, a desk with a phone, PC and printer - so the MACs it learns are located there. |
+| **Uplink** | **Automatic** (default), **Always** or **Never**. Automatic leaves it to the [uplink rules](../features/snmp-discovery.md#uplinks) - an LLDP switch neighbour, a LAG, more learned MACs than *Uplink if more than*. **Always** marks the port as facing other network gear: discovery never suggests hosts on it, a MAC is located on it only as *behind uplink* when no access port reports it, and topology treats it as an infrastructure link. **Never** keeps a port an access port whatever the rules say - a server bond, a desk with a phone, PC and printer - so the MACs it learns are located there. |
 
 Bulk add is the one to use for a whole
 switch face: it does the work server-side, keeps zero-padding, and skips
@@ -210,7 +210,7 @@ the **MACs** tab (its count is the MACs there now) lists what the switch learned
 on the port: MAC, Vendor, VLAN, IP, Name, First seen, Last seen and State
 (**Present** or **Gone**; a present MAC whose switch has not finished a read
 for a day reads **Stale**). **Present** is the default; **All** adds the gone
-rows the tenant keeps for *Forget MACs unseen for*, which are the port's
+rows the tenant keeps for *Delete MACs not seen for*, which are the port's
 history - a MAC that moved away shows here as Gone. Long lists page 100 at a
 time.
 

@@ -216,14 +216,14 @@ menu of the table.
 | **Date format** | How calendar dates render: ISO (`2026-01-31`), `31.01.2026`, `01/31/2026`, `31 Jan 2026`, … |
 | **Clock** | 24-hour (`14:30`) or 12-hour (`2:30 PM`). Chart axes, time pickers and service hours follow it too, whatever the browser's language. |
 | **Time zone** | Left alone, times are shown in the zone of your own computer, also when you travel. Pick a zone (e.g. `Europe/Copenhagen`) to see them in that one instead. The list comes from the server's own time zone database; renamed zones (`Europe/Kiev` → `Europe/Kyiv`) are converted on save. |
-| **Landing page** | Where Danbyte opens right after you log in. |
+| **Start page** | Where Danbyte opens right after you log in. |
 | **Menu style** | *Standard*, one scrolling list, or [*Side panel*](#side-panel): the sections in one column and the pages of one section in a second. The menu follows the pick at once; **Save** keeps it. |
 | **Menu spacing** | *Comfortable*, or *Compact* to bring the entries of the menu closer together, so more of a long section fits. The menu follows the pick at once; **Save** keeps it. The text stays the same size, and the menu folded to icons is the same in both. |
-| **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
+| **Keep only one menu section open** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
-| **Floating filters** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
-| **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
-| **Confirm before deleting** | Whether delete actions ask for confirmation. |
+| **Show filters over the table** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
+| **Show filters when a list opens** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
+| **Ask before deleting** | Whether delete actions ask for confirmation. |
 
 These are saved to your own profile, so they follow you and don't affect other
 users. Each acts as a personal override on top of the tenant default.
@@ -242,10 +242,10 @@ Everybody sees times where they are. A person's time zone is, in this order:
 1. the one they picked under **Preferences**;
 2. the one of their computer, unless an administrator shows one zone to
    everybody;
-3. the install's or tenant's.
+3. the installation's or tenant's.
 
 **Display time zone** on the *Date & time* card (**Settings → General**) is **Each
-person's own** or **One zone for everybody**. The zone beside it is what
+user's own** or **One for everyone**. The zone beside it is what
 everybody gets, or, with each person's own, what is used where no one person
 reads: scheduled reports, digests and mails to a channel.
 
@@ -319,8 +319,7 @@ the pages of the one you pick under their headings.
   the mouse moved.
 - The pin beside a section's name, **Keep open**, leaves its pages there when
   you pick another section, for work in several at once. It is filled while it is
-  on; **Stop keeping open** undoes it. Not with *One menu category open at a
-  time*.
+  on; **Stop keeping open** undoes it. Not with *Keep only one menu section open*.
 - The sidebar button, or ++ctrl+b++, shrinks the first column to icons, with
   the pages beside it or folded.
 - ++arrow-up++ / ++arrow-down++ move in a column, ++arrow-right++ goes into the

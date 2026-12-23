@@ -276,7 +276,7 @@ function TerminalOpener({
                 : `${l.name} (${l.username})`,
             group: whose(l, host),
           })),
-          { value: TYPED, label: "Type a login", group: "Not kept" },
+          { value: TYPED, label: "Type a login", group: "Not saved" },
         ]}
         placeholder="Pick a login"
       />
@@ -296,7 +296,7 @@ function TerminalOpener({
         <>
           <FormRow>
             <FormText
-              label="User name"
+              label="Username"
               mono
               value={username}
               onChange={setUsername}
@@ -322,7 +322,7 @@ function TerminalOpener({
             className="mr-auto"
             onClick={() => setAdding(true)}
           >
-            Save a login of my own
+            Save as a personal login
           </Button>
         )}
         <Button

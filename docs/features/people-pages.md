@@ -84,7 +84,7 @@ long as [the change log is kept](change-log.md).
 
 ## Turning the pages off
 
-**Settings → Separation → Site separation → Pages for people**, for the install
+**Settings → Separation → Site separation → User pages**, for the installation
 or for one tenant. Off, names are plain text and only administrators open the
 pages; everybody still has their own.
 

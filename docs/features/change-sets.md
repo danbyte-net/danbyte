@@ -448,7 +448,7 @@ time and the expected impact.
 | Who | Hears of |
 | --- | --- |
 | People who may change devices at an affected site, by a grant limited to it | Sets that change something there |
-| People who may change devices everywhere, such as head office | Sets nobody local hears of: what every site shares, a VRF for example, or a new site. With **At every site I can change** also the others |
+| People who may change devices everywhere, such as head office | Sets nobody local hears of: what every site shares, a VRF for example, or a new site. With **Sites I can change** also the others |
 | Whom the author picks under **Also tell**, in **Edit** | This set |
 
 Each is told once, and again only when it gets another time, when it is live and
@@ -459,7 +459,7 @@ is told.
 They may have no right to see change sets. Then the message and the calendar show
 its name, the sites they may see, the time and the expected impact, and no more:
 keep names of what is secret out of the set's name. **Preferences →
-Profile → Changes at sites** turns it off or widens it.
+Profile → Site changes** turns it off or widens it.
 
 ### Planned time
 
@@ -499,7 +499,7 @@ mode:
 Pick it when you make the token, or under **API access** on the script. Tokens
 and scripts that existed before keep what they had.
 
-**Settings → Tenant policy → Tokens, scripts and assistants** sets the most each
+**Settings → Tenant policy → Changes by tokens, scripts and assistants** sets the most each
 of the three may do in the tenant. It wins over what a single token or script is
 set to, from the next request on. A signed-in person is not limited by it, also
 not the one whose token it is.
