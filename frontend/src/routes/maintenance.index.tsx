@@ -26,7 +26,7 @@ export const Route = createFileRoute("/maintenance/")({
 function MaintenancePage() {
   const [q, setQ] = useUrlSearch()
   const { canDo } = useMe()
-  const { formatDateTime } = useDateFormat()
+  const { formatSpan } = useDateFormat()
   const canAdd = canDo("maintenanceevent", "add")
   const canEdit = canDo("maintenanceevent", "change")
   const canDelete = canDo("maintenanceevent", "delete")
@@ -56,14 +56,14 @@ function MaintenancePage() {
     () =>
       buildMaintenanceColumns({
         selection: selectable,
-        formatDateTime,
+        formatSpan,
         actions: {
           editTo: "/maintenance/$id/edit",
           editParams: (e) => ({ id: e.id }),
           canEdit: () => canEdit,
         },
       }),
-    [canEdit, selectable, formatDateTime]
+    [canEdit, selectable, formatSpan]
   )
 
   const {

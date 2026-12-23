@@ -19,6 +19,7 @@ import {
   type PlanningCalendarTask,
 } from "@/lib/api"
 import { daysBetween, useDateFormat } from "@/lib/datetime"
+import { isOtherZone, placeOf } from "@/lib/zones"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Badge } from "@/components/ui/badge"
@@ -391,9 +392,12 @@ function CalendarPage() {
               ))}
             </SelectContent>
           </Select>
-          <Badge variant="secondary" className="font-normal">
-            {settings.timezone}
-          </Badge>
+          {/* Only when these aren't the computer's own times. */}
+          {isOtherZone(new Date().toISOString(), settings.timezone) && (
+            <Badge variant="warning" className="font-normal">
+              {placeOf(settings.timezone)} time
+            </Badge>
+          )}
         </div>
       </div>
 

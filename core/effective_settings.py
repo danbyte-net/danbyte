@@ -177,7 +177,9 @@ def effective_datetime(tenant):
 def effective_datetime_values(tenant) -> dict:
     """The tenant-effective date/time display settings, fully resolved:
     ``{"date_format", "time_style", "timezone"}`` where a blank stored
-    timezone falls back to the server's ``TIME_ZONE``."""
+    timezone falls back to the server's ``TIME_ZONE``. The timezone is the one
+    for what no one person reads; a person's own is
+    ``auth_api.user_prefs.datetime_prefs``."""
     from django.conf import settings
 
     row = effective_datetime(tenant)
@@ -186,6 +188,11 @@ def effective_datetime_values(tenant) -> dict:
         "time_style": row.time_style,
         "timezone": row.display_timezone or settings.TIME_ZONE,
     }
+
+
+def one_timezone(tenant) -> bool:
+    """Whether everybody sees times in one zone, or each person in their own."""
+    return bool(effective_datetime(tenant).one_timezone)
 
 
 def port_count_virtual(tenant) -> bool:

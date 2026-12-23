@@ -10,7 +10,7 @@ import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import { openSetupWizard } from "@/components/setup/setup-wizard"
 import { Checkbox } from "@/components/ui/checkbox"
-import { FormCombobox, FormSelect, FormText } from "@/components/forms"
+import { FormSelect, FormText } from "@/components/forms"
 import {
   SettingsCard,
   SettingsHeader,
@@ -18,11 +18,11 @@ import {
 import { QueryError } from "@/components/query-error"
 import { ApprovalRulesCard } from "@/components/change-sets/approval-rules"
 import { WriteModeCard } from "@/components/settings/write-mode-card"
+import { ZoneChoice } from "@/components/settings/zone-choice"
 import { ReportCoverCard } from "@/components/settings/report-cover-card"
 import { VulnerabilityPolicyCard } from "@/components/vulnerabilities/policy-card"
 import { Loading } from "@/components/loading"
 import { apiErrorToast } from "@/lib/api-toast"
-import { useTimezoneOptions } from "@/lib/use-timezones"
 
 export const Route = createFileRoute("/settings/tenant")({
   component: TenantGeneralPage,
@@ -73,7 +73,6 @@ function parseExtensions(text: string): string[] {
 }
 
 function TenantGeneralPage() {
-  const timezoneOptions = useTimezoneOptions()
   const { canManage, isLoading } = useMe()
   const qc = useQueryClient()
   const q = useQuery({
@@ -230,7 +229,9 @@ function TenantGeneralPage() {
             <span>
               Dates {dep.date_format} ·{" "}
               {dep.time_style === "12h" ? "12-hour" : "24-hour"} clock ·{" "}
-              {dep.display_timezone}
+              {dep.one_timezone
+                ? `everybody in ${dep.display_timezone}`
+                : "each person's own time zone"}
             </span>
           ),
         }}
@@ -241,6 +242,7 @@ function TenantGeneralPage() {
             date_format: form.date_format,
             time_style: form.time_style,
             display_timezone: form.display_timezone,
+            one_timezone: form.one_timezone,
           })
         }
         dirty={
@@ -248,6 +250,7 @@ function TenantGeneralPage() {
           (form.override_datetime !== server.override_datetime ||
             form.date_format !== server.date_format ||
             form.time_style !== server.time_style ||
+            form.one_timezone !== server.one_timezone ||
             form.display_timezone !== server.display_timezone)
         }
         saving={save.isPending}
@@ -270,15 +273,9 @@ function TenantGeneralPage() {
             }
             options={TIME_STYLE_OPTIONS}
           />
-          <FormCombobox
-            label="Timezone"
-            hint="IANA timezone times render in. Server default = the backend's TIME_ZONE."
-            value={form.display_timezone || null}
-            onChange={(v) => set("display_timezone", v ?? "")}
-            noneLabel="Server default"
-            placeholder="Server default"
-            searchPlaceholder="Search timezones…"
-            options={timezoneOptions}
+          <ZoneChoice
+            value={form}
+            onChange={(patch) => setForm({ ...form, ...patch })}
           />
         </div>
       </SettingsCard>

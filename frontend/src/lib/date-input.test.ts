@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
+  dayStart,
   momentsOf,
   moveTo,
   pairError,
@@ -8,9 +9,12 @@ import {
   readDateTime,
   readTime,
   wallOf,
+  whereYouAre,
   writeTime,
   writeWall,
 } from "@/lib/date-input"
+import { browserZone, repeatText, zoneSaid } from "@/lib/zones"
+import { dayIn, formatSpan } from "@/lib/datetime"
 import type { DateFormat, DateTimeSettings } from "@/lib/api"
 
 const CPH = "Europe/Copenhagen"
@@ -185,4 +189,66 @@ it("writes both clocks", () => {
   expect(writeTime("00:05", "12h")).toBe("12:05 AM")
   expect(writeTime("13:00:00", "12h")).toBe("1:00 PM")
   expect(writeTime("24:00", "24h")).toBe("24:00")
+})
+
+describe("times that aren't the computer's", () => {
+  // This computer sits in Copenhagen, whatever the test machine's zone.
+  const inCopenhagen = () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: CPH,
+    } as Intl.ResolvedDateTimeFormatOptions)
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockImplementation(function (
+      this: Date
+    ) {
+      const summer = this.getTime() > Date.parse("2026-03-29T01:00:00Z")
+      return summer && this.getTime() < Date.parse("2026-10-25T01:00:00Z")
+        ? -120
+        : -60
+    })
+  }
+  afterEach(() => vi.restoreAllMocks())
+  const kyiv = { ...settings(), timezone: "Europe/Kyiv" }
+  const NIGHT = "2026-12-22T23:30:00Z"
+
+  it("say whose they are and what they mean here", () => {
+    inCopenhagen()
+    expect(browserZone()).toBe(CPH)
+    expect(whereYouAre(NIGHT, kyiv)).toBe("01:30 Kyiv is 00:30 where you are.")
+    expect(whereYouAre("2026-12-22T22:30:00Z", kyiv)).toBe(
+      "00:30 Kyiv is 23:30 on 2026-12-22 where you are."
+    )
+    expect(formatSpan(NIGHT, "2026-12-23T00:30:00Z", kyiv)).toBe(
+      "2026-12-23 01:30 to 02:30 Kyiv time"
+    )
+  })
+
+  it("say nothing more in the computer's own zone, or one on its clock", () => {
+    inCopenhagen()
+    expect(whereYouAre(NIGHT, settings())).toBe("")
+    expect(zoneSaid(NIGHT, "Europe/Berlin")).toBe("")
+    expect(formatSpan(NIGHT, "2026-12-24T00:30:00Z", settings())).toBe(
+      "2026-12-23 00:30 to 2026-12-24 01:30"
+    )
+  })
+
+  it("name the zone of a repeating window", () => {
+    inCopenhagen()
+    const e = {
+      recurrence_summary: "Every day 22:00-06:00",
+      starts_at: NIGHT,
+      timezone: "Europe/Kyiv",
+    }
+    expect(repeatText(e)).toBe("Every day 22:00-06:00, Kyiv time")
+    expect(repeatText({ ...e, timezone: CPH })).toBe("Every day 22:00-06:00")
+    expect(repeatText({ ...e, recurrence_summary: "" })).toBe("")
+  })
+})
+
+it("knows a zone's days", () => {
+  expect(dayIn(Date.parse("2026-12-22T23:30:00Z"), CPH)).toBe("2026-12-23")
+  expect(dayStart("2026-11-03", CPH)).toBe("2026-11-02T23:00:00.000Z")
+  // The clocks skip midnight: the day begins at one.
+  expect(dayStart("2026-09-06", "America/Santiago")).toBe(
+    "2026-09-06T04:00:00.000Z"
+  )
 })
