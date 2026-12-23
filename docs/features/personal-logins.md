@@ -95,7 +95,7 @@ Whether Danbyte asks the owner to confirm who they are, once every 12 hours, is
 set for the installation under [Confirm it's you](../access/prove-its-you.md#how-often).
 
 People can keep logins once a
-[secret store](../monitoring/certificates.md#the-secret-store-for-issuance-keys)
+[secret store](../access/secret-store.md)
 is on. The card shows only where the SSH terminal is on.
 
 ## How it is kept
