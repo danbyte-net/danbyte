@@ -18,6 +18,8 @@ import json
 import re
 
 from django.core.cache import cache
+from django_redis.exceptions import ConnectionInterrupted
+from redis.exceptions import RedisError
 
 #: A column called like this needs a decision (tests_bookkeeping).
 LOOKS_LIKE = re.compile(
@@ -170,22 +172,32 @@ _DETAIL_KEY = "audit:changelog_detail"
 
 def everything() -> bool:
     """Is **Change log detail** on *Everything*? Asked on every sync, so the
-    answer is kept for a minute; saving the settings renews it."""
-    said = cache.get(_DETAIL_KEY)
+    answer is kept for a minute; saving the settings renews it. Every save goes
+    through here, so without Redis (an install, a restart) it is read each time."""
+    said = _without_redis(lambda: cache.get(_DETAIL_KEY))
     if said is None:
         from core.models import DeploymentSettings
 
         said = DeploymentSettings.objects.filter(pk=1).values_list(
             "changelog_detail", flat=True).first() or "changes"
-        cache.set(_DETAIL_KEY, said, 60)
+        _without_redis(lambda: cache.set(_DETAIL_KEY, said, 60))
     return said == "everything"
+
+
+def _without_redis(ask):
+    """What the cache says, or None when it can't be reached."""
+    try:
+        return ask()
+    except (RedisError, ConnectionInterrupted):
+        return None
 
 
 def forget(**_kw) -> None:
     from .cleanup import forget_count
 
-    cache.delete(_DETAIL_KEY)
-    forget_count()  # which entries may go depends on the settings
+    _without_redis(lambda: cache.delete(_DETAIL_KEY))
+    # Which entries may go depends on the settings.
+    _without_redis(forget_count)
 
 
 # ─── What an entry may weigh ─────────────────────────────────────────────────
