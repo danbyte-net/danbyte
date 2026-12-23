@@ -879,14 +879,13 @@
     {
       "key": "prefs.sidebar",
       "label": "Sidebar",
-      "description": "Hide and reorder menu sections and pages, and what stays at the bottom",
+      "description": "Hide and reorder menu sections and pages",
       "page": "preferences",
       "keywords": [
         "sidebar",
         "menu",
         "hide",
         "reorder",
-        "bottom",
         "sections",
         "navigation"
       ]

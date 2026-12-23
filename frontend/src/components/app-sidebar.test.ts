@@ -17,7 +17,7 @@ describe("navPath", () => {
 })
 
 describe("app sidebar sections", () => {
-  it("keeps the set-up sections at the bottom", () => {
+  it("marks the set-up sections for a menu with a bottom", () => {
     expect(sections.filter((s) => s.bottom).map((s) => s.id)).toEqual([
       "governance",
       "customize",

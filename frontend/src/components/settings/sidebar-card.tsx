@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import {
+  listSidebar,
   moveToBottom,
   moveToMain,
   orderSections,
@@ -123,12 +124,13 @@ const collide: CollisionDetection = (args) => {
 
 /**
  * Preferences → Sidebar (#285): hide sections or single pages, drag them into
- * your own order and to the part that stays at the bottom (#589), with the result previewed beside the list. Saved to
- * your account, so it follows you to every browser. Hiding only tidies the
- * menu - every page still opens by URL, search and links, and access is
- * unchanged.
+ * your own order, with the result previewed beside the list. Saved to your
+ * account, so it follows you to every browser. Hiding only tidies the menu -
+ * every page still opens by URL, search and links, and access is unchanged.
+ * `bottom` adds the part that stays at the bottom, for a menu that has one
+ * (#589).
  */
-export function SidebarCard() {
+export function SidebarCard({ bottom = false }: { bottom?: boolean }) {
   const model = useSidebarModel()
   const { values, userSet, setPrefs, saving } = useUserPrefs()
   const saved = parseLayout(values.sidebar)
@@ -138,9 +140,19 @@ export function SidebarCard() {
   const dirty =
     draft !== undefined && JSON.stringify(draft) !== JSON.stringify(saved)
   const hidden = new Set(current?.hidden ?? [])
-  const placed = placeSections<SidebarEntry, SidebarSection>(model, current)
+  const placed: PlacedSidebar<SidebarEntry, SidebarSection> = bottom
+    ? placeSections<SidebarEntry, SidebarSection>(model, current)
+    : {
+        main: orderSections<SidebarEntry, SidebarSection>(model, current),
+        bottom: [],
+      }
   const bottomIds = placed.bottom.map((r) => r.id)
-  const preview = placeSidebar<SidebarEntry, SidebarSection>(model, current)
+  const preview: typeof placed = bottom
+    ? placeSidebar<SidebarEntry, SidebarSection>(model, current)
+    : {
+        main: listSidebar<SidebarEntry, SidebarSection>(model, current),
+        bottom: [],
+      }
   const [open, setOpen] = useState<string | null>(null)
 
   const sensors = useSensors(
@@ -233,7 +245,11 @@ export function SidebarCard() {
   return (
     <SettingsCard
       title="Sidebar"
-      description="Hide and reorder menu sections and pages, and choose what stays at the bottom. Hidden pages still open by link."
+      description={
+        bottom
+          ? "Hide and reorder menu sections and pages, and choose what stays at the bottom. Hidden pages still open by link."
+          : "Hide and reorder menu sections and pages. Hidden pages still open by link."
+      }
       onSave={save}
       dirty={dirty}
       saving={saving}
@@ -262,26 +278,28 @@ export function SidebarCard() {
             <DropZone zone="main" ids={placed.main.map((s) => s.id)}>
               {placed.main.map((s) => sectionRow(s, "main"))}
             </DropZone>
-            <div className="grid gap-1 border-t border-border pt-3">
-              <div className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                Bottom
+            {bottom && (
+              <div className="grid gap-1 border-t border-border pt-3">
+                <div className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  Bottom
+                </div>
+                <DropZone zone="bottom" ids={bottomIds}>
+                  {placed.bottom.map((r) =>
+                    r.kind === "section" ? (
+                      sectionRow(r.section, "bottom")
+                    ) : (
+                      <PageRow
+                        key={r.id}
+                        entry={r.item}
+                        from={r.from.label}
+                        shown={!hidden.has(r.id)}
+                        onToggle={toggle}
+                      />
+                    )
+                  )}
+                </DropZone>
               </div>
-              <DropZone zone="bottom" ids={bottomIds}>
-                {placed.bottom.map((r) =>
-                  r.kind === "section" ? (
-                    sectionRow(r.section, "bottom")
-                  ) : (
-                    <PageRow
-                      key={r.id}
-                      entry={r.item}
-                      from={r.from.label}
-                      shown={!hidden.has(r.id)}
-                      onToggle={toggle}
-                    />
-                  )
-                )}
-              </DropZone>
-            </div>
+            )}
           </div>
           <DragOverlay dropAnimation={null}>
             <DraggedRow menu={model} />
@@ -307,6 +325,8 @@ function DropZone({
     id: `zone:${zone}`,
     data: { type: "zone", zone } satisfies Spot,
   })
+  // A page of a section only leaves it for the bottom.
+  const takes = zone === "bottom" || spotOf(drop.active)?.type !== "entry"
   return (
     <SortableContext items={ids} strategy={verticalListSortingStrategy}>
       <ul
@@ -314,7 +334,7 @@ function DropZone({
         aria-label={zone === "bottom" ? "Bottom" : "Menu"}
         className={cn(
           "grid min-h-9 gap-1 rounded-md",
-          drop.isOver && "ring-2 ring-ring/40"
+          drop.isOver && takes && "ring-2 ring-ring/40"
         )}
       >
         {children}

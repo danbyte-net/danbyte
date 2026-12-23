@@ -218,9 +218,9 @@ can't view the target, exactly like core nav.
 
 #### Where a menu entry sits
 
-Nav items are grouped by their `section` in the part of the menu that scrolls.
-What is set up once and rarely opened can start at the bottom instead, with
-Governance and Admin:
+Nav items are grouped by their `section`. The standard menu is one list and shows
+them in order. For a menu style with a bottom, what is set up once and rarely
+opened can ask to start there, with Governance and Admin:
 
 ```python
 from plugins.ui_registry import (

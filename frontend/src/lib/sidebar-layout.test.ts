@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   mergeOrder,
+  listSidebar,
   moveToBottom,
   moveToMain,
   orderSections,
@@ -282,6 +283,18 @@ describe("the bottom of the menu (#589)", () => {
       main: ["org", "ipam", "dcim", "power"],
       bottom: ["admin", "governance"],
     })
+  })
+
+  it("is not there in the standard menu, whatever was put in it", () => {
+    const l = moveToBottom(
+      layout({ hidden: ["power", "/jobs"] }),
+      DEFAULT,
+      "/ips"
+    )
+    const list = listSidebar(FULL, l)
+    expect(ids(list)).toEqual(["org", "ipam", "dcim", "governance", "admin"])
+    expect(entries(list[1])[0]).toEqual(["/prefixes", "/ips", "/ip-ranges"])
+    expect(entries(list[3])).toEqual([["/compliance"]])
   })
 
   it("keeps the order dragged there", () => {

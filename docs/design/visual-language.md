@@ -518,17 +518,10 @@ any change anywhere.
 
 ## The menu
 
-The sidebar has two parts (#589): the sections that scroll, and the bottom -
-Governance, Customize, Integrations, Admin - under a hairline, above the user.
-Both draw the same rows (`NavGroup`, and `PageRow` for a single page), so the
-bottom is a place, not a style. It grows with its rows up to half the height
-and scrolls by itself past that; under 700 px of window height, and as icons,
-the parts scroll as one list. `bottom: true` on a section in `app-sidebar.tsx`
-is where it ships; `placeSidebar` (`lib/sidebar-layout.ts`) puts the user's own
-layout on top. Anything that draws the menu starts from `useSidebarModel()` and
-`placeSidebar`, never from `sections`: rights, integrations, hidden entries and
-plugins are settled there. A new section belongs at the bottom only when it is
-set up once and seldom opened.
+The sidebar is one scrolling list; nothing in it is pinned (#589). It starts from
+`useSidebarModel()`, where rights, integrations and plugins are settled, with
+the user's own layout on top (`listSidebar`, `lib/sidebar-layout.ts`) - never
+from `sections`.
 
 *Menu spacing: Compact* (`lib/menu-spacing.ts`) changes heights and gaps only,
 through the `menu-compact:` variant beside the class it replaces: section rows

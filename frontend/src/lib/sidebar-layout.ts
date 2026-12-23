@@ -227,6 +227,18 @@ export function placeSidebar<
   }
 }
 
+/** The menu as one list, without a bottom: ordered, with everything hidden
+ * dropped. What was put at the bottom is in its usual place. */
+export function listSidebar<
+  TItem extends LayoutItem,
+  TSection extends LayoutSection<TItem>,
+>(sections: TSection[], layout: SidebarLayout | null): TSection[] {
+  return dropHidden<TItem, TSection>(
+    orderSections<TItem, TSection>(sections, layout),
+    layout?.hidden ?? []
+  )
+}
+
 function dropHidden<
   TItem extends LayoutItem,
   TSection extends LayoutSection<TItem>,
