@@ -79,6 +79,9 @@ MAX_RATE = 4 * 1024 * 1024
 MAX_INPUT = 256 * 1024
 MAX_PENDING_INPUT = 1024 * 1024
 
+#: For a polite goodbye; then the connection is dropped.
+CLOSE_SECONDS = 3
+
 #: What the host may send ahead of us, passed to ``create_process``.
 WINDOW = 256 * 1024
 
@@ -191,6 +194,8 @@ class SshSession:
         self.about = {k: ctx.get(k) for k in _ABOUT}
         self.login_ok = ctx.get("login_ok")
         self.conn, self.proc = conn, proc
+        #: The guard terminal_login put on the connection.
+        self.line = getattr(conn, "danbyte_line", None)
         self.user_id, self.session_key = ctx["user_id"], session_key
         self.limits, self.place = limits, place
         self.id = secrets.token_urlsafe(16)
@@ -297,15 +302,16 @@ class SshSession:
 
     def _pending_input(self) -> int:
         channel = getattr(self.proc.stdin, "channel", None)
+        sent = self.line.unsent if self.line is not None else 0
         try:
-            return int(channel.get_write_buffer_size())
+            return sent + int(channel.get_write_buffer_size())
         except (AttributeError, TypeError, ValueError):
-            return 0
+            return sent
 
     # ── to the browser ──────────────────────────────────────────────────────
 
     def begin(self) -> None:
-        hold_the_line(self.conn, self.proc)
+        hold_the_line(self)
         registry.sessions[self.id] = self
         registry.watch_shutdown()
         loop = asyncio.get_running_loop()
@@ -418,18 +424,22 @@ class SshSession:
         registry.sessions.pop(self.id, None)
         registry.give_back(self.place)
         self._room.set()
+        self._hang_up()
+        registry.later(self._finish(reason, code))
+
+    def _hang_up(self) -> None:
         for close in (self.proc.close, self.conn.close):
             with contextlib.suppress(Exception):
                 close()
-        registry.later(self._finish(reason, code))
+        if self.line is not None:
+            # A host that takes nothing would keep the goodbye, and the socket.
+            asyncio.get_running_loop().call_later(CLOSE_SECONDS, self.line.cut)
 
     def abandon(self) -> None:
         """Before it began: nothing to tell, nothing to log."""
         self.ended = True
         registry.give_back(self.place)
-        for close in (self.proc.close, self.conn.close):
-            with contextlib.suppress(Exception):
-                close()
+        self._hang_up()
 
     async def _finish(self, reason: str, code: str) -> None:
         current = asyncio.current_task()
@@ -624,16 +634,19 @@ def write_log(about: dict, action: str, facts: dict) -> None:
         object_site_id=about.get("site_id"))
 
 
-def hold_the_line(conn, proc) -> None:
+def hold_the_line(session) -> None:
     """Let a pause in reading stop the host. asyncssh (2.24) pauses the channel
     only: it goes on taking in data, and grants the whole window again for every
     piece that is read, so a host that sends faster than we read fills the
     server's memory. Pausing the connection itself stops it at the sender. There
-    is one shell on it, so nothing else waits."""
-    line, channel = getattr(conn, "_transport", None), getattr(proc, "channel", None)
+    is one shell on it, so nothing else waits. And a host that wants more than its
+    share (:mod:`monitoring.ssh_line`) ends its own session."""
+    line, channel = session.line, getattr(session.proc, "channel", None)
     if line is None or channel is None:
         return
-    channel.pause_reading, channel.resume_reading = line.pause_reading, line.resume_reading
+    channel.pause_reading = lambda: line.stop("shell")
+    channel.resume_reading = lambda: line.go("shell")
+    line.on_cut = lambda why: session.end(why, "lost")
 
 
 # ─── small things ────────────────────────────────────────────────────────────

@@ -41,6 +41,8 @@ from channels.db import database_sync_to_async
 from django.db import close_old_connections, connections, transaction
 from django.utils import timezone
 
+from .ssh_line import TOO_MUCH, Line
+
 log = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 12  # seconds for the connection and the host key
@@ -472,6 +474,11 @@ class _Client(asyncssh.SSHClient):
         self.remember = ""
         self.line = self.fingerprint = ""
         self._given = False
+        self.line_guard: Line | None = None
+
+    def connection_made(self, conn) -> None:
+        """Before the first byte: a guard on what this host may use."""
+        self.line_guard = conn.danbyte_line = Line(conn)
 
     def validate_host_public_key(self, host, addr, port, key) -> bool:
         self.line = key.export_public_key().decode()
@@ -533,6 +540,8 @@ async def open_ssh(pick: Pick, address: str, *, accept: str = "", typed: str | N
         "known_hosts": ([], [], []), "client_factory": lambda: client,
         # Nothing of this server's own: no agent, no key files, no config, no ticket.
         "agent_path": None, "client_keys": None, "config": None, "gss_host": None,
+        # Off: 100 KB can unpack to 100 MB before anybody can say no.
+        "compression_algs": None,
         "connect_timeout": CONNECT_TIMEOUT, "login_timeout": SIGN_IN_TIMEOUT,
         "preferred_auth": "publickey" if pick.kind == "ssh_key"
         else "password,keyboard-interactive",
@@ -546,7 +555,12 @@ async def open_ssh(pick: Pick, address: str, *, accept: str = "", typed: str | N
         conn = await asyncio.wait_for(
             asyncssh.connect(host=address, port=pick.port, username=pick.username, **options),
             timeout=CONNECT_TIMEOUT + SIGN_IN_TIMEOUT)
+        if client.line_guard is None or client.line_guard.why:
+            # Cut off by us, which asyncssh takes for an ordinary end.
+            raise asyncssh.ConnectionLost("cut off")
     except (asyncssh.Error, OSError, TimeoutError, ValueError) as exc:
+        if client.line_guard is not None:
+            client.line_guard.cut()
         raise _why(exc, client, keys) from None
     finally:
         client._typed = None
@@ -564,6 +578,8 @@ def _why(exc, client: _Client, keys: HostKeys) -> Refused:
     noun = client.pick.noun
     if client.refusal is not None:
         return client.refusal
+    if client.line_guard is not None and client.line_guard.why == TOO_MUCH:
+        return Refused(TOO_MUCH, "unreachable")
     if isinstance(exc, asyncssh.PermissionDenied):
         return Refused(REFUSED.format(noun=noun), "login_refused")
     if isinstance(exc, asyncssh.KeyExchangeFailed) and keys.accepted and not client.line:
