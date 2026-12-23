@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { TerminalSquare, TriangleAlert } from "lucide-react"
 
 import type { ProofReason } from "@/lib/api"
+import { apiErrorToast } from "@/lib/api-toast"
 import type { ConnectHost } from "@/lib/connect-host"
-import { useLoginChoices, whose } from "@/lib/logins"
+import { pickHere, refreshLogins, useLoginChoices, whose } from "@/lib/logins"
 import type { HostKeyQuestion as Question } from "@/lib/logins"
 import { ProofCancelled, askForProof } from "@/lib/prove"
 import { TerminalClient } from "@/lib/terminal-client"
@@ -15,7 +17,12 @@ import { HostKeyQuestion } from "@/components/logins/host-key-question"
 import { MyLoginDialog } from "@/components/logins/my-login-dialog"
 import { SecretField } from "@/components/logins/secret-field"
 import { QueryError } from "@/components/query-error"
-import { FormCombobox, FormRow, FormText } from "@/components/forms"
+import {
+  FormCheckbox,
+  FormCombobox,
+  FormRow,
+  FormText,
+} from "@/components/forms"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -127,6 +134,9 @@ function TerminalOpener({
   const [code, setCode] = useState<string | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
   const [adding, setAdding] = useState(false)
+  // The login to offer first here from now on, once it got in.
+  const [keep, setKeep] = useState("")
+  const qc = useQueryClient()
 
   const logins = choices.data?.logins ?? []
   const choice = picked ?? choices.data?.best ?? ""
@@ -165,6 +175,9 @@ function TerminalOpener({
       if (opening.current !== client) return
       opening.current = null
       if (got.ok) {
+        if (keep === who)
+          pickHere(qc, host, who.slice("personal:".length)).catch(apiErrorToast)
+        else refreshLogins(qc)
         onClose()
         return
       }
@@ -190,7 +203,7 @@ function TerminalOpener({
       setQuestion(asks ? (got.frame as unknown as Question) : null)
       setPhase(asks ? "question" : "error")
     },
-    [host, me.id, onClose, password, username]
+    [host, keep, me.id, onClose, password, qc, username]
   )
 
   // One press in the menu: straight to the machine.
@@ -270,6 +283,15 @@ function TerminalOpener({
       {login?.problem && (
         <p className="text-sm text-muted-foreground">{login.problem}</p>
       )}
+      {login?.source === "personal" &&
+        login.rule !== "picked" &&
+        !login.problem && (
+          <FormCheckbox
+            label="Use this login here from now on"
+            checked={keep === current}
+            onChange={(on) => setKeep(on ? current : "")}
+          />
+        )}
       {current === TYPED && (
         <>
           <FormRow>

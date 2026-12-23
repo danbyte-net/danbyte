@@ -21,7 +21,7 @@ other.
 ## Device credentials
 
 A **device credential** links a device - or a virtual machine - to a login
-secret. Add and manage them in the **Credentials** card on the
+secret. Add and manage them under **This device** on the
 **Logins** tab of a device or a VM (SSH password, SSH key, HTTPS
 login, Windows login, Proxmox API token, VMware login or WinRM certificate).
 [Discovery](discovery-credentials.md) logs in with the SSH ones and the
@@ -191,8 +191,14 @@ logins you may use there:
 
 Danbyte remembers what you used on each machine. When one login is the obvious
 one, **Connect** offers it as **Terminal as …** and one press is enough. The
-obvious one is what you used there last, else a login of your own set to be
-offered first there, else the only one there is.
+obvious one is the login of your own you
+[picked for the machine](personal-logins.md#on-one-machine), else what you used
+there last, else one of your own offered first there by tag, role or site, else
+the only one there is. **Use this login here from now on** picks one of your own.
+
+The **Logins** tab lists the same three kinds, each with **Connect**: **This
+device** or **This virtual machine**, **Shared**, and **Yours**, which only you
+see. **First** marks the one Connect offers.
 
 Security properties, enforced server-side on every session:
 

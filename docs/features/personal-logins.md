@@ -16,16 +16,45 @@ all it needs. A key with a passphrase takes the passphrase too, and is tried
 right away, so a wrong paste shows at once.
 
 - **Port** if the machines don't listen on 22.
-- **Offer first on machines** at these sites, of these roles or with these tags.
-  Connect then picks this login there; you can always pick another.
+- **Offer first on** single devices and virtual machines, or machines with these
+  tags, of these roles or at these sites. Connect then picks this login there;
+  you can always pick another.
 
 A login belongs to the tenant you were working in when you saved it.
 
 To change the password, open the login and paste the new one. The old one is
 removed from the secret store, with its earlier versions. Changing the user
-name, the port or where it is offered first asks you to
+name, the port, or the tags, roles and sites it is offered first at asks you to
 [prove it's you](../access/prove-its-you.md), since it decides where a kept
 password goes.
+
+## On one machine {#on-one-machine}
+
+The **Logins** tab of a device or virtual machine has a part **Yours** with your
+own logins. Nobody else sees it, an administrator looking at the same tab
+included. It is there while personal logins and the SSH terminal are on and the
+machine has an address.
+
+- **Use here** picks a login for this machine. **Stop using here** takes that away.
+- **Add login** saves a new one with this machine already picked.
+- **Connect** opens the terminal with it.
+
+The login marked **First** is the one Connect offers there, with the reason
+beside it. In Connect itself, **Use this login here from now on** picks the login
+you are connecting with, once it got in.
+
+When several logins could go first on a machine, this decides:
+
+1. the one picked for the machine
+2. the one you used there last
+3. one offered first by tag, then by role, then by site
+4. the only one there is
+
+A machine has one picked login of yours; picking another replaces it. Picking
+sends nothing and grants nothing: the first time a login goes to a machine, an
+address or a host key, you are still asked. A machine that is deleted, moved to
+another tenant or that you may no longer view drops out of your lists. Picks are
+not in the change log.
 
 ## Who can use it
 
@@ -102,8 +131,10 @@ For a signed-in browser only; an API token gets `403`.
 | Endpoint | |
 |---|---|
 | `GET /api/me/logins/` | Your logins in this tenant, and the rules that apply |
-| `POST /api/me/logins/` | Save one: `name`, `kind` (`ssh_password`, `ssh_key`), `username`, and `password` or `private_key` with `passphrase` |
+| `POST /api/me/logins/` | Save one: `name`, `kind` (`ssh_password`, `ssh_key`), `username`, and `password` or `private_key` with `passphrase`. Offered first: `default_device_ids`, `default_virtual_machine_ids`, `default_tag_ids`, `default_role_ids`, `default_site_ids` |
 | `PATCH`, `DELETE /api/me/logins/<id>/` | Change or remove it |
+| `GET /api/me/logins/here/?device=<id>` | What Connect offers you on one machine, or `?virtual_machine=<id>`: `best`, `why`, and your own logins |
+| `PUT`, `DELETE` on the same | Pick a login for that machine (`{"login": "<id>"}`), or none |
 | `POST /api/me/logins/<id>/show/` | Read it, where that is allowed, after proving it's you |
 | `GET /api/people/<id>/logins/` | For administrators: name, kind, last use |
 | `DELETE /api/people/<id>/logins/<login>/` | For administrators: remove it |

@@ -1,4 +1,5 @@
 import { Suspense, useMemo, useState } from "react"
+import type { ComponentProps } from "react"
 import { ClientOnly, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -49,6 +50,17 @@ const HostTerminalDialog = lazyChunk(() =>
     default: m.HostTerminalDialog,
   }))
 )
+
+/** The terminal dialog, loaded when it is first needed. */
+export function HostTerminal(props: ComponentProps<typeof HostTerminalDialog>) {
+  return (
+    <ClientOnly>
+      <Suspense fallback={null}>
+        <HostTerminalDialog {...props} />
+      </Suspense>
+    </ClientOnly>
+  )
+}
 
 // String.replaceAll isn't guaranteed by every tsconfig lib target, so replace
 // via split/join to stay portable.
@@ -339,16 +351,12 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
         </DropdownMenuContent>
       </DropdownMenu>
       {terminalEnabled && (
-        <ClientOnly>
-          <Suspense fallback={null}>
-            <HostTerminalDialog
-              host={target}
-              open={termOpen}
-              onOpenChange={setTermOpen}
-              as={termAs}
-            />
-          </Suspense>
-        </ClientOnly>
+        <HostTerminal
+          host={target}
+          open={termOpen}
+          onOpenChange={setTermOpen}
+          as={termAs}
+        />
       )}
     </>
   )

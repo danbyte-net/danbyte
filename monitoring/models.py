@@ -3736,6 +3736,34 @@ class LoginChoice(models.Model):
         return self.choice
 
 
+class LoginPick(models.Model):
+    """A login of one's own picked for one machine, offered first there. It
+    sends nothing and grants nothing: using the login asks as it always does.
+    One per person and machine. Theirs alone, like the login: no reverse name,
+    in no answer but their own."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    login = models.ForeignKey(PersonalLogin, on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "device", "virtual_machine"], nulls_distinct=False,
+                name="uniq_login_pick_owner_host"),
+            models.CheckConstraint(
+                condition=models.Q(device__isnull=True) ^ models.Q(virtual_machine__isnull=True),
+                name="login_pick_one_host"),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.login_id)
+
+
 class ConnectProtocol(TimestampedModel):
     """A user-defined way to *reach* a device - a launch template a Connect menu
     turns into a URL the operator's browser hands to the OS.

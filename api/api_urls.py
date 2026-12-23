@@ -750,6 +750,7 @@ urlpatterns = [
     path("me/working-hours/", my_working_hours, name="me-working-hours"),
     # Logins of one's own for the SSH terminal (monitoring.personal_logins).
     path("me/logins/", my_logins.MyLogins.as_view(), name="me-logins"),
+    path("me/logins/here/", my_logins.LoginsHere.as_view(), name="me-logins-here"),
     path("me/logins/<uuid:pk>/", my_logins.MyLogin.as_view(), name="me-login"),
     path("me/logins/<uuid:pk>/show/", my_logins.ShowMyLogin.as_view(), name="me-login-show"),
     path("personal-logins/locks/preview/", my_logins.WouldLock.as_view(),

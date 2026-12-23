@@ -5,7 +5,7 @@ import { KeyRound } from "lucide-react"
 
 import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import { MY_LOGINS_KEY, MY_LOGINS_URL, useMyLogins } from "@/lib/logins"
+import { MY_LOGINS_URL, refreshLogins, useMyLogins } from "@/lib/logins"
 import type { MyLogin } from "@/lib/logins"
 import { useMe } from "@/lib/use-me"
 import { KeptBy } from "@/components/kept-by"
@@ -45,7 +45,7 @@ export function MyLoginsCard() {
     mutationFn: (l: MyLogin) =>
       api<void>(`${MY_LOGINS_URL}${l.id}/`, { method: "DELETE" }),
     onSuccess: (_r, l) => {
-      void qc.invalidateQueries({ queryKey: MY_LOGINS_KEY })
+      refreshLogins(qc)
       toast.success(`Removed ${l.name}`)
       setRemoving(null)
     },

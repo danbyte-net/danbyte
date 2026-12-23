@@ -96,9 +96,10 @@ _DERIVED = {
     "api.searchentry", "api.listsummarystate", "api.listsummarydirty", "api.macsummary",
     "api.deviceportstat", "api.numidsequence", "vulnerabilities.vulnerabilitymatch",
     "vulnerabilities.vulnerabilityhoststat",
-    # One person's own: which login they used on a machine and that they let it
-    # go there. Asked again.
+    # One person's own: which login they used on a machine or picked for it, and
+    # that they let it go there. Asked again.
     "monitoring.trustedhost", "monitoring.loginchoice", "monitoring.personallogin",
+    "monitoring.loginpick",
 }
 
 _RIGHTS = "who had rights on it"

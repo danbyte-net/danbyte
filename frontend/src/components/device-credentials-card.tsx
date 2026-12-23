@@ -1,14 +1,35 @@
 import { useEffect, useState } from "react"
+import type { ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { SharedCredential } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import type { ConnectHost } from "@/lib/connect-host"
+import {
+  myLoginsQuery,
+  pickHere,
+  refreshLogins,
+  useLoginsHere,
+} from "@/lib/logins"
+import type { LoginChoice, LoginsHere, MyLogin } from "@/lib/logins"
 import { ProofCancelled, proven } from "@/lib/prove"
+import { EmptyState } from "@/components/empty-state"
+import { HostTerminal } from "@/components/host-connect-menu"
+import { Loading } from "@/components/loading"
+import { MyLoginDialog } from "@/components/logins/my-login-dialog"
+import { QueryError } from "@/components/query-error"
+import { SimpleTable } from "@/components/ui/simple-table"
+import type { SimpleColumn } from "@/components/ui/simple-table"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { KeptBy } from "@/components/kept-by"
 import { useMe } from "@/lib/use-me"
 import { OutsideGate } from "@/components/change-sets/outside-set"
@@ -74,175 +95,350 @@ const KIND_LABEL: Record<string, string> = Object.fromEntries(
   KINDS.map((k) => [k.value, k.label])
 )
 
-/** The device's login credentials - each references a secret Danbyte stores in
- * the configured secret manager (managed) or an external path the operator keeps
- * themselves. Secrets are never shown in the list; the Reveal action (gated on
- * the reveal verb) fetches one on demand. */
-export function DeviceCredentialsCard({
-  deviceId,
-  hostField = "device",
-}: {
-  /** The host's id: a device's, or a VM's with `hostField="virtual_machine"`. */
-  deviceId: string
-  hostField?: "device" | "virtual_machine"
-}) {
+/** One login on the tab, whoever's it is. */
+interface Row {
+  id: string
+  /** What the terminal is asked for; "" when it can't be used there. */
+  choice: string
+  name: string
+  kind: string
+  username: string
+  port: number | null
+  problem?: string
+  credential?: DeviceCredential
+  shared?: boolean
+  rule?: LoginChoice["rule"]
+}
+
+const SHOWN = 5
+
+const WHY: Record<Exclude<LoginsHere["why"], "">, string> = {
+  picked: "picked for it",
+  last: "used last",
+  tag: "by tag",
+  role: "by role",
+  site: "by site",
+  only: "the only one",
+}
+
+/** What Connect offers and the lists don't say: a login one may use and not
+ * look up in the list it is from. */
+function withOffered(
+  rows: Row[],
+  here: LoginsHere | undefined,
+  source: LoginChoice["source"]
+): Row[] {
+  const known = new Set(rows.map((r) => r.id))
+  return [
+    ...rows,
+    ...(here?.logins ?? [])
+      .filter((l) => l.source === source)
+      .map((l) => ({
+        id: l.choice.slice(source.length + 1),
+        choice: l.choice,
+        name: l.name,
+        kind: l.kind,
+        username: l.username,
+        port: l.port === 22 ? null : l.port,
+        problem: l.problem,
+        rule: l.rule,
+      }))
+      .filter((r) => !known.has(r.id)),
+  ]
+}
+
+/** A machine's Logins tab: the ones kept on it, the shared ones that cover it,
+ * and the reader's own. What each secret is, is never in a list; *Reveal*
+ * (its own right) fetches one. */
+export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
   const { canDo } = useMe()
   const canView = canDo("devicecredential", "view")
   const canAdd = canDo("devicecredential", "add")
   const canChange = canDo("devicecredential", "change")
   const canDelete = canDo("devicecredential", "delete")
   const canReveal = canDo("devicecredential", "reveal")
+  const seesShared = canDo("sharedcredential", "view")
+  const hostField = host.kind === "device" ? "device" : "virtual_machine"
 
   const [editing, setEditing] = useState<DeviceCredential | null>(null)
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<DeviceCredential | null>(null)
+  const [mine, setMine] = useState<MyLogin | "new" | null>(null)
+  const [all, setAll] = useState(false)
+  const [as, setAs] = useState<string | null>(null)
 
   const q = useQuery({
-    queryKey: ["device-credentials", deviceId],
+    queryKey: ["device-credentials", host.id],
     queryFn: () =>
       apiAll<DeviceCredential>(
-        `/api/monitoring/device-credentials/?${hostField}=${deviceId}`
+        `/api/monitoring/device-credentials/?${hostField}=${host.id}`
       ),
     enabled: canView,
   })
-
   const sharedQ = useQuery({
-    queryKey: ["shared-credentials", "covering", deviceId],
+    queryKey: ["shared-credentials", "covering", host.id],
     queryFn: () =>
       apiAll<SharedCredential>(
-        `/api/monitoring/shared-credentials/?${hostField}=${deviceId}`
+        `/api/monitoring/shared-credentials/?${hostField}=${host.id}`
       ),
-    enabled: canDo("sharedcredential", "view"),
+    enabled: seesShared,
+  })
+  const hereQ = useLoginsHere(host)
+  const here = hereQ.data
+
+  const qc = useQueryClient()
+  const pick = useMutation({
+    mutationFn: (id: string | null) => pickHere(qc, host, id),
+    onError: (err) => apiErrorToast(err),
+  })
+  // The whole login, as it is now: the tab has only what Connect shows.
+  const edit = useMutation({
+    mutationFn: (_id: string) =>
+      qc.fetchQuery({ ...myLoginsQuery, staleTime: 0 }),
+    onSuccess: (d, id) => setMine(d.logins.find((l) => l.id === id) ?? null),
+    onError: (err) => apiErrorToast(err),
   })
 
-  if (!canView) return null
-  const rows = q.data?.results ?? []
-  const shared = sharedQ.data?.results ?? []
+  // The lists one may not read are not asked for here, but the Connect menu
+  // shares their place in the cache and may have been refused one.
+  const asked = [
+    hereQ,
+    ...(canView ? [q] : []),
+    ...(seesShared ? [sharedQ] : []),
+  ]
+  if (asked.some((x) => x.isLoading)) return <Loading />
+  const failed = asked.find((x) => x.error)?.error
+  if (failed) return <QueryError error={failed} />
+
+  const offered = new Set(here?.logins.map((l) => l.choice))
+  const kept = withOffered(
+    (q.data?.results ?? []).map((c) => ({
+      ...c,
+      choice: offered.has(`device:${c.id}`) ? `device:${c.id}` : "",
+      problem: undefined,
+      credential: c,
+    })),
+    here,
+    "device"
+  )
+  const shared = withOffered(
+    (sharedQ.data?.results ?? []).map((c) => ({
+      id: c.id,
+      choice: offered.has(`shared:${c.id}`) ? `shared:${c.id}` : "",
+      name: c.name,
+      kind: c.kind,
+      username: c.username,
+      port: c.port,
+      shared: true,
+    })),
+    here,
+    "shared"
+  )
+  const first = (r: Row) => (r.choice === here?.best ? 0 : r.rule ? 1 : 2)
+  const own = withOffered([], here, "personal").sort(
+    (a, b) => first(a) - first(b)
+  )
+  const ownShown = all ? own : own.slice(0, SHOWN)
+  const noun = host.kind === "device" ? "device" : "virtual machine"
+
+  const columns = (buttons: (r: Row) => ReactNode): SimpleColumn<Row>[] => [
+    {
+      id: "name",
+      header: "Name",
+      flex: true,
+      cell: (r) => (
+        <span className="inline-flex max-w-full items-center gap-1.5">
+          {r.shared ? (
+            <Link to="/settings/credentials" className="link truncate">
+              {r.name}
+            </Link>
+          ) : (
+            <span className="truncate font-medium">{r.name}</span>
+          )}
+          {r.credential && !r.credential.secret_managed && (
+            <Badge variant="secondary">external</Badge>
+          )}
+          {r.problem && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span>
+                  <Badge variant="warning">Can't be used</Badge>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{r.problem}</TooltipContent>
+            </Tooltip>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "username",
+      header: "User name",
+      className: "w-48 min-w-48 max-w-48 truncate",
+      cell: (r) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {r.username || "-"}
+          {r.username && r.port ? `:${r.port}` : ""}
+        </span>
+      ),
+    },
+    {
+      id: "kind",
+      header: "Kind",
+      className: "w-36 min-w-36",
+      cell: (r) => (
+        <span className="text-xs">{KIND_LABEL[r.kind] ?? r.kind}</span>
+      ),
+    },
+    {
+      id: "connect",
+      header: "In Connect",
+      className: "w-48 min-w-48",
+      cell: (r) =>
+        r.choice && r.choice === here?.best && here.why ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Badge variant="info">First</Badge>
+            <span className="text-xs text-muted-foreground">
+              {WHY[here.why]}
+            </span>
+          </span>
+        ) : null,
+    },
+    {
+      id: "actions",
+      header: "",
+      align: "right",
+      className: "w-64 min-w-64",
+      cell: (r) => (
+        <div className="flex h-7 items-center justify-end gap-1">
+          {buttons(r)}
+          {here?.may_connect && r.choice && !r.problem && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7"
+              onClick={() => setAs(r.choice)}
+            >
+              Connect
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ]
 
   return (
-    <div className="rounded-lg border border-border">
-      <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-        <KeyRound className="h-4 w-4 text-muted-foreground" />
-        <h3 className="text-sm font-semibold">Credentials</h3>
-        <Badge variant="secondary">{rows.length}</Badge>
-        {canAdd && (
-          <OutsideGate type="monitoring.devicecredential">
-            <Button
-              writes="POST /api/monitoring/device-credentials/"
-              size="sm"
-              className="ml-auto"
-              onClick={() => setAdding(true)}
-            >
-              <Plus className="h-3.5 w-3.5" /> Add credential
-            </Button>
-          </OutsideGate>
-        )}
-      </div>
-      {q.isLoading ? (
-        <p className="p-4 text-sm text-muted-foreground">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">
-          No credentials yet. Add one so this device can be reached from Connect
-          or the SSH terminal.
-        </p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {rows.map((c) => (
-            <li key={c.id} className="flex items-center gap-3 px-4 py-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">{c.name}</span>
-                  <Badge variant="outline" className="text-[10px]">
-                    {KIND_LABEL[c.kind] ?? c.kind}
-                  </Badge>
-                  {!c.secret_managed && (
-                    <Badge variant="secondary" className="text-[10px]">
-                      external
-                    </Badge>
-                  )}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {c.username || "-"}
-                  {c.port ? `:${c.port}` : ""}
-                </div>
-              </div>
-              <div className="ml-auto flex items-center gap-1">
-                {canReveal && c.secret_set && (
-                  <RevealSecret
-                    title={c.name}
-                    objectType="monitoring.devicecredential"
-                    writes="POST /api/monitoring/device-credentials/{}/reveal/"
-                    load={async () =>
-                      secretParts(
-                        (
-                          await api<{ secret: Record<string, unknown> }>(
-                            `/api/monitoring/device-credentials/${c.id}/reveal/`,
-                            { method: "POST" }
-                          )
-                        ).secret
-                      )
-                    }
-                  />
-                )}
-                {canChange && (
-                  <IconTip label="Edit">
-                    <OutsideGate type="monitoring.devicecredential">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8"
-                        onClick={() => setEditing(c)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                    </OutsideGate>
-                  </IconTip>
-                )}
-                {canDelete && (
-                  <IconTip label="Delete">
-                    <OutsideGate type="monitoring.devicecredential">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
-                        onClick={() => setDeleting(c)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </OutsideGate>
-                  </IconTip>
-                )}
-              </div>
-            </li>
+    <div className="space-y-6">
+      {(canView || kept.length > 0) && (
+        <Kind
+          title={`This ${noun}`}
+          line="Kept on it, for everybody who may connect here."
+          rows={kept}
+          columns={columns((r) => (
+            <CredentialButtons
+              credential={r.credential}
+              canReveal={canReveal}
+              onEdit={canChange ? setEditing : undefined}
+              onDelete={canDelete ? setDeleting : undefined}
+            />
           ))}
-        </ul>
+          action={
+            canAdd && (
+              <OutsideGate type="monitoring.devicecredential">
+                <Button
+                  writes="POST /api/monitoring/device-credentials/"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAdding(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add credential
+                </Button>
+              </OutsideGate>
+            )
+          }
+        />
       )}
-      {shared.length > 0 && (
-        <div className="border-t border-border px-4 py-2.5">
-          <div className="mb-1.5 text-xs text-muted-foreground">
-            Shared logins that cover it
-          </div>
-          <ul className="grid gap-1.5">
-            {shared.map((c) => (
-              <li key={c.id} className="flex items-center gap-2 text-sm">
-                <Link to="/settings/credentials" className="link">
-                  {c.name}
-                </Link>
-                <Badge variant="outline" className="text-[10px]">
-                  {KIND_LABEL[c.kind] ?? c.kind}
-                </Badge>
-                <span className="font-mono text-xs text-muted-foreground">
-                  {c.username}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {(seesShared || shared.length > 0) && (
+        <Kind
+          title="Shared"
+          line="Kept once, for every machine it covers."
+          rows={shared}
+          columns={columns(() => null)}
+        />
+      )}
+      {here?.own && (
+        <Kind
+          title="Yours"
+          line="Only you see and use these."
+          rows={ownShown}
+          columns={columns((r) => (
+            <>
+              {r.rule === "picked" ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-muted-foreground"
+                  disabled={pick.isPending}
+                  onClick={() => pick.mutate(null)}
+                >
+                  Stop using here
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7"
+                  disabled={pick.isPending}
+                  onClick={() => pick.mutate(r.id)}
+                >
+                  Use here
+                </Button>
+              )}
+              <IconTip label="Edit">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  disabled={edit.isPending}
+                  onClick={() => edit.mutate(r.id)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </Button>
+              </IconTip>
+            </>
+          ))}
+          action={
+            here.may_save && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setMine("new")}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add login
+              </Button>
+            )
+          }
+          footer={
+            own.length > SHOWN && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs text-muted-foreground"
+                onClick={() => setAll(!all)}
+              >
+                {all ? "Show fewer" : `Show all ${own.length}`}
+              </Button>
+            )
+          }
+        />
+      )}
+      {!canView && !seesShared && !here?.own && !here?.logins.length && (
+        <EmptyState title="No logins you can use here" />
       )}
 
       {(adding || editing) && (
         <CredentialForm
-          deviceId={deviceId}
+          deviceId={host.id}
           hostField={hostField}
           credential={editing}
           onClose={() => {
@@ -252,7 +448,120 @@ export function DeviceCredentialsCard({
         />
       )}
       <DeleteDialog credential={deleting} onClose={() => setDeleting(null)} />
+      {mine && (
+        <MyLoginDialog
+          login={mine === "new" ? null : mine}
+          machine={host}
+          keysOnly={here?.keys_only}
+          onClose={() => setMine(null)}
+        />
+      )}
+      {here?.may_connect && (
+        <HostTerminal
+          host={host}
+          open={!!as}
+          onOpenChange={(open) => !open && setAs(null)}
+          as={as ?? undefined}
+        />
+      )}
     </div>
+  )
+}
+
+/** One of the three kinds: whose they are in a line, then its rows. */
+function Kind({
+  title,
+  line,
+  rows,
+  columns,
+  action,
+  footer,
+}: {
+  title: string
+  line: string
+  rows: Row[]
+  columns: SimpleColumn<Row>[]
+  action?: ReactNode
+  footer?: ReactNode
+}) {
+  return (
+    <section aria-label={title} className="space-y-2">
+      <div className="flex min-h-8 items-center gap-2">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <span className="text-xs text-muted-foreground">
+          {line}
+          {rows.length === 0 && " None yet."}
+        </span>
+        <span className="ml-auto">{action}</span>
+      </div>
+      {rows.length > 0 && (
+        <SimpleTable columns={columns} data={rows} getRowKey={(r) => r.id} />
+      )}
+      {footer}
+    </section>
+  )
+}
+
+function CredentialButtons({
+  credential: c,
+  canReveal,
+  onEdit,
+  onDelete,
+}: {
+  credential?: DeviceCredential
+  canReveal: boolean
+  onEdit?: (c: DeviceCredential) => void
+  onDelete?: (c: DeviceCredential) => void
+}) {
+  if (!c) return null
+  return (
+    <>
+      {canReveal && c.secret_set && (
+        <RevealSecret
+          title={c.name}
+          objectType="monitoring.devicecredential"
+          writes="POST /api/monitoring/device-credentials/{}/reveal/"
+          load={async () =>
+            secretParts(
+              (
+                await api<{ secret: Record<string, unknown> }>(
+                  `/api/monitoring/device-credentials/${c.id}/reveal/`,
+                  { method: "POST" }
+                )
+              ).secret
+            )
+          }
+        />
+      )}
+      {onEdit && (
+        <IconTip label="Edit">
+          <OutsideGate type="monitoring.devicecredential">
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              onClick={() => onEdit(c)}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          </OutsideGate>
+        </IconTip>
+      )}
+      {onDelete && (
+        <IconTip label="Delete">
+          <OutsideGate type="monitoring.devicecredential">
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+              onClick={() => onDelete(c)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </OutsideGate>
+        </IconTip>
+      )}
+    </>
   )
 }
 
@@ -339,6 +648,7 @@ function CredentialForm({
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["device-credentials", deviceId] })
+      refreshLogins(qc)
       toast.success(isEdit ? "Credential updated" : "Credential added")
       onClose()
     },
@@ -522,6 +832,7 @@ function DeleteDialog({
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["device-credentials"] })
+      refreshLogins(qc)
       toast.success("Credential deleted")
       onClose()
     },

@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { Check, ChevronsUpDown } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { ColorBadge } from "@/components/cells/color-badge"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { useFieldControlProps } from "@/components/ui/field-control"
 import {
@@ -25,6 +26,9 @@ export interface MultiComboboxOption {
   label: string
   /** Shown before the label (an avatar, a kind icon). */
   icon?: ReactNode
+  /** A coloured catalog row (a role, a tag): set, even to null, and the row
+   * is its ColorBadge, as in its table. */
+  color?: string | null
   /** The tab this row is listed under, when the list has `tabs`. */
   tab?: string
 }
@@ -233,7 +237,11 @@ export function MultiCombobox({
                         {o.icon}
                       </span>
                     )}
-                    <span className="min-w-0 truncate">{o.label}</span>
+                    {o.color !== undefined ? (
+                      <ColorBadge name={o.label} color={o.color ?? undefined} />
+                    ) : (
+                      <span className="min-w-0 truncate">{o.label}</span>
+                    )}
                   </CommandItem>
                 )
               })}
