@@ -23,6 +23,7 @@ rows.
 
 Parameters: ``kind`` (comma list), ``site``, ``object_type`` + ``object_id``,
 ``person`` (a user id or ``me``), ``start`` / ``end`` (YYYY-MM-DD),
+``undated=1`` (with ``person``: their open tasks without a date too),
 ``late=1``, ``page``, ``page_size`` (at most 200).
 """
 
@@ -86,8 +87,8 @@ def _uuid(value, field):
 class _Ask:
     """The parsed question."""
 
-    def __init__(self, request):
-        p = request.query_params
+    def __init__(self, request, params=None):
+        p = request.query_params if params is None else params
         raw = [k.strip() for k in (p.get("kind") or "").split(",") if k.strip()]
         bad = [k for k in raw if k not in KINDS]
         if bad:
@@ -119,6 +120,7 @@ class _Ask:
         self.end = _date(p.get("end"), "end")
         if self.start and self.end and self.end < self.start:
             raise ValidationError({"end": "End is before start."})
+        self.undated = self.person is not None and p.get("undated") in ("1", "true")
         self.late_only = p.get("late") in ("1", "true")
         try:
             self.page = max(1, int(p.get("page") or 1))
@@ -191,8 +193,9 @@ def _tasks(request, tenant, ask):
         return None
     qs = Task.objects.filter(tenant=tenant).exclude(status__semantic_group__in=CLOSED_GROUPS)
     qs = rbac.restrict_queryset(qs, user, tenant, "task", "view")
-    if ask.object_id is None:
-        # Dated tasks only, except on an object's own Planning tab.
+    if ask.object_id is None and not ask.undated:
+        # Dated tasks only, except on an object's own Planning tab and a
+        # person's page.
         qs = qs.filter(Q(due_date__isnull=False) | Q(start_date__isnull=False))
     site = ask.site or (ask.working.pk if ask.working else None)
     if site is not None:
@@ -486,6 +489,18 @@ HYDRATE = {
 }
 
 
+def person_counts(request, tenant, user_id) -> dict:
+    """``{kind: {"count", "late"}}`` of what is open for one person, for the
+    kinds the reader may view: the numbers of the list ``?person=`` shows."""
+    ask = _Ask(request, {"person": str(user_id), "undated": "1"})
+    out = {}
+    for kind in ("task", "change", "delivery"):
+        qs = READERS[kind](request, tenant, ask)
+        if qs is not None:
+            out[kind] = {"count": qs.count(), "late": qs.filter(p_late=True).count()}
+    return out
+
+
 def planned_rows(request, tenant, ask) -> dict:
     """The page, its total, how many are late, and a count per kind (for
     the kind filter: over every kind, whatever ``kind`` asks for)."""
@@ -561,6 +576,8 @@ def planned_rows(request, tenant, ask) -> dict:
         OpenApiParameter("start", OpenApiTypes.DATE),
         OpenApiParameter("end", OpenApiTypes.DATE),
         OpenApiParameter("late", OpenApiTypes.BOOL),
+        OpenApiParameter("undated", OpenApiTypes.BOOL,
+                         description="With person: open tasks without a date too."),
     ],
     responses=OpenApiTypes.OBJECT,
     description="Everything planned, one list by date, late first.",

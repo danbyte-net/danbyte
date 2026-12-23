@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
@@ -9,6 +10,7 @@ import { dash } from "@/components/cells/dash"
 import { DeliveryStateBadge } from "@/components/delivery-bits"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { PersonLink, UserName } from "@/components/user-avatar"
 
 // The one source of truth for "a table of planned things"
 // (docs/features/planning.md#planned): the Planned page, a site's and an
@@ -297,12 +299,19 @@ export function buildPlannedColumns(
       enableSorting: false,
       cell: ({ row }) =>
         row.original.person ? (
-          <span className="whitespace-nowrap">
-            {row.original.person.display_name}
-          </span>
+          <UserName
+            name={row.original.person.display_name}
+            id={row.original.person.id}
+            className="whitespace-nowrap"
+          />
         ) : row.original.task?.assignees.length ? (
           <span className="whitespace-nowrap">
-            {row.original.task.assignees.join(", ")}
+            {row.original.task.assignees.map((name, i) => (
+              <Fragment key={i}>
+                {i > 0 && ", "}
+                <PersonLink name={name} username={name} />
+              </Fragment>
+            ))}
           </span>
         ) : (
           dash

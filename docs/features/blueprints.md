@@ -900,7 +900,7 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `POST /api/blueprints/<id>/stage/` | The deploy body plus optional `task`, `title`, `planned_for`, `responsible`, `note` → `201` with the planned `deployment` and `planned_change`; `409` like deploy |
 | `GET /api/blueprints/<id>/used-by/` | `{results, truncated}`: the blueprints you may view that include it (`id`, `name`, `slug`, `version`), at most 50 |
 | `GET /api/blueprints/<id>/drift/` | `{checked, differ, ids}`: its applied deployments (newest 100) that differ from it now |
-| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change`, `can_remove`, `parts`, `upgrade`, `can_upgrade`, `planned_upgrade` and `revisions` (`planned_change` and `planned_upgrade` only with *view* on Planned changes at the site) |
+| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?person=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change`, `can_remove`, `parts`, `upgrade`, `can_upgrade`, `planned_upgrade` and `revisions` (`planned_change` and `planned_upgrade` only with *view* on Planned changes at the site) |
 | `GET /api/blueprint-deployments/<id>/removal/` | The removal review (`?include=` ticked keys): `delete`, `keep`, `gone`, `ok`, `problem`, `token` |
 | `POST /api/blueprint-deployments/<id>/remove/` | `{token, include}` → what was deleted and kept; `409` with a fresh `review` when anything changed |
 | `GET /api/blueprint-deployments/<id>/compare/` | Each object `unchanged`, `changed` (with `changes`), `missing` or `hidden`; `not_made`; `counts`; `differs` |

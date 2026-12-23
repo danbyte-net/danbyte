@@ -55,6 +55,8 @@ from auth_api.password_api import (
     password_reset_confirm_api,
     password_reset_request_api,
 )
+from auth_api.people_pages import person_access, person_page
+from auth_api.working_hours import my_working_hours
 from auth_api.people_api import (
     PeopleGroupDetail,
     PeopleGroupList,
@@ -740,6 +742,10 @@ urlpatterns = [
     path("people/groups/", PeopleGroupList.as_view(), name="people-group-list"),
     path("people/groups/<int:pk>/", PeopleGroupDetail.as_view(),
          name="people-group-detail"),
+    # A person's own page (auth_api.people_pages); <who> is an id or @username.
+    path("people/<str:who>/page/", person_page, name="person-page"),
+    path("people/<str:who>/access/", person_access, name="person-access"),
+    path("me/working-hours/", my_working_hours, name="me-working-hours"),
     path("people/<int:pk>/", PersonDetail.as_view(), name="people-detail"),
     path("inventory/ansible/", ansible_inventory, name="inventory-ansible"),
     path("sbom/", sbom, name="sbom"),

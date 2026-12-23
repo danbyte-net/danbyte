@@ -448,7 +448,7 @@ an object), `assignable-users/`, and `planned-changes/`:
 | --- | --- |
 | `GET tasks/overdue/?object_type=&object_id=` | Open, past-due tasks on this object that are the caller's work, minus the ones the caller hid at the current due moment |
 | `POST tasks/{id}/dismiss-overdue/` | Hide that warning for the caller until the due date or time changes. `403` unless it is the caller's task |
-| `GET planned/` | Everything planned, one page, late first: `kind` (comma list of `change`, `delivery`, `maintenance`, `task`), `site`, `object_type` + `object_id`, `person` (a user id or `me`), `start`, `end`, `late=1`, `page`, `page_size` (at most 200). Answers `count`, `late`, `kinds` (a count per kind) and `results` |
+| `GET planned/` | Everything planned, one page, late first: `kind` (comma list of `change`, `delivery`, `maintenance`, `task`), `site`, `object_type` + `object_id`, `person` (a user id or `me`), `start`, `end`, `late=1`, `undated=1` (with `person`: their open tasks without a date too), `page`, `page_size` (at most 200). Answers `count`, `late`, `kinds` (a count per kind) and `results` |
 | `DELETE tasks/{id}/?keep_changes=true\|false` | Delete a task. With open planned changes and no `keep_changes`, `409` with `open_changes` |
 | `GET planned-changes/?task=` | What this task will change; `no_task=1` for changes without one, `responsible=me` or a user id |
 | `GET planned-changes/?object_type=&object_id=` | What is planned for this object |

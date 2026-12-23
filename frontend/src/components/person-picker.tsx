@@ -39,6 +39,7 @@ export const PERSON_PICKER_SPEC: ObjectPickerSpec<Row, Row> = {
           name={p.display_name || p.username}
           avatar={p.avatar}
           id={p.id}
+          link={false}
         />
       ),
     },

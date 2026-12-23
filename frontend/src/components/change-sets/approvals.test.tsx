@@ -33,7 +33,9 @@ describe("the approvals a set needs", () => {
   })
 
   it("counts people and says when nobody is left", () => {
-    const given = [{ by: "bob", at: "2026-12-22T10:00:00Z", comment: "Fine" }]
+    const given = [
+      { by: "bob", by_id: 2, at: "2026-12-22T10:00:00Z", comment: "Fine" },
+    ]
     render(
       <ApprovalsTable
         asks={[

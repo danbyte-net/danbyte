@@ -89,14 +89,17 @@ def contact_for_user(tenant, user):
             twin.user = user
             twin.email = email
             twin.account_was = None
-            twin.save(update_fields=["user", "email", "account_was", "updated_at"])
+            twin.save(update_fields=["user", "email", "account_was", "updated_at",
+                                     *_take_hours(twin, user)])
             return twin, False
     try:
         with transaction.atomic():
-            contact = Contact.objects.create(
+            contact = Contact(
                 tenant=tenant, user=user,
                 name=contact_name_for(user, tenant), email=email,
             )
+            _take_hours(contact, user)
+            contact.save(force_insert=True)
     except IntegrityError:
         # A concurrent pick of the same person linked one first.
         contact = Contact.objects.filter(tenant=tenant, user=user).first()
@@ -104,6 +107,17 @@ def contact_for_user(tenant, user):
             raise
         return contact, False
     return contact, True
+
+
+def _take_hours(contact, user) -> list[str]:
+    """A newly linked contact without hours gets those the person stated
+    (auth_api.working_hours); the fields it set."""
+    profile = getattr(user, "profile", None)
+    if contact.business_hours or profile is None or not profile.working_hours:
+        return []
+    contact.business_hours = profile.working_hours
+    contact.business_hours_tz = profile.working_hours_tz
+    return ["business_hours", "business_hours_tz"]
 
 
 def unlink_user_contacts(user) -> None:

@@ -225,6 +225,8 @@ class DeliveryViewSet(TenantScopedViewSet):
             qs = qs.filter(state__in=state.split(","))
         if p.get("open") in ("1", "true"):
             qs = qs.filter(state__in=Delivery.OPEN_STATES)
+        if p.get("responsible"):
+            qs = qs.filter(people_now().asked("responsible", p["responsible"], self.request.user))
         if p.get("site"):
             qs = qs.filter(Q(origin_id=p["site"]) | Q(destination_id=p["site"]))
         if p.get("device"):

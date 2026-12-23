@@ -67,8 +67,8 @@ def effective_separation(tenant):
 
     Its own override group (like the floor-plan popover): flipping separation
     must not force a tenant to fork the sharing group. Carries
-    ``enhanced_site_separation``, ``allow_site_settings`` and
-    ``people_visibility``.
+    ``enhanced_site_separation``, ``allow_site_settings``,
+    ``people_visibility`` and ``people_pages``.
     """
     ts = _tenant_row(tenant)
     if ts is not None and ts.override_separation:
@@ -95,7 +95,13 @@ def people_visibility(tenant) -> str:
     return _separation_of(tenant)[1]
 
 
-def _separation_of(tenant) -> tuple[bool, str]:
+def people_pages(tenant) -> bool:
+    """Whether everybody who sees a person's name may open their page
+    (auth_api.people_pages); off, only administrators."""
+    return _separation_of(tenant)[2]
+
+
+def _separation_of(tenant) -> tuple[bool, str, bool]:
     from auth_api.rbac import request_memo
 
     memo = request_memo()
@@ -103,7 +109,8 @@ def _separation_of(tenant) -> tuple[bool, str]:
     if memo is not None and key in memo.get("separation", ()):
         return memo["separation"][key]
     row = effective_separation(tenant)
-    out = (bool(row.enhanced_site_separation), row.people_visibility)
+    out = (bool(row.enhanced_site_separation), row.people_visibility,
+           bool(row.people_pages))
     if memo is not None:
         # Looked up again: creating the deployment row on first use is
         # itself a save that forgets the flags.

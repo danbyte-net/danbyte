@@ -139,7 +139,8 @@ class AvatarApiTests(APITestCase):
         body = self.client.get("/api/me/").json()
         self.assertEqual(body["id"], self.alice.pk)
         self.assertEqual(
-            body["avatar"], {"color": avatars.default_color(self.alice.pk), "url": None}
+            body["avatar"],
+            {"id": self.alice.pk, "color": avatars.default_color(self.alice.pk), "url": None}
         )
 
     def test_upload_and_remove_own(self):

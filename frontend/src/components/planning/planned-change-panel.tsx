@@ -48,6 +48,7 @@ import { invalidatePortCounts } from "@/lib/port-utilization"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { SITE_VIEW_TYPES, invalidateSiteViews } from "@/lib/site-cache"
 import { ObjectRow, objectIcon, slugFromObjectType } from "./object-chip"
+import { PersonLink } from "@/components/user-avatar"
 
 /** What a task will change, grouped by the object it changes.
  *
@@ -375,7 +376,15 @@ function ChangeSetRow({
         {c.state === "applied" && (
           <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
             <Check className="h-3 w-3" /> Applied
-            {c.applied_by_username ? ` by ${c.applied_by_username}` : ""}
+            {c.applied_by_username && (
+              <>
+                {" by "}
+                <PersonLink
+                  name={c.applied_by_username}
+                  username={c.applied_by_username}
+                />
+              </>
+            )}
             {c.applied_at && " · "}
             {c.applied_at && <TimeCell iso={c.applied_at} />}
           </span>

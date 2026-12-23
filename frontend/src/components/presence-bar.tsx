@@ -2,7 +2,7 @@ import { UserRound, UsersRound } from "lucide-react"
 
 import type { PresenceMode, PresencePayload, PresentUser } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
-import { UserAvatar } from "@/components/user-avatar"
+import { PersonLink, UserAvatar } from "@/components/user-avatar"
 import {
   Tooltip,
   TooltipContent,
@@ -45,12 +45,19 @@ export function PresenceBar({
     <div className={cn("flex items-center gap-2 px-0.5", className)}>
       {present.slice(0, SHOWN).map((p) => (
         <Face key={p.user_id} says={[says(p)]}>
-          <UserAvatar
+          <PersonLink
             name={p.name}
             avatar={p.avatar}
             id={p.user_id}
-            className={ringed(p.mode)}
-          />
+            aria-label={p.name}
+          >
+            <UserAvatar
+              name={p.name}
+              avatar={p.avatar}
+              id={p.user_id}
+              className={ringed(p.mode)}
+            />
+          </PersonLink>
         </Face>
       ))}
       {rest.length > 0 && (

@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
+  CircleUserRound,
   Clock,
   Cloud,
   Contact,
@@ -2543,6 +2544,14 @@ function UserMenu() {
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {me.id !== undefined && (
+          <DropdownMenuItem asChild>
+            <Link to="/people/$id" params={{ id: String(me.id) }}>
+              <CircleUserRound className="size-4" />
+              Your page
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem asChild>
           <Link to="/settings/preferences">
             <SlidersHorizontal className="size-4" />

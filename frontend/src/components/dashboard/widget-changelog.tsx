@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api, type ChangeLogEntry, type Paginated } from "@/lib/api"
 import { TimeCell } from "@/components/cells/time-ago"
+import { PersonLink } from "@/components/user-avatar"
 
 const DOT: Record<string, string> = {
   create: "bg-emerald-500",
@@ -45,7 +46,11 @@ export function ChangelogWidget() {
               title={e.action_display}
             />
             <span className="min-w-0 flex-1 truncate">
-              <span className="font-medium">{e.user_name || "system"}</span>{" "}
+              <PersonLink
+                name={e.user_name || "system"}
+                avatar={e.user_avatar}
+                className="font-medium"
+              />{" "}
               <span className="text-muted-foreground">
                 {e.action_display.toLowerCase()}
               </span>{" "}

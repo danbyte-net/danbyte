@@ -10,6 +10,7 @@ import {
   tally,
 } from "@/components/background-run"
 import { TimeCell } from "@/components/cells/time-ago"
+import { PersonLink } from "@/components/user-avatar"
 
 const muted = "text-xs text-muted-foreground"
 
@@ -80,7 +81,11 @@ export function backgroundRunColumns(
       header: "Started by",
       accessorKey: "started_by",
       cell: ({ row }) => (
-        <span className={muted}>{row.original.started_by}</span>
+        <PersonLink
+          name={row.original.started_by}
+          id={row.original.started_by_id}
+          className={muted}
+        />
       ),
     })
   cols.push({

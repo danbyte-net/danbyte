@@ -340,6 +340,7 @@ import { Route as OspfAreasIdRouteImport } from './routes/ospf-areas.$id'
 import { Route as OspfAreasNewRouteImport } from './routes/ospf-areas.new'
 import { Route as OspfInstancesIndexRouteImport } from './routes/ospf-instances.index'
 import { Route as OxidizedIndexRouteImport } from './routes/oxidized.index'
+import { Route as PeopleIdRouteImport } from './routes/people.$id'
 import { Route as PermissionsIndexRouteImport } from './routes/permissions.index'
 import { Route as PermissionsNewRouteImport } from './routes/permissions.new'
 import { Route as PipelinesIndexRouteImport } from './routes/pipelines.index'
@@ -2323,6 +2324,11 @@ const OxidizedIndexRoute = OxidizedIndexRouteImport.update({
   path: '/oxidized/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PeopleIdRoute = PeopleIdRouteImport.update({
+  id: '/people/$id',
+  path: '/people/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PermissionsIndexRoute = PermissionsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -4211,6 +4217,7 @@ export interface FileRoutesByFullPath {
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
+  '/people/$id': typeof PeopleIdRoute
   '/permissions/new': typeof PermissionsNewRoute
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
@@ -4784,6 +4791,7 @@ export interface FileRoutesByTo {
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
+  '/people/$id': typeof PeopleIdRoute
   '/permissions/new': typeof PermissionsNewRoute
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
@@ -5443,6 +5451,7 @@ export interface FileRoutesById {
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
+  '/people/$id': typeof PeopleIdRoute
   '/permissions/new': typeof PermissionsNewRoute
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
@@ -6103,6 +6112,7 @@ export interface FileRouteTypes {
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
+    | '/people/$id'
     | '/permissions/new'
     | '/pipelines/$id'
     | '/pipelines/new'
@@ -6676,6 +6686,7 @@ export interface FileRouteTypes {
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
+    | '/people/$id'
     | '/permissions/new'
     | '/pipelines/$id'
     | '/pipelines/new'
@@ -7334,6 +7345,7 @@ export interface FileRouteTypes {
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
+    | '/people/$id'
     | '/permissions/new'
     | '/pipelines/$id'
     | '/pipelines/new'
@@ -7903,6 +7915,7 @@ export interface RootRouteChildren {
   MonitoringPoliciesRoute: typeof MonitoringPoliciesRoute
   MonitoringSettingsRoute: typeof MonitoringSettingsRoute
   NatRulesIdRoute: typeof NatRulesIdRoute
+  PeopleIdRoute: typeof PeopleIdRoute
   PlanningBoardIdRoute: typeof PlanningBoardIdRoute
   PlanningBoardsRoute: typeof PlanningBoardsRoute
   PlanningCalendarRoute: typeof PlanningCalendarRoute
@@ -10348,6 +10361,13 @@ declare module '@tanstack/react-router' {
       path: '/oxidized'
       fullPath: '/oxidized/'
       preLoaderRoute: typeof OxidizedIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/people/$id': {
+      id: '/people/$id'
+      path: '/people/$id'
+      fullPath: '/people/$id'
+      preLoaderRoute: typeof PeopleIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/permissions/': {
@@ -14351,6 +14371,7 @@ const rootRouteChildren: RootRouteChildren = {
   MonitoringPoliciesRoute: MonitoringPoliciesRoute,
   MonitoringSettingsRoute: MonitoringSettingsRoute,
   NatRulesIdRoute: NatRulesIdRoute,
+  PeopleIdRoute: PeopleIdRoute,
   PlanningBoardIdRoute: PlanningBoardIdRoute,
   PlanningBoardsRoute: PlanningBoardsRoute,
   PlanningCalendarRoute: PlanningCalendarRoute,

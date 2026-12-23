@@ -136,6 +136,66 @@ def is_open_at(schedule, tz_name: str, moment: dt.datetime) -> bool | None:
     return any(_minutes(s[0]) <= now < _minutes(s[1]) for s in spans)
 
 
+#: How far :func:`availability` looks for the next change: a week and a day.
+_LOOK = 8
+
+
+def availability(schedule, tz_name: str, moment: dt.datetime) -> dict | None:
+    """``{"open", "changes_at"}`` at ``moment``: whether the schedule is open,
+    and when that next changes, in UTC. ``changes_at`` is None when it never
+    does (24/7). None when unanswerable, as :func:`is_open_at`.
+
+    A night's work is two spans, ``22:00-24:00`` and ``00:00-06:00`` the day
+    after; they are one stretch here. Each time is read on its own date, so
+    the hours keep to the wall clock when the clocks change."""
+    if not schedule or not tz_name:
+        return None
+    try:
+        zone = ZoneInfo(tz_name)
+        today = moment.astimezone(zone).date()
+        spans = {d: _spans_of(d, schedule.get(str(d))) for d in range(7)}
+    except Exception:
+        return None
+
+    def at(day: dt.date, minutes: int) -> dt.datetime:
+        day += dt.timedelta(days=minutes // 1440)
+        clock = dt.time(minutes % 1440 // 60, minutes % 60)
+        return dt.datetime.combine(day, clock, zone).astimezone(dt.UTC)
+
+    runs: list[list[dt.datetime]] = []
+    for n in range(-_LOOK, _LOOK + 1):
+        day = today + dt.timedelta(days=n)
+        for start, end in spans[day.weekday()]:
+            a, b = at(day, _minutes(start)), at(day, _minutes(end))
+            if runs and a <= runs[-1][1]:
+                runs[-1][1] = max(b, runs[-1][1])
+            else:
+                runs.append([a, b])
+    if not runs:
+        return None
+    last = at(today + dt.timedelta(days=_LOOK), 1440)
+    for a, b in runs:
+        if a <= moment < b:
+            return {"open": True, "changes_at": None if b >= last else b}
+        if a > moment:
+            return {"open": False, "changes_at": a}
+    return None
+
+
+def _nights_joined(schedule: dict) -> dict:
+    """For reading only: ``Mon 22:00-24:00`` and ``Tue 00:00-06:00`` as one
+    span on Monday, ``22:00-06:00``. Whole days stay as they are."""
+    out = {d: [list(s) for s in spans] for d, spans in schedule.items()}
+    for day in range(7):
+        here, after = schedule.get(str(day)), str((day + 1) % 7)
+        there = schedule.get(after)
+        if here and there and here[-1][1] == END_OF_DAY and here[-1][0] != "00:00" and (
+                there[0][0] == "00:00" and there[0][1] != END_OF_DAY):
+            out[str(day)][-1][1] = there[0][1]
+            out[after].remove(there[0])
+    return {d: spans for d, spans in out.items() if spans}
+
+
 def _day_text(spans: list[list[str]]) -> str:
     return ", ".join(f"{s[0]}-{s[1]}" for s in spans)
 
@@ -152,6 +212,7 @@ def describe(schedule, tz_name: str = "") -> str:
         return ""
     if len(schedule) == 7 and schedule == ALWAYS_OPEN:
         return "24/7"
+    schedule = _nights_joined(schedule)
     parts: list[str] = []
     run: list[int] = []
     last: list[list[str]] | None = None

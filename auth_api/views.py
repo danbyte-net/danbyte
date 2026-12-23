@@ -201,6 +201,7 @@ def me_json(request):
     )
     from core.models import DeploymentSettings, TenantSettings
     from .avatars import avatar_for
+    from .people_pages import opens_pages
     from .permissions import can_manage_deployment
     from .rbac import editable_sites, effective_actions
     from .user_prefs import datetime_prefs
@@ -300,6 +301,8 @@ def me_json(request):
         ),
         # Per-site settings: the allow switch + which sites this user may
         # manage settings for ("all" | [ids]; [] = the section stays hidden).
+        # Whether a name leads to the person's page for this user.
+        "people_pages": opens_pages(user, tenant),
         "site_settings_enabled": bool(separation.allow_site_settings),
         "settings_sites": _settings_sites_payload(request.user, tenant),
         # Resolved date/time display settings (user override → tenant default

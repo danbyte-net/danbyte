@@ -18,6 +18,9 @@ class AuthApiConfig(AppConfig):
         from core.effective_settings import forget_separation
         from core.models import DeploymentSettings, TenantSettings
 
+        from .last_seen import connect_signals
+
+        connect_signals()
         # Register the drf-spectacular auth extension for our token scheme.
         from . import schema  # noqa: F401
         from .grant_scope import on_site_delete, on_tenant_delete

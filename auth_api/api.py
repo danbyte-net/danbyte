@@ -1199,10 +1199,8 @@ def user_access_summary(request, user_id):
     ``{is_admin, edit_scope, read_scope, editable_sites:[{id,name}]}`` where
     ``*_scope`` is ``"all"`` | ``"sites"`` | ``"none"``.
     """
-    from api.models import Site
     from api.views import _get_active_tenant
     from .permissions import can_manage_admin
-    from .rbac import editable_sites, site_scope
 
     tenant = _get_active_tenant(request)
     if tenant is None:
@@ -1213,19 +1211,29 @@ def user_access_summary(request, user_id):
     if target is None:
         return Response({"detail": "Not found."}, status=404)
 
+    return Response(access_summary(target, tenant))
+
+
+def access_summary(target, tenant) -> dict:
+    """What :func:`user_access_summary` answers about ``target``."""
+    from api.models import Site
+
+    from .permissions import can_manage_admin
+    from .rbac import editable_sites, site_scope
+
     if target.is_superuser or can_manage_admin(target, tenant):
-        return Response({
+        return {
             "is_admin": True, "edit_scope": "all", "read_scope": "all",
             "editable_sites": [],
-        })
+        }
     edit = editable_sites(target, tenant)   # None=all, set()=none, {ids}
     # Read scope: any unscoped view grant on a site type → sees all.
     read_all = site_scope(target, tenant, "prefix", "view") is None
     site_ids = [] if edit in (None, set()) else sorted(edit, key=str)
     sites = Site.objects.filter(tenant=tenant, id__in=site_ids)
-    return Response({
+    return {
         "is_admin": False,
         "edit_scope": "all" if edit is None else ("sites" if edit else "none"),
         "read_scope": "all" if read_all else ("sites" if edit else "none"),
         "editable_sites": [{"id": str(s.id), "name": s.name} for s in sites],
-    })
+    }

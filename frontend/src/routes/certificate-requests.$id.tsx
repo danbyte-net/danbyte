@@ -30,6 +30,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { PersonLink } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/certificate-requests/$id")({
   component: RequestDetail,
@@ -150,7 +151,14 @@ function Body({ req }: { req: CertificateRequest }) {
         dash
       ),
     },
-    { label: "Requested by", value: req.created_by_name || dash },
+    {
+      label: "Requested by",
+      value: req.created_by_name ? (
+        <PersonLink name={req.created_by_name} username={req.created_by_name} />
+      ) : (
+        dash
+      ),
+    },
     { label: "Created", value: <TimeCell iso={req.created_at} /> },
   ]
 

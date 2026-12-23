@@ -57,10 +57,15 @@ that reads as unknown forever.
 Two presets cover the usual shapes: **Mon-Fri 08-17** and **24/7**. A day can
 hold more than one span - press **+** on a day to add a break, so
 *08:00-12:00, 13:00-17:00* records a desk that closes for lunch. Spans on a day
-may not overlap; they are sorted for you.
+may not overlap; they are sorted for you. A night shift goes on the day it
+starts, *22:00 to 06:00*.
 
 The contact's page then shows the hours as one line - *Mon-Fri 08:00-17:00
 Europe/Copenhagen* - with an **Available now** or **Outside hours** badge beside it.
+
+A contact that is a Danbyte account shares its hours with
+[that person's page](people-pages.md#working-hours): what they state there is
+written here.
 
 The same two things are columns on the Contacts list - **Working hours** and
 **Available** - off by default; turn them on from the **Columns** menu, and the

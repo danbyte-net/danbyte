@@ -159,6 +159,8 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "map_label_language",
             "enhanced_site_separation",
             "people_visibility",
+            "people_pages",
+            "show_last_seen",
             "allow_site_settings",
             "allow_site_editor_delegation",
             "config_drift_enabled",
@@ -273,6 +275,13 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         TileJSON or a MapLibre style. The browser fetches it, not the server,
         so the SSRF guard is not the rule here; scheme and host are (#467)."""
         return clean_vector_url(value)
+
+    def validate_show_last_seen(self, value):
+        user = getattr(self.context.get("request"), "user", None)
+        if self.instance is not None and value != self.instance.show_last_seen and not (
+                getattr(user, "is_superuser", False)):
+            raise serializers.ValidationError("Only a superuser may change this.")
+        return value
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -444,7 +453,8 @@ def deployment_settings(request):
     obj = DeploymentSettings.load()
     ctx = {"request": request}
     if request.method == "PUT":
-        ser = DeploymentSettingsSerializer(obj, data=request.data, partial=True)
+        ser = DeploymentSettingsSerializer(
+            obj, data=request.data, partial=True, context=ctx)
         ser.is_valid(raise_exception=True)
         ser.save()
         # A changed idle timeout must take effect promptly, not after the cache

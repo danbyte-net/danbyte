@@ -1,7 +1,9 @@
+import { Link } from "@tanstack/react-router"
 import { UserRound } from "lucide-react"
 
 import type { UserAvatarInfo } from "@/lib/api"
 import { ANOTHER_USER } from "@/lib/people"
+import { usePeoplePages } from "@/lib/people-pages"
 import {
   AVATAR_CLASSES,
   defaultAvatarColor,
@@ -21,7 +23,8 @@ const SIZES = {
 export type UserAvatarSize = keyof typeof SIZES
 
 /** A person: their picture, or their initials on their colour. The one
- * avatar every surface uses; the colour comes from `avatar.color`, else it
+ * avatar every surface uses. Only a picture: most sit in pickers and buttons,
+ * so `UserName` and `PersonLink` are what leads to the person; the colour comes from `avatar.color`, else it
  * is derived from `id` the way the server derives it. Somebody whose name
  * the reader may not see is a grey figure. */
 export function UserAvatar({
@@ -78,23 +81,83 @@ export function UserAvatar({
   )
 }
 
-/** A person's name with their avatar before it, for table cells and
- * bylines. Without avatar info (system, a deleted account) only the name. */
+/** Who a name belongs to, as far as the caller knows. */
+interface Who {
+  name: string
+  avatar?: UserAvatarInfo | null
+  id?: number | string | null
+  /** For a name that comes without an id: the account's username. */
+  username?: string | null
+}
+
+/** Leads to the person's page: every name of a person goes through here, in
+ * most places as `UserName`. Plain text for somebody whose name the reader may
+ * not see, for what is no account (system, a script, a deleted account) and
+ * while the pages are switched off. */
+export function PersonLink({
+  name,
+  avatar,
+  id,
+  username,
+  className,
+  children = name,
+  ...rest
+}: Who & {
+  className?: string
+  children?: React.ReactNode
+} & Omit<React.ComponentProps<"a">, "id" | "href">) {
+  const pages = usePeoplePages()
+  const key = id ?? avatar?.id ?? (username ? `@${username}` : null)
+  if (!pages || !key || avatar?.hidden || name === ANOTHER_USER)
+    return (
+      <span className={className} {...rest}>
+        {children}
+      </span>
+    )
+  return (
+    <Link
+      to="/people/$id"
+      params={{ id: String(key) }}
+      {...rest}
+      className={cn("link", className)}
+    >
+      {children}
+    </Link>
+  )
+}
+
+/** A person's name with their avatar before it, for table cells and bylines,
+ * leading to their page. Without avatar info only the name. `link={false}`
+ * inside anything that is itself clicked: a picker's option, a button, a row
+ * or card that opens something. */
 export function UserName({
   name,
   avatar,
   id,
+  username,
   className,
-}: {
-  name: string
-  avatar?: UserAvatarInfo | null
-  id?: number | string | null
+  link = true,
+}: Who & {
   className?: string
+  link?: boolean
 }) {
-  return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+  const inner = (
+    <>
       {avatar && <UserAvatar name={name} avatar={avatar} id={id} size="xs" />}
       <span className="min-w-0 truncate">{name}</span>
-    </span>
+    </>
+  )
+  const cls = cn("inline-flex min-w-0 items-center gap-1.5", className)
+  if (!link) return <span className={cls}>{inner}</span>
+  return (
+    <PersonLink
+      name={name}
+      avatar={avatar}
+      id={id}
+      username={username}
+      className={cls}
+    >
+      {inner}
+    </PersonLink>
   )
 }
