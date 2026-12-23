@@ -224,6 +224,29 @@ rows*.
 8. Assign the permission to **groups** and/or **users**.
 9. Save.
 
+### Which tenants a person reaches {#which-tenants}
+
+- the **tenants** on their user page,
+- the tenants named on a permission that is **switched on** and reaches them, on
+  its own or through a group,
+- every tenant, for a superuser and for the *admin* role.
+
+A permission without tenants covers those the person already reaches and opens
+none. One that is switched off opens none either.
+
+**At sign-in** through a directory or an identity provider, the tenants their
+permissions name are added to their user page, and the first becomes the home
+tenant when there is none. Nothing is taken off again: switch such a permission
+off, and the tenant stays on the page until somebody removes it.
+
+!!! warning "Upgrading to 0.22"
+    Until then a permission that was switched off went on opening its tenants
+    while anybody else had one there that was on, and a sign-in could add them to
+    the user page. **After an upgrade** names the people who reached a tenant only
+    that way, and those with a tenant on their page where every permission of
+    theirs is switched off. Danbyte can't tell those from tenants somebody added
+    by hand, so it removes nothing. Look at each person and decide.
+
 ### Many at once
 
 Tick rows on the Users, Groups or Permissions list to reveal the bulk bar. Like

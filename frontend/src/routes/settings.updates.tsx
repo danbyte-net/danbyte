@@ -1030,6 +1030,26 @@ function UpgradeNoteRow({
           {note.page_label || "Open"}
         </Link>
       )}
+      {!!note.links?.length && (
+        <ul className="grid gap-x-4 gap-y-1 text-[13px] sm:grid-cols-2">
+          {note.links.map((l) => (
+            <li key={l.page + l.label} className="truncate">
+              <Link
+                to={l.page.split("?")[0]}
+                search={Object.fromEntries(
+                  new URLSearchParams(l.page.split("?")[1])
+                )}
+                className="link"
+              >
+                {l.label}
+              </Link>
+            </li>
+          ))}
+          {!!note.more && (
+            <li className="text-muted-foreground">and {note.more} more</li>
+          )}
+        </ul>
+      )}
       {note.docs && (
         <a
           className="link text-xs"
