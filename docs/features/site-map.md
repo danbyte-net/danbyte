@@ -665,7 +665,7 @@ pick the language of the labels.
 | **Attribution** | Shown on the map. Blank uses the OpenStreetMap credit. |
 | **Label language** | The default: **English**, **Local**, **Browser language**, or English / browser language **and local** - e.g. *Sheikh Zayed Rd (شارع الشيخ زايد)*. |
 
-Each user can change the label language under **Preferences → Site map**
+Each user can change the label language under **Preferences → Display → Site map**
 (*Auto* follows the deployment default). A label takes the feature's
 `name_<language>` and falls back to its local `name` when it has none;
 *Browser language* tries each of the browser's languages in order.

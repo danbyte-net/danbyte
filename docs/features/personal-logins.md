@@ -5,7 +5,7 @@ icon: lucide/user-key
 # My logins
 
 Many people reach their machines with an account of their own: a directory
-account, an SSH key. Save it once under **Settings → Preferences → My logins**
+account, an SSH key. Save it once under **Settings → Preferences → Sign-in & keys → My logins**
 and pick it in [Connect](device-access.md#the-in-browser-ssh-terminal) on any
 device or virtual machine you may connect to.
 

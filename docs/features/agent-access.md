@@ -42,7 +42,8 @@ connect a client, set limits and read the call log.
 
 ## Connecting a client
 
-Make an API token first, under **Settings → Preferences → API tokens**. A
+Make an API token first, under **Settings → Preferences → Sign-in & keys → API
+tokens**. A
 **read-only** token is the right default: it cannot write even if writes
 are on and the assistant is asked to. A **propose-only** token writes into a change
 set, never live, also where assistants may write live.
@@ -239,5 +240,5 @@ Most clients store the token in plain text in their own config, which is
 readable by anything running as you. Two things make that survivable: give
 the assistant a **read-only** token, and give it a narrow account rather
 than your own. Then a leaked token reads a subset of your inventory
-instead of changing it. Revoke it under Settings → Preferences → API
-tokens the moment you suspect it.
+instead of changing it. Revoke it under Settings → Preferences →
+Sign-in & keys → API tokens the moment you suspect it.

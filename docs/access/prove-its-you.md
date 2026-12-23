@@ -77,7 +77,7 @@ Every time a secret is shown, the change log records who saw which one.
 
 A token can't prove it. A push tool that has to place a key still needs one, so a
 token can be **allowed to read stored secrets**: a switch on the token under
-**Preferences → API tokens**, off when it is made.
+**Preferences → Sign-in & keys → API tokens**, off when it is made.
 
 - You can switch it on where you may *reveal* secrets yourself, after proving
   it's you. Switching it off asks nothing.

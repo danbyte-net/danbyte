@@ -1,6 +1,19 @@
+import {
+  Children,
+  createContext,
+  isValidElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
+
 import { PageGate } from "@/components/change-sets/write-gate"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
+import { CARD_GAP, arrangeCards, columnsFor } from "@/lib/card-columns"
 import { cn } from "@/lib/utils"
 
 /**
@@ -9,8 +22,8 @@ import { cn } from "@/lib/utils"
  * Three problems these fix:
  *
  * 1. **Wasted width.** Settings pages were pinned to `max-w-2xl` inside a
- *    full-width shell, so ~70% of a wide screen was empty. `SettingsGrid` flows
- *    cards into balanced columns instead - the width gets used without any
+ *    full-width shell, so ~70% of a wide screen was empty. `SettingsGrid` lays
+ *    cards out in balanced columns instead - the width gets used without any
  *    single form row growing to an unreadable 2000px.
  * 2. **Ambiguous saves.** One "Save" at the bottom of a long page gave no clue
  *    which of the six things above it were about to be written. A `SettingsCard`
@@ -28,24 +41,115 @@ export function SettingsGrid({
   children: React.ReactNode
   className?: string
 }) {
+  const root = useRef<HTMLDivElement>(null)
+  const cards = Children.toArray(children)
+  const [layout, setLayout] = useState<GridLayout | null>(null)
+  // Someone is at work in the cards: they may grow and shrink from here, but
+  // none moves to another column under the pointer.
+  const settled = useRef(false)
+
+  const measure = useCallback(() => {
+    const el = root.current
+    if (!el || el.clientWidth === 0) return // a hidden tab
+    const heights = [...el.children].map((c) =>
+      Math.ceil(c.firstElementChild?.getBoundingClientRect().height ?? 0)
+    )
+    const room = columnsFor(el.clientWidth)
+    setLayout((was) => {
+      const stay =
+        settled.current &&
+        was?.room === room &&
+        was.columns.length === heights.length
+      const next = {
+        room,
+        heights,
+        ...(stay
+          ? { count: was.count, columns: was.columns }
+          : arrangeCards(heights, room)),
+      }
+      return JSON.stringify(next) === JSON.stringify(was) ? was : next
+    })
+  }, [])
+
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    for (const c of el.children)
+      if (c.firstElementChild) ro.observe(c.firstElementChild)
+    return () => ro.disconnect()
+  }, [measure, cards.length])
+
+  const next = new Array<number>(layout?.count ?? 1).fill(1)
+  const settle = () => {
+    settled.current = true
+  }
   return (
-    // Masonry: cards pack against the one above rather than aligning to a row,
-    // so a short card never leaves a hole beside a tall one. `[&>*]:mb-4` is the
-    // gap between stacked cards within a column (CSS columns have no row-gap).
+    // One grid of 1 px rows: every card stays where it is in the document and
+    // only its cell changes, so nothing in it is lost when the columns do.
     //
-    // No negative bottom margin here: on every settings page a full-width card
-    // follows this grid, and a `-mb-4` collapsed the `space-y-6` gap before it
-    // down to a few pixels, jamming that card against the grid.
+    // The last row's gap stays inside the grid; `-mb-4` takes it out again.
     <div
+      ref={root}
+      data-settings-grid
+      onPointerDownCapture={settle}
+      onKeyDownCapture={settle}
       className={cn(
-        "columns-1 gap-4 xl:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid",
+        "-mb-4 grid gap-x-4",
+        // Forms on their own do not run across a wide screen.
+        layout?.count === 1 && "max-w-[62.5rem]",
         className
       )}
+      style={
+        layout
+          ? {
+              gridTemplateColumns: `repeat(${layout.count}, minmax(0, 1fr))`,
+              gridAutoRows: "1px",
+            }
+          : undefined
+      }
     >
-      {children}
+      {cards.map((card, i) => {
+        let cell: React.CSSProperties | undefined
+        const h = layout?.heights.at(i)
+        if (layout && h !== undefined) {
+          const c = layout.columns[i]
+          const rows = h > 0 ? h + CARD_GAP : 0
+          cell = {
+            gridColumn: c + 1,
+            gridRow: `${next[c]} / span ${rows || 1}`,
+          }
+          next[c] += rows
+        }
+        return (
+          <div
+            key={isValidElement(card) ? card.key : i}
+            className={cn("min-w-0", !layout && "pb-4")}
+            style={cell}
+          >
+            <div className="grid grid-cols-1 gap-4">{card}</div>
+          </div>
+        )
+      })}
     </div>
   )
 }
+
+interface GridLayout {
+  /** Columns there is room for, and how many are used. */
+  room: number
+  count: number
+  columns: number[]
+  heights: number[]
+}
+
+/** Told by every card whether it holds unsaved changes, for a page that shows
+ * its cards a tab at a time. */
+export const SettingsDirtyContext = createContext<
+  ((card: string, dirty: boolean) => void) | null
+>(null)
 
 /** Page title + description above the grid. */
 export function SettingsHeader({
@@ -144,13 +248,18 @@ export function SettingsCard({
 }) {
   // Inheriting hides the controls: what a card falls back to is a fact to
   // read, not a form to fill in.
+  const report = useContext(SettingsDirtyContext)
+  const unsaved = !!onSave && !!dirty
+  useEffect(() => {
+    if (!report) return
+    report(title, unsaved)
+    return () => report(title, false)
+  }, [report, title, unsaved])
   const inheriting = !!inherit && !inherit.overridden
 
   return (
     // Full-width cards (long tables) are NOT a variant here - put them after the
-    // SettingsGrid instead. `column-span: all` inside a multicol container
-    // collapses its margins against the balanced columns above, which left no
-    // gap above the spanning card.
+    // SettingsGrid instead.
     <section
       // Derived from the title so a search result can deep-link here and
       // the browser does the scrolling.

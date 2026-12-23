@@ -172,7 +172,9 @@ function TokenCard() {
         <li>Revoke a token to cut an assistant off immediately.</li>
       </ul>
       <Button size="sm" variant="outline" asChild>
-        <Link to="/settings/preferences">Manage API tokens</Link>
+        <Link to="/settings/preferences" hash="api-tokens">
+          Manage API tokens
+        </Link>
       </Button>
     </SettingsCard>
   )

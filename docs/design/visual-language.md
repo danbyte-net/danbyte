@@ -542,6 +542,16 @@ and no row goes under 24 px. A new row in the sidebar gets its `menu-compact:`
 height too. A preference that changes the first paint, like this one, is listed
 in `lib/first-paint-prefs.ts`, so no page opens one way and turns into the other.
 
+## Settings pages
+
+Cards go in `SettingsGrid`, which measures them and fills one to three columns
+that end at about the same height (`lib/card-columns.ts`): never a hole beside a
+tall card, never a form wider than about 1000 px. It keeps the cards where they
+are once somebody works in them. A wide editor or a long list goes under the
+grid at full width, not in it. A page with more than about eight cards splits
+into `SegmentedTabs` by subject, with the tab in the address: give each card its
+`tab` in `lib/settings-catalog.json`, so search and links to `#card` open it.
+
 ## The action ribbon
 
 A page header's buttons follow one order everywhere (#507) - source of truth

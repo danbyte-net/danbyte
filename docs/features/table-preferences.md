@@ -113,7 +113,7 @@ takes the space and keeps its scroll position.
 - **One choice for every list**, tabs with a table and the
   [prefix tree](prefix-crud.md#browse-by-tree) included. It holds for this
   browser tab.
-- **Show filters by default** under **Preferences → Tables** decides how a new
+- **Show filters by default** under **Preferences → Display → Tables** decides how a new
   tab starts. It is on until you change it, and saved to your account.
 - In a window too narrow for the rail, the button opens it over the list.
 
@@ -121,7 +121,7 @@ takes the space and keeps its scroll position.
 
 ### Floating filters
 
-**Floating filters** under **Preferences → Tables** opens the filters over the
+**Floating filters** under **Preferences → Display → Tables** opens the filters over the
 table instead of beside it, so the table always has its full width. The
 **Filters** button and ++shift+f++ open them under the row of controls; the
 same button or key, ++escape++ or a click elsewhere closes them. Rows follow
@@ -258,7 +258,8 @@ anything runs.
 
 ## Where your settings live
 
-Manage all your saved table layouts in one place under **User → Preferences**,
+Manage all your saved table layouts in one place under **User → Preferences →
+Table layouts**,
 where each table shows its current state with a **Reset** option. Tabs on
 detail pages remember their layout too, but are left out of that list.
 

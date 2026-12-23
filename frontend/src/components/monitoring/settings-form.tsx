@@ -27,7 +27,7 @@ import {
 import { DevicePicker } from "@/components/device-picker"
 import { Loading } from "@/components/loading"
 import { InfoTip } from "@/components/ui/info-tip"
-import { cardAnchor } from "@/components/settings/settings-card"
+import { SettingsGrid, cardAnchor } from "@/components/settings/settings-card"
 import { HostDiscoverySettings } from "@/components/discovery/host-discovery-settings"
 import { INTERVALS } from "./check-fields"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -191,7 +191,7 @@ export function MonitoringSettingsForm() {
     >
       {/* Masonry: the groups pack into balanced columns instead of one narrow
           stack, so a wide screen isn't ~70% empty. */}
-      <div className="columns-1 gap-4 xl:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
+      <SettingsGrid>
         <Section title="Schedule">
           <label className="flex items-start gap-2">
             <Checkbox
@@ -872,7 +872,7 @@ export function MonitoringSettingsForm() {
             keeps a busy one in.
           </p>
         </Section>
-      </div>
+      </SettingsGrid>
 
       {/* Sticky, and named: every group above is one settings object, so one
           save is honest - but it must say so and stay reachable rather than
