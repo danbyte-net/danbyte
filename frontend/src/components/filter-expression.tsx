@@ -33,6 +33,7 @@ import { StatusBadge } from "@/components/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
+import type { ComboboxOption } from "@/components/ui/combobox"
 import {
   Dialog,
   DialogContent,
@@ -372,6 +373,22 @@ const TYPE_PLURAL: Record<string, string> = {
   virtualmachine: "VMs",
 }
 
+/** The builder's fields for the picker: the type's own first, in the order they
+ * were given, then what is on the host, then custom fields. */
+export function fieldOptions(fields: FieldSpec[]): ComboboxOption[] {
+  const groupOf = (f: FieldSpec) =>
+    f.kind === "has"
+      ? "On the host"
+      : f.key.startsWith("cf.")
+        ? "Custom fields"
+        : undefined
+  return fields.map((f) => ({
+    value: f.key,
+    label: f.label ?? f.key,
+    group: groupOf(f),
+  }))
+}
+
 /** "Devices only" - for a field some of the chosen types lack. */
 export function typesOnlyLabel(have: string[]): string {
   return `${have.map((t) => TYPE_PLURAL[t] ?? t).join(", ")} only`
@@ -578,7 +595,24 @@ function RuleRow({
       ? typesOnlyLabel(partial)
       : null
 
+  const rowRef = useRef<HTMLDivElement>(null)
+  const picked = useRef(false)
+  // After a pick the next thing to fill in is the value, or the operator when
+  // the operator takes none.
+  const focusValue = (e: Event) => {
+    if (!picked.current) return
+    picked.current = false
+    const next =
+      rowRef.current?.querySelector<HTMLElement>(
+        '[data-testid="expr-value"] :is(input, [role="combobox"])'
+      ) ?? rowRef.current?.querySelector<HTMLElement>('[aria-label="Operator"]')
+    if (!next) return
+    e.preventDefault()
+    next.focus()
+  }
+
   const pickField = (key: string) => {
+    picked.current = true
     const next = ctx.fields.find((f) => f.key === key)
     const nextOps = opsOf(next)
     // A field of another kind keeps the operator only when it takes it.
@@ -596,6 +630,7 @@ function RuleRow({
 
   return (
     <div
+      ref={rowRef}
       className={cn("rounded-md", error && "ring-1 ring-destructive")}
       data-testid="expr-row"
     >
@@ -616,21 +651,17 @@ function RuleRow({
             className="h-8 w-full font-mono text-[12px] max-sm:col-start-1 max-sm:row-start-1"
           />
         ) : (
-          <Select value={rule.field || undefined} onValueChange={pickField}>
-            <SelectTrigger
-              className="h-8 w-full text-[12px] max-sm:col-start-1 max-sm:row-start-1"
-              aria-label="Field"
-            >
-              <SelectValue placeholder="Field" />
-            </SelectTrigger>
-            <SelectContent className="max-h-64">
-              {ctx.fields.map((f) => (
-                <SelectItem key={f.key} value={f.key}>
-                  {f.label ?? f.key}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            value={rule.field || null}
+            onChange={(key) => key && pickField(key)}
+            options={fieldOptions(ctx.fields)}
+            placeholder="Field"
+            searchPlaceholder="Search fields…"
+            emptyText="No field with that name."
+            aria-label="Field"
+            className="h-8 text-[12px] max-sm:col-start-1 max-sm:row-start-1"
+            onCloseAutoFocus={focusValue}
+          />
         )}
         <Select
           value={rule.cmp}

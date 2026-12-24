@@ -19,17 +19,109 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from contextvars import ContextVar
 
 from django.db import transaction
-from django.db.models.deletion import ProtectedError
+from django.db.models.deletion import Collector, ProtectedError
 
 from audit.context import suspended as audit_suspended
 
 logger = logging.getLogger("danbyte.tenant")
 
+_going: ContextVar[dict | None] = ContextVar("tenant_going", default=None)
+
+
+def going() -> bool:
+    """Whether a whole tenant is being deleted here. What is kept per row beside
+    the rows (search entries, list summaries to redo, webhook deliveries) goes
+    with the tenant, so their delete hooks have nothing to do: with 5,000
+    switches they were most of the time it took."""
+    return _going.get() is not None
+
+
+def going_tenant():
+    """The id of the tenant being deleted here, or None."""
+    return (_going.get() or {}).get("tenant")
+
+
+def none_left(model, tenant_id) -> bool:
+    """While a tenant is being deleted: whether it has no row of ``model`` any
+    more. Asked once when so, since none is made meanwhile. False otherwise."""
+    seen = _going.get()
+    if seen is None:
+        return False
+    key = (model, tenant_id)
+    if key not in seen and not model._default_manager.filter(tenant_id=tenant_id).exists():
+        seen[key] = True
+    return key in seen
+
+
 # Safety bound: the PROTECT graph is shallow (leaf data → catalogs → tenant), so
 # this converges in a handful of passes; the cap only stops a pathological loop.
 _MAX_PASSES = 500
+
+#: Fewer rows than this are looked up by their ids, as Django does.
+MANY = 100
+
+
+def _tenant_path(model) -> str | None:
+    """How a row of ``model`` says whose it is: ``tenant``, or through one
+    foreign key it can't be without (``device__tenant``). None when unknown."""
+    fields = [f for f in model._meta.concrete_fields if f.is_relation and f.many_to_one]
+    own = next((f for f in fields if f.name == "tenant"), None)
+    if own is not None:
+        # One that may be shared (no tenant) could be somebody else's as well.
+        return None if own.null else "tenant"
+    for f in fields:
+        if not f.null and any(g.name == "tenant" and not g.null
+                              for g in f.related_model._meta.concrete_fields):
+            return f"{f.name}__tenant"
+    return None
+
+
+class _Collector(Collector):
+    """Django's collector asks every table that points at a row for the rows
+    pointing at it, with all the ids: some 80 tables for each of 120,000 ports,
+    nearly all without an answer. Here a table where nothing points at a row
+    of the tenant is asked once, by tenant, and left out after that. Rows that
+    are not all the tenant's are looked up as Django does."""
+
+    def __init__(self, tenant, **kwargs):
+        super().__init__(**kwargs)
+        self.tenant = tenant
+        self.empty: dict = {}
+        self.own: dict = {}
+
+    def related_objects(self, related_model, related_fields, objs):
+        if len(objs) >= MANY and all(
+                self._empty(related_model, f) and self._all_own(f.remote_field.model, objs)
+                for f in related_fields):
+            return related_model._base_manager.using(self.using).none()
+        return super().related_objects(related_model, related_fields, objs)
+
+    def _all_own(self, model, objs) -> bool:
+        # A row is collected once, so the first one and the number name a batch.
+        key = (model, objs[0].pk, len(objs))
+        if key not in self.own:
+            self.own[key] = not model._base_manager.using(self.using).filter(
+                pk__in=[o.pk for o in objs]).exclude(
+                **{_tenant_path(model): self.tenant}).exists()
+        return self.own[key]
+
+    def _empty(self, model, field) -> bool:
+        key = (model, field.name)
+        if key not in self.empty:
+            path = _tenant_path(field.remote_field.model)
+            self.empty[key] = path is not None and not model._base_manager.using(
+                self.using).filter(**{f"{field.name}__{path}": self.tenant}).exists()
+        return self.empty[key]
+
+
+def _delete(tenant, rows) -> int:
+    """``rows.delete()``, for rows of ``tenant`` only."""
+    collector = _Collector(tenant, using=rows.db, origin=rows)
+    collector.collect(rows.order_by())
+    return collector.delete()[0]
 
 
 def _null_colliders():
@@ -58,6 +150,9 @@ def _null_colliders():
         unique += [set(group) for group in model._meta.unique_together]
         if any(group & nulled for group in unique):
             out.append(model)
+    # What little else points at goes first: MAC addresses before the ports they
+    # are on, which then have none to release (api.signals).
+    out.sort(key=lambda m: len(m._meta.related_objects))
     return out
 
 
@@ -68,8 +163,7 @@ def _delete_null_colliders(tenant) -> int:
     for model in _null_colliders():
         try:
             with transaction.atomic():
-                deleted, _ = model._default_manager.filter(tenant=tenant).delete()
-            total += deleted
+                total += _delete(tenant, model._default_manager.filter(tenant=tenant))
         except ProtectedError:
             continue
     return total
@@ -82,6 +176,14 @@ def force_delete_tenant(tenant) -> int:
     ``ProtectedError`` if a pass can make no progress (so a genuinely
     un-deletable reference still surfaces rather than looping forever).
     """
+    token = _going.set({"tenant": tenant.pk})
+    try:
+        return _delete_all(tenant)
+    finally:
+        _going.reset(token)
+
+
+def _delete_all(tenant) -> int:
     total = 0
     # The tenant's change log is deleted along with the tenant, so recording
     # each cascaded delete would write entries referencing a tenant row this
@@ -91,8 +193,8 @@ def force_delete_tenant(tenant) -> int:
         total += _delete_null_colliders(tenant)
         for _ in range(_MAX_PASSES):
             try:
-                deleted, _ = tenant.delete()
-                return total + deleted
+                return total + _delete(tenant, type(tenant)._default_manager.filter(
+                    pk=tenant.pk))
             except ProtectedError as exc:
                 # Group the blocking rows by model and delete what we can this
                 # pass. PROTECT is checked in Django's collector *before* any
@@ -105,7 +207,7 @@ def force_delete_tenant(tenant) -> int:
                 progressed = False
                 for model, pks in by_model.items():
                     try:
-                        deleted, _ = model._default_manager.filter(pk__in=pks).delete()
+                        deleted = _delete(tenant, model._default_manager.filter(pk__in=pks))
                         if deleted:
                             total += deleted
                             progressed = True

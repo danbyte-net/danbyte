@@ -65,7 +65,7 @@ def version_leaf(condition) -> dict | None:
     """The one part of a condition that version steps apply to: a package or software
     that is there. None when there is no such part, or more than one."""
     hits = [node for _path, node in leaves(condition)
-            if node.get("kind") == "has" and node["field"] in ("package", "software")
+            if node.get("kind") == "has" and node["field"] in ("package", "software", "dotnet")
             and not node["negated"]]
     return hits[0] if len(hits) == 1 else None
 

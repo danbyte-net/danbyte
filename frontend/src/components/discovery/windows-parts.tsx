@@ -16,6 +16,10 @@ const LABEL: Record<WindowsPartName, string> = {
   features: "Roles and features",
   architecture: "Architecture",
   programs: "Programs",
+  framework: ".NET Framework",
+  dotnet: ".NET",
+  antivirus: "Antivirus programs",
+  defender: "Microsoft Defender",
 }
 
 const plural = (n: number, one: string, many: string) =>
@@ -37,7 +41,10 @@ export function WindowsParts({ os }: { os: HostOsFact }) {
       {!os.architecture && parts.architecture && (
         <NotRead name="architecture" part={parts.architecture} />
       )}
-      {parts.programs && <NotRead name="programs" part={parts.programs} />}
+      {(["programs", "framework", "dotnet"] as const).map((name) => {
+        const part = parts[name]
+        return part && <NotRead key={name} name={name} part={part} />
+      })}
     </>
   )
 }
@@ -79,14 +86,17 @@ function NotRead({ name, part }: { name: WindowsPartName; part: WindowsPart }) {
       {part.state === "refused"
         ? some
           ? "the account may not read all of them"
-          : `the account may not read ${name === "architecture" ? "it" : "them"}`
+          : `the account may not read ${name === "hotfixes" || name === "features" ? "them" : "it"}`
         : "could not be read"}
       <InfoTip>
         {some
           ? "The account may not read some of the Uninstall keys in the registry, so programs can be missing."
-          : part.state === "refused"
-            ? "Over SSH and WinRM only administrators may ask WMI by default. An administrator can give this one account the right to."
-            : "Windows gave an error. The next read tries again."}{" "}
+          : part.state === "refused" &&
+              (name === "framework" || name === "dotnet")
+            ? "The account may not read its registry key or folder."
+            : part.state === "refused"
+              ? "Over SSH and WinRM only administrators may ask WMI by default. An administrator can give this one account the right to."
+              : "Windows gave an error. The next read tries again."}{" "}
         <MayReadLink />
         {part.error && (
           <span className="mt-1 block font-mono">{part.error}</span>

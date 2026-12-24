@@ -273,3 +273,30 @@ class BellTests(_NotifyBase):
         self.assertEqual(r.json()["unread"], 0)
         # The other user's row is untouched.
         self.assertIsNone(Notification.objects.get(user=other).read_at)
+
+    def test_the_bell_says_when_a_row_is_of_another_tenant(self):
+        """Its page opens only there, so the bell asks before it switches."""
+        from core.models import Notification, Tenant
+
+        def there(name, **kw):
+            return Tenant.objects.create(org=self.tenant.org, name=name, slug=name.lower(), **kw)
+
+        rene, boss = self._user("rene"), self._user("boss")
+        boss.is_superuser = True
+        boss.save()
+        lab, closed = there("Lab"), there("Closed", is_active=False)
+        for tenant in (self.tenant, None, lab, closed):
+            Notification.push([rene, boss], kind="x", title=str(tenant), url="/x", tenant=tenant)
+
+        def seen(user):
+            self._as(user)
+            return {n["title"]: n["tenant"]
+                    for n in self.client.get("/api/notifications/").json()["results"]}
+
+        shut = {"id": str(closed.pk), "name": "", "reachable": False}
+        self.assertEqual(seen(boss), {
+            str(self.tenant): None, "None": None, str(closed): shut,
+            str(lab): {"id": str(lab.pk), "name": "Lab", "reachable": True}})
+        # No longer let in: not even the name.
+        self.assertEqual(seen(rene)[str(lab)],
+                         {"id": str(lab.pk), "name": "", "reachable": False})

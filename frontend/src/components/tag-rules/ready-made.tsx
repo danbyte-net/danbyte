@@ -67,14 +67,15 @@ const ASKS: Record<string, string> = {
   "use-server-on-pc": "Which roles are PCs?",
   "use-missing": "Which program?",
   "use-old-programs": "Which versions?",
+  "use-old-dotnet": "Which versions?",
 }
 
 /** Does it have all it needs, with what was chosen since? */
 function isReady(use: ReadyMadeUse, o: ReadyMadeOptions | undefined): boolean {
   if (use.rule) return true
-  if (!o || use.kind === "eol") return !use.needs
+  if (!o || use.kind === "eol" || use.kind === "fixed") return !use.needs
   if (use.kind === "missing") return o.names.length > 0
-  if (use.kind === "updates") return !!o.days
+  if (use.kind === "days") return !!o.days
   if (use.needs === "roles" && !o.roles.length) return false
   return use.kind === "versions"
     ? o.programs.some((k) => o.versions[k])

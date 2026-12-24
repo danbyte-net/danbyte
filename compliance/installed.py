@@ -175,6 +175,12 @@ class Subject:
     #: The tab of the host that shows it, and the RBAC type one views to see it.
     tab: str
     slug: str
+    #: ``(tenant, object type, match, now)`` → rows that may fit: something about them
+    #: is not known. And the rows ``match`` names, whether they fit or not.
+    doubt: Callable | None = None
+    named: Callable | None = None
+    #: Whether a condition may leave everything open: any antivirus.
+    open: bool = False
     #: Name and version of a row, and the kind its version is written in.
     name: str = "name"
     version: str = "version"
@@ -203,8 +209,8 @@ class Subject:
             if problem:
                 return None, f"{by_key[key].label}: {problem}"
             out[key] = value
-        if not set(out) - {"version", "protocol", "monitored", "seen_within",
-                           "else_ports"}:
+        if not self.open and not set(out) - {"version", "protocol", "monitored", "seen_within",
+                                             "else_ports"}:
             return None, "Say what to look for."
         return out, None
 
@@ -216,7 +222,7 @@ class Subject:
         now = now or timezone.now()
         rows = self.rows(tenant, object_type, match, now)
         cond = match.get("version")
-        unsure = rows.none()
+        unsure = self.doubt(tenant, object_type, match, now) if self.doubt else rows.none()
         if cond:
             rows, unsure = self._by_version(rows, cond)
         return (rows.order_by().values("host"),
@@ -247,6 +253,10 @@ class Subject:
 
     def describe(self, match: dict) -> str:
         """``TeamViewer* 11 or older``, in the words of the rule."""
+        if self.key == "antivirus":
+            return _antivirus_words(match)
+        if self.key == "dotnet":
+            return f"{_DOTNET[match['kind']]} {version_match.words(match.get('version'))}".strip()
         what = " or ".join(match.get("names") or match.get("products") or ())
         if match.get("ports"):
             ports = ", ".join(map(str, match["ports"]))
@@ -319,8 +329,133 @@ def _read_all(tenant, object_type, now):
         Q(**{f"{_PROGRAMS}__isnull": True}) | ~Q(**{f"{_PROGRAMS}__in": ["refused", "failed"]}))
 
 
+#: Names under which .NET is listed: a host counts when its .NET was read too.
+_NET_NAME = re.compile(r"^\W*(?:microsoft )?(?:\.net|asp\.net core)\b", re.IGNORECASE)
+
+
 def _known_packages(tenant, object_type, match, now):
-    return _read_all(tenant, object_type, now).values(_HOST[object_type])
+    hosts = _read_all(tenant, object_type, now)
+    if any(_NET_NAME.match(n) for n in match.get("names") or ()):
+        hosts = hosts.filter(~Q(os_id="windows") | Q(
+            windows_parts__framework__state="read", windows_parts__dotnet__state="read"))
+    return hosts.values(_HOST[object_type])
+
+
+# ─── .NET and antivirus of a Windows host (danbyte_checks.windows_facts) ─────
+
+_DOTNET = {"framework": ".NET Framework", "runtime": ".NET Runtime",
+           "aspnet": "ASP.NET Core Runtime", "desktop": ".NET Desktop Runtime",
+           "sdk": ".NET SDK"}
+
+
+def _dotnet(tenant, object_type, match, now):
+    rows = _packages(tenant, object_type, {}, now).filter(purl_type="generic")
+    kind = match.get("kind")
+    q = Q()
+    for label in [_DOTNET[kind]] if kind else _DOTNET.values():
+        q |= Q(name__startswith=f"{label} ")
+    return rows.filter(q)
+
+
+def _dotnet_part(match) -> str:
+    return "framework" if match.get("kind") == "framework" else "dotnet"
+
+
+def _known_dotnet(tenant, object_type, match, now):
+    return _read(tenant, object_type, now).filter(
+        **{f"windows_parts__{_dotnet_part(match)}__state": "read"}).values(_HOST[object_type])
+
+
+def _antivirus_named(tenant, object_type, match, now):
+    from discovery.models import HostAntivirus
+
+    column = _HOST[object_type]
+    rows = HostAntivirus.objects.filter(
+        tenant=tenant, **{f"{column}__in": _read(tenant, object_type, now).values(column)}
+    ).annotate(**_host(object_type))
+    return rows.filter(name_q("name", match["names"])) if match.get("names") else rows
+
+
+def _antivirus_asks(match) -> list[tuple[Q, Q]]:
+    """``(fits, not known)`` for each thing the condition asks."""
+    asks = []
+    on = match.get("on")
+    if on is not None:
+        asks.append((Q(state="on") if on else Q(state__in=["off", "passive"]), Q(state="")))
+    elif not match.get("names"):
+        # Any antivirus: the one that comes with Windows only counts while it runs.
+        asks.append((Q(builtin=False) | Q(state__in=["on", "passive"]),
+                     Q(builtin=True, state="")))
+    if match.get("signatures"):
+        asks.append((Q(signatures_at__lt=F("seen_at") - timedelta(days=match["signatures"])),
+                     Q(signatures_at__isnull=True)))
+    return asks
+
+
+def _antivirus(tenant, object_type, match, now):
+    rows = _antivirus_named(tenant, object_type, match, now)
+    for fits, _unknown in _antivirus_asks(match):
+        rows = rows.filter(fits)
+    return rows
+
+
+def _antivirus_doubt(tenant, object_type, match, now):
+    rows = _antivirus_named(tenant, object_type, match, now)
+    some = Q(pk__in=[])
+    for fits, unknown in _antivirus_asks(match):
+        rows = rows.filter(fits | unknown)
+        some |= unknown
+    return rows.filter(some)
+
+
+def _antivirus_part(match) -> str:
+    """Defender is asked for by itself. For anything else only the list of Windows
+    Security can say that it isn't there."""
+    names = match.get("names")
+    return "defender" if names and all("defender" in n.lower() for n in names) else "antivirus"
+
+
+def _known_antivirus(tenant, object_type, match, now):
+    return _read(tenant, object_type, now).filter(
+        **{f"windows_parts__{_antivirus_part(match)}__state": "read"}).values(
+        _HOST[object_type])
+
+
+def _antivirus_words(match) -> str:
+    out = " or ".join(match.get("names") or ()) or "antivirus"
+    if "on" in match:
+        out += " that is on" if match["on"] else " that is off"
+    if match.get("signatures"):
+        out += f" with signatures older than {match['signatures']} days"
+    return out
+
+
+def _antivirus_line(row) -> str:
+    state = {"on": "on", "off": "off", "passive": "passive"}.get(row.state, "state not known")
+    text = f"{row.name}, {'part of Windows, ' if row.builtin and row.state != 'on' else ''}{state}"
+    return f"{text}, signatures of {_day(row.signatures_at)}" if row.signatures_at else text
+
+
+def _why_not_windows(subject, match, fact, now, odd: str) -> str:
+    """Why nobody can tell of the .NET or the antivirus of a host."""
+    at, os_id, parts, fresh = fact
+    if os_id != "windows":
+        return "Only known of Windows"
+    if not fresh:
+        return f"Last read {_ago(at, now)}"
+    key = _dotnet_part(match) if subject.key == "dotnet" else _antivirus_part(match)
+    part = (parts or {}).get(key)
+    what = {"framework": ".NET Framework", "dotnet": ".NET", "defender": "Microsoft Defender",
+            "antivirus": "the list of antivirus programs"}[key]
+    if odd:
+        return odd
+    if part is None:
+        return f"The last read did not ask for {what}"
+    if part["state"] == "not_applicable":
+        return "Windows Server has no list of antivirus programs"
+    error = f" ({part['error']})" if part.get("error") else ""
+    return (f"The login can't read {what}{error}" if part["state"] == "refused"
+            else f"Could not read {what}{error}")
 
 
 def _software(tenant, object_type, match, now):
@@ -628,6 +763,17 @@ SUBJECTS: dict[str, Subject] = {s.key: s for s in (
         "last_update", "Last update", "is older than", "is not older than",
         (Part("days", "Days", "days"),),
         _not_updated, _known_updated, "packages", "", says=_updated_says, why=_updated_why),
+    Subject(
+        "antivirus", "Antivirus", "is installed", "is not installed",
+        (Part("names", "Name", "names"), Part("on", "Is on", "bool"),
+         Part("signatures", "Signatures older than", "days")),
+        _antivirus, _known_antivirus, "packages", "installedsoftware",
+        doubt=_antivirus_doubt, named=_antivirus_named, open=True, version=""),
+    Subject(
+        "dotnet", ".NET", "is installed", "is not installed",
+        (Part("kind", "Kind", "choice", choices=tuple(_DOTNET.items())),
+         Part("version", "Version", "version")),
+        _dotnet, _known_dotnet, "packages", "installedsoftware", kind="purl_type"),
 )}
 
 
@@ -648,9 +794,13 @@ def _line(subject: Subject, row) -> str:
         what = " ".join(filter(None, [row.product or row.service_name, row.version]))
         return f"{row.port}/{row.protocol}" + (f" {what}" if what else "") \
             + f", first seen {_day(row.first_seen)}"
+    if subject.key == "antivirus":
+        return _antivirus_line(row)
     name, version = getattr(row, subject.name), getattr(row, subject.version)
-    text = f"{name} {version}".strip()
-    return f"{text}, first seen {_day(row.first_seen)}" if subject.key == "package" else text
+    # ".NET Runtime 8.0.11" has it in its name.
+    text = name if version and name.endswith(f" {version}") else f"{name} {version}".strip()
+    return f"{text}, first seen {_day(row.first_seen)}" \
+        if subject.key in ("package", "dotnet") else text
 
 
 def found(tenant, object_type: str, nodes, hosts, now=None, hits=False) -> dict:
@@ -669,22 +819,31 @@ def found(tenant, object_type: str, nodes, hosts, now=None, hits=False) -> dict:
                 (absent if text.startswith("No ") else out)[pk].append(text)
             continue
         rows = subject.rows(tenant, object_type, match, now).filter(host__in=list(hosts))
+        fit = None
+        if subject.named:
+            fit = set(rows.values_list("pk", flat=True))
+            rows = subject.named(tenant, object_type, match, now).filter(host__in=list(hosts))
         if subject.key == "software":
             rows = rows.select_related("application")
         by_host: dict = {}
         for row in rows.order_by(subject.name, "pk"):
-            fits = version_match.fits(
+            fits = row.pk in fit if fit is not None else version_match.fits(
                 getattr(row, subject.version), match["version"],
                 getattr(row, subject.kind) if subject.kind else "",
             ) if match.get("version") else True
             # A version that can't be compared is named too: it is why nobody knows.
-            if fits is not False or not node["negated"]:
+            if fits is not False or not node["negated"] or (hits and subject.named):
                 by_host.setdefault(row.host, []).append((fits, row))
         for pk, lines in out.items():
             have = by_host.get(pk, [])
             fitting = [r for fits, r in have if fits]
-            if node["negated"] or fitting:
+            if hits and node["negated"] and not have:
+                lines.append(f"No {subject.describe(match)}")
+            elif node["negated"] or fitting:
                 shown = fitting or [r for _f, r in have]
+                if hits and node["negated"] and fitting:
+                    # It is there, so this is not why the host fits the rule.
+                    lines = missing[pk]
                 lines += [_line(subject, r) for r in shown[:SHOWN]]
                 if len(shown) > SHOWN:
                     lines.append(f"{len(shown) - SHOWN} more")
@@ -713,6 +872,12 @@ def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
     out: dict = {pk: [] for pk in hosts}
     read = {pk: (at, state) for pk, at, state in HostOsFact.objects.filter(
         **here).values_list(column, "collected_at", _PROGRAMS)}
+    facts: dict = {}
+    if any(node["field"] in ("dotnet", "antivirus") for node in nodes):
+        fresh = _ids(_read(tenant, object_type, now).values(column), hosts)
+        facts = {pk: (at, os_id, parts, pk in fresh) for pk, at, os_id, parts
+                 in HostOsFact.objects.filter(**here).values_list(
+                     column, "collected_at", "os_id", "windows_parts")}
     scanned, lately = None, set()
     for node in nodes:
         subject, match = SUBJECTS[node["field"]], node["match"]
@@ -723,6 +888,7 @@ def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
             for pk, text in subject.why(tenant, object_type, match, left, now).items():
                 out[pk].append(text)
             continue
+        doubts = _doubts(subject, tenant, object_type, match, odd - there, now)
         versions = _odd_versions(subject, tenant, object_type, match, odd - there, now)
         if subject.key in ("service", "port") and scanned is None:
             scanned = dict(InventoryHostResult.objects.filter(
@@ -742,8 +908,13 @@ def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
                        else f"Last scanned {_ago(at, now)}")
             elif pk not in read:
                 why = "Never read"
+            elif subject.key in ("dotnet", "antivirus"):
+                why = _why_not_windows(subject, match, facts[pk], now, doubts.get(pk, ""))
             elif read[pk][1] in ("refused", "failed"):
                 why = "The login can't read all programs"
+            elif subject.key == "package" and (now - read[pk][0]) < FRESH:
+                # Fresh, and all programs read: only its .NET is missing.
+                why = "The last read did not get its .NET"
             else:
                 why = f"Last read {_ago(read[pk][0], now)}"
             out[pk].append(why)
@@ -753,6 +924,18 @@ def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
 def _ids(query, among) -> set:
     """Which of ``among`` a set of :meth:`Subject.sets` has."""
     return {next(iter(row.values())) for row in query} & set(among)
+
+
+def _doubts(subject, tenant, object_type, match, hosts, now) -> dict:
+    """``{host id: "Not known if Sophos is on"}`` for the rows that may fit."""
+    if not hosts or not subject.doubt:
+        return {}
+    out: dict = {}
+    for row in subject.doubt(tenant, object_type, match, now).filter(host__in=hosts):
+        out[row.host] = (f"Not known when the signatures of {row.name} were updated"
+                         if row.state and match.get("signatures")
+                         else f"Not known if {row.name} is on")
+    return out
 
 
 def _odd_versions(subject, tenant, object_type, match, hosts, now) -> dict:
@@ -786,13 +969,12 @@ def there(tenant, hosts: dict, field: str, match: dict, search: str | None = Non
     subject = SUBJECTS[field]
     if field == "windows_role" and search is not None:
         return _roles_there(tenant, hosts, search, now)
-    if "version" not in {p.key for p in subject.parts}:
-        if search is None or subject.key != "service":
-            return []
+    if subject.says:
+        return []
     column = subject.version if search is None else subject.name
     counts: dict = {}
     for t, visible in hosts.items():
-        rows = subject.rows(tenant, t, match, now).filter(
+        rows = (subject.named or subject.rows)(tenant, t, match, now).filter(
             host__in=visible.order_by().values("pk"))
         if search is not None:
             rows = rows.filter(**{f"{column}__icontains": search}).exclude(**{column: ""})

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from "react"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -6,6 +7,7 @@ import {
   render,
   screen,
   fireEvent,
+  waitFor,
   within,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -340,5 +342,73 @@ describe("expression builder", () => {
     expect(seen.at(-1)).toBe(
       "name = sw1 or name = sw2 and device_type in (x, y, z)"
     )
+  })
+})
+
+describe("the field picker", () => {
+  beforeEach(() => {
+    // cmdk measures its list and scrolls to the marked row.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    Element.prototype.scrollIntoView = () => {}
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const FIELDS: FieldSpec[] = [
+    { key: "name", label: "Name", kind: "string" },
+    { key: "warranty_end", label: "Warranty end", kind: "date" },
+    { key: "cf.owner", label: "Owner", kind: "string" },
+  ]
+
+  function Host({ seen }: { seen: TreeGroup[] }) {
+    const [tree, setTree] = useState<TreeGroup>({
+      kind: "group",
+      id: treeId(),
+      op: "and",
+      items: [{ kind: "rule", id: treeId(), field: "", cmp: "=", value: "" }],
+    })
+    return (
+      <ExpressionBuilder
+        fields={FIELDS}
+        value={tree}
+        onChange={(t) => {
+          seen.push(t)
+          setTree(t)
+        }}
+      />
+    )
+  }
+
+  it("finds a field by typing and goes on to the value", async () => {
+    const seen: TreeGroup[] = []
+    render(withQuery(<Host seen={seen} />))
+    fireEvent.click(screen.getByRole("combobox", { name: "Field" }))
+    const search = screen.getByPlaceholderText("Search fields…")
+    expect(screen.getByText("Custom fields")).toBeTruthy()
+    fireEvent.change(search, { target: { value: "warr" } })
+    expect(screen.queryByRole("option", { name: "Name" })).toBeNull()
+    fireEvent.keyDown(search, { key: "Enter" })
+    expect((seen.at(-1)!.items[0] as TreeRule).field).toBe("warranty_end")
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("expr-value").contains(document.activeElement)
+      ).toBe(true)
+    )
+  })
+
+  it("goes back to the field when nothing was picked", async () => {
+    render(withQuery(<Host seen={[]} />))
+    const field = screen.getByRole("combobox", { name: "Field" })
+    fireEvent.click(field)
+    fireEvent.keyDown(screen.getByPlaceholderText("Search fields…"), {
+      key: "Escape",
+    })
+    await waitFor(() => expect(document.activeElement).toBe(field))
   })
 })

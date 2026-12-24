@@ -78,6 +78,9 @@ export interface ComboboxProps {
   "aria-label"?: string
   /** The list opened or closed - a server-searched list loads on open. */
   onOpenChange?: (open: boolean) => void
+  /** The list closed and focus is about to return to the trigger. Prevent the
+   * default to send it elsewhere. */
+  onCloseAutoFocus?: (event: Event) => void
   /** Searched on the server (#534): the typed text goes here, and `options`
    * are shown as they come, not filtered again. */
   onSearchChange?: (search: string) => void
@@ -116,6 +119,7 @@ export function Combobox({
   className,
   "aria-label": ariaLabel,
   onOpenChange,
+  onCloseAutoFocus,
   onSearchChange,
   loading,
   tabs,
@@ -237,6 +241,7 @@ export function Combobox({
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        onCloseAutoFocus={onCloseAutoFocus}
         // min-w = trigger width, but the list may grow wider: an option's
         // full name always has to be readable (a truncated "Cisco Nexus
         // 931..." is useless when three types share that prefix).

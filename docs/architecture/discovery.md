@@ -50,8 +50,8 @@ on disk. There is no code for plain HTTP. Kerberos would need system libraries t
 
 ## Windows {#windows-script}
 
-The script is started as `powershell -NoProfile -NonInteractive -EncodedCommand <base64>`. The base64 has nothing that
-cmd or PowerShell could expand. It writes nothing. Laid out for reading:
+Two scripts run in one login: this one, and [a second](#windows-antivirus) for .NET and the antivirus. Each is started as `powershell -NoProfile -NonInteractive -EncodedCommand <base64>`. The base64 has nothing that
+cmd or PowerShell could expand. They write nothing. The first, laid out for reading:
 
 ```powershell
 $ErrorActionPreference='Stop'
@@ -103,6 +103,39 @@ packages there when WMI says no. The list can differ from that of `Get-HotFix`.
 
 At most 20,000 programs, 2,000 hotfixes and 1,000 features are kept. Everything the host sends is stripped of control
 characters and cut.
+
+### The second script: .NET and antivirus {#windows-antivirus}
+
+Both together would not fit the 8191 characters `cmd.exe` takes. The second (`danbyte_checks/windows_facts.py`) runs on the same
+SSH connection or in the same WinRM shell, for at most 45 seconds and never past the time the host has. If it fails, what the first
+one read is kept and its parts say `failed`.
+
+`parts` gets four more names: `framework`, `dotnet`, `antivirus` and `defender`. Each value has its source:
+
+| Value | Read from | Documented by Microsoft |
+|---|---|---|
+| .NET Framework 4.5 and later | `NET Framework Setup\NDP\v4\Full`, `Release`, with Microsoft's table of lowest values | [Yes](https://learn.microsoft.com/dotnet/framework/install/how-to-determine-which-versions-are-installed) |
+| .NET Framework 3.5 | `NDP\v3.5`, `Install` | Yes, the same page |
+| .NET runtimes and SDKs | The folders `shared\<runtime>\<version>` and `sdk\<version>` under `Program Files\dotnet` and each `InstallLocation` of the 32-bit registry | [Yes](https://learn.microsoft.com/dotnet/core/install/how-to-detect-installed-versions) |
+| Antivirus programs, Windows 10 and 11 | WMI `root/SecurityCenter2`, `AntiVirusProduct` | **No**. Only the API of Windows Security is, and it doesn't work on servers |
+| Antivirus programs, the other hosts | Drivers in the load order group *FSFilter Anti-Virus*, by the company Microsoft gave the driver name to | [Yes](https://learn.microsoft.com/windows-hardware/drivers/ifs/allocated-altitudes) |
+| Defender: on, passive, signatures | WMI `MSFT_MpComputerStatus` | Yes |
+| Defender, when WMI refuses | The process `MsMpEng` and the settings `DisableRealtimeMonitoring` and `ForceDefenderPassiveMode` | [Yes](https://learn.microsoft.com/defender-endpoint/microsoft-defender-antivirus-compatibility) |
+| Signatures of Defender, when WMI refuses | `Windows Defender\Signature Updates`, `SignaturesLastUpdated` | **No** |
+
+- **Versions of .NET.** The list of programs has the number of the installer: *Microsoft .NET SDK 11.0.100* says 44.11.32122.
+  Danbyte uses the version in the name, also for what an older Outpost sends, and drops the programs that the folders already gave.
+  A folder that an uninstall left behind has no `<runtime>.deps.json` or `dotnet.dll`, and doesn't count.
+- **Three answers.** `HostOsFact.antivirus` is `found`, `none` or `unknown`, and blank when the read didn't ask. Only the list of
+  Windows Security can say `none`. The rows are in `HostAntivirus`, and each read replaces them.
+- **Defender's service key** is on every Windows. It says "part of Windows" and nothing about being on. Without WMI it is only
+  *on* when it runs, no setting turns it off or makes it passive, and no driver of another antivirus is there.
+- **On or off for another antivirus** is one part of `productState`. Microsoft doesn't document it. Values other than on and off,
+  such as snoozed or expired, are kept as not known.
+- **Drivers.** Known makers only: anti-cheat drivers of games are in the same group. A driver says "installed", never "on".
+- `Security Center\Provider\Av` in the registry isn't used. It isn't documented and keeps programs that are gone.
+
+The answers in the tests are written by hand in the shape of the script, not recorded on hosts.
 
 ### Which product {#windows-products}
 

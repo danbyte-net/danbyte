@@ -29,6 +29,9 @@ compliance rule with a tag for failing, because end-of-life is a check and not a
   If the two differ, somebody edited it, or a later Danbyte has another list for that rule. An existing rule is never rewritten.
 - **Versions** come from the end-of-life catalog. PuTTY and 7-Zip have none there, so theirs are in the file, and are no longer
   proposed 183 days after their date.
+- **.NET Framework** 3.5 stays beside a newer one and is still supported. So the rule asks for "no Framework of this version or newer",
+  while for .NET one old runtime is enough. It is a rule of its own because nobody reads .NET on Linux, and those hosts would be
+  "not checked" in the rule on programs.
 - **Windows roles** come from `Win32_ServerFeature`, which only gives the name in the language of Windows. A host whose list lacks
   "File and Storage Services" is not in English, so the English names answer "not checked" and not "no".
 - **Ports instead of a role** only count where the roles were not read. A role that was read as missing wins over open ports.

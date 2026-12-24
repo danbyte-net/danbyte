@@ -35,6 +35,9 @@ remove the old entries of syncs, see [Change log](../features/change-log.md#sync
 **Mapped systems are compared by version ranges.** Until 0.22, Windows, FortiOS and other systems without a version scheme of their own only matched versions a CVE names one by one, so a mapped platform could look clean. After the upgrade everything is compared again once, and such platforms can show many vulnerabilities.
 { #version-ranges-022 }
 
+**.NET on Windows** is listed by its own version after the next read of a host. Before, a rule compared the number of the installer, such as 44.11 for .NET SDK 11. Look at rules on the version of a .NET program again.
+{ #dotnet-022 }
+
 **Vulnerabilities of Debian, Ubuntu and Alpine** move to their CVE, with their matches and exceptions. This runs in the background after the upgrade, and nobody gets a message about it twice. **Jobs → Scheduled → Vulnerability records by CVE** says how many are left. Afterwards some matches turn out to be only [possible](../features/vulnerabilities/mappings.md#version-only), and leave the counts.
 { #records-by-cve }
 

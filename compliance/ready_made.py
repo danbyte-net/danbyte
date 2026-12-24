@@ -28,7 +28,7 @@ This file imports nothing of Danbyte, so that the script can read it.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date
 
@@ -60,6 +60,8 @@ class Program:
     ticked: bool = True
     #: Often installed for one user only: Danbyte doesn't see it then.
     one_user: bool = False
+    #: .NET of this kind, as in :data:`compliance.installed._DOTNET`.
+    dotnet: str = ""
     #: Versions: the product in the end-of-life data, and releases of it that only old
     #: systems get.
     eol: str = ""
@@ -80,7 +82,7 @@ class Program:
         for p in self.all():
             out += [f"{n} by {p.publisher}" if p.publisher else n for n in p.windows]
             out += [*p.linux, *p.roles, *(n for _y, n in p.years),
-                    *(f"Port {n}" for n in p.ports)]
+                    *(f"Port {n}" for n in p.ports), *([p.label] if p.dotnet else ())]
             if p.else_ports:
                 out.append("Ports " + ", ".join(map(str, p.else_ports)))
         return out
@@ -123,6 +125,11 @@ def _older(program: Program, version: str) -> dict | None:
         year = re.match(r"\d{4}", version)
         names = [n for y, n in program.years if year and y < int(year[0])]
         return _has("package", names=names) if names else None
+    if program.dotnet == "framework":
+        # 3.5 stays beside a newer one and is still supported: only the newest counts.
+        return _has("dotnet", True, kind="framework", version={"cmp": "gte", "value": version})
+    if program.dotnet:
+        return _has("dotnet", kind=program.dotnet, version={"cmp": "lt", "value": version})
     return _has("package", names=[*program.windows, *program.linux],
                 version={"cmp": "lt", "value": version})
 
@@ -147,20 +154,24 @@ class Use:
     tag: str
     color: str
     #: ``programs``: one of them is there. ``versions``: one is older than its version.
-    #: ``missing``: what was picked is not there. ``updates``: no update for some days.
-    #: ``eol``: the end-of-life check.
+    #: ``missing``: what was picked is not there. ``days``: something is older than some
+    #: days, ``fixed``: nothing to choose; both say it in ``asks``. ``eol``: the
+    #: end-of-life check.
     kind: str = "programs"
     programs: tuple[Program, ...] = ()
     #: The place whose device roles it is about.
     place: str = ""
     days: int | None = None
+    asks: Callable[[int | None], dict] | None = None
+    #: What the days are of.
+    of: str = ""
     #: For the (i).
     info: str = ""
 
     def condition(self, chosen: Options) -> dict | None:
         """What its rule looks for; None when nothing was chosen."""
-        if self.kind == "updates":
-            return _has("last_update", days=chosen.days or self.days)
+        if self.asks:
+            return self.asks(chosen.days or self.days)
         if self.kind == "missing":
             return _has("package", True, names=list(chosen.names)) if chosen.names else None
         picked = [p for p in self.programs if p.key in chosen.programs]
@@ -185,8 +196,9 @@ class Use:
         matches = [n["match"] for n in has]
         roles = next((tuple(n["values"]) for n in leaves
                       if n.get("field") == "role" and "values" in n), ())
-        if self.kind == "updates":
-            return Options(days=next((m["days"] for m in matches if m.get("days")), None))
+        if self.asks:
+            return Options(days=next((d for m in matches for d in (
+                m.get("days"), m.get("signatures")) if d), None) if self.days else None)
         if self.kind == "missing":
             return Options(names=tuple(n for m in matches for n in m.get("names") or ()))
         if self.kind == "versions":
@@ -197,6 +209,9 @@ class Use:
                     if p.years:
                         version = next((str(y) for y in range(1990, 2100) if (
                             t := _older(p, str(y))) and t["match"] == m), "")
+                    elif p.dotnet:
+                        if m.get("kind") != p.dotnet:
+                            continue
                     elif m.get("names") != [*p.windows, *p.linux]:
                         continue
                     if version:
@@ -366,6 +381,8 @@ def _together(key, label, programs):
     return Program(key, label, parts=tuple(p for p in programs if p.ticked))
 
 
+_DOTNET_DOCS = "docs:https://learn.microsoft.com/dotnet/core/install/how-to-detect-installed-versions"
+
 OLDER = (
     # Nobody publishes when a release of these ends.
     Program("edge", "Microsoft Edge", ("Microsoft Edge",), proof="file:Microsoft.Edge"),
@@ -393,14 +410,31 @@ _ONE_USER = "Programs that somebody installed only for themselves are not seen."
 _ROLES_OF_SERVERS = "On Windows Server its role counts. "
 
 USES: tuple[Use, ...] = (
+    Use("use-no-antivirus", "No antivirus is on", "There is none, or it is off.",
+        "no-antivirus", _RED, "fixed", asks=lambda _days: _has("antivirus", True, on=True),
+        info="Windows Server has no list of antivirus programs. A server where Danbyte finds "
+             "none is not checked."),
+    Use("use-old-signatures", "Old antivirus signatures",
+        "The antivirus is on, but its signatures are older than the days you set.",
+        "old-signatures", _AMBER, "days", days=7, of="The signatures",
+        asks=lambda days: _has("antivirus", on=True, signatures=days),
+        info="Counted on the day the host was read. Not every antivirus says how old they are."),
     Use("use-old-programs", "Programs older than a version",
         "Chrome, Firefox, Java, PuTTY and others. You set the versions.",
         "update-needed", _AMBER, "versions", OLDER,
         info="The proposed version is the oldest one that is still supported, or the first "
              "without the faults its maker lists. " + _ONE_USER),
+    Use("use-old-dotnet", ".NET older than a version",
+        ".NET and .NET Framework. You set the versions.", "old-dotnet", _AMBER, "versions",
+        (Program("runtime", ".NET", dotnet="runtime", proof=_DOTNET_DOCS, eol="dotnet"),
+         Program("framework", ".NET Framework", dotnet="framework", proof=_DOTNET_DOCS,
+                 eol="dotnetfx")),
+        info="One old .NET is enough, also beside a newer one. Of .NET Framework only the "
+             "newest on the host counts."),
     Use("use-no-updates", "No recent Windows update",
         "The newest update on the host is older than the days you set.",
-        "not-updated", _AMBER, "updates", days=60),
+        "not-updated", _AMBER, "days", days=60, of="The newest update",
+        asks=lambda days: _has("last_update", days=days)),
     Use("use-os-eol", "Operating system out of support",
         "Its maker no longer fixes it. Uses the end-of-life data of the platform.",
         "out-of-support", _RED, "eol"),

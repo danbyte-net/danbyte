@@ -4,9 +4,8 @@ icon: lucide/package-search
 
 # Rules on software
 
-A governance rule can look at what is on a host: a package or program, accepted software, a service, an open port, a Windows role
-or the last update. It then
-shows the hosts where something is that you don't allow, or where something is missing.
+A governance rule can look at what is on a host: a package or program, .NET, antivirus, accepted software, a service, an open port,
+a Windows role or the last update. It then shows the hosts where something is that you don't allow, or where something is missing.
 
 [Discovery](../discovery.md) reads the packages, programs and ports. To put a tag on those hosts instead, see
 [Automatic tags](../automatic-tags.md).
@@ -34,6 +33,8 @@ text to open the host's packages.
 | **Software** | Name, version, application, application group |
 | **Service** | Name, port, protocol, monitored or not |
 | **Open port** | Port, product, version, protocol, has a service in Danbyte or not |
+| **Antivirus** | Name, is on, signatures older than … days. Windows only |
+| **.NET** | Framework, Runtime, ASP.NET Core Runtime, Desktop Runtime or SDK, and version. Windows only |
 | **Windows role or feature** | Name, such as `Web Server (IIS)` or `Hyper-V` |
 | **Last update** | How many days ago the newest Windows update was installed |
 
@@ -70,6 +71,30 @@ whole version, such as `3.0.2-0ubuntu1.15`. It is then compared the way the pack
 Some versions are not numbers, such as "2019 SP1" or "R2". Danbyte doesn't guess: those hosts are **Not checked**.
 **Version unknown** finds them.
 
+## Is there an antivirus? {#antivirus}
+
+| To find | Choose under **Must match** |
+|---|---|
+| PCs without an antivirus | **Antivirus** *is installed*, with the name empty |
+| PCs where it is off | **Antivirus** *is installed*, then **More → Is on** *Yes* |
+| PCs where it isn't ESET | **Antivirus** *is installed* `ESET*` |
+| Old signatures | **Antivirus** *is not installed*, then **More → Signatures older than** 7 days |
+
+Defender is part of Windows, so with an empty name it only counts while it runs. The age of the signatures is that on the day of
+the read.
+
+For servers, look for Defender by name: `*Defender*` with **Is on** *Yes*. Windows Server has no list of other antivirus, so there
+they are only [found](../discovery-windows.md#antivirus), never missing.
+
+## Is .NET too old? {#dotnet}
+
+.NET 6 isn't allowed any more: under **Must match**, choose **.NET** *is not installed*, **Runtime**, **Older than** 8. A PC with
+both 6 and 8 fails, because 6 is still there.
+
+Every PC needs .NET Framework 4.8: choose **.NET** *is installed*, **Framework**, **This or newer** 4.8.
+
+For Edge, use **Package or program** `Microsoft Edge` with the version.
+
 ## Not checked {#not-checked}
 
 "Is not installed" is only true for a host that was read. The other hosts are on the **Not checked** list of the rule's
@@ -81,6 +106,8 @@ Some versions are not numbers, such as "2019 SP1" or "R2". Danbyte doesn't guess
 | **Software** | The same, or it has software on its **Software** tab |
 | **Service** | A scan of open ports reached it lately, or it has a service |
 | **Open port** | A scan of those ports reached it lately |
+| **Antivirus** | The login could read the list of Windows Security, or Defender if you look for that. An antivirus that is found but may be off isn't checked for **Is on** |
+| **.NET** | The login could read it |
 | **Windows role or feature** | Its roles were read lately. With ports named, a scan of those ports is enough |
 | **Last update** | Its updates were read lately, and at least one has a date |
 
@@ -100,12 +127,12 @@ A program that was found counts, also when the login could not read everything.
 Add more conditions as in every [compliance rule](checks.md#scope-and-conditions). Two examples:
 
 - Servers need Defender: under **Only objects where**, choose **Device role** *is any of* Server. Under **Must match**, choose
-  **Package or program** *is installed* `*Defender*`.
+  **Antivirus** *is installed* `*Defender*`, then **More → Is on** *Yes*.
 - Telnet is closed: under **Must match**, choose **Open port** *is not open* `23`.
 
 ## Who sees what
 
-You need *view* on installed software to make a rule on packages or software, on services for services, and on IP addresses for
+You need *view* on installed software to make a rule on packages, software, antivirus or .NET, on services for services, and on IP addresses for
 open ports. Without it you see which hosts fail, but not what was found on them.
 
 Use the API: [Compliance API](../../reference/api/compliance.md#has).

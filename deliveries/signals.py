@@ -76,6 +76,10 @@ def _bulk(sender, rows, updates, per_row=None, **kwargs):
 @receiver(pre_delete, sender=Device, dispatch_uid="deliveries_device_deleted")
 @receiver(pre_delete, sender=InventoryItem, dispatch_uid="deliveries_part_deleted")
 def _deleted(sender, instance, **kwargs):
+    from core.tenant_delete import going
+
+    if going():
+        return  # the delivery goes with its tenant too
     field = "device" if sender is Device else "part"
     items = list(DeliveryItem.objects.filter(
         **{field: instance}, state__in=DeliveryItem.OPEN_STATES).select_related("delivery"))

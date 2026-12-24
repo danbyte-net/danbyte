@@ -203,7 +203,10 @@ function PartControl({
         value={value === undefined ? undefined : String(value)}
         onValueChange={(v) => onChange(part.kind === "bool" ? v === "true" : v)}
       >
-        <SelectTrigger className="h-8 w-32 text-[12px]" aria-label={part.label}>
+        <SelectTrigger
+          className="h-8 w-auto min-w-32 text-[12px]"
+          aria-label={part.label}
+        >
           <SelectValue placeholder="Pick…" />
         </SelectTrigger>
         <SelectContent>
@@ -445,7 +448,9 @@ export function NamesInput({
       placeholder={
         ask.field === "windows_role"
           ? "Name, such as Web Server (IIS)"
-          : "Name, such as TeamViewer*"
+          : ask.field === "antivirus"
+            ? "Any antivirus"
+            : "Name, such as TeamViewer*"
       }
       className={className}
       wraps

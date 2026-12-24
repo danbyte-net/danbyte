@@ -71,7 +71,7 @@ Following neighbours is on the [SNMP page](snmp.md#neighbours). `POST runs/<id>/
 
 | Call | What it does |
 |---|---|
-| `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The packages. `os` has the system, and `windows_parts` what could be read |
+| `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The packages. `os` has the system, `windows_parts` what could be read. For Windows, `antivirus` is `found`, `none`, `unknown` or blank, and `antivirus_programs` has `name`, `builtin`, `state`, `signatures_at` and `sources` |
 | `GET /api/devices/<id>/updates/`, `GET /api/virtual-machines/<id>/updates/` | The updates, the newest first. `updates` has the `state` of the last read (`read`, `refused`, `failed` or `unknown`), `read_at` and `last_updated_on` |
 | `GET /api/windows-updates/` | Every update that some host has, with the number of `hosts` |
 | `GET /api/windows-updates/<KB or build>/` | One update: the `builds` that brought it and the number of hosts for each `verdict` |

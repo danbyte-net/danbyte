@@ -1379,7 +1379,7 @@ def compliance_fields(request):
 def compliance_installed(request):
     """``{object_types, field, match, search?}``: the names that contain ``search``, or
     without it the versions of what ``match`` names. ``field`` is ``package``,
-    ``software``, ``service``, ``port`` or ``windows_role``."""
+    ``software``, ``service``, ``port``, ``windows_role``, ``antivirus`` or ``dotnet``."""
     from .engine import _models
 
     tenant = _get_active_tenant(request)
@@ -1395,7 +1395,7 @@ def compliance_installed(request):
     match, problem = subject.clean(given)
     if search is not None:
         search, match = str(search)[:128], match or {}
-    elif problem or subject.key == "service":
+    elif problem or subject.key == "service" or not subject.version:
         return Response({"results": []})
     hosts = {t: rbac.restrict_queryset(_models()[t].objects.filter(tenant=tenant),
                                        request.user, tenant, t, "view")

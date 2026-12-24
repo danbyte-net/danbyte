@@ -97,9 +97,9 @@ export function ReadyMadeRow({
         />
       )}
       {use.kind === "missing" && fixed && <div>{now.names.join(", ")}</div>}
-      {use.kind === "updates" && (
+      {use.kind === "days" && (
         <label className="flex items-center gap-2">
-          The newest update is older than
+          {use.days_of} {use.days_of.endsWith("s") ? "are" : "is"} older than
           <Input
             type="number"
             min={1}

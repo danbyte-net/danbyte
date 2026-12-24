@@ -45,6 +45,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from core import batch_memo, looking
+from core.tenant_delete import going
 
 log = logging.getLogger(__name__)
 
@@ -127,7 +128,7 @@ def touch(kind: str, tenant_id, keys: Iterable) -> None:
     caller's transaction, and queue the job for after it commits."""
     from .models import ListSummaryDirty
 
-    if tenant_id is None:
+    if tenant_id is None or going():
         return
     wanted = {str(k) for k in keys if k not in (None, "")}
     if not wanted:
@@ -152,7 +153,7 @@ def touch_query(kind: str, tenant_id, keys_qs) -> None:
 
     from .models import ListSummaryDirty
 
-    if tenant_id is None:
+    if tenant_id is None or going():
         return
     try:
         sql, params = keys_qs.query.sql_with_params()

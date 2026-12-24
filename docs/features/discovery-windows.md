@@ -4,8 +4,8 @@ icon: lucide/monitor
 
 # Discovery: Windows hosts
 
-Danbyte reads the build, updates, programs and server roles of a Windows host, over SSH or WinRM. It then knows exactly
-which CVEs are fixed, from Microsoft's own data.
+Danbyte reads the build, updates, programs, antivirus and server roles of a Windows host, over SSH or WinRM. It then knows
+exactly which CVEs are fixed, from Microsoft's own data.
 
 An ordinary user on the host is enough for most of it.
 
@@ -65,22 +65,27 @@ in `DANBYTE_DISCOVERY_WINRM_CA_BUNDLE`.
 
 ## What it can read {#what-a-standard-account-can-read}
 
-Danbyte runs [one fixed PowerShell script](../architecture/discovery.md#windows-script) that only reads. It needs
+Danbyte runs [two fixed PowerShell scripts](../architecture/discovery.md#windows-script) in one login. They only read. It needs
 Windows PowerShell 5.1, which Windows Server 2016 and Windows 10 and later have.
 
 | | Administrator | Ordinary user |
 |---|---|---|
 | Release, edition and build | Yes | Yes |
 | Programs | Yes | Yes |
+| .NET Framework, .NET runtimes and SDKs | Yes | Yes |
 | Architecture | Yes | Yes |
+| Microsoft Defender | Yes | On or off, and the day of its signatures. *State not known* when another antivirus is there |
+| Other antivirus, Windows 10 and 11 | Yes | Often only the name |
+| Other antivirus, Windows Server | Only the name | Only the name |
 | Updates | Yes | From the registry. A cumulative update then has its build and no KB number |
 | Roles and features of a server | Yes | No |
 
-The tab **Packages** says for each what happened, such as *the account may not read them*.
+The tab **Packages** says for each what happened, such as *the account may not read them*. The result of the run says it too,
+with the error of Windows.
 
 ### Let an ordinary user read the rest {#give-one-account-the-right-to-ask-wmi}
 
-For the KB numbers and the server roles, give the user one right. Don't make it an administrator.
+For the KB numbers and the server roles, give the user one right. It doesn't help for the antivirus. Don't make it an administrator.
 
 1. On the host, run `wmimgmt.msc`. Right-click **WMI Control** and choose **Properties**.
 2. On **Security**, choose **Root**, then **CIMV2**, and press **Security**.
@@ -96,6 +101,28 @@ On the device or VM, **Software → Packages** has the build and the programs, a
 [updates](#updates). **Software → Vulnerabilities** has the CVEs, with *OS build* under **Via**.
 
 Programs aren't compared with CVEs. To do that, [map the application](vulnerabilities/mappings.md) to a product.
+
+### Antivirus {#antivirus}
+
+**Software → Packages** has one line with the antivirus of the host. The icon beside a program says where Danbyte read it.
+
+| You see | It means |
+|---|---|
+| **On**, **Off** | What the antivirus or Windows says |
+| **Passive** | Defender runs, but leaves the work to another antivirus |
+| **State not known** | It is installed. Danbyte couldn't read if it is on |
+| **None found** | Danbyte read the list of Windows Security, and no antivirus is on |
+| **Not known** | Danbyte couldn't look. There may be one |
+
+Windows Server has no such list, so **None found** is never shown for a server. Danbyte then finds an antivirus by its driver, if
+it is one of the [makers it knows](../architecture/discovery.md#windows-antivirus).
+
+To find the hosts without one, make a [rule on antivirus](compliance/software.md#antivirus).
+
+### .NET {#dotnet}
+
+.NET is in the list of packages by its own version, such as *.NET Runtime 8.0.11* or *.NET Framework 4.8.1*. Several versions
+beside each other are normal.
 
 ### Updates {#updates}
 

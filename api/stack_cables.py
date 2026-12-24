@@ -260,7 +260,9 @@ def schedule(*, vc_id=None, device_id=None) -> None:
     in) for when the transaction commits; one run per stack per commit."""
     from django.db import transaction
 
-    if getattr(_state, "busy", False):
+    from core.tenant_delete import going
+
+    if getattr(_state, "busy", False) or going():
         return
     p = _pending()
     if vc_id is not None:

@@ -15,7 +15,9 @@ from api.models import Device, DeviceRole, IPAddress, Prefix
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Tag
 from discovery.models import (
+    HostAntivirus,
     HostOsFact,
+    HostPackage,
     InventoryHostResult,
     InventoryProfile,
     InventoryRun,
@@ -24,6 +26,7 @@ from discovery.models import (
 from monitoring.models import SharedCredential
 
 from . import auto_tags, ready_made, ready_made_api
+from .installed import found
 from .models import (
     CompliancePlace,
     ComplianceRule,
@@ -70,7 +73,7 @@ class ListTests(SimpleTestCase):
         for p in PROGRAMS:
             self.assertRegex(
                 p.proof, r"^((winget|file):\S+|(source|docs):https://\S+|read|repo|iana)$", p.key)
-            self.assertTrue(p.ports or p.roles or p.windows or p.linux or p.years, p.key)
+            self.assertTrue(p.ports or p.roles or p.windows or p.linux or p.years or p.dotnet, p.key)
             for name in (*p.windows, *p.linux):
                 # A * only behind a name and what begins its version.
                 self.assertRegex(name, r"^[^*]{3,}\*?( SSL \(64 bit\))?$", p.key)
@@ -86,10 +89,13 @@ class ListTests(SimpleTestCase):
             chosen = ready_made.Options(
                 some, tuple((k, "2017") for k in some) if u.kind == "versions" else (),
                 ("r",) if u.place else (), ("Agent",) if u.kind == "missing" else (),
-                90 if u.kind == "updates" else None)
-            if u.kind in ("missing", "updates"):
+                90 if u.days else None)
+            if u.kind in ("missing", "days", "fixed"):
                 chosen = ready_made.Options(names=chosen.names, days=chosen.days)
             condition = u.condition(chosen)
+            if u.kind == "fixed":
+                self.assertEqual(u.condition(u.chosen_in(condition)), condition)
+                continue
             back = u.chosen_in(condition)
             self.assertEqual((back, u.condition(back)), (chosen, condition), u.key)
             self.assertEqual(u.chosen_in({**condition, "x": 1}) and u.condition(
@@ -213,6 +219,50 @@ class UseTests(Base):
                 "Microsoft SQL Server 2017 (64-bit)", "14"),
                 parts={"features": {"state": "read"}})
             self.assertEqual(self.outcome(use, chosen), ({"hit"}, {"miss"}, {"never"}), key)
+
+    def test_old_dotnet(self):
+        use, parts = ready_made.BY_KEY["use-old-dotnet"], {
+            "dotnet": {"state": "read"}, "framework": {"state": "read"}}
+        chosen = ready_made.Options(("runtime", "framework"), (
+            ("runtime", "10"), ("framework", "4.6.2")))
+        new = ((".NET Runtime 10.0.1", "10.0.1"), (".NET Framework 4.8.1", "4.8.1"),
+               (".NET Framework 3.5", "3.5"))
+        for old, says in (
+                (((".NET Runtime 8.0.11", "8.0.11"), *new), ".NET Runtime 8.0.11"),
+                (((".NET Framework 4.5.2", "4.5.2"),), "No .NET Framework 4.6.2 or newer")):
+            HostPackage.objects.filter(device__in=(self.hit, self.miss)).delete()
+            self.read(self.hit, *old, parts=parts)
+            self.read(self.miss, *new, parts=parts)
+            self.assertEqual(self.outcome(use, chosen), ({"hit"}, {"miss"}, {"never"}), says)
+            text = found(self.tenant, "device", use.condition(chosen)["terms"], [self.hit.pk],
+                         self.now, hits=True)[self.hit.pk]
+            self.assertTrue(text.startswith(says), text)
+            self.assertNotIn("4.8.1", text)
+
+    def test_antivirus(self):
+        parts = {"antivirus": {"state": "read"}, "defender": {"state": "read"}}
+        off, old = ready_made.BY_KEY["use-no-antivirus"], ready_made.BY_KEY["use-old-signatures"]
+        for h in (self.hit, self.miss):
+            self.read(h, parts=parts)
+        defender = HostAntivirus.objects.create(
+            tenant=self.tenant, device=self.hit, name="Microsoft Defender Antivirus", state="off",
+            builtin=True, seen_at=self.now, signatures_at=self.now - timedelta(days=9))
+        HostAntivirus.objects.create(
+            tenant=self.tenant, device=self.miss, name="ESET", state="on", seen_at=self.now,
+            signatures_at=self.now)
+        want, chosen = ({"hit"}, {"miss"}, {"never"}), ready_made.Options()
+        text = lambda: found(self.tenant, "device", [off.condition(chosen)], [  # noqa: E731
+            self.hit.pk], self.now, hits=True)[self.hit.pk]
+        self.assertEqual(self.outcome(off, chosen), want)
+        self.assertIn("Microsoft Defender Antivirus, part of Windows, off", text())
+        self.assertEqual(self.outcome(old, chosen)[0], set())
+        defender.state = "on"
+        defender.save()
+        self.assertEqual(self.outcome(off, chosen)[0], set())
+        self.assertEqual(self.outcome(old, chosen), want)
+        defender.delete()
+        self.assertEqual(self.outcome(off, chosen), want)
+        self.assertEqual(text(), "No antivirus that is on")
 
     def test_no_update_and_a_missing_program(self):
         HostOsFact.objects.filter(device=self.hit).update(

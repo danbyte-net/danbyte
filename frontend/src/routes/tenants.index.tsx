@@ -1,12 +1,12 @@
-import { reloadsWithTerminals } from "@/lib/terminal-sessions"
+import { useSwitchTenant } from "@/lib/use-switch-tenant"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ColumnDef } from "@tanstack/react-table"
+import { useQuery } from "@tanstack/react-query"
+import type {ColumnDef} from "@tanstack/react-table";
 import { ArrowRightLeft } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
-import { toast } from "sonner"
 
-import { api, type Tenant, type TenantPicker } from "@/lib/api"
+import { api   } from "@/lib/api"
+import type {Tenant, TenantPicker} from "@/lib/api";
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,7 +20,6 @@ import { TenantBulkBar } from "@/components/tenant-bulk-bar"
 import { TenantGroupsSection } from "@/components/tenant-groups-section"
 import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
-import { apiErrorToast } from "@/lib/api-toast"
 import { useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/tenants/")({ component: TenantsPage })
@@ -29,7 +28,6 @@ function TenantsPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Tenant | null>(null)
   const [selected, setSelected] = useState<Tenant[]>([])
-  const qc = useQueryClient()
   const { canDo } = useMe()
   const canAdd = canDo("tenant", "add")
   const canEdit = canDo("tenant", "change")
@@ -49,20 +47,7 @@ function TenantsPage() {
   })
   const activeId = active.data && "id" in active.data ? active.data.id : null
 
-  const switchMutation = useMutation({
-    mutationFn: (id: string) =>
-      api<TenantPicker>(`/api/tenants/${id}/switch/`, { method: "POST" }),
-    onSuccess: (t) => {
-      // Hard boundary: full document load so NO previous-tenant data survives.
-      // invalidateQueries leaves mounted observers rendering stale rows until
-      // each refetch resolves - a cross-tenant flash. (Same as the sidebar.)
-      toast.success(`Switched to ${t.name}`)
-      qc.clear()
-      reloadsWithTerminals()
-      window.location.assign("/")
-    },
-    onError: (err) => apiErrorToast(err),
-  })
+  const switchMutation = useSwitchTenant()
 
   const handleDelete = useCallback((t: Tenant) => setDeleting(t), [])
   // Depend on `mutate` (stable), never the mutation object - that object is a
@@ -70,7 +55,7 @@ function TenantsPage() {
   // from it - change every render.
   const switchTenant = switchMutation.mutate
   const handleSwitch = useCallback(
-    (t: Tenant) => switchTenant(t.id),
+    (t: Tenant) => switchTenant({ id: t.id }),
     [switchTenant]
   )
 

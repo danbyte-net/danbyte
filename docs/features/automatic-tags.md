@@ -25,7 +25,7 @@ A tag that a rule set is an outline. A tag that someone set is filled. Point at 
 
 ## Turn on a ready-made rule
 
-Danbyte has 21 rules you can turn on, such as remote control programs, programs older than a version, or an open Telnet port.
+Danbyte has 24 rules you can turn on, such as no antivirus, remote control programs, programs older than a version, or an open Telnet port.
 None is on by itself. You need the same rights as for a rule of your own.
 
 1. Open **Customize → Tags → Automatic** and press **Ready-made rules**. **Hosts** shows how many hosts each rule fits now.
@@ -42,7 +42,8 @@ Untick **Enabled** to turn a rule off. The rule stays, and its tag goes from the
 
 | Rules about | Which |
 |---|---|
-| Updates | Programs older than a version, No recent Windows update, Operating system out of support |
+| Antivirus | No antivirus is on, Old antivirus signatures |
+| Updates | Programs older than a version, .NET older than a version, No recent Windows update, Operating system out of support |
 | Programs | Remote control programs, AI tools, Games, File sharing and private cloud storage, Private VPN, Scanning and password tools, A program you need is missing |
 | Open ports | Logins without encryption, Remote desktop is open, Database is open, Industrial device |
 | What a host is | Database server, Web server, Hypervisor or container host, Domain controller |
@@ -51,7 +52,7 @@ Untick **Enabled** to turn a rule off. The rule stays, and its tag goes from the
 - **Not known yet** means that Danbyte has not read what the rule looks at. The link beside it opens [Discovery](discovery.md).
 - **Needs an answer from you** asks for something only you know, such as which device roles are servers. You answer it once, and
   the other rules use it too.
-- For **Programs older than a version**, you set the version of each program. Danbyte proposes the oldest one that is still
+- For **Programs older than a version** and **.NET older than a version**, you set the version of each program. Danbyte proposes the oldest one that is still
   supported if [end-of-life data](lifecycle.md) is on. Without a version, a program is left out.
 
 ## Different tags by version

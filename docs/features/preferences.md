@@ -24,6 +24,12 @@ With **Own settings** off, the card shows the values it gets from above. Turn it
 
 A line on the card names the tenants that have their own. With one tenant only, no level is shown.
 
+## The bell {#bell}
+
+The bell at the top shows what is meant for you, from all your tenants. Click a line to open its page.
+
+A line from another tenant has the name of that tenant. Danbyte then asks before it switches to it and opens the page.
+
 ## Preferences {#display-preferences}
 
 | Tab | What you can change |

@@ -38,6 +38,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from core.tenant_delete import going
+
 log = logging.getLogger(__name__)
 
 #: Work at or under this many estimated pairs runs in the request.
@@ -672,7 +674,7 @@ def mark(tenant_id, *, apps=(), hosts=(), requirements=(), reason: str = "") -> 
 def _tenant_has_requirements(tenant_id) -> bool:
     from .models import ApplicationFlowRequirement
 
-    return bool(tenant_id) and ApplicationFlowRequirement.objects.filter(
+    return bool(tenant_id) and not going() and ApplicationFlowRequirement.objects.filter(
         tenant_id=tenant_id).exists()
 
 

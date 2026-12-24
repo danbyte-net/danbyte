@@ -125,7 +125,7 @@ class Page:
         if {*programs, *versions} - known:
             raise ValidationError({"options": ["There is no such program in this rule."]})
         days = raw.get("days", given.days)
-        if use.kind == "updates" and (
+        if use.days and (
                 not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 365):
             raise ValidationError({"options": ["From 1 to 365 days."]})
         for p in use.programs:
@@ -265,6 +265,7 @@ def listing(request, tenant) -> dict:
         tag = find_visible_tag(use.tag, tenant)
         uses.append({
             "key": use.key, "kind": use.kind, "name": use.name, "about": use.about, "info": use.info,
+            "days_of": use.of,
             "needs": needs, "waits": waits,
             # None: the reader may not see it, or nobody knows yet.
             "hosts": None if waits or error else hosts, "error": error,
@@ -340,9 +341,9 @@ def _line(page: Page, use: Use, program: Program, versions: dict) -> dict:
         for object_type in auto_tags.HOSTS:
             ids: set = set()
             for t in terms:
-                have, _known, _unsure = SUBJECTS[t["field"]].sets(
-                    page.tenant, object_type, t["match"], page.now)
-                ids |= {row["host"] for row in have}
+                have, known, unsure = ({next(iter(row.values())) for row in rows} for rows in SUBJECTS[
+                    t["field"]].sets(page.tenant, object_type, t["match"], page.now))
+                ids |= known - have - unsure if t["negated"] else have
             hosts += len(ids & page.hosts(object_type))
     return {"key": program.key, "label": program.label, "looks_for": program.looks_for(),
             "one_user": program.one_user, "proposed": version, "why": why,
