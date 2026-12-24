@@ -14,7 +14,7 @@ Danbyte. The modules are in `discovery/`, and what touches a host is in `danbyte
 | `danbyte_checks/inventory.py`, `inventory_windows.py`, `discovery/winrm.py` | Reading packages |
 | `danbyte_checks/service_scan.py`, `discovery/nmap.py` | Scanning ports |
 | `findings.py`, `inventory_findings.py`, `accepting.py`, `automatic.py`, `seen.py` | Findings |
-| `software.py`, `os_platform.py`, `advisories.py`, `banner_builds.py` | What a reading feeds |
+| `software.py`, `os_platform.py`, `os_windows.py`, `advisories.py`, `banner_builds.py` | What a reading feeds |
 
 ## A run {#run}
 
@@ -183,6 +183,10 @@ since.
 
 They are accepted in the order they need each other: the application before its install, the service before the software
 on it. Each is a small transaction, so that one that is refused doesn't hold up the others.
+
+For the fields of a host, `HostReading` keeps what each source last read, one row for each host, field and source, and
+if it differed from the record (`readings.py`). Pollers call `core.host_reads.report`. A list only reads the rows that
+differed, or whose record changed since, so no page compares every host.
 
 `AUTOMATIC` in `automatic.py` says for every kind if it may be accepted without a user, so that a new kind has to
 choose. What decides which login a host gets is never accepted by itself: a shared login can follow the platform. It

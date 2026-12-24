@@ -58,7 +58,8 @@ hypervisor, and never one that you entered. See [Lifecycle](lifecycle.md#where-t
 
 ### The platform {#platform-proposals}
 
-The platform isn't changed. If it doesn't fit, a finding **Set platform** proposes one. It takes your own platform with
+The platform isn't changed. If it doesn't fit, a finding **Set platform** proposes one, also
+[beside the field](discovery-findings.md#values-found-for-a-field). It takes your own platform with
 that name if there is one, else a new one such as *Debian 13*. With [end-of-life data](end-of-life-data.md) on, the
 platform gets its dates too.
 

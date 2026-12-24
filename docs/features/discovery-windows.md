@@ -96,7 +96,7 @@ On the device or VM, **Software → Packages** has the build, hotfixes and progr
 the CVEs, with *OS build* under **Via**.
 
 - Programs aren't compared with CVEs. To do that, [map the application](vulnerabilities/mappings.md) to a product.
-- Danbyte doesn't propose a platform for Windows hosts. Set it yourself.
+- The [platform](#platform) of the release is suggested. Nothing changes until you accept it.
 
 ### OS build not matched {#which-product-a-host-is}
 
@@ -106,6 +106,22 @@ Danbyte never guesses. It says this when:
   Windows 10 1607 to 22H2 and Windows 11 22H2 to 26H2;
 - the name of the system and its build don't fit together;
 - the host didn't give the last part of its build.
+
+## Platform {#platform}
+
+After a read, the host's **Overview** and its edit form suggest the platform of the release. See
+[Values found for a field](discovery-findings.md#values-found-for-a-field).
+
+| The host runs | Suggested platform | End of life from |
+|---|---|---|
+| Windows 11 26H2, Pro or Home | *Windows 11 26H2* | `windows`, `11-26h2-w` |
+| Windows 11 24H2, Enterprise or Education | *Windows 11 24H2 Enterprise* | `windows`, `11-24h2-e` |
+| Windows Server 2022, with or without a desktop | *Windows Server 2022* | `windows-server`, `2022` |
+
+- There is one platform for each release, because support for each release ends on its own date. Enterprise and Education
+  are supported a year longer than Pro.
+- If you only have a general platform, *Windows 11* or *Windows Server*, that platform is used.
+- A new platform gets the manufacturer *Microsoft*, if you have it.
 
 ## Get Microsoft's data {#getting-the-data}
 
