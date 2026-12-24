@@ -16,8 +16,19 @@ from auth_api.people_scope import current as people_now
 from .models import Notification
 
 
-def _payload(user):
+def _payload(request):
+    """``tenant`` is set on a row of another tenant than the active one: its page opens
+    only there. ``reachable`` is false, and the name left out, when the user may not go
+    there (any more)."""
+    from api.views import _get_active_tenant
+    from auth_api.permissions import user_tenants
+
+    user, active = request.user, _get_active_tenant(request)
     qs = Notification.objects.filter(user=user)
+    newest = list(qs[:30])
+    elsewhere = {n.tenant_id for n in newest if n.tenant_id} - {active and active.pk}
+    names = dict(user_tenants(user).filter(pk__in=elsewhere, is_active=True)
+                 .values_list("pk", "name")) if elsewhere else {}
     rows = [
         {
             "id": str(n.id),
@@ -28,8 +39,11 @@ def _payload(user):
             "actor_name": people_now().stored(n.actor_name),
             "read_at": n.read_at.isoformat() if n.read_at else None,
             "created_at": n.created_at.isoformat(),
+            "tenant": {"id": str(n.tenant_id), "name": names.get(n.tenant_id, ""),
+                       "reachable": n.tenant_id in names}
+            if n.tenant_id in elsewhere else None,
         }
-        for n in qs[:30]
+        for n in newest
     ]
     return {"unread": qs.filter(read_at__isnull=True).count(), "results": rows}
 
@@ -38,7 +52,7 @@ def _payload(user):
 @permission_classes([permissions.IsAuthenticated])
 def notifications(request):
     """The 30 newest notifications for the signed-in user + unread count."""
-    return Response(_payload(request.user))
+    return Response(_payload(request))
 
 
 @api_view(["POST"])
@@ -50,4 +64,4 @@ def notifications_read(request):
         ids = [str(i) for i in request.data.get("ids", []) if i]
         qs = qs.filter(pk__in=ids[:200])
     qs.update(read_at=timezone.now())
-    return Response(_payload(request.user))
+    return Response(_payload(request))

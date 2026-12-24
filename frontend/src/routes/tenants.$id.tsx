@@ -1,12 +1,12 @@
-import { reloadsWithTerminals } from "@/lib/terminal-sessions"
+import { useSwitchTenant } from "@/lib/use-switch-tenant"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useUrlTab } from "@/lib/use-url-tab"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { ArrowRightLeft } from "lucide-react"
 import { useCallback, useState } from "react"
-import { toast } from "sonner"
 
-import { api, type Tenant, type TenantPicker } from "@/lib/api"
+import { api   } from "@/lib/api"
+import type {Tenant, TenantPicker} from "@/lib/api";
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -14,12 +14,12 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { QueryError } from "@/components/query-error"
 import { TenantDeleteDialog } from "@/components/tenant-delete-dialog"
-import { KvCard, type KvRow } from "@/components/kv-card"
+import { KvCard  } from "@/components/kv-card"
+import type {KvRow} from "@/components/kv-card";
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
-import { apiErrorToast } from "@/lib/api-toast"
 
 export const Route = createFileRoute("/tenants/$id")({
   component: TenantDetail,
@@ -49,7 +49,6 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
   >("overview")
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<Tenant | null>(null)
-  const qc = useQueryClient()
   const { canDo } = useMe()
 
   const active = useQuery({
@@ -59,19 +58,7 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
   })
   const isActive = active.data && "id" in active.data && active.data.id === t.id
 
-  const switchMutation = useMutation({
-    mutationFn: () =>
-      api<TenantPicker>(`/api/tenants/${t.id}/switch/`, { method: "POST" }),
-    onSuccess: (saved) => {
-      // Hard boundary: full document load so NO previous-tenant data survives
-      // (invalidateQueries alone leaves mounted observers on stale rows).
-      toast.success(`Switched to ${saved.name}`)
-      qc.clear()
-      reloadsWithTerminals()
-      window.location.assign("/")
-    },
-    onError: (err) => apiErrorToast(err),
-  })
+  const switchMutation = useSwitchTenant()
 
   const openDelete = useCallback(() => setDeleting(t), [t])
   const closeDelete = useCallback((o: boolean) => {
@@ -95,7 +82,7 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
           {!isActive && t.is_active && (
             <Button
               size="sm"
-              onClick={() => switchMutation.mutate()}
+              onClick={() => switchMutation.mutate({ id: t.id })}
               disabled={switchMutation.isPending}
             >
               <ArrowRightLeft className="h-3.5 w-3.5" />
@@ -145,7 +132,7 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
         { value: "history", label: "Change log" },
       ]}
       tab={tab}
-      onTabChange={(v) => setTab(v as typeof tab)}
+      onTabChange={(v) => setTab(v)}
     >
       <DetailTab value="overview">
         <TenantOverview tenant={t} />

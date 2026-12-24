@@ -173,10 +173,7 @@ import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
 import { openWhatsNew } from "@/lib/whats-new"
 import { openGettingStarted } from "@/lib/setup-events"
-import {
-  closeAllTerminals,
-  reloadsWithTerminals,
-} from "@/lib/terminal-sessions"
+import { closeAllTerminals } from "@/lib/terminal-sessions"
 import { useMe } from "@/lib/use-me"
 import { settingsDoor, toSetting } from "@/lib/settings-catalog"
 import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
@@ -187,6 +184,7 @@ import { useMenuLook } from "@/lib/menu-look"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { LazyDynamicIcon } from "@/components/dynamic-icon-lazy"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useSwitchTenant } from "@/lib/use-switch-tenant"
 import { SiteSwitcher } from "@/components/site-switcher"
 import { naturalCompare } from "@/lib/natural-sort"
 import {
@@ -2553,7 +2551,6 @@ function FavoriteFolder({
 // ─── Tenant switcher ──────────────────────────────────────────────────────
 
 export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
-  const qc = useQueryClient()
   const list = useQuery({
     queryKey: ["tenants-picker"],
     queryFn: () => apiAll<TenantPicker>("/api/tenants/?picker=1"),
@@ -2564,23 +2561,7 @@ export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
     queryFn: () => api<TenantPicker | { id: null }>("/api/tenants/active/"),
     staleTime: 60_000,
   })
-  const switchMutation = useMutation({
-    mutationFn: (id: string) =>
-      api<TenantPicker>(`/api/tenants/${id}/switch/`, { method: "POST" }),
-    onSuccess: (t) => {
-      // Hard boundary: a full navigation to "/" is the only way to guarantee
-      // NO previous-tenant data survives the switch. qc.clear() empties the
-      // cache but does NOT refetch already-mounted observers - they keep
-      // rendering their stale (other-tenant) result until something re-triggers
-      // them, a cross-tenant leak. A document load rebuilds every query against
-      // the new active tenant from scratch.
-      toast.success(`Switched to ${t.name}`)
-      qc.clear()
-      reloadsWithTerminals()
-      window.location.assign("/")
-    },
-    onError: (err) => apiErrorToast(err),
-  })
+  const switchMutation = useSwitchTenant()
 
   const tenants = list.data?.results ?? []
   const activeTenant: TenantPicker | null =
@@ -2645,7 +2626,7 @@ export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
                 <DropdownMenuItem
                   key={t.id}
                   disabled={!t.is_active || switchMutation.isPending}
-                  onClick={() => switchMutation.mutate(t.id)}
+                  onClick={() => switchMutation.mutate({ id: t.id })}
                   className="gap-2 p-2"
                 >
                   <div
