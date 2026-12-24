@@ -321,6 +321,22 @@ const MOVED = {
     "sensor-matching": "features/snmp-discovery/hardware/#sensor-matching",
     "absent-bays": "features/snmp-discovery/hardware/#absent-bays",
   },
+  "features/device-access/": {
+    "device-credentials": "features/device-access/logins/#device-credentials",
+    "shared-credentials": "features/device-access/logins/#shared-credentials",
+    "shared-login-page": "features/device-access/logins/#shared-login-page",
+    "which-login-a-host-gets": "features/device-access/logins/#which-login-a-host-gets",
+    "machines-given-one-by-one": "features/device-access/logins/#machines-given-one-by-one",
+    "targeting-by-device-type-or-role": "features/device-access/#connect-protocols",
+  },
+  "features/personal-logins/": {
+    "api": "reference/api/logins/#my-logins",
+  },
+  "monitoring/ssh-host-keys/": {
+    "virtual-machines-and-discovery": "monitoring/ssh-host-keys/#accepted-for-an-address",
+    "accepting-many-at-once-and-on-first-use": "features/discovery-credentials/#reviewing-host-keys",
+    "recording-an-expected-key": "monitoring/ssh-host-keys/#in-the-ui",
+  },
 }
 
 function followMoved() {

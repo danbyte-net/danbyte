@@ -46,6 +46,8 @@ also need *view* on installed software.
 
 ### The Vulnerabilities page {#the-vulnerabilities-page}
 
+![The Vulnerabilities page: four CVEs with priority, severity, CVSS, KEV, EPSS and the number of devices](../assets/monitoring/vulnerabilities.png)
+
 | View | One row for |
 |---|---|
 | **Records** | Each CVE, with how many devices, VMs and installs it affects |
@@ -72,7 +74,7 @@ The priority says what to patch first. It uses three public figures:
 | Figure | What it is |
 |---|---|
 | CVSS | How bad the vulnerability is, 0 to 10 |
-| EPSS | How likely it is to be used in an attack in the next 30 days, 0 to 1 |
+| EPSS | How likely it is to be used in an attack in the next 30 days. 94 % in the lists is 0.94 in the settings |
 | KEV | CISA's list of vulnerabilities that are used in attacks now |
 
 | Priority | When |
@@ -98,7 +100,7 @@ Each is told only once. A tenant administrator chooses which under
 ## Use it in compliance {#compliance-rule}
 
 The check **Known vulnerabilities** in [compliance](compliance.md) fails a device or VM that has an open vulnerability.
-You choose which count: those in KEV, those with priority Fix first, those with High or worse, or from a CVSS score. Those
-with an exception don't count.
+You choose which count: those in KEV, those with priority Fix first, those with High or worse, or from a CVSS score.
+Those with an exception don't count.
 
 How it works inside: [Vulnerabilities: how it works](../architecture/vulnerabilities.md).

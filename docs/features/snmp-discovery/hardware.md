@@ -11,7 +11,7 @@ Both are read every 30 minutes, and at once with **Poll now** or **Poll sensors*
 
 ## Read a server's BMC {#redfish}
 
-1. Open the server's **SNMP** tab and find the card **BMC (Redfish)**.
+1. Open the server's **Monitoring → SNMP** tab and find the card **BMC (Redfish)**.
 2. Enter **BMC address**, **Port**, **Username** and **Password**.
 3. Press **Poll now**.
 
@@ -35,7 +35,7 @@ entry in *Allowed internal addresses*.
 
 A sensor reads one value or one column of a table, and says what each value means.
 
-1. Open a device of the right type and go to **SNMP → SNMP sensors**.
+1. Open a device of the right type and go to **Monitoring → SNMP**, to the card **SNMP sensors**.
 2. Press **Explore OIDs**. Start at `1.3.6.1.4.1`, where all makers have their own values, and open the branches.
 3. In a table, look for the column that says something like *Normal*, and click it.
 4. Press **Create sensor**.

@@ -20,7 +20,7 @@ shows what it read beside what you have documented. Nothing you wrote is changed
 1. Open **Monitoring → SNMP** and press **Add profile**. Only administrators of the tenant can.
 2. Give it a name, choose the **Version** and enter the **Community**, or for v3 the username and keys. Turn on
     **Default profile**.
-3. Open a device that has a primary IP, go to **SNMP** and press **Poll now**.
+3. Open a device that has a primary IP, go to **Monitoring → SNMP** and press **Poll now**.
 
 You now see its system details, interfaces, neighbours and ARP table. What differs from Danbyte is in a list on the same
 tab.

@@ -5,9 +5,12 @@ each one.
 
 ## Go through the differences {#drift-and-reconciliation}
 
-Open the device's **SNMP** tab.
+Open the device's **Monitoring → SNMP** tab. The differences are under **Drift**. Press the check mark to accept one, or
+the cross to hide it until the next reading.
 
-| Difference | **Accept** does this |
+![The SNMP tab of a switch: its interfaces with the learned MAC addresses, and two differences under Drift](../../assets/monitoring/snmp-differences.png)
+
+| Difference | Accepting it does this |
 |---|---|
 | Device name | Takes the name the device reports |
 | Serial number | Takes the serial number. Only [Zabbix](../../monitoring/zabbix.md) and [PRTG](../prtg/matching.md#inventory-drift) report one |
@@ -17,15 +20,15 @@ Open the device's **SNMP** tab.
 | Discovered IP | Adds the address to the interface |
 | Not seen on the device | Nothing to accept. The device doesn't report this interface any more |
 
-You need *change* on the device. **Accept** is the only thing that writes. Danbyte never deletes an interface by itself.
+You need *change* on the device. Only accepting writes anything. Danbyte never deletes an interface by itself.
 
 `1G` and `1 Gbps` are the same to Danbyte, and so are `00:11:22:33:44:55` and `0011.2233.4455`.
 
 ### All at once {#sync-from-snmp}
 
-**Sync from SNMP** accepts everything on the device: new interfaces, their VLANs, speeds and MAC addresses, LAGs, and
-all addresses that fit in a prefix. It leaves the device's name alone. It tells you how many addresses were left out
-because no prefix has them.
+**Sync all** on this tab, or **Sync from SNMP** above the interfaces, accepts everything on the device: new interfaces,
+their VLANs, speeds and MAC addresses, LAGs, and all addresses that fit in a prefix. It leaves the device's name alone.
+It tells you how many addresses were left out because no prefix has them.
 
 ### All devices {#fleet-wide-drift-view}
 

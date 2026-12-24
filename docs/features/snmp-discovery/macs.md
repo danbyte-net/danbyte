@@ -7,8 +7,8 @@ To find one address, use the [search](../search-and-macs.md#where-is-this-mac).
 
 ## See the addresses on a port {#learned-macs-ui}
 
-Open the switch's **SNMP** tab, or **Components → Interfaces**. The column **Learned MACs** has them, with IP address
-and name when Danbyte knows them. **+N more** shows all of a port.
+Open the switch's **Monitoring → SNMP** tab, or **Components → Interfaces**. The column **Learned MACs** has them, with
+IP address and name when Danbyte knows them. **+N more** shows all of a port.
 
 An uplink shows only a number. Click it to see the addresses and where each really is.
 

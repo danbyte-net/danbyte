@@ -57,6 +57,8 @@ its certificate once a day, or as often as you set. **Accept self-signed certifi
 **Governance → Certificates** has the soonest to expire first. The same certificate on ten servers is one row, with the
 number of servers in **Endpoints**.
 
+![The list of certificates. One has expired, one is critical with 5 days left and one is a warning with 21 days left](../assets/monitoring/certificates.png)
+
 | Tab on a certificate | What it shows |
 |---|---|
 | **Overview** | Names, issuer, dates and key |
@@ -94,8 +96,8 @@ For a list by email, turn on **Send a separate email about certificates** in the
 
 Danbyte can warn you when a server uses another certificate than the one you planned.
 
-1. Open a device and go to **Certificates & keys**, or a VM and go to **Certificates**. On an IP address it is on the
-    **Monitoring** tab.
+1. Open a device and go to **Access → Certificates & keys**, or a VM and go to **Certificates**. On an IP address it is
+    on the **Monitoring** tab.
 2. Choose one that is in the list, or press **Upload**.
 3. For an upload, paste the certificate as PEM or choose the file. Don't include the private key.
 
