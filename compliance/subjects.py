@@ -32,7 +32,8 @@ def fields(tenant, object_type: str) -> list[FieldDef]:
 def slugs(node: dict, types=()) -> set[str]:
     """What one has to be allowed to view to ask ``node`` of hosts of ``types``."""
     if node["field"] != interfaces.FIELD:
-        return {SUBJECTS[node["field"]].slug}
+        # Without a slug it is part of the host.
+        return {s for s in [SUBJECTS[node["field"]].slug] if s}
     out = set()
     for slug in interfaces.slugs(node["match"]):
         for t in types or ("device",):
@@ -72,11 +73,12 @@ def not_on(ast, types) -> list[dict]:
             and (problem := interfaces.not_on(node["match"], types))]
 
 
-def _each(name: str, tenant, object_type: str, nodes, hosts, now) -> dict:
+def _each(name: str, tenant, object_type: str, nodes, hosts, now, **more) -> dict:
     """``installed.<name>`` and ``interfaces.<name>`` of the nodes, joined per host."""
     hosts, out = list(hosts), {}
     programs = [n for n in nodes if n["field"] != interfaces.FIELD]
-    answers = [getattr(installed, name)(tenant, object_type, programs, hosts, now)] \
+    answers = [getattr(installed, name)(
+        tenant, object_type, programs, hosts, now, **more)] \
         if programs else []
     answers += [getattr(interfaces, name)(tenant, object_type, n, hosts, now)
                 for n in nodes if n["field"] == interfaces.FIELD]
@@ -86,9 +88,9 @@ def _each(name: str, tenant, object_type: str, nodes, hosts, now) -> dict:
     return {pk: "; ".join(dict.fromkeys(lines)) for pk, lines in out.items()}
 
 
-def found(tenant, object_type: str, nodes, hosts, now=None) -> dict:
-    """``{host id: what decided it}``."""
-    return _each("found", tenant, object_type, nodes, hosts, now)
+def found(tenant, object_type: str, nodes, hosts, now=None, hits=False) -> dict:
+    """``{host id: what decided it}``; ``hits`` as in :func:`compliance.installed.found`."""
+    return _each("found", tenant, object_type, nodes, hosts, now, hits=hits)
 
 
 def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:

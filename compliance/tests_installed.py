@@ -117,6 +117,10 @@ class Base(APITestCase):
                 version=version, publisher=publisher, match_name=name, match_version=version,
                 first_seen=at, last_seen=at)
 
+    def server(self, host, *roles, state="read", days=0):
+        self.read(host, days=days, parts={"features": {"state": state}} if state else {})
+        HostOsFact.objects.filter(device=host).update(features=list(roles))
+
     @staticmethod
     def has(field="package", negated=False, **match):
         return {"kind": "has", "field": field, "negated": negated, "match": match}
@@ -317,6 +321,72 @@ class OtherSubjectTests(Base):
                                            [self.never.pk]), {self.never.pk: "Never scanned"})
         self.assertEqual(self.judge(rule), ({}, 3))
 
+    def why(self, node, *hosts):
+        got = installed.why_not(self.tenant, "device", [node], [h.pk for h in hosts])
+        return {h.name: got[h.pk] for h in hosts if h.pk in got}
+
+    def test_a_windows_role(self):
+        self.server(self.pc, state="not_applicable")
+        self.server(self.srv, "File and Storage Services", "Web Server (IIS)", "Web Server")
+        german, refused, linux, early = (
+            Device.objects.create(tenant=self.tenant, name=n, site=self.hq)
+            for n in ("german", "refused", "linux", "early"))
+        self.server(german, "Datei-/Speicherdienste", "Webserver (IIS)")
+        self.server(refused, state="refused")
+        self.server(early, state="")
+        self.read(linux)
+        HostOsFact.objects.filter(device=linux).update(os_id="debian")
+        iis = self.has("windows_role", True, names=["web server (iis)"])
+        self.assertEqual(self.judge(self.rule(iis)), ({"srv": "Web Server (IIS)"}, 5))
+        # A PC and a Linux host have no Windows roles.
+        self.assertEqual(self.judge(self.rule({**iis, "negated": False}))[0],
+                         {n: "No web server (iis)" for n in ("pc", "linux")})
+        self.assertEqual(self.why(iis, german, refused, early, self.never, self.old, self.srv), {
+            "german": "Its Windows is not in English, so its roles have other names",
+            "refused": "The login can't read the roles", "early": "The login can't read the roles",
+            "never": "Never read", "old": "Last read 60 days ago"})
+        # A name of theirs is found, with a pattern too.
+        for name in ("Webserver (IIS)", "webs*"):
+            self.assertEqual(list(self.judge(self.rule(
+                self.has("windows_role", True, names=[name])))[0]), ["german"], name)
+
+    def test_open_ports_only_where_the_roles_were_not_read(self):
+        prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/24")
+        for n, (host, ports) in enumerate((
+                (self.pc, (88, 389, 445)), (self.never, (88, 389, 445)), (self.old, (88, 445)))):
+            ip = IPAddress.objects.create(
+                tenant=self.tenant, prefix=prefix, ip_address=f"10.0.0.{n + 1}")
+            for port in ports:
+                ObservedService.objects.create(
+                    tenant=self.tenant, ip_address=ip, device=host, address=ip.ip_address,
+                    port=port, first_seen=self.now, last_seen=self.now)
+        self.server(self.pc, "File and Storage Services")
+        self.server(self.srv, "File and Storage Services", "Active Directory Domain Services")
+        self.scan(self.pc, self.never, self.old, ports=[88, 389, 445])
+        dc = self.has("windows_role", True, names=["Active Directory Domain Services"],
+                      else_ports=[88, 389, 445])
+        self.assertEqual(self.judge(self.rule(dc)), (
+            {"srv": "Active Directory Domain Services",
+             "never": "Ports 88, 389, 445 are open"}, 0))
+        self.assertIsNotNone(installed.SUBJECTS["windows_role"].clean({"else_ports": [88]})[1])
+
+    def test_the_last_update(self):
+        day = timezone.localdate()
+        for host, ago, read in ((self.pc, 90, 1), (self.srv, 5, 1), (self.old, 90, 40)):
+            HostOsFact.objects.filter(device=host).update(
+                last_updated_on=day - timedelta(days=ago),
+                updates_read_at=self.now - timedelta(days=read))
+        node = self.has("last_update", True, days=60)
+        self.assertEqual(self.judge(self.rule(node)), (
+            {"pc": f"Last updated {day - timedelta(days=90)}"}, 2))
+        self.assertEqual(self.why(node, self.never, self.old, self.srv), {
+            "never": "Its updates were never read",
+            "old": "Its updates were last read 40 days ago"})
+        self.assertEqual(list(self.judge(self.rule(
+            self.has("last_update", True, days=90)))[0]), [])
+        for bad in ({}, {"days": 0}, {"names": ["x"]}):
+            self.assertIsNotNone(installed.SUBJECTS["last_update"].clean(bad)[1], bad)
+
     def test_a_service(self):
         Service.objects.create(tenant=self.tenant, name="SQL", protocol="tcp", ports=[1433],
                                device=self.pc, monitored=False)
@@ -399,7 +469,8 @@ class ApiTests(Base):
         self.assertIn("can't view", str(r.json()))
         keys = {f["key"] for f in self.client.get(
             "/api/compliance/fields/?object_types=device").json()["fields"]}
-        self.assertFalse(keys & set(installed.SUBJECTS))
+        # What is part of the host itself is there for who sees the host.
+        self.assertEqual(keys & set(installed.SUBJECTS), {"windows_role", "last_update"})
         r = self.client.post("/api/compliance/installed/", {
             "object_types": ["device"], "field": "package", "match": {"names": ["*igss*"]}},
             format="json")
@@ -419,3 +490,12 @@ class ApiTests(Base):
         r = self.client.post("/api/compliance/installed/", {
             "object_types": ["device"], "field": "package", "search": "ig"}, format="json")
         self.assertEqual(r.json()["results"], [{"value": "IGSS", "hosts": 2}])
+        self.server(self.srv, "File and Storage Services", "Web Server (IIS)")
+        for body, want in (
+                ({"field": "windows_role", "search": "web"},
+                 [{"value": "Web Server (IIS)", "hosts": 1}]),
+                ({"field": "windows_role", "match": {"names": ["x"]}}, []),
+                ({"field": "last_update", "search": "x"}, [])):
+            r = self.client.post("/api/compliance/installed/", {
+                "object_types": ["device"], **body}, format="json")
+            self.assertEqual(r.json()["results"], want, body)

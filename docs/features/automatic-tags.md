@@ -23,21 +23,37 @@ The rule's **Hosts** tab fills within a few seconds. A new host gets the tag aft
 
 A tag that a rule set is an outline. A tag that someone set is filled. Point at an outlined one to see which rule set it, and when.
 
-## Start from the ready-made rules
+## Turn on a ready-made rule
 
-Danbyte has a list of common programs and ports, such as TeamViewer, Steam, PostgreSQL or an open Telnet port. Nothing in it is
-on by itself.
+Danbyte has 24 rules you can turn on, such as no antivirus, remote control programs, programs older than a version, or an open Telnet port.
+None is on by itself. You need the same rights as for a rule of your own.
 
-1. Open **Customize → Tags → Automatic** and press **Ready-made rules**.
-2. Choose a group, or tick **Only what is on your hosts**. **On your hosts** shows how many have the program.
-3. Tick **Tag it**, **Not allowed**, or both. **Not allowed** makes a compliance rule.
-4. Press **Add …**.
+1. Open **Customize → Tags → Automatic** and press **Ready-made rules**. **Hosts** shows how many hosts each rule fits now.
+2. Press a rule to see those hosts, what was found on them, and the programs it looks for. Untick the ones you don't want.
+3. Tick **Enabled**. To use another tag, press the pencil beside it.
+4. Tick **Not allowed** if the hosts should also count as failed in **Governance → Compliance**. You choose the severity at the
+   bottom of the page.
+5. Press **Turn on …**. Nothing changes before that.
 
-Each one becomes a rule of yours. Change it or delete it like any other. Danbyte adds a tag of the list if you don't have it.
+Each one becomes a rule of yours. **Open rule** goes to it. If you change its name or what it looks for, the list shows
+**Changed** and leaves your changes alone.
 
-A name marked *likely* was found in a package list, not in Windows' own list of programs. If a program is on a host and the list
-doesn't find it, compare the name on the host's **Packages** tab. For SCADA programs there are no entries yet, because their
-exact names are not published.
+Untick **Enabled** to turn a rule off. The rule stays, and its tag goes from the hosts. To take away **Not allowed**, edit the rule.
+
+| Rules about | Which |
+|---|---|
+| Antivirus | No antivirus is on, Old antivirus signatures |
+| Updates | Programs older than a version, .NET older than a version, No recent Windows update, Operating system out of support |
+| Programs | Remote control programs, AI tools, Games, File sharing and private cloud storage, Private VPN, Scanning and password tools, A program you need is missing |
+| Open ports | Logins without encryption, Remote desktop is open, Database is open, Industrial device |
+| What a host is | Database server, Web server, Hypervisor or container host, Domain controller |
+| A program in the wrong place | PC programs on a server, Server program on a PC, Remote control on a SCADA machine |
+
+- **Not known yet** means that Danbyte has not read what the rule looks at. The link beside it opens [Discovery](discovery.md).
+- **Needs an answer from you** asks for something only you know, such as which device roles are servers. You answer it once, and
+  the other rules use it too.
+- For **Programs older than a version** and **.NET older than a version**, you set the version of each program. Danbyte proposes the oldest one that is still
+  supported if [end-of-life data](lifecycle.md) is on. Without a version, a program is left out.
 
 ## Different tags by version
 

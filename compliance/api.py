@@ -1383,7 +1383,8 @@ def compliance_fields(request):
 def compliance_installed(request):
     """``{object_types, field, match, search?}``: the names that contain ``search``, or
     without it the versions of what ``match`` names. ``field`` is ``package``,
-    ``software``, ``service``, ``port``, ``antivirus``, ``dotnet`` or ``interface``."""
+    ``software``, ``service``, ``port``, ``windows_role``, ``antivirus``, ``dotnet`` or
+    ``interface``."""
     from .engine import _models
 
     tenant = _get_active_tenant(request)
