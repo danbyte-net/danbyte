@@ -35,6 +35,7 @@
   "backups.backupschedule": "This starts work right away",
   "backups.backuptarget": "Passwords and keys can't wait in a change set, where others could read them",
   "blueprints.blueprint": "This can't go into a change set yet",
+  "compliance.tagrule": "This starts work right away",
   "core.tenant": "This is set for the whole installation, not for one tenant",
   "core.tenantgroup": "This is set for the whole installation, not for one tenant",
   "deliveries.delivery": "This can't go into a change set yet",
@@ -300,7 +301,7 @@
   "at_once": "This changes live data at once, so it can't go into a change set",
   "free": [
    "^/api/(?:me|auth|working-site|presence|notifications|whats-new|prefs|bookmarks|bookmark-folders|saved-filters|dashboards|change-sets|csp-report|planning/(?:boards|statuses|labels|milestones|tasks|links)|tenants/[^/]+/switch|setup/checklist/dismiss|system/upgrade-notes/ack|monitoring/notifications|terminal-sessions)(?:/|$)",
-   "^/api/(?:search|topology|diagram/export/pdf|routing/topology|topology/routing|device-leds|regions/parse-boundary|monitoring/status|monitoring/sla-status|blueprints/(?:[^/]+/plan|check)|dependencies/suggest|(?:export-templates|virtual-machines)/[^/]+/render|(?:.+/)?(?:preview|report|export|export/pdf|export/report|export/report/tables|lint|validate|cable-schedule/pdf))/$"
+   "^/api/(?:search|topology|diagram/export/pdf|routing/topology|topology/routing|device-leds|regions/parse-boundary|monitoring/status|monitoring/sla-status|blueprints/(?:[^/]+/plan|check)|dependencies/suggest|compliance/installed|(?:export-templates|virtual-machines)/[^/]+/render|(?:.+/)?(?:preview|report|export|export/pdf|export/report|export/report/tables|lint|validate|cable-schedule/pdf))/$"
   ],
   "lists": {
    "/api/accessory-types/": "api.accessorytype",
@@ -561,6 +562,7 @@
    "/api/statuses/": "api.status",
    "/api/support-contracts/": "api.supportcontract",
    "/api/support-coverage/": "api.supportcoverage",
+   "/api/tag-rules/": "compliance.tagrule",
    "/api/tags/": "core.tag",
    "/api/tenant-groups/": "core.tenantgroup",
    "/api/tenant-ldap-group-mappings/": "auth_api.ldapgroupmapping",

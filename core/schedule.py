@@ -343,6 +343,14 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         stops="Compliance results for uplinks and power stay as they are.",
     ),
     ScheduledTask(
+        unit="danbyte-automatic-tags",
+        commands=("automatic_tags",),
+        at=("03:10",),
+        title="Automatic tags",
+        does="Looks at all hosts again for the rules that set tags.",
+        stops="Tags still follow what is read on a host, but not a read that got too old.",
+    ),
+    ScheduledTask(
         unit="danbyte-document-linkcheck",
         commands=("document_linkcheck",),
         at=("05:15",),

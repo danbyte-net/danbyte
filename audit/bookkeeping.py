@@ -53,6 +53,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "backups.backupschedule": ("last_run_at", "last_backup"),
     "backups.backuptarget": ("last_error",),
     "compliance.compliancerule": ("checked_at", "checked_spec", "pack_state"),
+    "compliance.tagrule": ("checked_at", "error"),
     "compliance.eolmapping": ("synced_at",),
     "compliance.eolsettings": ("last_refresh_at", "last_refresh_status", "last_refresh_error",
                                "last_refresh_via"),

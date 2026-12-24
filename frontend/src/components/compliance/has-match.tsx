@@ -138,7 +138,7 @@ export function HasMatchFields({
   )
 }
 
-interface Ask {
+export interface Ask {
   field: string
   types: string[]
   match: HasMatch
@@ -436,16 +436,20 @@ function NamesInput({
   )
 }
 
-function VersionFields({
+/** How a version is compared, and with what; offers the ones that are installed. */
+export function VersionFields({
   part,
   value,
   onChange,
   ask,
+  required = false,
 }: {
   part: HasPart
   value: VersionCond | undefined
   onChange: (v: VersionCond | undefined) => void
   ask: Ask
+  /** No "Any version". */
+  required?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const q = useInstalled(ask, {}, open)
@@ -483,7 +487,7 @@ function VersionFields({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={ANY}>Any version</SelectItem>
+          {!required && <SelectItem value={ANY}>Any version</SelectItem>}
           {part.choices.map((c) => (
             <SelectItem key={c.value} value={c.value}>
               {VERSION_LABELS[c.value] ?? c.label}

@@ -1016,9 +1016,17 @@ class TagSerializer(NumIdModelSerializer):
     # Kept minimal on purpose: this is embedded read-only in every taggable
     # object's serializer (Prefix, IP, VRF, …). Do NOT add a usage count here
     # - it would fire one COUNT per tag per row on every list page.
+    automatic = serializers.SerializerMethodField(help_text=(
+        "Set by a rule: ``{since, rules: [{id, name, kind}]}``, kind ``tag_rule`` or "
+        "``compliance_rule``. null = set by hand."))
+
+    def get_automatic(self, obj) -> dict | None:
+        # Read with the object's tags (core.tag_manager); a tag on its own has none.
+        return getattr(obj, "automatic", None)
+
     class Meta:
         model = Tag
-        fields = ["id", "name", "slug", "color", "text_color"]
+        fields = ["id", "name", "slug", "color", "text_color", "automatic"]
         list_serializer_class = TagListSerializer
 
 

@@ -25,7 +25,7 @@ import type {
   ResolvedRackLook,
 } from "./rack-look"
 import type { FaceplateDoc } from "@/lib/faceplate-layout"
-import type { BuilderOp, Expr } from "@/lib/filter-expr"
+import type { BuilderOp, Expr, VersionCond } from "@/lib/filter-expr"
 import type { ModelPortsDoc } from "@/lib/model-ports"
 
 const CSRF_COOKIE = "csrftoken"
@@ -401,12 +401,24 @@ export function firstErrorText(value: unknown): string | null {
 
 // ─── Domain types ──────────────────────────────────────────────────────
 
+/** Which rules set a tag on an object, and since when. */
+export interface AutomaticTag {
+  since: string
+  rules: {
+    id: string
+    name: string
+    kind: "tag_rule" | "compliance_rule"
+  }[]
+}
+
 export interface Tag {
   id: number
   name: string
   slug: string
   color: string
   text_color: string
+  /** On an object: set by a rule. null = set by hand. */
+  automatic?: AutomaticTag | null
   /** Number of objects tagged. Only present from the Tags management API. */
   usage_count?: number
   /** Site this catalog entry is scoped to - null means tenant-wide (Global).
@@ -11916,6 +11928,8 @@ export interface ComplianceRule {
   checked_at?: string | null
   /** A change set that would newly fail it is not merged. */
   blocks?: boolean
+  /** Set on a device or VM while it fails the rule. */
+  fail_tags?: Tag[]
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -24369,4 +24383,79 @@ export interface BlueprintStageResult {
     task: string | null
     board: string | null
   }
+}
+
+/** One row of tags of a tag rule; with a version, only for the hosts it fits. */
+export interface TagRuleStep {
+  id: string
+  version: VersionCond | null
+  tags: Tag[]
+}
+
+/** /api/tag-rules/: a rule that tags devices and VMs by what they have. */
+export interface TagRule {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  object_types: string[]
+  condition: ComplianceExpr
+  refs: Record<string, ComplianceRef>
+  steps: TagRuleStep[]
+  /** The tag stays when the rule no longer matches. */
+  keep: boolean
+  /** The tag also goes where somebody set it by hand. */
+  take_over: boolean
+  runs_as_name: string
+  /** Hosts with a tag of this rule, of those you may view. */
+  hosts: number
+  checked_at: string | null
+  /** Why it stands still, or "". */
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** What a tag decides besides being shown. */
+export interface TagUse {
+  key: string
+  label: string
+  count: number
+  /** It gives access: no rule may set the tag. */
+  door: boolean
+}
+
+/** Response of POST /api/tag-rules/preview/. */
+export interface TagRulePreview {
+  tag: number
+  untag: number
+  not_checked: number
+  error: string | null
+  hosts: {
+    object_type: string
+    id: string
+    name: string
+    site_name: string
+    change: "tag" | "untag"
+    tags: string[]
+    found: string
+  }[]
+  uses: Record<string, TagUse[]>
+}
+
+export type TagRuleHostState = "tagged" | "not_checked" | "exception"
+/** GET /api/tag-rules/<id>/hosts/: one page of one state. */
+export interface TagRuleHosts {
+  count: number
+  counts: Record<TagRuleHostState, number>
+  results: {
+    object_type: string
+    object_id: string
+    object_repr: string
+    site_name: string
+    detail: string
+    link: string
+    tags: Tag[]
+    since: string | null
+  }[]
 }

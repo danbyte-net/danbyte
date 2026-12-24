@@ -194,6 +194,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/preferences": "features/catalogs-and-settings/",
   "/settings/integrations": "features/external-sync/",
   "/tags": "features/tags-and-custom-fields/",
+  "/tag-rules": "features/automatic-tags/",
   "/custom-fields": "features/tags-and-custom-fields/",
   "/custom-field-groups": "features/tags-and-custom-fields/",
   "/config-contexts": "features/config-contexts/",

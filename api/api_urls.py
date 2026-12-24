@@ -17,7 +17,15 @@ from rest_framework.routers import DefaultRouter
 from agents.views import mcp as agent_mcp
 from audit.api import ChangeLogViewSet, JournalEntryViewSet
 from audit.cleanup_api import sync_entries
-from auth_api import column_prefs, dashboard_prefs, layout_presets, sidebar_prefs, working_site_api
+from auth_api import (
+    column_prefs,
+    dashboard_prefs,
+    layout_presets,
+    prove,
+    prove_setting,
+    sidebar_prefs,
+    working_site_api,
+)
 from auth_api import views as auth_views
 from auth_api.api import (
     GroupViewSet,
@@ -55,15 +63,13 @@ from auth_api.password_api import (
     password_reset_confirm_api,
     password_reset_request_api,
 )
-from auth_api import prove, prove_setting
-from auth_api.people_pages import person_access, person_page
-from auth_api.working_hours import my_working_hours
 from auth_api.people_api import (
     PeopleGroupDetail,
     PeopleGroupList,
     PeopleList,
     PersonDetail,
 )
+from auth_api.people_pages import person_access, person_page
 from auth_api.site_access import site_access
 from auth_api.site_access_directory import (
     site_access_directory,
@@ -78,6 +84,7 @@ from auth_api.sso_api import (
     sso_providers,
 )
 from auth_api.token_api import ApiTokenViewSet
+from auth_api.working_hours import my_working_hours
 from compliance.api import (
     ComplianceRuleViewSet,
     compliance_device_status,
@@ -100,6 +107,7 @@ from compliance.eol_api import (
     eol_settings,
 )
 from compliance.eol_custom import EolCustomProductViewSet
+from compliance.tag_rules_api import TagRuleViewSet
 from core import (
     deployment,
     service_api,
@@ -119,8 +127,6 @@ from core.bookmarks import BookmarkFolderViewSet, BookmarkViewSet
 from core.dashboards import DashboardViewSet
 from core.saved_filters import SavedFilterViewSet
 from customization.api_views import customization_meta, object_labels
-from monitoring import my_logins_api as my_logins
-from monitoring.terminal_list import EndTerminal, OpenTerminals
 from integrations.api import (
     AutomationTargetViewSet,
     DeployRunViewSet,
@@ -170,6 +176,8 @@ from integrations.virt_api import (
     VirtPlacementRuleViewSet,
     provider_facts,
 )
+from monitoring import my_logins_api as my_logins
+from monitoring.terminal_list import EndTerminal, OpenTerminals
 from routing.topology import bgp_topology_view
 from routing.viewsets import (
     ASPathListRuleViewSet,
@@ -665,6 +673,7 @@ router.register(r"deploy-pipeline-runs", DeployPipelineRunViewSet,
 router.register(r"config-states", DeviceConfigStateViewSet, basename="config-state")
 router.register(r"config-snapshots", DeviceConfigSnapshotViewSet, basename="config-snapshot")
 router.register(r"journal",       JournalEntryViewSet, basename="journal")
+router.register(r"tag-rules", TagRuleViewSet, basename="tag-rule")
 router.register(r"compliance-rules", ComplianceRuleViewSet, basename="compliance-rule")
 router.register(r"eol/custom-products", EolCustomProductViewSet,
                 basename="eol-custom-product")

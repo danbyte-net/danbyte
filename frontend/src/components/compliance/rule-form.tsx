@@ -39,6 +39,7 @@ import {
   FormFooter,
   FormSection,
   FormSelect,
+  FormTags,
   FormText,
   FormTextarea,
   useFieldErrors,
@@ -243,6 +244,9 @@ export function ComplianceRuleForm({
   )
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
   const [blocks, setBlocks] = useState(rule?.blocks ?? false)
+  const [failTags, setFailTags] = useState<number[]>(
+    rule?.fail_tags?.map((t) => t.id) ?? []
+  )
   const [field, setField] = useState(rule?.field ?? "")
   const [pattern, setPattern] = useState(rule?.pattern ?? "")
   const [tag, setTag] = useState(rule?.tag ?? "")
@@ -345,6 +349,7 @@ export function ComplianceRuleForm({
     severity,
     enabled,
     blocks,
+    fail_tag_ids: types.some((t) => PLATFORM_TYPES.has(t)) ? failTags : [],
     field: LEGACY.has(check) ? field : "",
     pattern: check === "regex" ? pattern : "",
     tag: check === "required_tag" || check === "coverage" ? tag : "",
@@ -394,9 +399,13 @@ export function ComplianceRuleForm({
       }
       if (
         b &&
-        ["vuln_fail_on", "cvss_min", "min_count", "uplink_roles"].some(
-          (k) => k in b
-        )
+        [
+          "vuln_fail_on",
+          "cvss_min",
+          "min_count",
+          "uplink_roles",
+          "fail_tag_ids",
+        ].some((k) => k in b)
       ) {
         const msg = handleApiError(err)
         if (msg) toast.error(msg)
@@ -785,6 +794,19 @@ export function ComplianceRuleForm({
         )}
       </FormSection>
 
+      {types.some((t) => PLATFORM_TYPES.has(t)) && (
+        <FormSection title="Tag" card>
+          <FormTags
+            label="While this fails, add tag"
+            hint="On devices and virtual machines"
+            value={failTags}
+            onChange={setFailTags}
+            creatable
+            error={fieldErrors.fail_tag_ids}
+          />
+        </FormSection>
+      )}
+
       <PreviewStrip body={body} />
 
       <FormFooter
@@ -818,7 +840,11 @@ export function vulnFields(
  * half a second after the rule stops changing, with a sample of the failing
  * objects per type. Counts only what you may view. Never blocks saving. */
 function PreviewStrip({ body }: { body: Record<string, unknown> }) {
-  const key = JSON.stringify({ ...body, name: undefined })
+  const key = JSON.stringify({
+    ...body,
+    name: undefined,
+    fail_tag_ids: undefined,
+  })
   const debounced = useDebounced(key, 500)
   const [showSample, setShowSample] = useState(false)
   const ready =

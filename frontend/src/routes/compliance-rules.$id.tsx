@@ -26,6 +26,7 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { TagList } from "@/components/cells/tag-list"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -233,6 +234,14 @@ function RuleOverview({
   const rule: KvRow[] = [
     { label: "Enabled", value: r.enabled ? "Yes" : "No" },
     { label: "Blocks merging", value: r.blocks ? "Yes" : "No" },
+    ...(r.fail_tags?.length
+      ? [
+          {
+            label: "Tag while failing",
+            value: <TagList tags={r.fail_tags} />,
+          },
+        ]
+      : []),
     {
       label: "Severity",
       value: <SeverityBadge severity={r.severity} />,

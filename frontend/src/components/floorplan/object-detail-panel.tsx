@@ -14,6 +14,7 @@ import type {
   PanelLayoutItem,
   RackTilePanel,
 } from "@/lib/api"
+import { TagBadge } from "@/components/cells/tag-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { StatusBadge } from "@/components/status-badge"
@@ -321,7 +322,16 @@ function renderField(key: string, ctx: FieldCtx): React.ReactNode {
     case "tenant":
       return row("Tenant", o.tenant?.name)
     case "tags":
-      return o.tags.length ? row("Tags", <Pills items={o.tags} />) : null
+      return o.tags.length
+        ? row(
+            "Tags",
+            <span className="inline-flex flex-wrap justify-end gap-1">
+              {o.tags.map((t) => (
+                <TagBadge key={t.id} tag={t} className={pill} />
+              ))}
+            </span>
+          )
+        : null
     case "description":
       return row("Description", o.description)
     case "numid":

@@ -705,6 +705,7 @@ export function VmForm({ vm, onSaved, onCancel, address }: VmFormProps) {
         label="Tags"
         value={tagIds}
         onChange={setTagIds}
+        current={vm?.tags}
         error={fieldErrors.tag_ids}
       />
 
