@@ -12,6 +12,7 @@ What the installation does to protect the server, and what you can add. Start wi
 | Few sign-ins a second from one address | Yes |
 | No scripts from outside in the pages | Yes |
 | Services can't use more of the system than they need | Yes |
+| No terminal in the browser | Yes, and you can [forbid it](#terminal) |
 | Password for a stored password | Yes, [Confirm it's you](../access/prove-its-you.md) |
 | Password for Redis | No, [turn it on](#redis-authentication) on a shared server |
 | Two-factor sign-in | No, [require it](../features/sign-in.md#two-factor-sign-in-mfa) for each user |
@@ -78,6 +79,16 @@ REDIS_URL=unix:///run/redis/redis-server.sock?db=0
 ```
 
 **Docker:** set `REDIS_PASSWORD` in `.env` and run `up -d`.
+
+## Forbid the terminal in the browser {#terminal}
+
+The [SSH terminal](../features/device-access.md#the-in-browser-ssh-terminal) is off until an administrator turns it on. If you never want it, put this in `.env`. Nobody can then turn it on in Danbyte, not even a superuser:
+
+```ini
+DANBYTE_TERMINAL_ALLOWED=False
+```
+
+Then restart `danbyte-ws` and `danbyte-web`. See [Server settings](../reference/settings.md#terminal).
 
 ## What the services may do {#systemd-sandboxing}
 

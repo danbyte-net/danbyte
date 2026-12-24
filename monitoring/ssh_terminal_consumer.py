@@ -8,7 +8,8 @@ RBAC slug (``device`` / ``virtualmachine``) and the address fields differ.
 Security model (every point re-checked here, never trusted from the URL):
 
 * **Opt-in, fail-closed.** Disabled unless a deployment admin turns on
-  ``DeploymentSettings.ssh_terminal_enabled``.
+  ``DeploymentSettings.ssh_terminal_enabled``. ``DANBYTE_TERMINAL_ALLOWED=False``
+  on the server forbids it whatever that says (``DeploymentSettings.terminal_on``).
 * **Authz at connect time.** The session user must be authenticated, have an
   active tenant, and hold the host type's ``connect`` verb *and* ``view`` on
   the target device or VM in that tenant - checked now, not at enqueue.
@@ -205,7 +206,7 @@ class SshTerminalConsumer(TerminalSocket):
         from core.models import DeploymentSettings
 
         settings = DeploymentSettings.load()
-        if not settings.ssh_terminal_enabled:
+        if not settings.terminal_on:
             return {"error": "The SSH terminal is turned off."}
         try:
             user = User.objects.get(pk=user_id)

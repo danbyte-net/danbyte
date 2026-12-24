@@ -555,7 +555,7 @@ SSH sessions to devices and VMs in the browser. The card also lists the open ter
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Allow the SSH terminal** | Users need the connect permission on the device or VM. Off closes open terminals. | Off |
+| **Allow the SSH terminal** | Users need the connect permission on the device or VM. Off closes open terminals. Nobody can turn it on while the server [forbids it](settings.md#terminal). | Off |
 | **Terminals per user** |  | 5 |
 | **Terminals in total** |  | 50 |
 | **Close after (minutes without input)** |  | 30 |

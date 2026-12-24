@@ -468,7 +468,12 @@ export function SshTerminalCard() {
         label="Allow the SSH terminal"
         checked={enabled}
         onChange={setEnabled}
-        hint="Users need the connect permission on the device or VM. Every session is in the change log. Off closes open terminals."
+        disabled={data.ssh_terminal_locked}
+        hint={
+          data.ssh_terminal_locked
+            ? "Turned off on the server (.env)"
+            : "Users need the connect permission on the device or VM. Every session is in the change log. Off closes open terminals."
+        }
       />
       {enabled && (
         <div className="grid gap-3 sm:grid-cols-2">

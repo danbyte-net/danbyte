@@ -66,6 +66,8 @@ MOVED = ("The SSH host key of this {noun} was accepted for another address or po
          "not use a saved login here. {who} can accept the key. You can use a personal login.")
 PROVE = "Confirm it's you to use this login."
 REFUSED = "The {noun} refused this login."
+#: DANBYTE_TERMINAL_ALLOWED
+FORBIDDEN = "The SSH terminal is turned off on the server (.env)."
 
 
 class Refused(Exception):
