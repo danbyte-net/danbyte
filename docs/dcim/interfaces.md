@@ -4,255 +4,74 @@ icon: lucide/ethernet-port
 
 # Interfaces
 
-**Interfaces** are the ports on a device. They're where you attach IP addresses
-and terminate cables. Each interface belongs to exactly one device, and its name
-must be unique on that device.
-
-You'll usually manage interfaces from a device's **Interfaces** tab, but they
-also have their own list and detail pages.
-
-
-## Physical extras
-
-Interfaces carry the bread-and-butter switch fields: **management only**
-(out-of-band - badged `mgmt` in the device's interface table), **duplex**
-(half/full/auto), **PoE mode + type** (PD/PSE, 802.3af→bt and passive
-variants), and **WWN** for Fibre Channel. Interface *templates* carry
-mgmt-only and PoE too, so they stamp onto new devices - and the
-devicetype-library importer maps `poe_mode`/`poe_type` from library files.
-
-### Combo / shared ports
-
-A **combo group** models a shared port with more than one physical
-connector - the classic RJ45 + SFP twin, or two management jacks where only
-one is ever live. Give each connector its own interface with the **same combo
-group** name (e.g. `mgmt` on `mgmt0` and `mgmt0-sfp`). They're badged `combo`
-in the interface table, and Danbyte keeps them **mutually exclusive**:
-enabling one automatically disables the others in the group on that device, so
-only the active connector reads as up.
-
-Set the combo group on interface *templates* too and it materialises onto
-every device of that type. It also plays with SNMP: when a drift sync adopts
-the observed admin state (the connector that's actually up), the group flips
-the twin off to match - no manual bookkeeping.
+Interfaces are the network ports of a device. They have addresses, VLANs and cables. You find them on the **Interfaces** tab of a device, and all of them under **DCIM → Connections → Interfaces**.
 
 ## Add an interface
 
-From a device's **Interfaces** tab, click **Add interface**, then fill in:
+A new device already has the interfaces of its [type](device-catalog/components.md). To add one:
 
-| Field | What it's for |
+1. On the device's **Interfaces** tab, press **Add interface**.
+2. Fill in **Name**, such as `Gi1/0/1`. It can be used once on the device.
+3. Pick the **Type**, and set VLANs under **Switching** if you want.
+4. Save.
+
+You need *add* on interfaces.
+
+### Add many interfaces at once {#add-many-interfaces-at-once}
+
+Write a range in the name: `eth[0-47]`, or `Gi1/0/[01-48]` to keep the zero. On **Add interface** it makes at most 128, all with the same fields. **Bulk add** is for more: it only sets speed, MTU, VLAN and tags, and skips names that
+exist.
+
+## Fields worth knowing
+
+| Field | |
 |---|---|
-| **Name** | The port name, e.g. `GigabitEthernet0/1`, `eth0`, `ae1`. |
-| **Type** | The physical/logical media - pick from the dropdown (see below). |
-| **Speed** | Link speed. Free text with suggestions (`1G`, `10G`, `100G`, …). |
-| **MTU** | Maximum transmission unit, e.g. 1500 or 9000. |
-| **VLAN** | An optional VLAN association. |
-| **MAC address** | The port's hardware address. |
-| **Enabled** | Whether the port is administratively up. |
-| **Description** | A short free-text note - what's on the far end, why the port is reserved, a ticket reference. |
+| **Type** | A fixed port such as `1000BASE-T`, or the cage such as SFP+ for a port that takes transceivers. See [Types](type-taxonomy.md) {: #interface-type } |
+| **Label** | What is printed on the device |
+| **802.1Q mode** | **Access**, **Tagged (trunk)** or **Tagged (all VLANs)** |
+| **Speed** | Pick one, or type your own. A number alone is read as kbit/s, so `1000000` becomes `1G` {: #speed } |
+| **Status** | *Not present* and *Decommissioning* don't count as ports |
+| **Management only** | For the management port |
+| **Mark connected** | A cable is in it, but isn't in Danbyte yet |
+| **Reserved** | [Keeps the port free](cabling.md#port-reservations) |
+| **Uplink** | See below |
+| **Stack port** | For a data port that a [stack](virtual-chassis.md#auto-connect) uses, as with VSF |
+| **Combo group** | The same text on two connectors that share one port, such as RJ45 and SFP. Only one can be on {: #combo-shared-ports } |
 
-### Interface type
+LAGs, subinterfaces and bridges are on [Virtual interfaces and LAGs](virtual-interfaces.md).
 
-The **Type** dropdown is a searchable list of standard media types, organised
-into **sub-categories**:
+### Uplink {#uplink}
 
-- **Ethernet by speed** - Fast Ethernet through 800G and 1.6T, including
-  media-specific optics (`10gbase-lr`, `100gbase-dr`, BiDi variants)
-- **Pluggable transceivers** - SFP, SFP+, SFP28, QSFP+, QSFP28, QSFP-DD,
-  OSFP, … (the *cage*, when the medium depends on the inserted optic)
-- **Backplane Ethernet, Wireless, Cellular, SONET/SDH, Fibre Channel,
-  InfiniBand, Serial/WAN, Broadband, PON, Stacking**
-- **Virtual** - for logical ports (see [Virtual interfaces](virtual-interfaces.md)).
-  Virtual, Bridge and LAG always make the interface virtual: it leaves the
-  faceplate and, by default, the [port count](devices.md#what-counts-as-a-port).
-
-Start typing (e.g. `sfp28`, `10gbase-lr`, `qsfp`) to filter across all groups.
-Type is optional - leave it blank if you don't care to record it. The full
-taxonomy, and when to pick a fixed-media slug vs a transceiver slug:
-[Interface & cable types](type-taxonomy.md).
-
-### Speed
-
-Speed is a free-text field with a **dropdown of common values** (`10M` … `800G`)
-so you can pick quickly or type your own. A **bare number is read as kbps** -
-the convention scrapers and other DCIM tools use for a numeric speed - and is
-rewritten on save to the dropdown's form: `1000000` becomes `1G`, `25000000`
-`25G`, `100000` `100M`, an odd value like `1234000` `1.234G`. Rows already
-stored that way are rewritten once by migration `api.0154`. Anything with a
-unit (`10G`, `1 Gbps`) is kept exactly as typed.
-
-## Add many interfaces at once
-
-Switches have a lot of ports. From the **Interfaces** tab, click **Bulk add** to
-create a whole range in one go. Enter a pattern with a numeric range in brackets
-and watch the live preview:
-
-| Pattern | Expands to |
-|---|---|
-| `eth[0-47]` | eth0, eth1, … eth47 |
-| `Gi1/0/[01-48]` | Gi1/0/01 … Gi1/0/48 (zero-padding preserved) |
-
-Names that already exist on the device are skipped, so re-running is safe.
-
-Bulk add can also set speed, MTU, the VLAN and tags on every new interface.
-The tags must be ones the tenant may use (see
-[Tags in the API](../features/tags-and-custom-fields.md#tags-in-the-api)); an
-unknown or foreign tag stops the whole request with a 400 on `tag_ids` and
-creates nothing. API: `POST /api/interfaces/bulk-create/` with
-`{device_id, names, speed?, mtu?, enabled?, vlan_id?, tag_ids?}`.
-
-The single **Add interface** form takes a `[a-b]` range too (`eth[0-3]`, or
-`Eth[01-04]` for padded names), which
-is handier for a few ports since you get the full field set - type, MTU, PoE,
-VLANs, VRF, LAG - applied to all of them. The form is grouped into sections:
-device/name/type up top, then **Switching** (802.1Q, VLANs, VRF), **State**
-(status, uplink, enabled, mark connected, reserved), and collapsible **Hardware**,
-**Nesting**, and **SNMP** groups for the rarely touched fields - a group with
-values set opens automatically and summarises its values while collapsed.
-Your open/closed choices are remembered per browser, and Ctrl/Cmd+Enter
-saves from any field.
-
-The State fields - **Status** and **Uplink** are selects side by side, the
-rest checkboxes:
-
-| Field | Meaning |
-|---|---|
-| **Enabled** | Administratively up. |
-| **Status** | Lifecycle: Active (default), Disabled, Planned, Not present, Decommissioning. Not present = hardware the agent reports as absent; it and Decommissioning don't count as capacity in port utilization. |
-| **Management only** | Out-of-band management port; excluded from data-plane views. Still a port in [port utilization](devices.md#the-device-page), like a disabled one. |
-| **Stack port** | The switch stack runs over this data port (VSF, IRF and the like): the 3D views draw it as a [stack port](virtual-chassis.md#in-3d), its media type unchanged. Dedicated stacking ports need no mark - their type says so. Copied from the interface template; in bulk edit too. |
-| **Mark connected** | A cable is physically in the port, just not documented yet - counts as connected in [port utilization](devices.md#the-device-page) and clears itself when a real cable is attached. |
-| **Reserved** | A [port reservation](cabling.md#port-reservations) - hold the port before the far end is known. Released automatically when a cable lands. |
-| **Uplink** | **Automatic** (default), **Always** or **Never**. Automatic leaves it to the [uplink rules](../features/snmp-discovery.md#uplinks) - an LLDP switch neighbour, a LAG, more learned MACs than *Uplink if more than*. **Always** marks the port as facing other network gear: discovery never suggests hosts on it, a MAC is located on it only as *behind uplink* when no access port reports it, and topology treats it as an infrastructure link. **Never** keeps a port an access port whatever the rules say - a server bond, a desk with a phone, PC and printer - so the MACs it learns are located there. |
-
-Bulk add is the one to use for a whole
-switch face: it does the work server-side, keeps zero-padding, and skips
-existing names. See
-[Adding many components at once](components.md#adding-many-components-at-once).
+An uplink goes to other network equipment. Danbyte doesn't place hosts on it. **Automatic** decides by the [rules for uplinks](../features/snmp-discovery.md#uplinks). Choose **Always** or **Never** when it is wrong, for
+example **Never** for a server with a bond. The interface's page says what was decided and why.
 
 ## Edit many at once
 
-Tick the rows you want and a bar floats up from the bottom - **Edit** opens a
-dialog that applies your changes to every selected interface.
+Tick the rows and press **Edit**. Fields on **Keep current** don't change. See [Ports and parts](components.md#edit-many-at-once).
 
-Each field starts on **Keep current** and is left untouched unless you change it,
-so you can retype one field across 48 ports without disturbing the rest.
-**Uplink** takes Automatic, Always or Never the same way; over the API
-(`POST /api/interfaces/bulk-update/`) setting `is_uplink` clears `never_uplink`
-and the other way round, and asking for both is refused.
-Choice-backed fields - type, 802.1Q mode, duplex - are searchable dropdowns
-listing the real values, grouped the same way as the single-interface form; each
-also offers a **Clear** row to blank the field. Free-text fields (speed,
-description) pair a checkbox with an input: tick the box to arm the field.
+## The interface's page {#the-interface-detail-page}
 
-The same bar appears on the console, power, and port tabs, and on a device
-type's component templates.
-
-## What you see in the list
-
-On the device's **Interfaces** tab, each row shows the name, type, enabled state,
-speed, VLAN, cable count, any **IP addresses** attached to it, and the
-description. Sub-interfaces are indented under their parent, and the **LAG**
-column ties a bundle together: members show their aggregate, the aggregate
-shows how many links it bundles. The optional **Transceiver** column (Columns
-menu) shows the part ID of the transceiver recorded in each port. An aggregate is an interface of **type LAG**
-with its own Bundle settings (protocol, LACP mode, min links) - see
-[Virtual & aggregate interfaces](virtual-interfaces.md).
-
-## Attaching IP addresses
-
-Two buttons on each interface row - **+ Add IP** and **Assign IP** - let you put
-an address on the port without leaving the page. See
-[Assigning IP addresses](ip-assignment.md).
-
-They sit with the cable controls (status, trace, connect, reserve) in a
-column at the end of the row. Only the edit pencil stays pinned to the table's
-right edge, so on a narrow window you scroll the table sideways to reach the
-rest while the interface names stay readable.
-
-## The interface detail page
-
-Click an interface name to open its page. It shows the device, type, speed, MTU,
-VLAN, MAC, description, any parent/LAG/bridge relationships, the IPs assigned to
-it, and a cable trace. A port a PRTG traffic sensor measures gets a
-**Sensors** tab - see
-[Where sensors show up](../features/prtg.md#where-sensors-show-up). Its
-sensors and channels can be pinned to the interface's Overview
-([Pinned sensors](../features/prtg.md#pinned-sensors)).
-
-On a port of a pluggable type (SFP, SFP+, QSFP28…), the **Interface** card
-has a **Transceiver** row: the part ID, serial and standard of the optic in
-it, with **Set**, **Change** and **Remove**. While a transceiver sits in
-it, the port keeps a pluggable type and stays on its device: remove the
-transceiver before changing either. See
-[Transceivers](inventory.md#transceivers). Beside it, a small 3D view
-shows the exact part the port shows - the transceiver, with its cord while
-a cable is in it, coloured by the cable. Drag it to turn it; the part's
-name under it opens its [Pluggables](pluggables.md) page (for a reader who
-may view pluggables).
-A port that shows no part has none.
-
-A stack port with no cable, in a stack's ring derived from member order,
-has a **Stack cable** row: `Stack cable (derived from member order) → sw3 ·
-StackPort3/1`, with the far member linked and **Record cable** to save it
-as a real cable. On the device's Interfaces tab its cable cell says
-*derived*. See [On a port's page](virtual-chassis.md#on-a-ports-page).
-
-On the Overview, the **Switching** card has an **Uplink** row: the
-interface's setting and, for Automatic, what the
-[uplink rules](../features/snmp-discovery.md#uplinks) decided -
-`Automatic · yes, LLDP sw-core-01`, `Automatic · no`, `Always` or `Never`.
-
-### The MACs tab {#macs-tab}
-
-On a port of a device that reads a [MAC table](../features/snmp-discovery.md#mac-tables),
-the **MACs** tab (its count is the MACs there now) lists what the switch learned
-on the port: MAC, Vendor, VLAN, IP, Name, First seen, Last seen and State
-(**Present** or **Gone**; a present MAC whose switch has not finished a read
-for a day reads **Stale**). **Present** is the default; **All** adds the gone
-rows the tenant keeps for *Delete MACs not seen for*, which are the port's
-history - a MAC that moved away shows here as Gone. Long lists page 100 at a
-time.
-
-On an uplink, a line above the table says why it is one -
-`Uplink · LLDP neighbour sw-core-01` - and the table lists the MACs seen
-*through* the port, with a **Location** column: `here`, or where each one
-really sits (`→ sw-core-01 · Eth1/5`, with an `uplink` chip when even that
-is only the nearest uplink).
-
-**Refresh MACs** (with change on the device) re-reads the device's whole MAC
-table - there is no per-port read, SNMP walks the whole table either way. The
-tab reads `GET /api/monitoring/interfaces/<id>/macs/?state=present|all`.
-
-The **IP addresses** tab is the same IP table as the device's **IPs** tab, with
-only this interface's addresses: Address, Designation, Status, Monitoring,
-DHCP, Role, VLAN, Zone and Description by default, and Scope, DNS name, Switch,
-Switch port, Tags, Updated and the IP's other fields in the **Columns** menu.
-The tab keeps its own column layout, separate from the device tab's.
-
-- **Designation** marks the device's primary (★ Primary), secondary (2nd) and
-  management (Mgmt) address. With permission to change the device, each row's
-  **…** menu sets or clears these.
-- **Monitoring** is the address's check status from the device's checks, so it
-  shows `-` for a viewer who cannot see the device.
-- **+ Add IP** opens the IP form with the device and interface filled in; Save
-  and Cancel come back to this tab. **Assign IP** attaches an existing address.
-
-The tab count, the table and the Overview's **IP addresses** card list only the
-addresses you have permission to view.
-
-## VM interfaces
-
-Virtual machines have interfaces too - managed from a VM's **Interfaces** tab -
-and they carry the same L2/L3 context as device ports:
-
-| Field | What it records |
+| Tab | What it has |
 |---|---|
-| **802.1Q mode** | *Access* (untagged only), *Tagged* (a trunk), or *Tagged (all VLANs)*. |
-| **VLAN** | The untagged / native VLAN. |
-| **Tagged VLANs** | The VLANs carried on a trunk (mode = tagged). |
-| **VRF** | The VRF the interface routes in. |
+| **Overview** | Facts, the connection to the far end, the transceiver |
+| **IP addresses** | Its addresses. See [IP addresses on interfaces](ip-assignment.md) {: #attaching-ip-addresses } |
+| **MACs** | What the switch learned on this port |
+| **Trace** | The whole connection |
+| **Sensors** | The [PRTG sensors](../features/prtg.md#where-sensors-show-up) of this port |
 
-So a VLAN-trunked or VRF-scoped VM NIC is modelled exactly like a physical one
-(and imports from NetBox without data loss). VM interfaces don't cable or nest -
-no type, LAG, parent, or bridge.
+On a port for transceivers, **Set** records which one is in it. See [Transceivers](inventory.md#transceivers).
+
+### MAC addresses on a port {#macs-tab}
+
+The **MACs** tab is there when the device [reads its MAC table](../features/snmp-discovery.md#mac-tables). It lists each address with its vendor, VLAN, IP address and name.
+
+- **Present** is on the port now. **All** also has those that are gone, for as long as the tenant keeps them.
+- **Stale** means that the switch hasn't been read for a day.
+- On an uplink, the list has the addresses behind it, and **Location** says where each really is.
+- **Refresh MACs** reads the whole table of the device again. It needs *change* on the device.
+
+## Interfaces of a VM {#vm-interfaces}
+
+A virtual machine has interfaces with a VLAN mode, VLANs and a VRF. They have no cable, LAG or parent. See [Virtual machines](../features/virtual-machines.md).
+
+Use the API: [Cables and interfaces API](../reference/api/cabling.md#interfaces).

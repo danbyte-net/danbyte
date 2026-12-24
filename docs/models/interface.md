@@ -93,7 +93,7 @@ clears itself when a real cable is attached.
 
 ### Reservation
 
-A [port reservation](port-reservation.md) holding this (uncabled) port -
+A [port reservation](../dcim/cabling.md#port-reservations) holding this (uncabled) port -
 who claimed it, the note, and since when. Read-only here; managed through
 the reserve actions or `/api/port-reservations/`.
 

@@ -25,10 +25,10 @@ You see what you may do. Connecting needs *add* on cables, for example. The same
 
 ### Status of a part {#part-status}
 
-Disks, power supplies and fans show their status as a colour. Click or right-click one to change it. It needs *change* on inventory
+Disks, power supplies and fans show their status as a color. Click or right-click one to change it. It needs *change* on inventory
 items.
 
-## What the colours mean {#the-panels-key}
+## What the colors mean {#the-panels-key}
 
 | Colour of a port | Means |
 |---|---|

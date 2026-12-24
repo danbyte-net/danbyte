@@ -252,7 +252,12 @@ nav = [
       { "Monitoring" = "reference/api/monitoring.md" },
       { "Topology" = "reference/api/topology.md" },
       { "Device catalog" = "reference/api/device-catalog.md" },
-      { "Racks" = "reference/api/racks.md" },
+      { "Racks and cabinets" = "reference/api/racks.md" },
+      { "Cables and interfaces" = "reference/api/cabling.md" },
+      { "Inventory" = "reference/api/inventory.md" },
+      { "Stacks and stations" = "reference/api/stacks-and-stations.md" },
+      { "Sites and places" = "reference/api/sites.md" },
+      { "Power and cooling" = "reference/api/facilities.md" },
       { "Device library" = "reference/api/model-packs.md" },
     ] },
     { "Settings in Danbyte" = "reference/app-settings.md" },
@@ -277,7 +282,11 @@ nav = [
       { "Tenant settings" = "architecture/tenant-settings.md" },
       { "Topology" = "architecture/topology.md" },
       { "Device catalog" = "architecture/device-catalog.md" },
-      { "Racks" = "architecture/racks.md" },
+      { "Racks and cabinets" = "architecture/racks.md" },
+      { "Cabling" = "architecture/cabling.md" },
+      { "Inventory" = "architecture/inventory.md" },
+      { "Stacks and stations" = "architecture/stacks-and-stations.md" },
+      { "Power and cooling" = "architecture/facilities.md" },
       { "Model packs" = "architecture/model-packs.md" },
     ] },
     { "Data model" = [
@@ -287,7 +296,6 @@ nav = [
       { "VRF" = "models/vrf.md" },
       { "Interface" = "models/interface.md" },
       { "Device dependency" = "models/device-dependency.md" },
-      { "Port reservation" = "models/port-reservation.md" },
       { "Routing" = "models/routing.md" },
       { "Tag" = "models/tag.md" },
     ] },
@@ -385,4 +393,4 @@ custom_checkbox = true
 # page and keeps its #anchor. A single section that moved goes in
 # docs/javascripts/moved.js.
 [project.plugins.redirects]
-redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md" }
+redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "models/port-reservation.md" = "dcim/cabling.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md" }

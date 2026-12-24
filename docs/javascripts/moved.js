@@ -291,6 +291,86 @@ const MOVED = {
     "meta": "dcim/model-packs/format/#meta",
     "api": "reference/api/model-packs/",
   },
+  "dcim/cabinets/": {
+    "api": "reference/api/racks/#cabinets",
+    "placing-a-device": "dcim/cabinets/#mounting-devices",
+    "where-a-device-may-sit": "dcim/cabinets/#mounting-devices",
+  },
+  "dcim/cabling/": {
+    "many-at-once": "dcim/cabling/#cabling-a-run-of-ports",
+  },
+  "dcim/dependencies/": {
+    "api": "reference/api/cabling/#dependencies",
+  },
+  "dcim/": {
+    "the-building-blocks": "dcim/",
+    "how-the-pieces-fit-together": "dcim/",
+  },
+  "dcim/interfaces/": {
+    "physical-extras": "dcim/interfaces/#fields-worth-knowing",
+    "what-you-see-in-the-list": "dcim/interfaces/",
+  },
+  "dcim/inventory/": {
+    "api": "reference/api/inventory/",
+  },
+  "dcim/pluggables/": {
+    "api": "reference/api/inventory/#pluggables",
+    "elsewhere": "dcim/pluggables/#a-pluggables-page",
+    "permissions": "dcim/pluggables/#editing",
+  },
+  "dcim/rooms/": {
+    "api": "reference/api/sites/#rooms",
+  },
+  "dcim/stations/": {
+    "api": "reference/api/stacks-and-stations/#stations",
+  },
+  "dcim/stock/": {
+    "api": "reference/api/inventory/",
+    "the-inventory-page": "dcim/stock/",
+    "where-a-part-is": "dcim/stock/",
+  },
+  "dcim/virtual-chassis/": {
+    "on-the-stack-page": "dcim/virtual-chassis/#the-stack-page",
+    "tags-custom-fields": "features/tags-and-custom-fields/",
+  },
+  "features/contacts/": {
+    "open-a-contact-role": "features/contacts/#open-a-contact-group",
+    "tags-custom-fields": "features/tags-and-custom-fields/",
+  },
+  "features/cooling/": {
+    "cooling-plant-api": "reference/api/facilities/#cooling",
+    "in-the-api": "reference/api/facilities/#cooling",
+    "in-the-api_1": "reference/api/facilities/#cooling",
+    "on-the-floor-plan_1": "features/cooling/#on-the-floor-plan",
+    "unconnected-liquid-hardware": "features/cooling/#flow",
+  },
+  "features/deliveries/": {
+    "api": "reference/api/sites/#deliveries",
+  },
+  "features/people-pages/": {
+    "api": "reference/api/sites/#people",
+    "what-is-on-it": "features/people-pages/",
+  },
+  "features/power/": {
+    "feed-details": "features/power/#set-up-the-power-of-a-rack",
+    "feed-status": "features/catalogs-and-settings/#statuses",
+    "open-a-feed-or-a-panel": "features/power/#affected",
+    "tags-custom-fields": "features/tags-and-custom-fields/",
+  },
+  "features/regions-locations/": {
+    "floor-plans": "features/regions-locations/#rooms",
+    "tags-custom-fields": "features/tags-and-custom-fields/",
+  },
+  "features/site-overview/": {
+    "api": "reference/api/sites/#overview",
+  },
+  "models/site/": {
+    "capacity": "reference/api/sites/",
+    "constraints": "models/site/#add-a-site",
+    "fields": "models/site/#add-a-site",
+    "racks-and-cabinets": "models/site/#detail-page",
+    "the-floor-plans-tab": "models/site/#detail-page",
+  },
 }
 
 function followMoved() {

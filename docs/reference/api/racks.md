@@ -1,6 +1,6 @@
-# Racks API
+# Racks and cabinets API
 
-The endpoints behind [racks](../../dcim/racks.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules
+The endpoints behind [racks](../../dcim/racks.md) and [cabinets](../../dcim/cabinets.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules
 that one can't say.
 
 ## Racks and rack types
@@ -77,3 +77,20 @@ value that isn't right is left out and reported. The outer height and the rack's
 ## Object types in permissions
 
 `rack`, `racktype`, `rackrole`, `rackpathway` and `cableway`. Kits follow `racktype`.
+
+## Cabinets {#cabinets}
+
+| Call | What it does |
+|---|---|
+| `/api/cabinets/`, `/api/cabinet-types/`, `/api/cabinet-roles/` | Cabinets with their `rails`, and types with `rail_templates` |
+| `POST /api/cabinets/<id>/arrange/` | `{"placements": [{"device_id", "din_rail_id", "din_offset_mm"}]}`, at most 500. All or none |
+| `POST /api/cabinets/<id>/sync-from-type/` | Without `apply` it only says what differs. `sizes` and `rails` limit it |
+| `GET /api/cabinets/<id>/models/` | The 3D models of its devices |
+| `POST /api/cabinets/<id>/export/pdf/` | One sheet, as for a rack. A4 landscape by default |
+
+- Writing `rails` replaces all of them. One with an `id` is changed, one without is new, and those you leave out are deleted. Each is `{"id", "label", "profile", "x_mm", "y_mm", "length_mm"}`, from the top left corner of the
+  plate. `y_mm` is the middle of the rail.
+- The plate is `inner_width_mm` and `inner_height_mm`, and the box `outer_width_mm`, `outer_height_mm` and `outer_depth_mm`.
+- A device takes `cabinet_id`, `din_rail_id` and `din_offset_mm`, from the left end of the rail. Without an offset it gets the first gap.
+- A type or role that is in use answers 409.
+- Object types in permissions: `cabinet`, `cabinettype` and `cabinetrole`.

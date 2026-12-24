@@ -87,7 +87,7 @@ The number of **Devices** on a type opens the list of them.
 
 ## Roles {#device-roles}
 
-A role says what a device does. Its color is used in lists, in racks and on maps, and it can have an icon. Add them under **DCIM → Catalog →
+A role says what a device does. Its color is used in lists, in racks and on maps, and it can have an icon. Add them under **DCIM → Devices →
 Device roles**.
 
 ## Platforms

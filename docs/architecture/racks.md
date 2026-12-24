@@ -1,6 +1,6 @@
-# Racks: how it works
+# Racks and cabinets: how it works
 
-How [racks](../dcim/racks.md) are built, with the numbers and the reasons. For developers of Danbyte. Names in parentheses are modules, in `api/` unless another place is given.
+How [racks](../dcim/racks.md) and [cabinets](../dcim/cabinets.md) are built, with the numbers and the reasons. For developers of Danbyte. Names in parentheses are modules, in `api/` unless another place is given.
 
 ## Placing devices
 
@@ -108,6 +108,18 @@ An end without a stored way uses the drop of the floor plan. Unit 1 starts 100 m
 - From far away, the cables of a manager are one bundle.
 - A cable you follow is never thinner than about 6 pixels, and is drawn without shadow. Behind other equipment it shows faintly, so that you see that it is behind.
 
+## Cabinets {#cabinets}
+
+`din.py`. A cabinet is a model of its own and not a rack of another height, because its places are millimetres on a rail and not units.
+
+- A rail is placed by its left end and its middle line, in tenths of a millimetre from the top left corner of the plate. Its profile gives the height it takes. The heights of the Siemens rails are from their data sheets.
+- Rails are written as one set with their cabinet and are one entry in its change log. Two rails can then change places in one save.
+- An arrangement is also checked as a whole, so that devices can change places. At most 500 at a time.
+- Placing a device, making a rail shorter and changing the size of a type lock the rail. The second of two at the same time is checked against the first.
+- A sync never deletes a rail, and leaves one alone that its devices would no longer fit on.
+- In 3D a rail is 7.5 mm deep for TS 35, 5.5 for TS 15, 15 for G 32 and 16 for the S7 rails. A device without a depth is drawn 90 mm deep. Models that Danbyte makes aren't drawn in a cabinet.
+- On a floor plan, a cabinet without an outer size is the plate plus 50 mm, and 200 mm deep.
+
 ## Tests
 
-`api/tests_rack_*.py`, `api/tests_racktype_import.py`, `api/tests_elevation_pdf.py` and `api/tests_cable_ways.py`.
+`api/tests_rack_*.py`, `api/tests_racktype_import.py`, `api/tests_elevation_pdf.py` and `api/tests_cable_ways.py`. For cabinets, `api/tests_cabinets.py` and `api/tests_din_*.py`.
