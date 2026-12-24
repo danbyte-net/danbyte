@@ -154,6 +154,7 @@ nav = [
       { "Package inventory" = "features/discovery-packages.md" },
       { "Windows hosts" = "features/discovery-windows.md" },
       { "Service scan" = "features/service-discovery.md" },
+      { "Findings" = "features/discovery-findings.md" },
       { "Logins and host keys" = "features/discovery-credentials.md" },
       { "Scope and safety" = "features/discovery-safety.md" },
       { "On an Outpost" = "features/discovery-outposts.md" },
@@ -260,7 +261,7 @@ nav = [
       { "Configurations" = "reference/api/configs.md" },
       { "Device profiles" = "reference/api/device-profiles.md" },
       { "Devices" = "reference/api/devices.md" },
-      { "Discovery" = "features/discovery-api.md" },
+      { "Discovery" = "reference/api/discovery.md" },
       { "Floor plans" = "reference/api/floor-plans.md" },
       { "Lifecycle and SBOM" = "reference/api/lifecycle.md" },
       { "Logins and terminal" = "reference/api/logins.md" },
@@ -284,6 +285,7 @@ nav = [
       { "Certificates" = "architecture/certificates.md" },
       { "Configurations" = "architecture/configs.md" },
       { "Devices" = "architecture/devices.md" },
+      { "Discovery" = "architecture/discovery.md" },
       { "Fibre strands" = "architecture/fiber-strands.md" },
       { "Floor plans" = "architecture/floor-plans.md" },
       { "Interface and cable types" = "architecture/media-types.md" },
@@ -407,4 +409,4 @@ custom_checkbox = true
 # page and keeps its #anchor. A single section that moved goes in
 # docs/javascripts/moved.js.
 [project.plugins.redirects]
-redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md" }
+redirect_maps = { "features/discovery-api.md" = "reference/api/discovery.md", "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md" }
