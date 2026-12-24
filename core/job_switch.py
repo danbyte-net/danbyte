@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -32,6 +33,11 @@ log = logging.getLogger("danbyte.scheduler")
 ALIVE_KEY = "danbyte:schedule:alive"
 ALIVE_EVERY = 15
 ALIVE_TTL = 60
+#: When it last did, and this stays when it is gone (core.scheduler_watch).
+LAST_KEY = "danbyte:schedule:last"
+LAST_TTL = 400 * 24 * 3600
+#: Seconds a page waits for Redis. RQ's own connection waits for ever.
+PATIENCE = 2
 
 
 @dataclass(frozen=True)
@@ -54,15 +60,41 @@ class Unreachable(Exception):
     """Redis doesn't answer, so nobody knows what the scheduler does."""
 
 
+@contextmanager
+def redis_now():
+    """Redis for a short question: :class:`Unreachable` when it doesn't answer
+    within :data:`PATIENCE`. Its connection ends with it."""
+    redis = None
+    try:
+        redis = patient_redis(PATIENCE, PATIENCE)
+        yield redis
+    except Exception as exc:  # noqa: BLE001 - refused, silent, or not set up
+        raise Unreachable from exc
+    finally:
+        pool = getattr(redis, "connection_pool", None)
+        if pool is not None:
+            pool.disconnect()
+
+
+def patient_redis(connect: float, answer: float):
+    """RQ's Redis, but one that waits only this many seconds."""
+    import django_rq
+    from redis import ConnectionPool, Redis
+
+    redis = django_rq.get_connection()
+    if not isinstance(redis, Redis):
+        return redis
+    theirs = redis.connection_pool
+    return Redis(connection_pool=ConnectionPool(connection_class=theirs.connection_class, **{
+        **theirs.connection_kwargs, "socket_connect_timeout": connect,
+        "socket_timeout": answer}))
+
+
 def scheduler() -> dict | None:
     """What the running scheduler says of itself (``bare_metal``, ``off``), or
     None when none runs."""
-    import django_rq
-
-    try:
-        said = django_rq.get_connection().get(ALIVE_KEY)
-    except Exception as exc:  # noqa: BLE001
-        raise Unreachable from exc
+    with redis_now() as redis:
+        said = redis.get(ALIVE_KEY)
     return json.loads(said) if said else None
 
 

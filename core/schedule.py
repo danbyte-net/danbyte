@@ -19,6 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
+MINUTE = 60
+#: How long after its time a daily job counts as late.
+LATE_AFTER = timedelta(hours=1)
+
 
 @dataclass(frozen=True)
 class ScheduledTask:
@@ -82,6 +86,18 @@ class ScheduledTask:
     def run_names(self) -> tuple[str, ...]:
         return self.runs or (self.name,)
 
+    def is_late(self, now: datetime, began: datetime) -> bool:
+        """Whether turns went by since ``began``: three of a job that runs every
+        few minutes, or one of a daily job that is over by :data:`LATE_AFTER`.
+        ``began``: its last start, or when it could first run if that is later."""
+        if self.every:
+            return (now - began).total_seconds() > 3 * self.every + MINUTE
+        # The wall clock of the day it falls on, as in next_at.
+        naive = (now - LATE_AFTER).replace(tzinfo=None)
+        times = [datetime.combine(naive.date() - timedelta(days=d), time.fromisoformat(t))
+                 for d in (0, 1) for t in self.at]
+        return began < max(t for t in times if t <= naive).astimezone()
+
     def next_at(self, now: datetime) -> datetime:
         """When it is due next, on the clock of ``now`` (:meth:`slot`)."""
         if self.every:
@@ -103,8 +119,6 @@ class ScheduledTask:
             return f"every {24 // len(self.at)} hours"
         return "daily at " + ", ".join(sorted(self.at))
 
-
-MINUTE = 60
 
 #: Materialising the effective checks is what makes them dispatchable, so when
 #: both fall due together dispatch waits for materialise (``after``): a fresh
@@ -374,6 +388,14 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         does="Downloads vulnerabilities, when that is on, and ends expired exceptions.",
         stops="New vulnerabilities are no longer found, and exceptions do not expire.",
         runs=("vuln-refresh", "vuln-maintenance"),
+    ),
+    ScheduledTask(
+        unit="danbyte-vuln-record-ids",
+        commands=("vuln_record_ids",),
+        every=5 * MINUTE,
+        title="Vulnerability records by CVE",
+        does="Files what Debian, Ubuntu and Alpine say about a CVE under that CVE.",
+        stops="Records from before 0.22 stay beside their CVE, without KEV and EPSS.",
     ),
     ScheduledTask(
         unit="danbyte-inventory",

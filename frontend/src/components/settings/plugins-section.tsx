@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
+import { CardDocs } from "@/components/settings/card-docs"
 import { cardAnchor } from "@/components/settings/settings-card"
 import { ToggleCard, ToggleCardGrid } from "@/components/settings/toggle-card"
 
@@ -108,7 +109,10 @@ export function PluginsSection() {
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">Plugins</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            Plugins
+            <CardDocs title="Plugins" />
+          </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Install a plugin as a Python package or upload it as .tar.gz or
             .zip. An uploaded plugin runs its own code on the server, so only

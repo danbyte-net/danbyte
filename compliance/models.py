@@ -180,6 +180,8 @@ class ComplianceRule(TimestampedModel):
         db_default="",
     )
     cvss_min = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
+    #: Also on a match by the version of a banner alone, which may be patched.
+    vuln_version_only = models.BooleanField(default=False, db_default=False)
     #   uplinks                       → {"min_count": 2, "uplink_roles": [role
     #                                    ids], "count_members": false}
     min_count = models.PositiveSmallIntegerField(null=True, blank=True)

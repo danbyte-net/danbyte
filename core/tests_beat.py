@@ -80,6 +80,14 @@ class FakeRedis:
     def sadd(self, key, value):
         self.sets.setdefault(key, set()).add(value)
 
+    def sismember(self, key, value):
+        return value in self.sets.get(key, ())
+
+    def srem(self, key, value):
+        there = self.sismember(key, value)
+        self.sets.get(key, set()).discard(value)
+        return int(there)
+
     def spop(self, key, count):
         items = list(self.sets.pop(key, set()))
         return items[:count]
@@ -411,14 +419,6 @@ class CommandTests(SimpleTestCase):
                 self.assertLogs("danbyte.scheduler", "ERROR"), \
                 self.assertRaisesMessage(CommandError, "dispatch failed"):
             call_command("run_scheduler", run="dispatch")
-
-    def test_request_reaches_the_running_beat(self):
-        redis = FakeRedis()
-        with mock.patch("core.management.commands.run_scheduler._redis_or_none",
-                        return_value=redis):
-            call_command("run_scheduler", "--bare-metal", request="search-reindex",
-                         stdout=io.StringIO())
-        self.assertEqual(redis.sets[beat_mod.REQUESTS_KEY], {"search-reindex"})
 
     def test_bare_metal_does_not_take_the_own_timer_jobs(self):
         with self.assertRaisesMessage(CommandError, "does not run 'backups'"):

@@ -7,7 +7,7 @@ icon: lucide/sparkles
 A rule adds a tag to the devices and virtual machines that match, and takes it off when they no longer do. It can look at the
 programs, software, services and open ports on a host, and at every other field, such as the site or the role.
 
-To see hosts as failed in Governance as well, make a [rule on software](software-rules.md).
+To see hosts as failed in Governance as well, make a [rule on software](compliance/software.md).
 
 ## A host with IGSS is a SCADA host
 
@@ -33,7 +33,7 @@ Use this to mark what is too old: IGSS 11 or older gets OBSOLETE, 12 to 14 gets 
 4. Press **Version** to add a row, or **Create rule**.
 
 The first row that fits is used. A host with version 15 fits no row and gets no tag. How versions are compared is in
-[Rules on software](software-rules.md#versions).
+[Rules on software](compliance/software.md#versions).
 
 ## Leave a host out
 
@@ -95,4 +95,4 @@ A rule also can't ask for a tag that another rule sets. Use what the first rule 
 A rule reaches the hosts that the person who saved it may change. If that person is limited to one site, so is the rule. When
 they lose the right, the rule shows **Stopped** and its tags stay. Save the rule again to run it with your own rights.
 
-Use the API: [Tags and rules API](../reference/api/tags-and-rules.md).
+Use the API: [Tags and custom fields API](../reference/api/tags-and-custom-fields.md#a-tag-rule).

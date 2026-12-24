@@ -1,6 +1,6 @@
 import {
   CornerDownRight,
-  FlipVertical2,
+  FlipHorizontal2,
   Minus,
   Rainbow,
   Spline,
@@ -88,7 +88,7 @@ export function FlipArc({ onFlip }: { onFlip: () => void }) {
           onClick={onFlip}
           aria-label="Flip the arc"
         >
-          <FlipVertical2 className="h-4 w-4" />
+          <FlipHorizontal2 className="h-4 w-4" />
         </Button>
       </TooltipTrigger>
       <TooltipContent variant="default">Flip the arc</TooltipContent>

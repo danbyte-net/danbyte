@@ -4811,9 +4811,9 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         annotated = getattr(obj, "ip_count_annotated", None)
         if annotated is not None:
             return annotated
-        from .ip_usage import addresses_of
+        from .ip_usage import address_total
 
-        return addresses_of("device", obj).count()
+        return address_total("device", obj)
 
     # The @detail_only per-tab counts are only for the device detail page;
     # the list doesn't render them, so it skips their queries (no N+1).
@@ -8364,9 +8364,9 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
         v = getattr(obj, "ip_count_annotated", None)
         if v is not None:
             return v
-        from .ip_usage import addresses_of
+        from .ip_usage import address_total
 
-        return addresses_of("vm", obj).count()
+        return address_total("vm", obj)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_device_profiles(self, obj) -> list:

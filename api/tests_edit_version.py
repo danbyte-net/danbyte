@@ -11,7 +11,7 @@ from django.test import TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
-from api.edit_version import State, tracked_fields
+from api.edit_version import EditVersionMixin, State, tracked_fields
 from api.models import (
     VLAN,
     Cable,
@@ -82,6 +82,59 @@ class _TwoPeople(APITestCase):
         self.assertEqual(r.status_code, 412, r.content)
         data = r.json()
         return r, data, {f["field"]: f for f in data["fields"]}
+
+
+class WithoutIfMatchTests(_TwoPeople):
+    """A script sends no ``If-Match``. Its edit must still not undo what is saved
+    between its reading and its writing (#617)."""
+
+    def meanwhile(self, **changes):
+        """What somebody else saves right after the object was read."""
+        real = EditVersionMixin._hold
+
+        def hold(view, obj):
+            type(obj)._base_manager.filter(pk=obj.pk).update(**changes)
+            return real(view, obj)
+
+        return mock.patch.object(EditVersionMixin, "_hold", hold)
+
+    def test_only_the_sent_fields_change(self):
+        for method in ("patch", "put"):
+            with self.subTest(method), self.meanwhile(comments=f"by {method}"):
+                body = {"description": method}
+                if method == "put":
+                    body |= {"name": "sw-01", "site_id": str(self.site.pk)}
+                r = getattr(self.a, method)(self.url, body, format="json")
+                self.assertEqual(r.status_code, 200, r.content)
+            self.device.refresh_from_db()
+            self.assertEqual(self.device.description, method)
+            if method == "patch":
+                self.assertEqual(self.device.comments, "by patch")
+
+    def test_an_address_keeps_its_new_number(self):
+        status = status_for(self.tenant)
+        old = Prefix.objects.create(tenant=self.tenant, cidr="10.120.1.0/24", status=status)
+        new = Prefix.objects.create(tenant=self.tenant, cidr="10.121.1.0/24", status=status)
+        ip = IPAddress.objects.create(tenant=self.tenant, prefix=old, ip_address="10.120.1.7")
+        with self.meanwhile(ip_address="10.121.1.7", prefix=new):
+            r = self.a.patch(f"/api/ips/{ip.pk}/", {"description": "x"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        ip.refresh_from_db()
+        self.assertEqual((str(ip.ip_address), ip.prefix_id, ip.description),
+                         ("10.121.1.7", new.pk, "x"))
+
+    def test_what_moved_out_of_sight_is_not_written(self):
+        elsewhere = Tenant.objects.create(org=self.org, name="E", slug="e")
+        with self.meanwhile(tenant=elsewhere):
+            r = self.a.patch(self.url, {"description": "x"}, format="json")
+        self.assertEqual(r.status_code, 404)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.description, "")
+
+    def test_a_refused_edit_leaves_nothing(self):
+        r = self.a.patch(self.url, {"site_id": "00000000-0000-0000-0000-000000000000"},
+                         format="json")
+        self.assertEqual(r.status_code, 400)
 
 
 class HeaderTests(_TwoPeople):

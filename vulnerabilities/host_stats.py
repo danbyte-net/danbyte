@@ -2,7 +2,8 @@
 
 ``VulnerabilityHostStat`` holds, per device or VM with a live match (open,
 no exception covering it), the worst priority rank, how many records, whether
-one is in CISA KEV and the top CVSS score. The Devices and VMs lists read the
+one is in CISA KEV and the top CVSS score. Records found by a banner's version
+alone are counted apart (``version_only``). The Devices and VMs lists read the
 column, the ``vulnerabilities`` and ``vuln_kev`` facets and both sorts from it
 (``host_columns``) instead of a subquery over every host's matches - which
 grew with hosts x matches: seconds on a tenant with millions of matches.
@@ -27,7 +28,7 @@ from django.db.models import Count, Max, Min, Q
 
 from . import priority as prio
 
-_FIELDS = ("rank", "open_records", "kev", "max_cvss")
+_FIELDS = ("rank", "open_records", "version_only", "kev", "max_cvss")
 
 
 def _hosts_of(match_model, tenant_id, cve_ids) -> dict:
@@ -52,7 +53,7 @@ def compute(tenant_id, cve_ids: Iterable | None = None, *, match_model=None,
     """``{(device id, vm id): {field: value}}`` - the ground truth from the
     live matches, of ``hosts`` or of the hosts with a match (open or resolved)
     of ``cve_ids`` when given. One grouped query."""
-    from .models import VulnerabilityMatch
+    from .models import VERSION_ONLY, VulnerabilityMatch
 
     match_model = match_model or VulnerabilityMatch
     live = match_model.objects.filter(
@@ -63,13 +64,16 @@ def compute(tenant_id, cve_ids: Iterable | None = None, *, match_model=None,
         live = live.filter(_on(hosts))
     out: dict = {}
     for row in live.order_by().values("device_id", "virtual_machine_id").annotate(
-            rank_=Min("rank"),
-            open_=Count("cve_id", distinct=True),
-            kev_=Count("id", filter=Q(cve__kev_added__isnull=False)),
-            max_=Max("cve__cvss_score")):
+            rank_=Min("rank", filter=~VERSION_ONLY),
+            open_=Count("cve_id", distinct=True, filter=~VERSION_ONLY),
+            version_=Count("cve_id", distinct=True, filter=VERSION_ONLY),
+            kev_=Count("id", filter=Q(cve__kev_added__isnull=False) & ~VERSION_ONLY),
+            max_=Max("cve__cvss_score", filter=~VERSION_ONLY)):
         out[(row["device_id"], row["virtual_machine_id"])] = {
-            "rank": min(row["rank_"], len(prio.LEVELS)),
+            "rank": len(prio.LEVELS) if row["rank_"] is None
+            else min(row["rank_"], len(prio.LEVELS)),
             "open_records": row["open_"],
+            "version_only": row["version_"],
             "kev": row["kev_"] > 0,
             "max_cvss": row["max_"],
         }

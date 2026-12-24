@@ -3839,6 +3839,12 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
         device-types dir, capped for this synchronous path). Returns one report
         per file; content problems never abort the batch.
         """
+        from core import safe_yaml
+
+        with safe_yaml.together():
+            return self._import_yaml(request)
+
+    def _import_yaml(self, request):
         from core.ssrf import SSRFError, safe_get
 
         from .devicetype_import import (
@@ -4443,9 +4449,7 @@ def _device_rows(*, one: bool = False, counts: bool = False):
     """The device viewset's base queryset.
 
     ``one`` reads a single device - the detail read and every one-device
-    route under it (its tabs' endpoints, a write): the address count by index
-    rather than by join (see api.ip_usage), which otherwise hashed every
-    interface in the database for each of them, and no ordering. ``counts``
+    route under it (its tabs' endpoints, a write), without an order. ``counts``
     adds the stack and every tab count (api.detail_counts), so the device
     page's payload is one query plus its prefetches, not two dozen COUNTs."""
     from profiles.models import DeviceProfileAssignment
@@ -4506,12 +4510,6 @@ def _device_rows(*, one: bool = False, counts: bool = False):
             install_count_annotated=_count_of(InstalledSoftware, "device"),
         )
     )
-    if one:
-        # Every address the device uses, not only those assigned to it, by
-        # index for one device. A list counts its page in one query instead
-        # (api.ip_usage.attach_address_counts): as a subquery per row it read
-        # every address of the tenant for each row (#455).
-        qs = qs.annotate(ip_count_annotated=ip_usage.address_count("device", one=True))
     if counts:
         # The backing VM (an intended router VM) rides the same row: a reverse
         # one-to-one join instead of a query of its own.
@@ -8543,10 +8541,6 @@ class VirtualMachineViewSet(
             )
         elif self.is_table_view():
             qs = self.table_include_needs(qs)
-        if one:
-            # Every address the VM uses, for its IPs tab (api/ip_usage.py), by
-            # index. A list counts its page in one query instead (#455).
-            qs = qs.annotate(ip_count_annotated=ip_usage.address_count("vm", one=True))
         if self.action == "retrieve":
             qs = qs.annotate(**detail_counts.vm_annotations())
         if self.request:

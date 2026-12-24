@@ -68,7 +68,7 @@ from monitoring.models import MonitoringEngine, MonitoringPolicy, SharedCredenti
 from monitoring.policy_scopes import BY_VALUE as POLICY_SCOPES
 from monitoring.serializers import shared_credential_site_limit
 
-from . import follow, gate, outposts, runner, scope, services, shared_scope
+from . import automatic, follow, gate, outposts, runner, scope, services, shared_scope
 from . import nmap as nmap_engine
 from .models import (
     PROFILE_KINDS,
@@ -315,6 +315,11 @@ def discovery_settings(request):
                 raise ValidationError({"nmap": f"nmap: {nmap_state['label']}."})
             row.nmap_enabled = on
             fields.append("nmap_enabled")
+        if "auto_accept" in request.data:
+            if request.data["auto_accept"] not in automatic.LEVELS:
+                raise ValidationError({"auto_accept": f"One of: {', '.join(automatic.LEVELS)}."})
+            row.auto_accept = request.data["auto_accept"]
+            fields.append("auto_accept")
         if fields:
             row.save(update_fields=[*fields, "updated_at"])
     return Response({
@@ -325,6 +330,7 @@ def discovery_settings(request):
                  "enabled": row.nmap_enabled and (nmap_state["available"]
                                                   or bool(_outposts_with_nmap(tenant))),
                  "outposts": _outposts_with_nmap(tenant)},
+        "auto_accept": row.auto_accept,
         "can_change": admin, "updated_at": row.updated_at})
 
 
@@ -418,6 +424,10 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     rate_cap = serializers.SerializerMethodField()
     authorised_by_name = serializers.SerializerMethodField()
     blocked_reason = serializers.SerializerMethodField()
+    auto_accept = serializers.ChoiceField(choices=["", *automatic.LEVELS], required=False)
+    #: What the next run accepts by itself, and what stands in the way.
+    accepts = serializers.SerializerMethodField()
+    accept_note = serializers.SerializerMethodField()
     last_run = serializers.SerializerMethodField()
     next_run_at = serializers.SerializerMethodField()
 
@@ -433,6 +443,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             "timeout_seconds", "ports", "connects_per_second", "rate_cap",
             "scan_engine", "nmap_version_intensity", "nmap_timing",
             "runs_on", "outpost_id", "outpost", "follow_neighbours",
+            "auto_accept", "accepts", "accept_note",
             "authorisation", "authorised", "authorised_by_name",
             "authorised_at", "blocked_reason", "last_run_at", "last_run",
             "next_run_at",
@@ -500,6 +511,18 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
 
     def get_blocked_reason(self, obj) -> str:
         return runner.can_run(obj)
+
+    def _tenant_level(self, obj) -> str:
+        known = self.context.setdefault("_auto_accept", {})
+        if obj.tenant_id not in known:
+            known[obj.tenant_id] = DiscoverySettings.for_tenant(obj.tenant).auto_accept
+        return known[obj.tenant_id]
+
+    def get_accepts(self, obj) -> str:
+        return automatic.level(obj, self._tenant_level(obj))
+
+    def get_accept_note(self, obj) -> str:
+        return automatic.note(obj, self._tenant_level(obj))
 
     @extend_schema_field(OpenApiTypes.DATETIME)
     def get_next_run_at(self, obj):
@@ -657,13 +680,16 @@ def _nmap_rose(profile, before: tuple | None) -> bool:
         or (profile.nmap_timing or 0) > (timing or 0)
 
 
+AUTHORISED = ["authorised_by", "authorised_by_name", "authorised_at", "authorised_accept"]
+
+
 class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     """Inventory profiles of the active tenant: what discovery reads, when,
     and who authorised it. Writing ``authorisation`` (a non-empty statement)
     records the caller and the time as the authoriser; a change to what it
     covers without one - the scope, Runs on, for a service scan the ports,
     the engine, or a higher nmap intensity or timing, following neighbours
-    switched on - clears the
+    switched on, accepting more by itself - clears the
     authorisation, and a profile without one never runs. Filters:
     ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
     ``bulk-delete`` removes profiles with their runs, as the single delete."""
@@ -722,25 +748,29 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                 "scan on the profile required to authorise it or to start its schedule.")
 
     def _stamp(self, profile, data, before_scope, before_nmap=None, followed=True,
-               was_on=False):
+               was_on=False, accepted=None):
         """The authorisation rule (see the class doc)."""
         user = self.request.user
         given = "authorisation" in data
         text = (data.get("authorisation") or "").strip() if given else profile.authorisation
         changed_scope = (before_scope is not None and before_scope != _scope_ids(profile)) \
             or _nmap_rose(profile, before_nmap) \
-            or (profile.follow_neighbours and not followed)
+            or (profile.follow_neighbours and not followed) \
+            or (accepted not in (None, profile.auto_accept) and automatic.wider(profile))
         fields = []
         if given and text:
             profile.authorised_by = user
             profile.authorised_by_name = user.get_username()[:150]
             profile.authorised_at = timezone.now()
-            fields = ["authorised_by", "authorised_by_name", "authorised_at"]
+            profile.authorised_accept = automatic.wanted(profile)
+            profile.accept_problem = ""
+            fields = [*AUTHORISED, "accept_problem"]
         elif (given and not text) or changed_scope:
             profile.authorised_by = None
             profile.authorised_by_name = ""
             profile.authorised_at = None
-            fields = ["authorised_by", "authorised_by_name", "authorised_at"]
+            profile.authorised_accept = "off"
+            fields = AUTHORISED
         if fields:
             profile.save(update_fields=fields)
         self._ask_to_start(profile, was_on, signed=bool(given and text))
@@ -794,6 +824,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         before = _scope_ids(serializer.instance)
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
         followed = serializer.instance.follow_neighbours
+        accepted = serializer.instance.auto_accept
         was_on = self._on_schedule(serializer.instance)
         where = (serializer.instance.shared_credential_id, before,
                  (serializer.instance.runs_on, serializer.instance.outpost_id))
@@ -802,7 +833,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                 super().perform_update(serializer)
                 self._ask_where(serializer.instance, where)
                 self._stamp(serializer.instance, self.request.data, before, nmap, followed,
-                            was_on)
+                            was_on, accepted)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
 

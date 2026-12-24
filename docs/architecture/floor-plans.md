@@ -1,0 +1,379 @@
+---
+icon: lucide/layout-grid
+---
+
+# Floor plans: how it works
+
+How [floor plans](../features/floor-plans.md) are built, with the numbers and the reasons. For developers of Danbyte. Names in
+parentheses are modules: `api/…` in the backend, the others in `frontend/src/components/floorplan/` and `…/floorplan3d/`.
+
+## The model
+
+| Model | What it is |
+|---|---|
+| `FloorPlanStack` | A floor plan as the user sees it: a building or a hall |
+| `FloorPlan` | One floor of it, ordered by `floor_order`. Its endpoint kept the name `/api/floor-plans/` when stacks came, so that older scripts work |
+| `FloorPlanTile`, `FloorPlanTray`, `FloorPlanWall`, `FloorPlanRaisedFloorArea`, `FloorPlanArea`, `FloorPlanLabel` | What is drawn on a floor |
+| `FloorPlanMap` | A site map snapshot. One row for all aligned floors of a building |
+| `FloorPlanDrawing` | A CAD file and its rendered SVG |
+| `FloorPlanCablePath` | A stored route |
+
+- Coordinates are cells of the plan, kept to 0.001 cell. `cell_mm` gives the scale. In pixels a cell is 40 (`CELL`).
+- `floor_order` steps by 10 when floors are put in order, and is negative for basements (`api/floor_stacks.py`).
+- What a tile *does* comes from what it links to, never from the name of its type. A type called *Skab* linked to a rack is a rack.
+- Danbyte ships no tile types and no area types. Default icons are in the code, so nothing is seeded.
+- Nothing groups, merges or renames floors by itself. Each is an action of a user.
+
+## Opening a plan
+
+The editor reads everything drawn on the floor in one call, `contents/`, without pages. Reading one page of each kind left out what was over
+1,000 tiles without saying so. The number of database queries is the same however large the plan is.
+
+`state/` is read every 30 seconds for the live figures. It also has a constant number of queries. Port figures are read once, when a rack
+color or the *Ports* field needs them, and never in the 30-second call.
+
+Large grids cost what is drawn on them, not their cells. The 2D grid draws a line for every cell up close, and every 10 or 100 cells when a cell
+is a few pixels. The 3D grid keeps to about a thousand lines a side.
+
+The limit of 2,048 cells a side is 1.2 km at 600 mm, and 10.24 km with the largest cell of 5,000 mm. That is where the 10.24 km limit of a plan
+from the map comes from (`api/floor_plan_from_map.py`).
+
+## Saving
+
+**Save** sends one `bulk/` call in one transaction: deletes first, at most 5,000 operations (`BULK_MAX`). Each row carries the `updated_at` it was
+based on.
+
+A row that somebody else changed gives a 409 and nothing is written. The user then chooses for the whole row. Fields are not merged, because a
+position from one edit and a turn from another would give a place that nobody chose.
+
+Undo keeps 100 steps (`edit-history.ts`). A whole drag is one step, and so is an action on a selection. Applying new routes after a move joins the
+step of the move, so one undo takes back both. Undo starts over after a save. The cables of a tray and the settings of a CAD drawing are written at
+once and are not part of undo.
+
+One guard asks before you leave with changes. It covers links, back and forward, the floor picker and tiles that open another page. Reloading uses
+the browser's own question, because it never reaches the app. Changing between 2D and 3D is not leaving.
+
+### Display settings
+
+The choices under **Display** are in `FloorPlan.state`, a free JSON object, so that new ones need no migration. It is limited to 64 KB, and on/off
+choices must be booleans (`api/floor_plan_view_defaults.py`).
+
+`view-defaults/` merges one key at a time in one SQL statement (`state || patch`), so two editors who change different choices keep each other's. The
+change log gets the keys with old and new values, never the whole object. Quality, cable thickness and the choices for parts in ports are kept in
+the browser instead: a strong workstation's setting must not follow the plan to a weak laptop.
+
+## Backgrounds
+
+Two layers instead of one, because a map and a blueprint are wanted at the same time (`api/floor_plan_layers.py`).
+
+- The levels of a building share one `FloorPlanMap`, so the picture is stored once. A basement hides it, because the map lies on the ground outside
+  and not on the basement's floor. `map_shown` on the floor says otherwise.
+- The browser renders the snapshot. **The server never fetches map tiles.** That way it also works on a server without internet access, when the browser has it.
+- The snapshot uses the tiles' own detail: at the deepest zoom, 19, up to 8,192 pixels a side and 8,192 × 4,096 pixels in all (`site-map/plan-from-map.ts`). A 300 m frame is then about
+  0.16 m a pixel at 57° N. A larger frame uses a lower zoom. A picture over 20 MB is sent with less quality or fewer pixels.
+- The map is Web Mercator. An area is measured in metres at its middle latitude. Over a campus the difference from edge to edge can be ignored.
+- The geo anchor is `geo_bbox` with `geo_mpc`, the metres of a cell. The grid spans the box linearly in Mercator units, as the picture is stretched over
+  it (`api/floor_plan_geo.py`). A posted box must fit the grid within 2 % (`FRAME_TOLERANCE`).
+- Growing west or north moves everything on the plan by the added cells: tiles, areas, labels, walls, trays, raised floors, stored routes, the
+  drawing's placement and the rectangles of live views. It is one transaction. Routes move with their tiles and stay current.
+- When the tiles can't be read, **Expand** still grows the plan and keeps the old map where it was.
+
+## CAD drawings
+
+An upload is stored and queued on RQ. The worker converts a DWG to DXF, reads the DXF and writes a layered SVG
+(`api/cad_render.py`, `api/cad_engine.py`).
+
+### Why it runs apart
+
+The files come from outside, and a DWG converter is a C program that reads them.
+
+| Step | Protection |
+|---|---|
+| DWG converter (`dwg2dxf` or the ODA converter) | bubblewrap: no network, read-only root, no Danbyte directory, `.env` or media, one writable directory. 300 seconds |
+| DXF reader (`cad_engine.py`) | Its own process with `python -I`, 3 GB of memory and 600 seconds. It imports nothing from Django. ezdxf is pure Python, so a bad file makes it fail, not run code. It is not in the sandbox |
+| Result | Passes the SVG sanitizer: paths, groups and text only. No scripts, images, links or fonts |
+
+LibreDWG is GPLv3. It runs as a separate program and is never linked.
+
+### Limits and simplifying
+
+| Limit | Value |
+|---|---|
+| Upload | 50 MB |
+| DXF after conversion | 256 MB |
+| Rendered SVG | 20 MB, 250,000 elements, 2 million characters of text |
+| Read at all | 3 million primitives |
+| Drawn in the page | 60,000 elements. Over that the server renders one picture without the hidden layers |
+| Renders without layers | 12 kept, 3 queued at once |
+
+Over a limit, the drawing is simplified in this order: hatches, dimensions, text, lines shorter than 1/2000 of the drawing, lines shorter than 1/400
+(`LADDER`). The record lists the steps.
+
+### Scale and color
+
+- The warning about size is given outside 2 m to 5 km. A single room and a large campus are inside. The usual mistake, millimetres for metres, is a
+  factor of 1,000 and lands far outside. The unit offered is the metric one that comes nearest a 50 m building (`cad-math.ts`).
+- The drawing's default color, near-black and near-white, is drawn in the text color of the app. Other colors stay, unless their contrast on the floor
+  is under 3 : 1. Then only the lightness changes and the hue is kept (`cad-color.ts`).
+- The rendered SVG has `viewBox="0 0 W H"` in drawing units with y down. A point `(x, y)` is at `(x - min_x, max_y - y)`. Each layer is
+  `<g data-layer="NAME">`, with `data-kind` groups for hatches, dimensions and text inside.
+
+## Detect outline
+
+It runs in a web worker on the floor's picture, at most 4 megapixels, or on the CAD drawing (`outline-detect.ts`, `outline.worker.ts`).
+
+1. **Color** grows a region from the pixel you clicked, over pixels within the tolerance. The tolerance is a percentage of the distance from black to
+   white. **Fill room** treats pixels darker than the threshold as walls and closes gaps of the door's width.
+2. The outer edge is traced. Holes, such as house numbers, are ignored.
+3. **Simplify** drops corners closer than its value to the line between their neighbours.
+4. **Square corners** turns edges within 8° of the main direction, or a quarter turn from it, onto it. A building at 20° stays at 20°.
+
+A region over half the picture is refused. An outline over 200 corners is simplified more until it fits. For CAD shapes the server answers the smallest
+closed shape round the point (`drawing/loops/`). Lines that only meet at their ends are not a closed shape.
+
+Satellite pictures don't work well, because buildings have no clean edge there.
+
+## Walls and rooms
+
+- Walls and trays drawn by hand snap to half cells (`LATTICE`). Two runs half a cell apart are then seen as two. Walls made from an outline follow it
+  exactly.
+- A door is a span on a wall's segment and not an object of its own, so a wall and its doors always move and save together.
+- A wall is 100 mm thick and a door 900 × 2,100 mm unless set. The narrowest door is 100 mm.
+- **Copy outer walls** takes the walls ticked *Exterior wall*. With none ticked, it takes walls that run along the convex hull of all walls, within half a
+  cell (`OUTER_TOLERANCE`). A wall set back from the hull, such as the inside corner of an L, is left out and must be ticked.
+
+**Linked walls.** The wall is made on the area's outline, so the area's edge is the wall's centre line. That makes both directions possible.
+
+- Reshaping an area rebuilds the walls that ran along the old outline. A door keeps its share of the length of its stretch. When a door no longer fits,
+  or the number of walls would change, nothing moves and a card offers the choice.
+- Editing a wall redraws the area, when the walls still close to one ring that doesn't cross itself and has at most 200 corners. Otherwise the link stays
+  and the area is left alone.
+- When both changed, the card offers both.
+
+**Raised floors** that touch and have the same depth and color are drawn as one. A point on the edge counts as on the floor, because trays snap to grid
+lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). They can't overlap, so the depth under a point is always one number.
+
+## Placing
+
+- The picker ranks 0 for the room near the pointer, 1 for the floor's location, 2 for the rest of the site, and answers at most 200 rows
+  (`api/floor_plan_placement.py`).
+- An object stands once on a floor. The save refuses a second tile. Older duplicates stay and can be edited.
+- **Placing never sets a room.** Where a tile stands is a drawing. The room is data about the device, so a person sets it, and the change is logged on the
+  device.
+- A tile without a type or role only shows its object, so deleting the object deletes the tile. A tile with a type stays, without a link.
+- On a free plan a turned tile is stored at its nearest quarter turn and drawn turned by the rest. The canvas, the PDF and 3D use the same rule, so a
+  turned row lines up in all three.
+
+## How the 2D plan is drawn
+
+### Object size
+
+**Readable** draws small objects larger without changing them. The saved size and place never change, and a drag moves the real tile (`readable.ts`).
+
+| | Screen | Paper |
+|---|---:|---:|
+| Smallest object, long side | 28 px | 5 mm |
+| Smallest object, short side | 14 px | 2.5 mm |
+| A photo becomes a symbol under | 24 px | 4 mm |
+| Names | 11 px, at most 24 characters | 2 mm |
+| Trays | 6 px | 1 mm |
+| Object becomes an icon | under 40 px, back over 48 px | under 7 mm |
+
+All thresholds of this kind have a second value for the way back, so that a zoom that rests near one doesn't flicker.
+
+### Detail by zoom
+
+What is drawn depends on how large a metre is on the screen (`plan-detail.ts`).
+
+| Level | From | Back at | Draws |
+|---|---:|---:|---|
+| Overview | under 11 px a metre | 9 px | Rooms with a name and one line of facts |
+| Room | 11 px | – | Rows as bars, other objects as icons |
+| Detail | 60 px | 50 px | Every tile |
+
+A plan without rooms has nothing to show from afar and stops at the room level. While you edit, everything is drawn. An export always has full detail.
+
+### Rows, icons and groups
+
+- **A row** is three or more tiles of one kind and size, in line within 2° and with a gap under 0.35 of a tile (`plan-rows.ts`). It is found from the tiles
+  each time and is not stored.
+- From afar a row is one bar, at least 6 px thick. Under 56 px long it becomes an icon with a count, and it turns back at 72 px. Rows closer than 26 px, back
+  at 34 px, become one line on the room (`plan-lod.ts`). A row is never broken into groups of a few racks.
+- **Other icons** that would overlap are moved apart by at most 2.5 icon sides, with a line back to their true place. A crowd of more than 6, or one that
+  doesn't fit, becomes one icon with a count (`icon-layout.ts`). A group never takes icons from two rooms.
+- The layout is worked out when a zoom settles, for the zoom level and not for the part in view. Panning then moves nothing.
+
+### Names
+
+All texts on the plan go through one pass, so that they never cover each other (`plan-label-pass.ts`). Each has a rank and some places it may go. The higher
+rank chooses first, the others take their next free place or hide:
+
+1. Labels placed by the user, which never hide
+2. The traced, selected or hovered cable
+3. Cable names
+4. Tray names
+5. Tile names
+6. Room and area names
+7. Raised floors
+
+**Callouts** (`plan-callouts.ts`) name objects whose name doesn't fit in the tile. Up to 6 objects close together get a stack of boxes in the order of the objects,
+so that no two lines cross. A crowd never spans two rooms. A larger one is split, or named by one box with a range such as `R-A01–R-A08`.
+
+A solid tile's name and icon are white when that has a contrast of at least 3 : 1, else near-black (`tile-face.ts`). An icon is 10 to 30 px on a tile the size of
+a rack.
+
+## Cables
+
+### Finding the way
+
+`api/pathfinding.py` is plain geometry without Django. `cable-route.ts` does the same in the browser, for drawing. Shared cases in
+`cable-route.cases.json` keep the two alike.
+
+- Trays form a graph. They join at shared points, where one ends on another, and where they cross within 300 mm of height (`LEVEL_JOIN_MM`). A point placed on
+  another tray is a drop and always joins.
+- The shortest way is found with Dijkstra.
+- An end more than 6 cells from every tray is unreachable (`MAX_ENTRY_CELLS`). Without that limit a rack 20 m from a tray would get a route with 20 m of cable
+  in the air.
+- **Suggest a run** searches the half-cell grid. Other tiles and walls are in the way, except at doors. A step along a tray costs 0.6 and a turn costs 1 cell, so a run
+  uses trays and stays straight. The search stops after 250,000 states and falls back to a straight run.
+- A run goes under the floor when both ends stand on a raised floor and it fits there, else overhead.
+
+### Length
+
+```text
+length = run + drop A + drop B + level changes + service loop × 2
+then + extra length %, rounded up
+```
+
+A racked device's port is at the middle of its units: 100 mm of plinth plus U × 44.45 mm. A rack without a position uses its top. A device that isn't in a rack uses the
+tenant's height. An overhead tray lies 300 mm under the ceiling. An underfloor tray lies at the depth of the raised floor, or at 300 mm.
+
+The server always measures. Lengths in a call are ignored, so the plan and the API can't disagree. `length_source` tells a typed length from a computed one, because a
+measured length must not be overwritten.
+
+### Out of date
+
+A stored route is documentation. It is never rewritten when a tile moves, because the cable in the building hasn't moved. It is marked instead, and the user decides.
+
+### Connect to…
+
+`api/cable_connect.py` proposes pairs. A port is free when it has no cable, isn't marked connected or reserved, and an interface is enabled and physical.
+
+- Media must match: copper with copper, fibre with fibre or an empty cage, DAC with DAC or a cage, and a cage with one of its own family. A type that says nothing matches
+  everything.
+- Between two devices with 8 or more physical ports, ports marked as uplink come first, then the fastest, then the last by number. Otherwise the smaller device gives its
+  fastest port and the switch its lowest free one.
+- The same choice always gives the same pairs.
+- Paths through patch panels aren't proposed: these are direct cables.
+
+### Drawing
+
+- Cables in a tray keep the same order everywhere, by label, so that they don't cross. A lane must be 3 px apart to be drawn alone. Under that the stretch is one thicker line
+  with a count (`cable-draw.ts`).
+- A click counts every cable within 6 px, or 12 px for a finger (`cable-pick.ts`).
+- A cable's name follows its line and is repeated every 280 px, or 70 mm on paper (`plan-labels.ts`).
+- A stub is 28 px long, or 5 mm on paper. An object is never drawn under 8 px while it has a cable.
+- Routes are worked out once for each change of the plan, and only for the cables it touches.
+
+### Risers
+
+A riser pairs with one other. On aligned floors the riser at the same place on another level is used without pairing. A pair set by hand comes first. The height is the difference
+between the elevations, else the ceilings of the floors between, else the lower ceiling. There is no drop at a riser: the cable climbs in it. The route is stored as one row for each
+floor, and both carry the whole length.
+
+## Building levels
+
+Alignment is an offset (`align_dx`, `align_dy`, `align_rot`) and not a resize, so floors with different grids can be aligned.
+
+The elevation of a level that isn't set is worked out: the lowest floor with an order of 0 or more is 0 m. Each floor above adds the ceiling below and its own slab. A basement lies
+its own ceiling and the slab above it below the next floor.
+
+In 3D the level on screen is complete. Levels below are drawn as slab, walls and boxes, and levels above as outlines. Each level loads its scene when it is first shown.
+**Explode** moves the levels 6 m apart at full, and the animation takes 4 seconds.
+
+## The 3D room
+
+### Camera
+
+The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `camera-rig.tsx`).
+
+- A click sets the point to turn around, so that you turn around what you look at and not around the middle of the room.
+- In a room the camera stays above the floor (at most 85° from straight up). A single model can be seen from below.
+- Each scroll step is the same share of the distance, 0.2, so a far corner is a few steps away. Close to a surface the zoom goes through it, so that it never stops.
+- The near limit of the view follows the nearest surface, down to 5 cm. Otherwise a door beside the camera would be cut open.
+- Flights take 0.3 seconds. With reduced motion everything lands at once.
+- Walking speed follows the distance to the point you look at, 1.5 to 40 m a second. Shift multiplies by 4.
+
+### How much is drawn
+
+| | |
+|---|---|
+| A rack's content | Each device within 10 m (back at 13 m), simple boxes within 26 m (back at 30 m), else the frame |
+| A racked model in full | When its face is 100 px or more (back at 80 px) |
+| The model's far copy | From 40 px (back at 32 px) |
+| All models in the room | 6 million triangles, or 2 million with a software renderer or under 4 GB of memory |
+| One model on the floor | 500,000 triangles, else its box |
+
+- Two levels of detail weren't enough for a full hall. Drawing each device in a hundred racks is tens of thousands of draw calls, and empty frames made the room look unused. The boxes between
+  them cost one draw call for each rack.
+- Devices on the floor use the budget first. Racked devices share the rest, the largest on screen first and those in view before those behind you.
+- Devices with the same model and the same modules are drawn as one instanced mesh (`device-instances.tsx`). That saves draw calls. The triangles still count for each device.
+- `localStorage` key `danbyte:model-budget` takes `low`, `high` or a number, and `danbyte:3d-stats` shows draw calls and triangles in the corner.
+- Large files that need Draco or KTX2 are refused. The viewer loads nothing but the model itself, so it works without internet access.
+
+### Places and sizes
+
+- A 19-inch front is 482.6 mm wide and a unit 44.45 mm high. The 2D elevation and the panels use the same numbers.
+- The front of a device's ears is its origin, one plate thickness in front of the rails.
+- A cable without a tray goes over the tallest rack and under the ceiling, so that it doesn't go through racks.
+- A tray is 200 × 80 mm with a rung every 300 mm.
+- Markers for ports show within 3.5 m of a device on the floor and go again past 4.5 m (`lib/model-ports.ts`). From 14 m a model on the floor uses its
+  far copy.
+- A power port that the photo doesn't mark gets a small square along the bottom of the rear, so that its cord has a place to end.
+
+### Color says one thing
+
+A port keeps the state you recorded. What SNMP reports differently is an outline round it, never a new color, because the record is the source of truth.
+
+One light throws shadows and the rest comes from a studio environment made in the code, with nothing to download (`studio.ts`).
+
+## Snapshots
+
+A live view has no rows of its own. It reads those of its source inside the rectangle, and a write through it goes to the source (`api/floor_plan_snapshots.py`). There is one copy of
+each object, so the two can't disagree and nothing has to be kept in step.
+
+A view of a room works out its rectangle from the room each time it is read. It then follows a change made anywhere, also from the API or an import.
+
+What crosses the edge of a copy is cut when its shape allows it: tiles without a link, areas, walls, trays and raised floors. A linked tile, a turned tile and a label are copied whole and listed.
+
+## Paper
+
+The browser draws the plan as SVG and posts it. The server sanitizes it, adds the picture and the CAD drawing, and WeasyPrint makes the PDF (`api/floor_plan_pdf.py`, `api/drawing_pdf.py`).
+
+| Limit | Value | Why |
+|---|---|---|
+| Request | 10 MB | |
+| SVG | 8 MB, 60,000 elements, 80,000 characters | WeasyPrint sets text letter by letter, so text is what takes time |
+| Render | 30 seconds | gunicorn stops a request after 60 |
+| At once | 1 for each user, 2 in the installation | |
+| CAD drawing on paper | 12 MB, 60,000 elements | |
+| Report | 24 floors, 5,000 ports | |
+| Print link | 5 minutes | |
+
+The scope of a report is worked out on the server. The area must be on this floor, and only levels the reader may see are included.
+
+### Cable schedule
+
+`api/cable_schedule.py`, `api/cable_schedule_plan.py` and `api/cable_bundles.py`.
+
+- **Close-ups** come when a cell is under 2 mm on paper, or the cabled equipment stands in several places. Ends closer than half the page at 3 mm a cell are one group. A page has 3 to 12 mm a cell, must be at
+  least 1.5 times larger than the overview, and a picture under it is enlarged at most 1.5 times. At most 20.
+- **Bundles** cut the runs where cables join or leave. Each piece is one line whose width follows the count, in steps at 1, 2, 4, 8, 16, 32 and 64 cables, from 0.3 to 2.6 mm. A line has the color of its type when
+  all cables have the same, else grey. The count is written again after 60 mm.
+- **Tables** say each thing once. A value that is the same for a whole group goes into the group's heading, and the column goes. CSV and XLSX stay flat, because they are data.
+- Any cable id that isn't on the schedule is refused with the same answer, so that nobody can find out which cables exist.
+
+## Tests
+
+`api/tests_floorplan*.py`, `api/tests_floor_plan_*.py`, `api/tests_cad*.py` and `api/tests_cable_*.py`. In the frontend the tests lie beside the modules. The arithmetic is in files without React, so it
+can be tested alone.

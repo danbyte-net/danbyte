@@ -14,7 +14,7 @@ import type { ScheduledRunBrief } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
 import { docsUrl } from "@/lib/docs"
-import { PERIODIC_JOBS, periodicJobs } from "@/lib/periodic-jobs"
+import { PERIODIC_JOBS, howLong, periodicJobs } from "@/lib/periodic-jobs"
 import type { PeriodicJob, PeriodicJobs } from "@/lib/periodic-jobs"
 import { toSetting } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
@@ -44,8 +44,8 @@ import {
 
 const SWITCH = "PATCH /api/jobs/periodic/{}/"
 const RUN = "POST /api/jobs/periodic/{}/run/"
-const OFF_DOCS = "getting-started/installation/#switch-a-job-off"
-const DOWN_DOCS = "getting-started/installation/#periodic-jobs"
+const OFF_DOCS = "getting-started/run-the-server/#switch-a-job-off"
+const DOWN_DOCS = "getting-started/run-the-server/#periodic-jobs"
 
 const STATUS = {
   ok: { label: "OK", variant: "success" },
@@ -61,9 +61,9 @@ function RunStatus({ status }: { status: ScheduledRunBrief["status"] }) {
 
 const none = <span className="text-muted-foreground">-</span>
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-const failedFirst = (a: PeriodicJob, b: PeriodicJob) =>
-  Number(b.last_run?.status === "failed") -
-    Number(a.last_run?.status === "failed") || a.title.localeCompare(b.title)
+const isWrong = (j: PeriodicJob) => j.late || j.last_run?.status === "failed"
+const wrongFirst = (a: PeriodicJob, b: PeriodicJob) =>
+  Number(isWrong(b)) - Number(isWrong(a)) || a.title.localeCompare(b.title)
 
 /** The Scheduled tab of /jobs: every periodic job, how it went, when it runs
  * next, and a switch. */
@@ -126,7 +126,11 @@ export function PeriodicJobsTable({ data }: { data: PeriodicJobs }) {
         cell: ({ row: { original: j } }) =>
           j.last_run ? (
             <span className="flex items-center gap-2 whitespace-nowrap">
-              <RunStatus status={j.last_run.status} />
+              {j.late ? (
+                <Badge variant="destructive">Late</Badge>
+              ) : (
+                <RunStatus status={j.last_run.status} />
+              )}
               <TimeCell iso={j.last_run.started_at} />
               {j.last_run.duration_seconds != null && (
                 <span className="text-xs text-muted-foreground">
@@ -134,6 +138,8 @@ export function PeriodicJobsTable({ data }: { data: PeriodicJobs }) {
                 </span>
               )}
             </span>
+          ) : j.late ? (
+            <Badge variant="destructive">Late</Badge>
           ) : (
             <Badge variant="secondary">Not run yet</Badge>
           ),
@@ -181,11 +187,23 @@ export function PeriodicJobsTable({ data }: { data: PeriodicJobs }) {
     ],
     [setOpened, turning, turned, turnIt, asking, asked, runIt]
   )
-  const rows = useMemo(() => [...data.jobs].sort(failedFirst), [data.jobs])
+  const rows = useMemo(() => [...data.jobs].sort(wrongFirst), [data.jobs])
   return (
     <div className="space-y-3">
       {data.scheduler_running === false && (
-        <SchedulerDown bareMetal={data.bare_metal} />
+        <SchedulerDown
+          bareMetal={data.bare_metal}
+          lastRun={data.scheduler_last_run}
+        />
+      )}
+      {data.scheduler_running === null && (
+        <p
+          role="status"
+          className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-[13px]"
+        >
+          <span className="font-medium">Redis does not answer.</span> Danbyte
+          can't see whether the scheduler runs.
+        </p>
       )}
       <DataTable
         data={rows}
@@ -275,7 +293,13 @@ function useWhyFixed(job: PeriodicJob): string {
   return job.may_switch ? "" : "Only a superuser can change this."
 }
 
-function SchedulerDown({ bareMetal }: { bareMetal: boolean }) {
+function SchedulerDown({
+  bareMetal,
+  lastRun,
+}: {
+  bareMetal: boolean
+  lastRun: string | null
+}) {
   const { me } = useMe()
   return (
     <div
@@ -284,8 +308,12 @@ function SchedulerDown({ bareMetal }: { bareMetal: boolean }) {
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <div>
-        <span className="font-medium">The scheduler is not running.</span> Jobs
-        do not start until it runs again. Start it on the server with{" "}
+        <span className="font-medium">
+          {lastRun
+            ? `The scheduler hasn't run for ${howLong(lastRun)}.`
+            : "The scheduler is not running."}
+        </span>{" "}
+        Start it on the server with{" "}
         <code className="font-mono">
           {bareMetal
             ? "systemctl --user restart danbyte-scheduler"

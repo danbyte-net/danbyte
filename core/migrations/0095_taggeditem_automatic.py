@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0093_scheduled_job'),
+        ('core', '0094_scheduler_down_since'),
     ]
 
     operations = [

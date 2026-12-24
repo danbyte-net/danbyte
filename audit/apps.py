@@ -252,6 +252,7 @@ AUDITED_MODELS = [
     "blueprints.BlueprintDeployment",
     "blueprints.BlueprintDeploymentRevision",
     "monitoring.MonitoringEngine",
+    "monitoring.MonitoringGap",
     "monitoring.MonitoringEngineBinding",
     "monitoring.OutpostRelease",
     "monitoring.SnmpSensor",

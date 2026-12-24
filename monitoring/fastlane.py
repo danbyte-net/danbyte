@@ -34,6 +34,8 @@ from datetime import UTC, datetime, timedelta
 from django.db.models import Q
 from django.utils import timezone
 
+from core import scheduler_watch
+
 from .checkers import CheckOutcome
 from .models import CheckResult, CheckState, MonitoringEngine, MonitoringSettings
 from .state import apply_outcome
@@ -363,6 +365,7 @@ def ingest_samples(engine, payload: dict, now=None) -> int:
     settings_map = _load_settings({s.tenant_id for s in states})
     results, transitions, dirty = [], [], []
     folded = 0
+    kept: dict = {}  # check -> its first probe, when that is an old one
     for state in states:
         samples = []
         for raw in wanted[str(state.id)]:
@@ -377,6 +380,8 @@ def ingest_samples(engine, payload: dict, now=None) -> int:
         if not samples:
             continue
         samples.sort(key=lambda x: x.at)
+        if now - samples[0].at > timedelta(minutes=2):
+            kept[state.pk] = samples[0].at
         rise, fall = _rise_fall(state)
         # The window outlives the batch: an Outpost reports every few
         # seconds and the aggregate covers the whole recording window.
@@ -401,6 +406,10 @@ def ingest_samples(engine, payload: dict, now=None) -> int:
         dirty.append(state)
         folded += len(samples)
     _persist(results, transitions, dirty, now)
+    if kept:
+        from .gaps import answered
+
+        answered(engine, kept, now)
     return folded
 
 
@@ -640,6 +649,9 @@ class FastLane:
         next_reload = time.monotonic() + RELOAD_SECONDS
         next_flush = time.monotonic() + FLUSH_SECONDS
         next_beat = time.monotonic() + 5
+        # Beside the checks and in a thread of its own: it may send a mail.
+        watch = sync_to_async(scheduler_watch.look, thread_sensitive=False)
+        next_watch, watching = time.monotonic(), None
         log.info("fast lane up: %d check(s)", len(self.entries))
         while not self.stopping:
             await self.tick()
@@ -654,6 +666,9 @@ class FastLane:
             if now_m >= next_beat:
                 next_beat = now_m + 5
                 await beat()
+            if now_m >= next_watch and (watching is None or watching.done()):
+                next_watch = now_m + scheduler_watch.LOOK_EVERY
+                watching = asyncio.create_task(watch())
             if now_m >= next_reload:
                 next_reload = now_m + RELOAD_SECONDS
                 try:

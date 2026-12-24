@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Server } from "lucide-react"
+import { ChevronDown, Server } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { AddressHostStart } from "@/lib/api"
@@ -33,33 +33,47 @@ function useMayAdd() {
   }
 }
 
-/** "Add as device" and "Add as VM", as buttons. */
-export function AddHostButtons({ ipId }: { ipId: string }) {
-  const may = useMayAdd()
-  return (
-    <>
-      {may.device && (
-        <Button asChild size="sm" variant="outline">
-          <Link to="/devices/new" search={{ address: ipId }}>
-            Add as device
-          </Link>
-        </Button>
-      )}
-      {may.vm && (
-        <Button asChild size="sm" variant="outline">
-          <Link to="/virtual-machines/new" search={{ address: ipId }}>
-            Add as VM
-          </Link>
-        </Button>
-      )}
-    </>
-  )
-}
-
-/** The same as one icon, in a row of findings. */
-export function AddHostMenu({ ipId }: { ipId: string }) {
+/** "Add as" with a device or a VM, a button on the page of the address; in a
+ * row of findings one icon. */
+export function AddHostMenu({
+  ipId,
+  icon = false,
+}: {
+  ipId: string
+  icon?: boolean
+}) {
   const may = useMayAdd()
   if (!may.device && !may.vm) return null
+  const items = (
+    <DropdownMenuContent align="end">
+      {may.device && (
+        <DropdownMenuItem asChild>
+          <Link to="/devices/new" search={{ address: ipId }}>
+            Device
+          </Link>
+        </DropdownMenuItem>
+      )}
+      {may.vm && (
+        <DropdownMenuItem asChild>
+          <Link to="/virtual-machines/new" search={{ address: ipId }}>
+            Virtual machine
+          </Link>
+        </DropdownMenuItem>
+      )}
+    </DropdownMenuContent>
+  )
+  if (!icon)
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline">
+            <Server className="h-3.5 w-3.5" /> Add as
+            <ChevronDown className="h-3.5 w-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        {items}
+      </DropdownMenu>
+    )
   return (
     <DropdownMenu>
       <Tooltip>
@@ -69,30 +83,15 @@ export function AddHostMenu({ ipId }: { ipId: string }) {
               size="icon"
               variant="ghost"
               className="size-7"
-              aria-label="Add device or VM"
+              aria-label="Add as"
             >
               <Server className="size-4" />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent variant="panel">Add device or VM</TooltipContent>
+        <TooltipContent variant="panel">Add as device or VM</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end">
-        {may.device && (
-          <DropdownMenuItem asChild>
-            <Link to="/devices/new" search={{ address: ipId }}>
-              Add as device
-            </Link>
-          </DropdownMenuItem>
-        )}
-        {may.vm && (
-          <DropdownMenuItem asChild>
-            <Link to="/virtual-machines/new" search={{ address: ipId }}>
-              Add as VM
-            </Link>
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
+      {items}
     </DropdownMenu>
   )
 }
@@ -103,7 +102,8 @@ export function useAddressStart(
   kind: "device" | "virtual-machine"
 ) {
   return useQuery({
-    queryKey: ["discovery", "address-host", ipId],
+    // Not under "discovery": saving refreshes that, and by then it has a host.
+    queryKey: ["address-host", ipId],
     queryFn: () =>
       api<AddressHostStart>(`/api/discovery/addresses/${ipId}/${kind}/`),
     enabled: !!ipId,

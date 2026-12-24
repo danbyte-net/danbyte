@@ -1698,6 +1698,9 @@ MAINTENANCE_JOBS = {
     "reindex": (["rebuild_search_index"], "rebuild the global search index"),
     "prune": (["prune_check_results"], "prune monitoring history"),
     "prune-changelog": (["prune_changelog"], "prune the audit change log"),
+    "count-records": (["vuln_record_ids", "--dry-run"],
+                      "count vulnerability records to file under their CVE"),
+    "file-records": (["vuln_record_ids"], "file vulnerability records under their CVE"),
     "collectstatic": (["collectstatic", "--noinput"], "collect static files"),
 }
 

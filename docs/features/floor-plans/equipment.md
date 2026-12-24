@@ -1,0 +1,109 @@
+---
+icon: lucide/square-plus
+---
+
+# Floor plans: placing equipment
+
+Put racks, cabinets and devices on the plan and arrange them. Press **Edit** first. It needs
+*change* on floor plans.
+
+## Place a rack, cabinet or device {#the-place-picker}
+
+1. Press **Place…** (++p++) and search by name.
+2. Click a row to place it in the middle of the view, or drag it onto the plan. Tick several
+   rows and press **Place N** to place them side by side.
+3. Press **Save**.
+
+![The Place list, open over the plan. The badge on each row is the floor it is on already](../../assets/floor-plans/place.png)
+
+The list starts with what belongs to the room near the pointer, then the plan's location, then the
+rest of the site. Devices mounted in a rack or cabinet aren't listed, because they are placed with
+it. An object can stand once on each floor.
+
+**Objects** opens with **Not placed**: what is at this location and on no floor plan yet.
+
+On a plan [made from a map](backgrounds.md#from-site-map), devices with a GPS position on the plan
+come first, with **Place at GPS position**.
+
+### Rooms are never set by placing {#rooms-are-never-set-by-placing}
+
+When you drop a device in another room's area, a card offers **Set room**. It needs *change* on
+the device. To do it for the whole floor, choose **Place… → Set rooms from areas…**.
+
+## Other tiles {#open-a-tile-type}
+
+Aisles, cooling units, cameras and other things on a floor are tiles with a *tile type*. Add the
+types you need under **Customize → Floor tiles**, with a name, a color, an icon and a size in cells.
+Each device role also works as a type.
+
+Pick **Tiles** (++g++), click a type, then click a cell or drag a rectangle. You can link the tile
+afterwards to a rack, cabinet, device, power panel, power feed, cooling source or another floor plan.
+A tile linked to a floor plan opens it.
+
+| Tick on a tile type | What it does |
+|---|---|
+| **Background zone** | Lies under other tiles, for example a hot or cold aisle |
+| **Camera field of view** | Draws what a camera sees |
+| **Perforated floor (3D)** | Draws grate tiles in 3D |
+
+A type's page lists every tile that uses it. A type in use can't be deleted.
+
+## Move, turn and size
+
+| To | Do this |
+|---|---|
+| Move | Drag, or use the arrow keys |
+| Turn 90° | ++r++. The thin bar in a tile is its front |
+| Resize | Drag a corner |
+| Select several | ++shift++ + click, or ++shift++ + drag on empty floor |
+| Turn or retype several | Use the bar that appears: **Facing**, **Set type…** |
+| Undo, redo | ++ctrl+z++, ++ctrl+shift+z++, up to 100 steps |
+
+On a grid, tiles take whole cells and can't stand on each other. Only zones may lie under other
+tiles.
+
+### Free placement {#free-placement}
+
+**Free placement**, at the foot of the tool rail, lets tiles stand anywhere, turn to any degree and
+overlap. ++alt++ turns snapping off.
+
+A device with a width and depth then takes its real size on the floor. For a tile placed earlier,
+right-click it and choose **Fit to size**.
+{ #true-size }
+
+**Back to the grid…** moves every tile to the nearest cell. It first shows how many move and which
+would then overlap.
+
+## How tiles look {#icon-tiles}
+
+A placed device or rack has the color of its role. Its icon is the first of these that is set: the
+device's own, its device type's, the tile type's, the role's.
+
+These choices are under **Display**. When you may change the plan they are saved for everyone, else
+they last for your visit.
+
+| Setting | What it does |
+|---|---|
+| **Object size** | **Readable** keeps small objects large enough to see. **Real** draws true sizes |
+| **Detail** | **Auto** shows rooms from afar, rows closer and every rack up close. **Always full** draws everything |
+| **Callouts** | **Auto** names a row as one, and puts names that don't fit in a box beside the object |
+| **Icons when zoomed out** | Small objects become icons, and crowded ones are grouped with a count |
+| **Tile icons** | Shows an icon in each tile |
+| **Photos** | Shows a photo of each object that has one. **Show as photo** does it for one tile |
+| **Area names** | Position, size and color of room names |
+
+With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
+
+## Cameras {#camera-views-and-coverage}
+
+A tile whose type or role has **Camera field of view** draws a cone for its direction, angle and
+reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
+
+**Display → Camera coverage** marks the floor that no camera sees and gives the share that is seen.
+Racks only block the view with **Racks block view** on, because the plan doesn't know how high a
+camera hangs.
+
+## Deleting
+
+Removing a tile leaves the rack or device in Danbyte. Deleting the rack or device removes its tile,
+unless the tile has a type of its own. Then the tile stays, without a link.

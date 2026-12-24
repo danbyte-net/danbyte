@@ -7,6 +7,9 @@ rule's ``vuln_fail_on``:
 ``high``       priority high or fix first;
 ``cvss``       the record's CVSS score is at or over ``cvss_min``.
 
+A match by the version of a banner alone counts only with
+``vuln_version_only``.
+
 While vulnerability data is off there is nothing to judge, so nothing fails
 (as the end-of-life rule). One query per rule and object type reads the
 failing hosts with their records, worst first, so judging a thousand
@@ -58,10 +61,10 @@ class VulnIndex:
         return self._on
 
     def _load(self, rule, object_type: str) -> dict:
-        key = (rule.pk, rule.vuln_fail_on, rule.cvss_min, object_type)
+        key = (rule.pk, rule.vuln_fail_on, rule.cvss_min, rule.vuln_version_only, object_type)
         if key in self._failing:
             return self._failing[key]
-        from vulnerabilities.models import VulnerabilityMatch
+        from vulnerabilities.models import VERSION_ONLY, VulnerabilityMatch
 
         out: dict = {}
         cond = condition_q(rule)
@@ -70,6 +73,8 @@ class VulnIndex:
             qs = VulnerabilityMatch.objects.filter(
                 cond, tenant=self.tenant, resolved_at__isnull=True, excepted__isnull=True,
                 **{f"{field}__isnull": False})
+            if not rule.vuln_version_only:
+                qs = qs.exclude(VERSION_ONLY)
             if self.hosts is not None:
                 qs = qs.filter(**{f"{field}__in": self.hosts})
             # ``rank``: the match's stored priority rank, worst first (#520).

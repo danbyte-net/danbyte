@@ -199,6 +199,7 @@ export function ruleSummary(
     fail_on_unknown?: boolean
     vuln_fail_on?: string
     cvss_min?: string | number | null
+    vuln_version_only?: boolean
     min_count?: number | null
     uplink_roles?: string[]
     count_members?: boolean
@@ -246,13 +247,16 @@ function checkSummary(r: Parameters<typeof ruleSummary>[0]): string {
         ? "version must be the platform target, and known"
         : "version must be the platform target"
     case "vulnerabilities":
-      return r.vuln_fail_on === "fix_first"
-        ? "no open vulnerability to fix first"
-        : r.vuln_fail_on === "high"
-          ? "no open vulnerability of high priority or above"
-          : r.vuln_fail_on === "cvss"
-            ? `no open vulnerability of CVSS ${Number(r.cvss_min ?? 0).toFixed(1)} or over`
-            : "no open vulnerability in CISA KEV"
+      return (
+        (r.vuln_fail_on === "fix_first"
+          ? "no open vulnerability to fix first"
+          : r.vuln_fail_on === "high"
+            ? "no open vulnerability of high priority or above"
+            : r.vuln_fail_on === "cvss"
+              ? `no open vulnerability of CVSS ${Number(r.cvss_min ?? 0).toFixed(1)} or over`
+              : "no open vulnerability in CISA KEV") +
+        (r.vuln_version_only ? ", nor one by version only" : "")
+      )
     case "uplinks": {
       const roles = (r.uplink_roles ?? [])
         .map((id) => {

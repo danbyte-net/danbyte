@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { JobOffLine } from "@/components/jobs/job-off-line"
 import { PeriodicJobsTable } from "@/components/jobs/periodic-jobs"
-import { jobsOfPage } from "@/lib/periodic-jobs"
+import { howLong, jobsOfPage } from "@/lib/periodic-jobs"
 import type { PeriodicJob, PeriodicJobs } from "@/lib/periodic-jobs"
 
 const { apiMock } = vi.hoisted(() => ({
@@ -61,6 +61,7 @@ const job = (over: Partial<PeriodicJob>): PeriodicJob => ({
   why_not_run: null,
   next_run: null,
   last_run: null,
+  late: false,
   ...over,
 })
 
@@ -87,7 +88,13 @@ function show(element: React.ReactNode) {
 const table = (jobs: PeriodicJob[], over: Partial<PeriodicJobs> = {}) =>
   show(
     <PeriodicJobsTable
-      data={{ scheduler_running: true, bare_metal: true, jobs, ...over }}
+      data={{
+        scheduler_running: true,
+        scheduler_last_run: null,
+        bare_metal: true,
+        jobs,
+        ...over,
+      }}
     />
   )
 const saved = () =>
@@ -152,6 +159,62 @@ describe("the periodic jobs", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "systemctl --user restart danbyte-scheduler"
     )
+  })
+})
+
+describe("a scheduler that has stopped", () => {
+  const ran = (minutes: number) =>
+    new Date(Date.now() - minutes * 60_000).toISOString()
+  const run = (minutes: number) => ({
+    id: "1",
+    status: "ok" as const,
+    summary: "",
+    detail: {},
+    started_at: ran(minutes),
+    finished_at: ran(minutes),
+    duration_seconds: 1,
+  })
+
+  it("says how long, and no OK on a job that is late", async () => {
+    table([job({ late: true, last_run: run(26) })], {
+      scheduler_running: false,
+      scheduler_last_run: ran(26),
+    })
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The scheduler hasn't run for 26 minutes."
+    )
+    expect(screen.getByText("Late")).toBeTruthy()
+    expect(screen.queryByText("OK")).toBeNull()
+  })
+
+  it("lists a late job before the others", async () => {
+    table([
+      job({ name: "a", title: "A job", last_run: run(1) }),
+      job({ name: "z", title: "Z job", late: true, last_run: run(60) }),
+    ])
+    const names = await screen.findAllByRole("button", { name: /^[AZ] job$/ })
+    expect(names.map((b) => b.textContent)).toEqual(["Z job", "A job"])
+  })
+
+  it("says that Redis does not answer, and not that it stopped", async () => {
+    table([job({})], { scheduler_running: null })
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Redis does not answer."
+    )
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("counts as the notification does", () => {
+    const now = Date.parse("2026-08-13T10:00:00Z")
+    const ago = (m: number) =>
+      howLong(new Date(now - m * 60_000).toISOString(), now)
+    expect([0, 26, 119, 185, 3000].map(ago)).toEqual([
+      "1 minute",
+      "26 minutes",
+      "119 minutes",
+      "3 hours",
+      "2 days",
+    ])
   })
 })
 

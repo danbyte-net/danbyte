@@ -474,7 +474,7 @@ class InstalledSoftwareSerializer(
                   "end_of_support", "eol", "effective_release", "effective_end",
                   "effective_source", "license", "effective_license", "purl", "cpe",
                   "effective_purl", "effective_cpe",
-                  "source", "last_seen", "observed_version",
+                  "source", "last_seen", "observed_version", "version_source",
                   "group", "description",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "cycle_manual", "group", "created_at", "updated_at"]

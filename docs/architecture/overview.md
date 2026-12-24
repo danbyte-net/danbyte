@@ -1,5 +1,5 @@
 ---
-icon: lucide/layers
+icon: lucide/compass
 ---
 
 # Architecture overview
@@ -34,6 +34,20 @@ port 3000 is the user-facing server and proxies Django routes to port 8000.
 Production deliberately separates normal HTTP traffic (gunicorn) from
 WebSockets (daphne). nginx presents both, plus the frontend and documentation,
 through one origin.
+
+## Addresses
+
+| Path | Answered by |
+|---|---|
+| `/api/` | Django REST Framework, `api/api_urls.py` and `api/topology_urls.py` |
+| `/ws/` | daphne |
+| `/admin/` | Django admin. Its sign-in goes to `/login` |
+| `/django-rq/` | The queues |
+| `/media/` | Django, which checks who may read a file |
+| `/static/` | nginx |
+| `/.well-known/acme-challenge/` | Django, for any host name, so that a certificate can be checked |
+| `/docs/` | The documentation |
+| everything else | The app |
 
 ## Ownership boundaries
 
@@ -79,28 +93,17 @@ agent guide for the complete seed classification rules.
 PostgreSQL is required. Domain objects use UUID primary keys, and migrations
 are forward-only because public-preview installations already hold real data.
 
-## Repository layout
+## What it is built with {#stack}
 
-```text
-danbyte/
-  danbyte/                 # Django settings, URLs, WSGI, ASGI
-  api/                     # IPAM/DCIM/connectivity API and models
-  auth_api/                # authentication and RBAC
-  core/                    # tenant settings and shared platform behavior
-  monitoring/              # monitoring, alerts, engines, and SNMP
-    external/              # shared layer every external monitor plugs into
-  zabbix/                  # Zabbix as a monitoring source and target
-  integrations/            # external systems and automation
-  audit/                   # change history and journal
-  frontend/                # active React/TanStack application
-  services/                # systemd user units and timers
-  deploy/                  # production nginx and deployment templates
-  docs/                    # documentation source
-  reference/               # archived mockups and historical reference material
-```
+| Part | |
+|---|---|
+| Python 3.13, Django 5.2 LTS, Django REST Framework | The API and all rules |
+| PostgreSQL 15 or later | The only database. `nulls_distinct=False` is needed for [unique prefixes](tenant-vrf.md#the-uniqueness-trick) |
+| Redis with RQ | Cache, queues and WebSockets |
+| React 19, TypeScript, TanStack, Tailwind 4, shadcn | The app in `frontend/` |
+| Zensical | These pages |
 
-`frontend/src/routeTree.gen.ts` and build output are generated. Archived static
-mockups under `reference/` are not runtime sources of truth.
+The versions are in `requirements.lock` and `frontend/package-lock.json`. Before adding a package, read [Dependencies](../getting-started/dependencies.md).
 
 ## Route-file conventions
 

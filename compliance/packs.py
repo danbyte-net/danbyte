@@ -249,6 +249,7 @@ PACKS: dict[str, Pack] = {DATA_QUALITY.key: DATA_QUALITY}
 # ─── a pack's rule as a tenant's values ──────────────────────────────────────
 
 _PARAMS = {"eol_fail_on": "", "coverage_fail_on": "", "vuln_fail_on": "", "cvss_min": None,
+           "vuln_version_only": False,
            "include_software": False, "fail_on_unknown": False, "field": "", "pattern": "",
            "tag": "", "cf_key": "", "min_count": None, "uplink_roles": [],
            "count_members": False}

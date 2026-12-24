@@ -169,7 +169,6 @@ function DevicesPage() {
   const prtg = usePrtgDeviceStates()
 
   const handleDelete = useCallback((d: Device) => setDeleting(d), [])
-  const driftMap = useDriftMap()
   const plannedMap = usePlannedChangeMap()
   // The "Ports" bars for the rows on screen only (#488): the whole roll-up
   // was ~1.5 MB on a big tenant. A page past the id limit (a long or grouped
@@ -179,6 +178,7 @@ function DevicesPage() {
     (rows: Device[]) => setPageIds(rows.map((r) => r.id).sort()),
     []
   )
+  const driftMap = useDriftMap(pageIds)
   const portUtilQuery = useQuery({
     queryKey: ["port-utilization-rollup", pageIds],
     queryFn: () =>

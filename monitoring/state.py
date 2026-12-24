@@ -27,6 +27,14 @@ from datetime import timedelta
 from .checkers import CheckOutcome
 from .models import CheckState, StateTransition
 
+#: One outage under two names: down, and down for long.
+OUTAGE = frozenset({"down", "stale"})
+
+
+def goes_on(before: str, after: str) -> bool:
+    """Whether a change is the same outage still: nobody is told twice."""
+    return before != after and {before, after} <= OUTAGE
+
 
 def apply_outcome(
     state: CheckState,

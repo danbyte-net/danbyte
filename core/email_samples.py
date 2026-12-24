@@ -563,6 +563,14 @@ def _upgrade(ok):
         "outcome": {"code": "restored", "database": "restored", "backup": "danbyte-example.dbk"}})
 
 
+def _scheduler(back):
+    from core.scheduler_watch import back_mail, stopped_mail
+
+    now = timezone.now()
+    since = now - timedelta(minutes=26)
+    return back_mail(since, now) if back else stopped_mail(since, now)
+
+
 def _relay_test():
     from core.email import relay_test
 
@@ -661,6 +669,8 @@ SAMPLES = [
     Sample("restore_failed", "Restore failed", _SY, _restore),
     Sample("upgrade_done", "Upgrade finished", _SY, lambda: _upgrade(True)),
     Sample("upgrade_failed", "Upgrade failed", _SY, lambda: _upgrade(False)),
+    Sample("scheduler_stopped", "Scheduler has stopped", _SY, lambda: _scheduler(False)),
+    Sample("scheduler_back", "Scheduler runs again", _SY, lambda: _scheduler(True)),
     Sample("test", "Test of the email settings", _SY, _relay_test),
     Sample("channel_test", "Test of a channel", _SY, _channel_test),
 ]

@@ -65,6 +65,7 @@ import {
 } from "@/components/monitoring/sla-figure"
 import { SlaAnalysisView } from "@/components/monitoring/sla-analysis"
 import { SlaReportSchedules } from "@/components/monitoring/sla-report-schedules"
+import { SlaStaleChange } from "@/components/monitoring/sla-stale-change"
 import { SlaTemplateLine } from "@/components/monitoring/sla-templates"
 import {
   DropdownMenu,
@@ -290,6 +291,7 @@ function Body({ a }: { a: SlaAgreement }) {
     >
       <DetailTab value="overview">
         <div className="space-y-6">
+          {a.stale_change && <SlaStaleChange change={a.stale_change} />}
           {/* Stored periods: the frozen figures reports are made from. */}
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
             <span className="text-[13px] text-muted-foreground">Report</span>
@@ -850,7 +852,7 @@ const RULE_LABEL: Record<string, string> = {
   service_hours: "Service hours",
   holiday_calendar_id: "Holidays",
   count_degraded_as: "Degraded counts as",
-  count_stale_as: "Stale counts as",
+  count_stale_as: "Down for long counts as",
   count_unknown_as: "Unknown counts as",
   exclude_maintenance: "Exclude maintenance",
   min_outage_seconds: "Ignore outages under",

@@ -479,12 +479,16 @@ def _pending_rows(ch, since, now):
     # Parking a check on an excluded address is the operator's doing, not
     # the host's; the alert it closes carries the notice instead.
     from .exclusion import REASON
+    from .state import goes_on
 
     qs = qs.exclude(detail__contains={"reason": REASON})
     flapping = flapping_pairs(ch.tenant_id)
     return [
         t for t in qs
         if (t.target_ip_id, t.template_id) not in flapping
+        # Down that goes on as stale was told as down, if that is wanted.
+        and not (goes_on(t.from_status, t.to_status)
+                 and (not wanted or t.from_status in wanted))
         and _scope_allows(ch, getattr(t.target_ip, "ip_address", None), t.target_ip_id)
     ]
 
@@ -1310,8 +1314,25 @@ def active_silence(alert, now=None):
     return next((s for s in silences if silence_covers(s, alert)), None)
 
 
-def notify_alert(alert, event: str) -> None:
+def _wants(ch, status: str, severity: str, event: str = "firing") -> bool:
+    """Whether a channel takes an alert of this status and severity. The end of
+    an outage goes to whoever may have heard of its beginning: stale began as
+    down."""
+    from .state import OUTAGE
+
+    if _SEV_RANK.get(severity, 0) < _SEV_RANK.get(ch.min_severity, 0):
+        return False
+    if not ch.on_statuses:
+        return True
+    heard = OUTAGE if event == "resolved" and status == "stale" else {status}
+    return bool(heard & set(ch.on_statuses))
+
+
+def notify_alert(alert, event: str, was: tuple | None = None) -> None:
     """Route one alert (event = 'firing' | 'resolved') to matching channels.
+
+    ``was``: the ``(status, severity)`` this same outage had before. A channel
+    that took it as that has been told and gets nothing now.
 
     Suppressed entirely when an active Silence / maintenance window covers the
     alert - the alert is still tracked, just not delivered.
@@ -1327,9 +1348,8 @@ def notify_alert(alert, event: str) -> None:
         tenant_id=alert.tenant_id, enabled=True
     ).select_related("match_prefix", "match_ip")
     for ch in channels:
-        if _SEV_RANK.get(alert.severity, 0) < _SEV_RANK.get(ch.min_severity, 0):
-            continue
-        if ch.on_statuses and alert.check_status not in ch.on_statuses:
+        if not _wants(ch, alert.check_status, alert.severity, event) or (
+                was is not None and _wants(ch, *was)):
             continue
         if not _scope_allows(ch, ip, alert.target_ip_id):
             continue

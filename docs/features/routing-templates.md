@@ -1,42 +1,46 @@
 ---
-title: Routing templates
-description: Two complete device-config templates over the routing block - NX-OS style and FRR - rendered from the demo fabric.
+icon: lucide/file-code
 ---
 
 # Routing templates
 
-Danbyte renders what is modelled; the template is yours. These two are
-complete, tested templates over the [`routing` block](routing.md#rendering-a-config)
-- paste one into **Settings › Export templates** as a `device` template,
-bind it to a platform or role, and **Render config** on a device page prints
-the box's config. Both are rendered against the demo fabric in the test
-suite, so they track the block as it grows.
+This page is a reference for users who write templates. To enter routes and sessions, see [Routing](routing.md).
 
-## The demo fabric
+A template turns the [routing](routing.md) you entered into the configuration of a device. Danbyte gives your template a block called `routing`,
+and you decide what it prints. This page has two complete templates to start from, and everything in the block.
+
+1. Open **Customize → Export templates** and add a template for *device*. Paste one of the two below.
+2. Pick the platform or role it is for.
+3. Open a device and choose **Render config**.
+
+How templates work in general is on [Export templates](../reference/template-variables.md#device).
+
+## Try it with demo data {#the-demo-fabric}
+
+!!! warning
+    This adds demo devices to the tenant *Acme Networks*. Don't run it on an installation that you use.
 
 ```bash
-.venv/bin/python manage.py seed_fabric        # re-runnable; --wipe starts over
+.venv/bin/python manage.py seed_fabric        # can be run again; --wipe starts from the beginning
 ```
 
-Seeds, in the *Acme Networks* tenant at `dc-fra-01`: two spines and four
-leaves with `Loopback0` in `10.255.0.0/24`; point-to-point `/31` uplinks
-in IS-IS level 2 (process `UNDERLAY`, MD5 on the `FABRIC` keychain, which
-has no key set - the store fails closed until you give it one); iBGP EVPN
-from every leaf to both spines through the `SPINES` peer group, the spines
-as route reflectors, every session paired with its far end; a VTEP per
-leaf carrying VNIs 10100/10110/10120 (VLANs 100/110/120) and the L3VNI 5000
-of VRF `TENANT-A`; an anycast gateway per VLAN (an SVI in the VRF on every
-leaf, the shared address on an FHRP group of the anycast kind); the
-`EVPN-EXPORT` policy matching the `LOOPBACKS` prefix list; and a default
-static route in `TENANT-A`. Demo inventory, never bootstrap.
+You get two spines and four leaves at `dc-fra-01`: IS-IS between them, iBGP EVPN with the spines as route reflectors, a VTEP on each leaf with the
+VNIs 10100, 10110 and 10120, the L3VNI 5000 of the VRF `TENANT-A`, and a gateway on every leaf.
 
-## NX-OS style
+## Keys {#keys}
 
-The IOS/NX-OS family keeps one `router bgp` with the VRFs nested, VLAN-to-VNI
-under `vlan`, the VTEP as `interface nve1`. Address masks come from the
-[address filters](export-templates.md#address-filters): an address's own
-mask length when set (a `/31` uplink inside a `/24` link block), else its
-prefix's.
+A key is never in the configuration. A placeholder is there instead:
+
+| Placeholder | For |
+|---|---|
+| `<keychain:NAME>` | The key of a [keychain](routing/policies.md#keychains). Also in `routing.keychain_by_name[NAME].placeholder` |
+| `<fhrp-key:ID>` | The key of an [FHRP group](../ipam/nat.md#the-authentication-key) |
+
+The tool that sends the configuration to the device replaces them. It finds `<keychain:([^<>\s]+)>` and gets the key from
+`POST /api/routing/keychains/<id>/reveal-psk/`. Its token must be one that [may read stored secrets](../access/prove-its-you.md#api-tokens), of
+a user with *reveal* on keychains. The form of the placeholder doesn't change between releases.
+
+## NX-OS style {#nx-os-style}
 
 ```jinja
 {# template: nxos #}
@@ -289,24 +293,9 @@ ip route {{ r.prefix }} {{ r.next_hop or r.next_hop_interface }}{% if r.distance
 {% endfor %}
 ```
 
-The keychain and BGP password lines print a placeholder: Danbyte never
-puts a secret in a rendered config. The placeholder is a **contract**:
-`<keychain:NAME>`, exactly that shape, with `NAME` the keychain's name
-(`routing.keychain_by_name[NAME].placeholder` carries it ready-made). A
-tool that pushes the config replaces every match of `<keychain:([^<>\s]+)>`
-with the key - from `POST /api/routing/keychains/<id>/reveal-psk/`, an
-audited read that needs the `reveal` permission and a token that
-[may read stored secrets](../access/prove-its-you.md#api-tokens), or from its own
-store.
-Nothing else in a render looks like it, and the shape does not change
-between releases.
+## FRR {#frr}
 
-## FRR
-
-FRR (and the Cumulus/SONiC boxes built on it) takes one `frr.conf`:
-interfaces, `router isis`, one `router bgp` per VRF, VXLAN under
-`address-family l2vpn evpn`. The output of this template for a seeded leaf
-is what `vtysh -f` reads.
+One `frr.conf`, as `vtysh -f` reads it. Also for devices built on FRR, such as Cumulus and SONiC.
 
 ```jinja
 {# template: frr #}
@@ -646,61 +635,170 @@ ip route {{ r.prefix }} {{ r.next_hop or r.next_hop_interface }}{% if r.vrf %} v
 {% endfor %}
 ```
 
-EVPN always carries extended communities in FRR, so `send-community`
-prints only for the other address families. FRR's L3VNI lives on the VRF (`vrf TENANT-A` / `vni 5000`) and the routed
-side on `router bgp 65100 vrf TENANT-A`, which is why the seeded fabric
-gives every leaf a BGP instance in the VRF as well as the global one - the
-template prints both from the same `routing.bgp` loop.
+FRR sends extended communities for EVPN by itself, so `send-community` is only printed for the other families. The L3VNI is on the VRF, and each
+VRF has its own `router bgp`.
 
-## One shape, everywhere
+## The two side by side {#reading-the-two-side-by-side}
 
-A few rules keep templates short:
-
-- **Names, not objects, on the rows.** Wherever a session, an instance or an
-  interface row carries a `keychain` or a `bfd_profile`, it is the name (or
-  `null`). The details live once, at the top: `routing.keychains` and
-  `routing.bfd_profiles` as lists, and `routing.keychain_by_name` and
-  `routing.bfd_profile_by_name` as lookups - `routing.bfd_profile_by_name[r.bfd_profile].min_tx`.
-- **The EVPN family says what it advertises.** `af.advertise` is the list of
-  `advertise <afi> unicast` lines an `l2vpn evpn` family wants (from the
-  family's *Advertise IPv4/IPv6 unicast* switches), so a template loops it
-  instead of guessing from the VRF.
-- **The anycast gateway comes with its neighbour discovery.** `r.gateway` is
-  the address with its mask; `r.nd` carries `ra`, `ra_interval` and the
-  subnet `prefix` from the gateway's FHRP group, for the `ipv6 nd` lines.
-- **Policies per address family come resolved.** `s.af_by_name[afi]` is the
-  neighbour's settings in that family, already resolved (session row,
-  session field, group row, group field), so a PE prints a different
-  route-map in `ipv4 unicast` and `vpnv4 unicast` to one neighbour:
-
-  ```jinja
-  {% for af in b.address_families %}
-   address-family {{ af.afi_safi|replace("-", " ") }}
-  {% for s in b.sessions if af.afi_safi in s.af_by_name %}{% set a = s.af_by_name[af.afi_safi] %}
-    neighbor {{ s.remote_address }} activate
-  {% if a.import_policy %}  neighbor {{ s.remote_address }} route-map {{ a.import_policy }} in
-  {% endif %}{% if a.export_policy %}  neighbor {{ s.remote_address }} route-map {{ a.export_policy }} out
-  {% endif %}{% if a.prefix_list_out %}  neighbor {{ s.remote_address }} prefix-list {{ a.prefix_list_out }} out
-  {% endif %}{% endfor %}
-   exit-address-family
-  {% endfor %}
-  ```
-- **A segment's DF preference is the port's.** `r.es.df_preference` is what
-  this leaf's port runs with - the member's own value, else the segment's
-  default (`r.es.segment_df_preference`) - so the same `es-df-pref` line
-  prints a different value on leaf A and leaf B when their members differ.
-
-## Reading the two side by side
-
-| Concern | NX-OS style | FRR |
+| | NX-OS style | FRR |
 |---|---|---|
-| VRFs | `vrf context`, L3VNI as `vni` | `vrf` / `vni` / `exit-vrf` |
-| VLAN ↔ VNI | `vlan N` / `vn-segment` | the bridge's `vxlan` netdevs (outside `frr.conf`) |
+| VRFs | `vrf context`, L3VNI as `vni` | `vrf`, `vni`, `exit-vrf` |
+| VLAN and VNI | `vlan N`, `vn-segment` | The `vxlan` interfaces of the bridge, not in `frr.conf` |
 | VTEP | `interface nve1`, `member vni` | `advertise-all-vni` under `l2vpn evpn` |
-| Peer groups | `template peer` / `inherit peer` | `neighbor X peer-group` |
-| Per-VRF BGP | `vrf` inside one `router bgp` | one `router bgp … vrf` per VRF |
-| Secrets | `password 0 <keychain>` placeholder | `password <keychain>` placeholder |
+| Peer groups | `template peer`, `inherit peer` | `neighbor X peer-group` |
+| BGP in a VRF | `vrf` inside `router bgp` | `router bgp … vrf` for each VRF |
 
-A template is a starting point, not a standard: every fabric spells these
-differently, and the `extra` dicts on instances, sessions and interfaces
-are yours for the knobs Danbyte does not name.
+## The routing block {#rendering-a-config}
+
+```
+routing:
+  vrfs:          [{name, rd, import_targets, export_targets, l3vni, description}]
+  static_routes: [{vrf, prefix, kind, next_hop, next_hop_interface, next_hop_vrf,
+                   table, distance, metric, tag, bfd, description}]
+  policy_rules:  [{family, priority, action, table, vrf, from, to, iif, oif,
+                   fwmark, invert, description}]     # sorted by family, then priority
+  bgp:           [{vrf, asn, router_id, cluster_id, graceful_restart, bfd, rpki_caches,
+                   address_families: [{afi_safi, networks, maximum_paths, maximum_paths_ibgp,
+                                       import_policy, export_policy, redistribute: [{source, policy, metric}]}],
+                   sessions: [{name, peer_group, remote_asn, remote_asn_mode, kind, local_asn,
+                               local_address: {address, cidr, interface}, remote_address, interface,
+                               peer_device, address_families, import_policy, export_policy, bfd,
+                               ebgp_multihop, update_source, next_hop_self, route_reflector_client,
+                               send_community, keepalive, hold_time, keychain, default_originate,
+                               maximum_prefix, maximum_prefix_threshold,
+                               maximum_prefix_restart, maximum_prefix_warning_only,
+                               allowas_in, as_override, remove_private_as,
+                               soft_reconfiguration, extra,
+                               afs: [{afi_safi, activate, import_policy, export_policy,
+                                      prefix_list_in, prefix_list_out, default_originate,
+                                      default_originate_policy, next_hop_self,
+                                      route_reflector_client, soft_reconfiguration,
+                                      as_override, remove_private_as, send_community,
+                                      allowas_in, maximum_prefix, maximum_prefix_threshold,
+                                      maximum_prefix_restart,
+                                      maximum_prefix_warning_only, extra}],
+                               af_by_name: {AFI_SAFI: <the active afs row>}}],
+                   peer_groups: [{name, ..., afs, af_by_name}]}]  # only the groups this instance's sessions use
+  ospf:          [{vrf, process_id, version, router_id, reference_bandwidth, passive_by_default,
+                   default_originate, bfd, redistribute: [...],
+                   areas: [{area_id, name, kind}],
+                   interfaces: [{interface, area, cost, network_type, passive, priority, hello, dead,
+                                 bfd, mtu_ignore, authentication, keychain}]}]
+  isis:          [{vrf, process, net, router_id, level, metric_style, bfd, authentication, keychain,
+                   redistribute: [...],
+                   interfaces: [{interface, families, level, metric, metric_l2, network_type, passive,
+                                 hello_interval, hello_multiplier, bfd, authentication, keychain}]}]
+  eigrp:         [{vrf, asn, name, router_id, k_values, variance, maximum_paths, passive_by_default,
+                   stub, bfd, redistribute: [...],
+                   interfaces: [{interface, passive, hello_interval, hold_time, bandwidth_percent,
+                                 split_horizon, summary_addresses, bfd, authentication, keychain}]}]
+  by_interface:  {NAME: {vrf, ospf: {process_id, version, area, cost, ...} | null,
+                         isis: {process, families, level, metric, ...} | null,
+                         eigrp: {asn, name, passive, summary_addresses, ...} | null,
+                         fhrp: [{protocol, group_id, name, virtual_ip, cidr, priority,
+                                 auth_type, key_set, key_placeholder}],
+                         gateway: "10.100.0.1/24" | null}}
+  vtep:          {source_interface, source_ip, anycast_ip, anycast_gateway_mac, arp_suppression,
+                  vnis: [{vni, name, kind: l2|l3, vlan, vlan_name, vrf, interface, rd,
+                          import_targets, export_targets, ingress_replication,
+                          mcast_group, extra}]} | null
+  policies:      {NAME: {rules: [{sequence, action, match: {...}, set: {...}, continue}]}}
+  prefix_lists:  {NAME: {family, rules: [{sequence, action, prefix, ge, le}]}}
+  community_lists: {NAME: {kind, rules: [...]}}
+  as_path_lists: {NAME: {rules: [{sequence, action, regex}]}}
+  communities:   [{value, kind, name}]
+  keychains:     [{name, algorithm, key_set}]
+  bfd_profiles:  [{name, min_tx, min_rx, multiplier, echo}]
+  rpki_caches:   [{name, address, port, transport, preference, ssh_username,
+                   ssh_host_key, key_set}]   # the caches this box's BGP instances name, by preference
+  keychain_by_name, bfd_profile_by_name: the same two, keyed by name
+```
+
+### What to know {#one-shape-everywhere}
+
+- `vrf` is a name, and `null` for the Global table. Each row also has its `id`.
+- `vrfs` has every VRF the device needs, also those of its VNIs.
+- `policies` and the lists have only what this device uses.
+- Values of sessions are the ones in use, after the [peer group](routing/bgp.md#peer-groups) and the instance. `remote_asn_mode` is `asn`,
+  `external` or `internal`.
+- `s.af_by_name[family]` has the settings of a session in one family. `af.afi_safi in s.af_by_name` means that it is turned on there.
+- A `keychain` or `bfd_profile` on a row is a name. The details are in `keychain_by_name` and `bfd_profile_by_name`. No profile means the timers of
+  the device.
+- `af.advertise` is the list of `advertise … unicast` lines for `l2vpn-evpn`.
+- `by_interface[port]` has all about one port. `gateway` is the anycast address with its mask, and `nd` its router advertisements (`ra`,
+  `ra_interval`, `prefix`).
+- `by_interface[port].es` is the Ethernet segment. `df_preference` is the one in use on this port, `segment_df_preference` the default.
+  `ethernet_segments` and `es_count` are for the device, and `by_interface[port].evpn_mh_uplink` marks the ports to the spines.
+- `inst.level_frr` of IS-IS is written as FRR does, such as `level-2-only`.
+- `ldp` is the LDP instance, or `null`.
+- `extra` on instances, sessions and interfaces has what you stored through the API.
+- For a VM, `vtep`, `ldp`, FHRP groups and Ethernet segments are empty.
+
+A different route map in each family:
+
+```jinja
+{% for af in b.address_families %}
+ address-family {{ af.afi_safi|replace("-", " ") }}
+{% for s in b.sessions if af.afi_safi in s.af_by_name %}{% set a = s.af_by_name[af.afi_safi] %}
+  neighbor {{ s.remote_address }} activate
+{% if a.import_policy %}  neighbor {{ s.remote_address }} route-map {{ a.import_policy }} in
+{% endif %}{% if a.export_policy %}  neighbor {{ s.remote_address }} route-map {{ a.export_policy }} out
+{% endif %}{% if a.prefix_list_out %}  neighbor {{ s.remote_address }} prefix-list {{ a.prefix_list_out }} out
+{% endif %}{% endfor %}
+ exit-address-family
+{% endfor %}
+```
+
+### Static routes and source routing {#static-route-fragments}
+
+IOS style:
+
+```jinja
+{% for r in routing.static_routes %}
+ip route {% if r.vrf %}vrf {{ r.vrf }} {% endif %}{{ r.prefix | host }} {{ r.prefix | netmask }} {{ r.next_hop or r.next_hop_interface }}{% if r.distance %} {{ r.distance }}{% endif %}
+
+{% endfor %}
+```
+
+A management interface with its own table on Linux:
+
+```jinja
+{% for r in routing.static_routes if r.table %}
+    post-up ip route replace {{ r.prefix|replace("0.0.0.0/0", "default") }} via {{ r.next_hop }} dev {{ r.next_hop_interface }} table {{ r.table }}
+{% endfor %}
+{% for p in routing.policy_rules %}
+    post-up ip rule add{% if p.invert %} not{% endif %}{% if p.from %} from {{ p.from }}{% endif %}{% if p.to %} to {{ p.to }}{% endif %} lookup {{ p.table or p.vrf }} priority {{ p.priority }}
+{% endfor %}
+```
+
+### EIGRP on IOS
+
+```jinja
+{% for inst in routing.eigrp %}
+router eigrp {{ inst.name or inst.asn }}
+{% if inst.name %}
+ address-family ipv4 unicast autonomous-system {{ inst.asn }}
+{% endif %}
+{% if inst.router_id %}
+ eigrp router-id {{ inst.router_id }}
+{% endif %}
+{% if inst.k_values %}
+ metric weights 0 {{ inst.k_values }}
+{% endif %}
+{% if inst.stub %}
+ eigrp stub connected summary
+{% endif %}
+{% for r in inst.redistribute %}
+ redistribute {{ r.source }}{% if r.policy %} route-map {{ r.policy }}{% endif %}
+
+{% endfor %}
+{% for i in inst.interfaces if i.passive %}
+ passive-interface {{ i.interface }}
+{% endfor %}
+{% endfor %}
+```
+
+## In Ansible
+
+The block is in the inventory as `danbyte.routing`: always for one device (`GET /api/devices/<id>/inventory/`), and for all with
+`GET /api/inventory/ansible/?routing=1`.

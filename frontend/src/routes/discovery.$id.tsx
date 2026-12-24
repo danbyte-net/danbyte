@@ -28,6 +28,7 @@ import {
   runsOnLabel,
   scheduleLabel,
 } from "@/components/columns/inventory-columns"
+import { AUTO_ACCEPT_LABELS } from "@/components/discovery/auto-accept"
 import { ProfileDialog } from "@/components/discovery/profile-dialog"
 import { ProfileDeleteDialog } from "@/components/discovery/profile-delete-dialog"
 import { ScopeHostsPanel } from "@/components/discovery/scope-hosts-panel"
@@ -186,12 +187,8 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "hosts", label: scan ? "Addresses" : "Hosts" },
-        ...(scan
-          ? [
-              { value: "findings" as const, label: "Findings" },
-              { value: "services" as const, label: "Open ports" },
-            ]
-          : []),
+        { value: "findings", label: "Findings" },
+        ...(scan ? [{ value: "services" as const, label: "Open ports" }] : []),
         { value: "keys", label: "Host keys" },
         { value: "runs", label: "Runs", count: runs.data?.count },
         { value: "journal", label: "Journal" },
@@ -206,15 +203,13 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       <DetailTab value="hosts">
         <ScopeHostsPanel id={p.id} />
       </DetailTab>
+      <DetailTab value="findings">
+        <FindingsPanel scope={{ profile: p.id }} />
+      </DetailTab>
       {scan && (
-        <>
-          <DetailTab value="findings">
-            <FindingsPanel scope={{ profile: p.id }} />
-          </DetailTab>
-          <DetailTab value="services">
-            <ObservedServicesPanel scope={{ profile: p.id }} />
-          </DetailTab>
-        </>
+        <DetailTab value="services">
+          <ObservedServicesPanel scope={{ profile: p.id }} />
+        </DetailTab>
       )}
       <DetailTab value="keys">
         <HostKeysPanel
@@ -291,6 +286,17 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
     { label: "Kind", value: PROFILE_KIND_LABELS[p.kind] ?? p.kind },
     { label: "Runs on", value: runsOnLabel(p) },
     { label: "Schedule", value: scheduleLabel(p) },
+    {
+      label: "Accept automatically",
+      value: (
+        <span>
+          {AUTO_ACCEPT_LABELS[p.accepts]}
+          {p.accept_note && (
+            <span className="text-warning block text-xs">{p.accept_note}</span>
+          )}
+        </span>
+      ),
+    },
     {
       label: "Next run",
       value: p.next_run_at ? <TimeCell iso={p.next_run_at} /> : null,

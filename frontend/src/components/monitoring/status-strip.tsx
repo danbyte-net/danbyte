@@ -167,6 +167,7 @@ export function StatusStrip({
             <span className="num">{fmtSpan(seg.b - seg.a)}</span>
             <span className="text-muted-foreground">
               {formatDateTime(seg.s.start)} → {formatDateTime(seg.s.end)}
+              {seg.s.why && <span className="block">{seg.s.why}</span>}
             </span>
           </TooltipContent>
         )}
@@ -185,11 +186,13 @@ export function StatusStrip({
 }
 
 /** What a segment was - or why it is not counted: before an availability
- * reset, or while the address was excluded from monitoring. */
+ * reset, while the address was excluded, or when nobody could look. */
 function SegmentBadge({ segment }: { segment: StatusSegment }) {
   if (segment.note === "not_counted")
     return <Badge variant="secondary">Not counted</Badge>
   if (segment.note === "excluded") return <ExcludedPill />
+  if (segment.note === "away")
+    return <Badge variant="secondary">Not measured</Badge>
   return <CheckStatusBadge status={segment.status} />
 }
 
@@ -272,6 +275,12 @@ function SegmentCard({
         <dd className="num">{formatDateTime(segment.start)}</dd>
         <dt className="text-muted-foreground">To</dt>
         <dd className="num">{formatDateTime(segment.end)}</dd>
+        {segment.why && (
+          <>
+            <dt className="text-muted-foreground">Why</dt>
+            <dd>{segment.why}</dd>
+          </>
+        )}
       </dl>
       {opened && (
         <div className="rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs">

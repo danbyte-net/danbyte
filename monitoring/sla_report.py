@@ -206,7 +206,7 @@ def report_html(agreement, result, view=None) -> str:
     rules = (
         f"Service hours: {'around the clock' if not r.get('service_hours') else 'set per weekday'}"
         f" · degraded counts as {r.get('count_degraded_as') or 'up'}"
-        f" · stale counts as {'down' if r.get('count_stale_as') == 'down' else 'not measured'}"
+        f" · down for long counts as {'down' if r.get('count_stale_as') == 'down' else 'not measured'}"
         f" · outages under {int(r.get('min_outage_seconds') or 0)}s ignored"
         f" · planned maintenance {'excluded' if r.get('exclude_maintenance', True) else 'counted'}"
     )

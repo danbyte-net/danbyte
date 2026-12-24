@@ -1,5 +1,5 @@
 ---
-icon: lucide/plug
+icon: lucide/plug-zap
 ---
 
 # External monitor internals

@@ -31,11 +31,14 @@ counts: ``version_not_understood``, ``unparsed_bounds``,
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from . import versions
 from .identifiers import DISTRO_TYPES, ecosystem_release, split_cpe
 
+#: ``openssh:9.3:p2`` is version 9.3p2.
+_PATCH_LEVEL = re.compile(r"^p\d{1,3}$", re.I)
 CONFIDENCE_ORDER = {"exact": 3, "range": 2, "partial": 1}
 
 VERSION_NOT_UNDERSTOOD = "version_not_understood"
@@ -166,7 +169,7 @@ def _exact(target: Target, version: str, update: str) -> bool:
     """A concrete CPE version (and update) against the target's version."""
     scheme = target.scheme
     any_update = update in ("*", "")
-    if scheme == "junos":
+    if scheme == "junos" or _PATCH_LEVEL.match(update):
         cpe_text = version if update in ("*", "-", "") else f"{version}{update}"
     elif update in ("*", "-", ""):
         cpe_text = version

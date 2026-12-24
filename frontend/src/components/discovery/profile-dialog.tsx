@@ -4,7 +4,14 @@ import { X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import {
+  AUTO_ACCEPT_INFO,
+  AUTO_ACCEPT_LABELS,
+  AUTO_ACCEPT_MEANS,
+  AUTO_ACCEPT_OPTIONS,
+} from "@/components/discovery/auto-accept"
 import type {
+  AutoAccept,
   DiscoveryOutpost,
   DiscoveryPolicyScope,
   DiscoveryRunsOn,
@@ -221,6 +228,8 @@ const TIMING_OPTIONS = [
 /** The Runs on picker's value for "each host's Outpost"; an Outpost is its
  *  id and the server is the empty value. */
 const HOST_OUTPOST = "__host__"
+/** The Accept automatically picker's value for the tenant's setting. */
+const TENANT = "__tenant__"
 
 const OUTPOST_STATE: Record<string, string> = {
   outpost_offline: "Offline",
@@ -305,6 +314,9 @@ export function ProfileDialog({
   const [concurrency, setConcurrency] = useState("4")
   const [timeout, setTimeoutSecs] = useState("60")
   const [authorisation, setAuthorisation] = useState("")
+  /** Sign the same statement again: a wider setting asks for that. */
+  const [again, setAgain] = useState(false)
+  const [accept, setAccept] = useState<AutoAccept | "">("")
   const [follow, setFollow] = useState(false)
   const [sharedId, setSharedId] = useState<string | null>(null)
   const [kind, setKind] = useState<DiscoveryProfileKind>("inventory")
@@ -328,11 +340,12 @@ export function ProfileDialog({
         (profile?.outpost?.id === outpostId ? profile.outpost : null))
       : null
   const { canDo } = useMe()
-  const nmapOn = !!useQuery({
+  const settings = useQuery({
     queryKey: ["discovery", "settings"],
     queryFn: () => api<DiscoverySettings>("/api/discovery/settings/"),
-    enabled: open && scan,
-  }).data?.nmap.enabled
+    enabled: open,
+  }).data
+  const nmapOn = !!settings?.nmap.enabled
   const shared = useQuery({
     queryKey: ["shared-credentials", "discovery"],
     queryFn: () =>
@@ -355,6 +368,8 @@ export function ProfileDialog({
     setConcurrency(String(profile?.max_concurrency ?? 4))
     setTimeoutSecs(String(profile?.timeout_seconds ?? 60))
     setAuthorisation(profile?.authorisation ?? "")
+    setAgain(false)
+    setAccept(profile?.auto_accept ?? "")
     setSharedId(profile?.shared_credential_id ?? null)
     setKind(profile?.kind ?? "inventory")
     setPorts((profile?.ports ?? []).join(", "))
@@ -425,6 +440,7 @@ export function ProfileDialog({
         max_concurrency: Number(concurrency),
         runs_on: runsOn,
         follow_neighbours: follow,
+        auto_accept: accept,
         outpost_id: runsOn === "outpost" ? outpostId : null,
       }
       if (!profile) body.kind = kind
@@ -445,7 +461,7 @@ export function ProfileDialog({
       body.scope_global = scopeGlobal
       if (scopeGlobal && !profile?.scope_global) body.confirm_global = true
       // Only a new or changed statement re-records the authoriser.
-      if (!profile || authorisation.trim() !== profile.authorisation)
+      if (!profile || again || authorisation.trim() !== profile.authorisation)
         body.authorisation = authorisation
       return api<InventoryProfile>(
         profile
@@ -803,6 +819,25 @@ export function ProfileDialog({
               info="Tried on every host after the host's own login, before the other shared logins."
             />
           )}
+          <FormSelect
+            label="Accept automatically"
+            value={accept || TENANT}
+            onChange={(v) =>
+              setAccept(!v || v === TENANT ? "" : (v as AutoAccept))
+            }
+            options={[
+              {
+                value: TENANT,
+                label: settings?.auto_accept
+                  ? `As the tenant: ${AUTO_ACCEPT_LABELS[settings.auto_accept]}`
+                  : "As the tenant",
+              },
+              ...AUTO_ACCEPT_OPTIONS,
+            ]}
+            hint={AUTO_ACCEPT_MEANS[accept || (settings?.auto_accept ?? "off")]}
+            error={fieldErrors.auto_accept}
+            info={`${AUTO_ACCEPT_INFO} It uses the rights of the user who authorised the profile. Accepting more needs a new authorisation.`}
+          />
           <FormCheckbox
             label="Follow neighbours"
             checked={follow}
@@ -821,10 +856,18 @@ export function ProfileDialog({
             }
             info={
               scan
-                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, ports, engine, a higher nmap intensity or timing, Runs on, Follow neighbours turned on."
-                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, Runs on, Follow neighbours turned on."
+                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, ports, engine, a higher nmap intensity or timing, Runs on, Follow neighbours turned on, accepting more automatically."
+                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, Runs on, Follow neighbours turned on, accepting more automatically."
             }
           />
+          {!!profile?.authorisation &&
+            authorisation.trim() === profile.authorisation && (
+              <FormCheckbox
+                label="Authorise again with this statement"
+                checked={again}
+                onChange={setAgain}
+              />
+            )}
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
