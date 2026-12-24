@@ -91,22 +91,36 @@ There are two ways to count, because the raw data isn't kept for ever.
 | Used for | The address's tab, strips, SLAs | Checks, Performance, dashboard |
 | Reaches | 365 days | Always, by day |
 | Exact | To the second | To the hour or day |
-| Stale counts as | Down | Not measured |
+| Stale counts as | Down | Down |
 
 Availability is measured in time and not in answers, so that a slow interval doesn't change it.
 
-!!! warning "The two disagree on stale"
-    `uptime.py` counts stale as down. `rollups.classify` counts it as not measured unless it is told otherwise. For a host that has been down for a long time, **Checks** then shows a higher figure than the address's own page.
+Stale is a label for *down for long*, not a third answer: it comes from failed answers only (`state.py`), so it counts as down in both. Until 0.22 the stored figures left it out, and **Checks** then showed a higher figure
+than the address's own page. The seconds were always stored apart, so past figures changed with the rule and nothing was written again.
 
 **Stored figures.** Every five minutes the open hour is written, and each day when it has ended, in UTC. A row has the seconds in each status, the incidents, the latency (lowest, average, p50, p95, p99, highest) and a histogram with
 limits at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000 and 5000 ms. Hours are kept 30 days and days for ever. Writing a row again is always safe.
 
-- An incident counts when a check goes down.
+- An incident counts when a check goes down. Going from down to stale is the same incident.
 - Percentiles over a longer time are a weighted mean of those of each hour or day. That is near the real value but not equal.
 - A period such as a month starts at local midnight. The hours at its ends come from the hourly rows, so once those are gone, the hours before the first UTC midnight aren't counted.
 
 **Spikes.** An answer is a spike when it is slower than both the usual × factor, and the usual + a floor. The usual is the median of the hourly p50 over the last seven days. The factor is 3. The floor is 5 ms for ping, 20 ms for TCP and
 UDP and 50 ms for the others. A new check has no usual value, so it has no spikes in its first hour.
+
+**SLAs from before 0.22.** They had the old rule by default. The upgrade sets `SlaAgreement.stale_down_from` to the end of the running period, and `sla_stale.switch` changes the rule then, as a new revision. A period is always worked out
+under the revision it ran with, so closed and frozen ones keep their figures. A person who chooses a rule clears the date.
+
+**Gaps.** No answer isn't an answer. `MonitoringGap` has the time an engine or the scheduler was away (`gaps.py`). `check_engine_health` opens and closes the rows of engines against what is stored, so a restart loses nothing. `dispatch`
+writes one when the round before it ended more than three minutes ago. `timeline.segments_for_pairs` lays them over the segments as `skipped` with the note `away`, and the stored rows are written from those segments. With no gap in the window
+this costs one query.
+
+- A check loses the time from its first missed turn, and only when it missed two. Its place in the interval is known (`worker.turn_in`).
+- A check has the gaps of the engine that runs it, since `CheckState.engine_since`. When it moves, the gaps of the old engine are copied for the checks by id (`gaps.moved`), also when the engine is deleted.
+- An Outpost with a fast lane keeps probes while it is cut off. When it reports them, the gap ends for those checks at the first one (`gaps.answered`).
+- The fast lane of the server is its own service. A result from the middle of a stop shows that it ran.
+- `gaps.rewrite` writes the hours and days of a gap again when it opens, ends or is taken back, 48 hours a run and never further back than raw results are kept.
+- Not noticed: background workers that stand still while the scheduler runs, and an Outpost that is cut off from its network but not from Danbyte. The second can be marked by hand.
 
 **Reset.** *Counts from* is a date on the address and is applied when figures are read (`counting.py`). Nothing is rewritten, so moving or clearing it is always safe. Stored figures count from the next whole hour.
 
@@ -121,6 +135,9 @@ It doesn't end by itself, because "it stopped" and "it is fine" are two differen
 ## Alerts
 
 `alerts.py` runs after each batch. A change to a bad status opens one alert for the address and check. Rules are tried by weight and the first that matches is used. Without rules a built-in one applies, so that alerts work from the start.
+
+Down and stale are one outage (`state.goes_on`). The alert takes the new status, and only a channel that asked for stale and not for down hears of it. The end goes to both. The same holds for status messages and for flapping. A burn-rate alert doesn't
+end while a member is down for long or nobody can look.
 
 Sending never stops a check: a channel that fails is logged. PagerDuty gets one event for each alert, tried three times within 30 seconds. Instant status messages are at least 60 seconds apart for each channel.
 

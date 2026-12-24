@@ -158,8 +158,8 @@ export function EngineDetailDialog({
             <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
               <b>{stats.data?.total_checks} checks are assigned</b> to this
               Outpost, but it has <b>never connected</b> - so they aren&apos;t
-              running (they go stale). Install the agent on a host at the site,
-              or set the default engine back to <b>Local</b>.
+              running. Install the agent on a host at the site, or set the
+              default engine back to <b>Local</b>.
             </div>
           )}
 

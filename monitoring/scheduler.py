@@ -15,6 +15,7 @@ large-prefix performance story (multiping being the first).
 """
 from __future__ import annotations
 
+import copy
 import logging
 from datetime import timedelta
 
@@ -27,6 +28,7 @@ from api.models import IPAddress
 from core import batch_memo
 from core.models import Tenant
 
+from . import gaps
 from .engine_drivers import driver_claims_kind, driver_for, engine_usable
 from .engines import engine_for_ip
 from .models import (
@@ -148,10 +150,11 @@ def materialise_ips(ips, now=None, prefix_index=None) -> int:
 def _materialise_chunk(ips, now, prefix_index) -> int:
     have: dict = {}
     for state in CheckState.objects.filter(target_ip__in=ips).only(
-            "id", "target_ip_id", "template_id", *_RESOLVED):
+            "id", "tenant_id", "target_ip_id", "template_id", "engine_since", "fast_owned",
+            *_RESOLVED).select_related("engine"):
         have.setdefault(state.target_ip_id, {})[state.template_id] = state
     total = 0
-    new, parked, changed, gone = [], [], [], []
+    new, parked, changed, gone, leaving = [], [], [], [], []
     for ip in ips:
         states = have.get(ip.id, {})
         resolved = resolve_effective_checks(ip, prefix_index)
@@ -173,10 +176,13 @@ def _materialise_chunk(ips, now, prefix_index) -> int:
             state = states.pop(rc.template.id, None)
             if state is None:
                 state = CheckState(tenant_id=ip.tenant_id, target_ip=ip, template=rc.template,
-                                   **wanted)
+                                   engine_since=now, **wanted)
                 # A check that appears on an excluded address starts parked.
                 (parked if ip.monitoring_excluded else new).append(state)
             elif any(getattr(state, k) != v for k, v in wanted.items()):
+                if state.engine_id != wanted["engine_id"]:
+                    leaving.append(copy.copy(state))
+                    state.engine_since = now
                 for name, value in wanted.items():
                     setattr(state, name, value)
                 state.updated_at = now
@@ -192,7 +198,10 @@ def _materialise_chunk(ips, now, prefix_index) -> int:
 
         park_new(parked, now)
     if changed:
-        CheckState.objects.bulk_update(changed, [*_RESOLVED, "updated_at"], batch_size=500)
+        CheckState.objects.bulk_update(
+            changed, [*_RESOLVED, "engine_since", "updated_at"], batch_size=500)
+    if leaving:
+        gaps.moved(leaving, now)
     if gone:
         CheckState.objects.filter(pk__in=gone).delete()
     return total
@@ -294,6 +303,7 @@ def check_engine_health(now=None) -> dict:
     from .notify import notify_event
 
     now = now or timezone.now()
+    away: dict = {}
     flagged = recovered = 0
     engines = MonitoringEngine.objects.filter(enabled=True).exclude(
         kind=MonitoringEngine.LOCAL
@@ -345,6 +355,10 @@ def check_engine_health(now=None) -> dict:
         # gets the same grace window before it's called unreachable.
         basis = eng.last_seen_at or eng.created_at
         is_stale = basis is None or (now - basis) > threshold
+        if is_stale:
+            # One that was away already when this began to be written counts
+            # from now: what was before is not known any more.
+            away[eng] = now if eng.stale_since else basis or now
         if is_stale and not eng.stale_since:
             eng.stale_since = now
             eng.save(update_fields=["stale_since"])
@@ -389,6 +403,7 @@ def check_engine_health(now=None) -> dict:
                 },
                 about=engine_about(eng, minutes=int(outage.total_seconds() // 60)),
             )
+    gaps.engines_away(away, now)
     return {"flagged": flagged, "recovered": recovered}
 
 
@@ -527,6 +542,7 @@ def dispatch(now=None, sync: bool = False) -> dict:
     """Enqueue worker jobs for every due check. ``sync=True`` runs them inline
     (for tests / a no-worker box) instead of via RQ."""
     now = now or timezone.now()
+    gaps.after_a_stop(now)
     # Engine health first - if an Outpost died, flag it and notify instead of
     # quietly dispatching zero of its checks for the Nth tick (issue #154).
     check_engine_health(now)

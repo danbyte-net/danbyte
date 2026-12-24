@@ -28,6 +28,8 @@ from datetime import timedelta
 from django.db.models import Max, Q
 from django.utils import timezone
 
+from .state import goes_on
+
 log = logging.getLogger("danbyte.monitoring.flapping")
 
 # A "flap" = a transition *into* a bad status. Repeated bad transitions in a
@@ -45,9 +47,11 @@ def _bad_transitions(tenant_id, since):
     rows = (
         StateTransition.objects.filter(tenant_id=tenant_id, at__gte=since, to_status__in=_BAD)
         .order_by("-at")
-        .values_list("target_ip_id", "template_id", "at")
+        .values_list("target_ip_id", "template_id", "at", "from_status", "to_status")
     )
-    for ip_id, template_id, at in rows:
+    for ip_id, template_id, at, before, after in rows:
+        if goes_on(before, after):
+            continue  # still down
         out.setdefault((ip_id, template_id), []).append(at)
     return out
 

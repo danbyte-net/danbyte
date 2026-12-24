@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { EngineDetailDialog } from "@/components/engine-detail-dialog"
+import { EngineGapsDialog } from "@/components/monitoring/engine-gaps-dialog"
 import { OutpostRootBadge } from "@/components/outpost-root-badge"
 import { OutpostVersions } from "@/components/outpost-versions"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -79,6 +80,7 @@ function MonitoringEnginesPage() {
   const [enrollFor, setEnrollFor] = useState<MonitoringEngine | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [detail, setDetail] = useState<MonitoringEngine | null>(null)
+  const [gapsOf, setGapsOf] = useState<MonitoringEngine | null>(null)
 
   const q = useQuery({
     queryKey: ["monitoring-engines"],
@@ -278,8 +280,11 @@ function MonitoringEnginesPage() {
       removes: "DELETE /api/monitoring/engines/{}/",
       deleteLabel: "Remove engine",
       extra: (e) =>
-        e.is_local || !canManage ? null : (
+        !canManage ? null : e.is_local ? (
+          <NotMeasuredButton onClick={() => setGapsOf(e)} />
+        ) : (
           <>
+            <NotMeasuredButton onClick={() => setGapsOf(e)} />
             {driverOf(e) && (
               <Button size="sm" variant="ghost" className="h-7 text-xs" asChild>
                 <Link to={driverOf(e)!.configure_path as "/zabbix"}>
@@ -460,6 +465,9 @@ function MonitoringEnginesPage() {
         }}
       />
       <EngineDetailDialog engine={detail} onClose={() => setDetail(null)} />
+      {gapsOf && (
+        <EngineGapsDialog engine={gapsOf} onClose={() => setGapsOf(null)} />
+      )}
     </ListPageShell>
   )
 }
@@ -634,5 +642,13 @@ function EnrollDialog({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function NotMeasuredButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onClick}>
+      Not measured
+    </Button>
   )
 }

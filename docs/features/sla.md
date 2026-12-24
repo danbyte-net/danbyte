@@ -151,12 +151,27 @@ periods keep their stored figures.
 | Up | up | - |
 | Down | down | - |
 | Degraded | up | down |
-| Stale | not measured | down |
+| Stale | down | not measured |
 | Unknown, skipped | not measured | down |
 
-*Stale* means the probe could not see the target. That is usually a fault in
-the probe or its network, not in the service, so by default it is not charged
-as downtime.
+*Stale* is a host that is down for long: it failed its checks many times in a
+row. It counts as down for as long as that lasts. The form calls it **Down for
+long counts as**. Choose *Not measured* only for a contract that says so: a host
+that is down for long then stops counting.
+
+[Time when nobody could look](monitoring.md#not-measured), such as an Outpost
+that lost its connection, is not measured, whatever the rules say.
+
+!!! note "SLAs from before 0.22"
+    Until 0.22 *stale* counted as not measured by default, so an SLA with a host
+    that was down for days looked better than it was. An SLA that still had this
+    rule finishes its current period with it and changes with the next one. A
+    rolling SLA changed with the upgrade. Until then its page has both figures.
+    Closed and frozen periods never change. The change is in the change log and
+    under **Revisions**.
+
+    To keep the old rule, edit the SLA and choose *Not measured*. It is then never
+    changed for you.
 
 An address [excluded from monitoring](monitoring.md#excluding-an-address) is
 *skipped* for as long as it is excluded: not measured, even when unknown
@@ -544,7 +559,8 @@ the alert clears a few minutes after the outage ends.
 Both rules are on for every agreement. Change the windows and thresholds, or
 switch a rule off, under **Burn-rate alerts** on the form. Each rule sends one
 message when it starts firing and one when it stops. PagerDuty gets a trigger
-and a matching resolve. A rule that starts firing again within an hour of its
+and a matching resolve. It doesn't stop while a member is down for long, or while
+nobody can look. A rule that starts firing again within an hour of its
 last message stays quiet.
 
 The Overview shows **Burn now** beside the target for the current period:

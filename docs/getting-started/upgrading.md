@@ -609,6 +609,24 @@ Nothing old is removed by itself. See
 [Entries of syncs from before 0.22](../features/change-log.md#entries-of-syncs-from-before-022)
 to remove them.
 
+## Availability figures that change (0.22) {#availability-022}
+
+After the upgrade some availability figures are lower than before, also for the
+past. The old ones were too high.
+
+- **A host that is down for long counts as down.** After 10 failed checks a host is
+  *stale*. **Checks**, **Performance** and the lists left that time out as not
+  measured, while the host's own page counted it as down. Now all of them count it as
+  down. A host that was down for 10 of the last 30 days went from 99.9 % to 66.7 %.
+- **SLAs change with their next period.** Closed periods stay as they are. An upgrade
+  note lists the SLAs that get another figure. See
+  [Counting rules](../features/sla.md#counting-rules).
+- **Time when nobody could look isn't measured.** When an Outpost was away or the
+  scheduler was stopped, the last status went on counting. From the upgrade on this
+  time is left out. See [Time when nobody could look](../features/monitoring.md#not-measured).
+- **Checks run as often as their interval says.** A check every five minutes ran every
+  six. It now runs every five, so there are up to 20 % more results.
+
 ## Time zones (0.22)
 
 Before 0.22 everybody saw times in one zone: the one saved on the *Date &
