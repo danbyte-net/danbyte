@@ -37,7 +37,9 @@ neither a mapping nor a package: the host's build (``10.0.20348.2849``) is
 tested against the fixed builds Microsoft lists for its product
 (:mod:`vulnerabilities.msrc_products`, ``evaluate.match_msrc``). A host
 whose product or UBR is not known gets no match. Also only while Discovery
-is on for the tenant.
+is on for the tenant. Where a platform is mapped to Windows as well, this
+answer replaces the mapping's: one row for a CVE and a host, which keeps the
+mapping (the platform's page, facet and exceptions go by it).
 
 A package linked to an application (its ``package_names``) and that
 application's own mapping never both report one record on one host: where
@@ -98,8 +100,9 @@ log = logging.getLogger(__name__)
 LOCK_CLASS = 451
 #: Raised when a release judges differently: a tenant whose matches were made by
 #: older rules is matched again once (``record_ids.catch_up``). 1: versions read
-#: from a banner, patch levels (9.3p2), distribution records by CVE.
-RULES = 1
+#: from a banner, patch levels (9.3p2), distribution records by CVE. 2: Windows
+#: by its build, other systems and firmware by plain numbers.
+RULES = 2
 CHUNK = 2000
 _SOURCE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,127}$")
 _CVE_FIELDS = ("id", "vuln_id", "configurations", "osv", "cvss_score", "epss",
@@ -321,6 +324,23 @@ def package_target(m, host, purl: str, version: str) -> tuple[str, str, tuple | 
     return product, version, release
 
 
+def _platform_ids(windows) -> dict:
+    """``{host id: platform id}``, a device's own or its type's."""
+    from api.models import Device, VirtualMachine
+
+    out = {pk: own or typed for pk, own, typed in Device.objects.filter(
+        pk__in=[d for d, *_ in windows if d]).values_list(
+        "pk", "platform_id", "device_type__platform_id")}
+    out.update(VirtualMachine.objects.filter(
+        pk__in=[v for _d, v, _ in windows if v]).values_list("pk", "platform_id"))
+    return out
+
+
+def is_windows(m) -> bool:
+    return (m.kind, m.part, m.vendor) == ("cpe", "o", "microsoft") \
+        and m.product.startswith("windows")
+
+
 class _Stand:
     """A mapping as one install is tested: as mapped with the version of a
     banner, or as the distribution's package. ``decided``: the package whose
@@ -492,6 +512,8 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
                 conf, flags = cache[ck]
                 for f in flags:
                     stats[m.pk][f].add(cve.pk)
+                if conf is None and evaluate.NOT_COMPARED & flags:
+                    stats[m.pk]["not_compared"].add(cve.pk)
                 if conf is None:
                     continue
                 if getattr(m, "banner", False):
@@ -542,20 +564,31 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
         if windows:
             msrc_candidates = _msrc_candidates(
                 {k for *_ids, hp in windows for k in hp.keys}, cves)
+            by_build = {pid: sorted(own, key=lambda m: str(m.pk))
+                        for pid, ms in by_platform.items()
+                        if (own := [m for m in ms if is_windows(m)])}
+            platform_of = _platform_ids(windows) if by_build else {}
             for device_id, vm_id, hp in windows:
+                mapped = by_build.get(platform_of.get(device_id or vm_id), ())
                 seen = {c.pk: c for k in hp.keys for c in msrc_candidates.get(k, ())}
                 for cve in seen.values():
                     ck = ("msrc", cve.pk, hp.keys, hp.line, hp.ubr)
                     if ck not in cache:
                         cache[ck] = evaluate.match_msrc(cve.msrc, hp.keys, hp.line, hp.ubr)
-                    conf = cache[ck][0]
+                    conf, flags = cache[ck]
+                    if conf is not None or not flags:
+                        # Microsoft's answer for this build, not the mapping's.
+                        for m in mapped:
+                            desired.pop((cve.pk, device_id, vm_id, m.pk, None, None), None)
                     if conf is None:
                         continue
                     if cve.pk not in levels:
                         levels[cve.pk] = priority.of_cve(cve, policy)
-                    excepted = resolver.covering(cve.pk, device_id, vm_id, None, None) \
-                        if resolver else None
-                    desired[(cve.pk, device_id, vm_id, None, None, None)] = (
+                    excepted = resolver.covering(
+                        cve.pk, device_id, vm_id, mapped[0].platform_id if mapped else None,
+                        None) if resolver else None
+                    desired[(cve.pk, device_id, vm_id, mapped[0].pk if mapped else None,
+                             None, None)] = (
                         hp.build, conf, levels[cve.pk], "os_build", excepted,
                         cve.cvss_score)
 
@@ -578,7 +611,8 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
             for m in mappings:
                 cand = candidates.get(m.product_key, ()) if not m.device_type_id else ()
                 cov = {"candidates": len(cand),
-                       **{f: len(stats[m.pk][f]) for f in evaluate.FLAGS}}
+                       **{f: len(stats[m.pk][f])
+                          for f in (*evaluate.FLAGS, "not_compared")}}
                 if cov != m.coverage or m.matched_at is None:
                     # UPDATE, not save(): bookkeeping stays out of the change log.
                     ProductMapping.objects.filter(pk=m.pk).update(coverage=cov, matched_at=now)
@@ -643,31 +677,51 @@ def _diff(tenant, desired: dict, *, cves, objects, seen_before=None) -> dict:
             Q(device_id__in=list(objects.get("device") or []))
             | Q(virtual_machine_id__in=list(objects.get("virtual_machine") or [])))
 
-    changed, gone = [], []
+    changed, gone, unkeyed = [], [], []
     affected: set = set()
+
+    def row_of(pk, key, want):
+        version, conf, prio, via, excepted, score = want
+        return VulnerabilityMatch(pk=pk, version=version, confidence=conf, priority=prio,
+                                  rank=rank_of[prio], cvss_score=score, excepted_id=excepted,
+                                  via=via, mapping_id=key[3], last_seen_at=now)
+
     unchanged = 0
     rank_of = priority.RANK
     for row in open_rows.values_list("pk", "cve_id", "device_id", "virtual_machine_id",
                                      "mapping_id", "installed_software_id",
                                      "host_package_id", "version",
                                      "confidence", "priority", "excepted_id", "rank",
-                                     "cvss_score").iterator(chunk_size=CHUNK * 5):
-        pk, *key, version, conf, prio, excepted, rank, score = row
+                                     "cvss_score", "via").iterator(chunk_size=CHUNK * 5):
+        pk, *key, version, conf, prio, excepted, rank, score, via = row
         want = desired.pop(tuple(key), None)
+        if want is None and via == "os_build":
+            unkeyed.append((pk, key))
+            continue
         if want is None:
             gone.append(pk)
             affected.add(key[0])
             continue
-        w_version, w_conf, w_prio, _via, w_excepted, w_score = want
-        if (version, conf, prio, excepted, rank, score) != (
-                w_version, w_conf, w_prio, w_excepted, rank_of[w_prio], w_score):
-            changed.append(VulnerabilityMatch(pk=pk, version=w_version, confidence=w_conf,
-                                              priority=w_prio, rank=rank_of[w_prio],
-                                              cvss_score=w_score, excepted_id=w_excepted,
-                                              last_seen_at=now))
+        w_version, w_conf, w_prio, w_via, w_excepted, w_score = want
+        if (version, conf, prio, excepted, rank, score, via) != (
+                w_version, w_conf, w_prio, w_excepted, rank_of[w_prio], w_score, w_via):
+            changed.append(row_of(pk, key, want))
             affected.add(key[0])
         else:
             unchanged += 1
+
+    # A Windows host whose platform was mapped (or no longer is) keeps its rows
+    # and when they were first seen: only the mapping on them changes.
+    if unkeyed:
+        by_host = {k[:3]: k for k, v in desired.items() if v[3] == "os_build"}
+        for pk, key in unkeyed:
+            affected.add(key[0])
+            now_key = by_host.get(tuple(key[:3]))
+            want = desired.pop(now_key, None) if now_key else None
+            if want is None:
+                gone.append(pk)
+            else:
+                changed.append(row_of(pk, now_key, want))
 
     new = []
     for key, (version, conf, prio, via, excepted, score) in desired.items():
@@ -684,7 +738,7 @@ def _diff(tenant, desired: dict, *, cves, objects, seen_before=None) -> dict:
     VulnerabilityMatch.objects.bulk_create(new, batch_size=CHUNK)
     VulnerabilityMatch.objects.bulk_update(
         changed, ["version", "confidence", "priority", "rank", "cvss_score", "excepted",
-                  "last_seen_at"], batch_size=CHUNK)
+                  "via", "mapping", "last_seen_at"], batch_size=CHUNK)
     last_seen = F("last_seen_at")
     if seen_before is not None:
         last_seen = Greatest(F("last_seen_at"), Value(seen_before))

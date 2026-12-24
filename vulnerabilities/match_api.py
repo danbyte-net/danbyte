@@ -45,7 +45,7 @@ from auth_api import rbac, working_site
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin
 
-from . import list_api, versions
+from . import comparison, list_api, versions
 from . import priority as prio
 from .identifiers import CPE_PARTS, purl_key, split_cpe
 from .models import (
@@ -137,9 +137,11 @@ def visible_matches(request, tenant):
     ).filter(Q(installed_software__isnull=True) | Q(installed_software_id__in=installs))
     # An inventoried package is software on the host: its matches read with
     # installed-software view, as a host's package list does (#451 B2). So
-    # do the OS-build matches, from the same inventory read.
+    # do the OS-build matches, from the same inventory read, unless the platform
+    # is mapped: then its version says as much.
     if not rbac.has_action(request.user, tenant, "installedsoftware", "view"):
-        qs = qs.filter(host_package__isnull=True).exclude(via="os_build")
+        qs = qs.filter(host_package__isnull=True).exclude(
+            via="os_build", mapping__isnull=True)
     return qs
 
 
@@ -1007,6 +1009,7 @@ def object_vulnerabilities(request, kind: str, pk):
     resp = _paginate(request, qs, lambda page: match_dicts(tenant, page))
     if kind in ("device", "virtual_machine"):
         resp.data["advisories_missing"] = _advisories_missing(request, tenant, kind, obj)
+    resp.data.update(comparison.of_object(request, tenant, kind, obj))
     return resp
 
 
@@ -1191,7 +1194,10 @@ def vulnerability_coverage(request):
     ``device_type``, ``application``): the objects it tests, how many
     matched, how many have no version or one its scheme cannot read; and
     from the last recompute, the records it could not decide (bounds that do
-    not parse, ranges in an ecosystem without an ordering)."""
+    not parse, ranges in an ecosystem without an ordering). ``not_compared``
+    says how many of its records could not be compared and why, null when
+    all were. With ``platform``, ``windows`` has its hosts that are matched by
+    their Windows build, which needs no mapping."""
     tenant = _tenant(request)
     qs = visible_mappings(request, tenant).select_related(
         "platform", "device_type", "application")
@@ -1218,5 +1224,10 @@ def vulnerability_coverage(request):
             "blank_version": blank,
             "version_not_understood": unread,
             "records": m.coverage or {},
+            "not_compared": comparison.not_compared(m),
         })
-    return Response({"results": out})
+    body = {"results": out}
+    platforms = _uuids(request, "platform")
+    if platforms:
+        body["windows"] = comparison.by_build(request, tenant, platforms)
+    return Response(body)

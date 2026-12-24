@@ -130,7 +130,7 @@ def section(tenant, devices, vms, os_refs: dict, install_refs: dict) -> list[dic
         # observations, not the documented platform.
         VulnerabilityMatch.objects.filter(tenant=tenant, resolved_at__isnull=True,
                                           host_package__isnull=True)
-        .exclude(via="os_build")
+        .exclude(via="os_build", mapping__isnull=True)
         .filter(Q(device__in=devices.order_by().values("pk"))
                 | Q(virtual_machine__in=vms.order_by().values("pk")))
         .select_related("cve", "excepted")

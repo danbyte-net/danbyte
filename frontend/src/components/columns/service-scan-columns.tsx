@@ -565,7 +565,7 @@ export function buildFindingColumns(
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
             {findingNote(f) && (
-              <span className="text-warning text-xs whitespace-normal">
+              <span className="text-xs whitespace-normal text-amber-600 dark:text-amber-400">
                 {findingNote(f)}
               </span>
             )}
