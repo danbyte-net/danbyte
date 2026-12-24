@@ -14,7 +14,7 @@ The runner sends the config that a device has. Danbyte makes the intended one, c
 
 A push record is another comparison: the config of now against the one that was last *sent*. It shows a changed model before anybody reads the device.
 
-The scheduled check starts every enabled target with the event `drift`. Danbyte can't check by itself.
+The scheduled check starts the targets marked for it (`drift_check`) with the event `drift` and as a dry run. Danbyte can't check by itself. The mark is read again when the run starts, and it can't be set in bulk: a job that writes config would write it to every device.
 
 ## Templates {#templates}
 
