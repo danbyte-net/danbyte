@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('monitoring', '0141_sla_switch_with_next_period'),
+        ('monitoring', '0143_watched_endpoint_last_read'),
     ]
 
     operations = [

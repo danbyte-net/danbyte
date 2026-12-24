@@ -53,6 +53,9 @@ export function SettingsGrid({
   // Someone is at work in the cards: they may grow and shrink from here, but
   // none moves to another column under the pointer.
   const settled = useRef(false)
+  const current = useRef<GridLayout | null>(null)
+  /** The last step to more columns: from what, and when. */
+  const up = useRef<{ step: string; at: number } | null>(null)
 
   const measure = useCallback(() => {
     const el = root.current
@@ -61,20 +64,27 @@ export function SettingsGrid({
       Math.ceil(c.firstElementChild?.getBoundingClientRect().height ?? 0)
     )
     const room = columnsFor(el.clientWidth)
-    setLayout((was) => {
-      const stay =
-        settled.current &&
-        was?.room === room &&
-        was.columns.length === heights.length
-      const next = {
-        room,
-        heights,
-        ...(stay
-          ? { count: was.count, columns: was.columns }
-          : arrangeCards(heights, room)),
-      }
-      return JSON.stringify(next) === JSON.stringify(was) ? was : next
-    })
+    const was = current.current
+    const stay =
+      settled.current &&
+      was?.room === room &&
+      was.columns.length === heights.length
+    let to = stay
+      ? { count: was.count, columns: was.columns }
+      : arrangeCards(heights, room)
+    if (was && !stay && to.count > was.count) {
+      // A card is lower when it is wide, so either number of columns can make
+      // the other look better, without end. The same step up is taken once.
+      const step = JSON.stringify([was.count, room, heights])
+      const again =
+        up.current?.step === step && Date.now() - up.current.at < 2000
+      up.current = { step, at: Date.now() }
+      if (again) to = arrangeCards(heights, was.count)
+    }
+    const next = { room, heights, ...to }
+    if (JSON.stringify(next) === JSON.stringify(was)) return
+    current.current = next
+    setLayout(next)
   }, [])
 
   useLayoutEffect(() => {

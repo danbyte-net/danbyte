@@ -218,6 +218,7 @@ const LIST_TYPES: Record<string, string[]> = {
   "/cables": ["cable"],
   "/config-drift": ["device"],
   "/vulnerabilities": ["device"],
+  "/windows-updates": ["device"],
   "/racks/elevations": ["rack"],
   "/dhcp-scopes": ["dhcpscope"],
   "/dhcp-reservations": ["dhcpreservation"],

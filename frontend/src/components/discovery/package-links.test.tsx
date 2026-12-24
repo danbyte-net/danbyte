@@ -217,7 +217,7 @@ describe("inventory findings", () => {
     screen.getByText("Debian GNU/Linux 13 (trixie)")
     cleanup()
     renderCell("source", platform)
-    screen.getByText("Package inventory")
+    screen.getByText("Installed software")
   })
 
   it("keeps the queue's column order", () => {
@@ -227,6 +227,7 @@ describe("inventory findings", () => {
       "host",
       "port",
       "kind",
+      "platform",
       "confidence",
       "source",
       "evidence",

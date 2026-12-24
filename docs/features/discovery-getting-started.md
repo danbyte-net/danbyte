@@ -5,7 +5,7 @@ icon: lucide/play
 # Discovery: getting started
 
 First turn Discovery on. Then read the [packages](#a-a-first-package-inventory-linux) of some Linux hosts, or
-[scan](#b-a-first-service-scan) some addresses for services.
+[scan](#b-a-first-service-scan) the open ports of some addresses.
 
 Find out first who may allow this in your organization. A profile doesn't run without it.
 
@@ -30,7 +30,7 @@ Open **Monitoring → Discovery → Profiles** and press **Add profile**.
 
 | Field | |
 |---|---|
-| **Kind** | *Package inventory*. You can't change it later |
+| **What it does** | Tick *Installed software*. *Open ports* as well, if you also want [those](#b-a-first-service-scan). Both are ticked when Danbyte has a login for hosts |
 | **Enabled** | Tick it. A new profile is off |
 | **Runs on** | *Server*, or an [Outpost](discovery-outposts.md) for hosts it can't reach |
 | **Scope** | [What it reads](discovery-safety.md#scope). Empty reads nothing |
@@ -65,13 +65,13 @@ To start several profiles, tick them in the list and press **Run now**. One that
 CVEs need [vulnerability data](vulnerabilities.md#turn-it-on). If it comes from the server, all goes by itself. If it
 comes through a browser or from files, somebody must fetch the data of the distribution. The tab **Packages** says so.
 
-## Scan for services {#b-a-first-service-scan}
+## Scan open ports {#b-a-first-service-scan}
 
 !!! warning "Scan only what you may scan"
     Old printers and equipment in factories and buildings (OT, ICS) can stop working when they are scanned. Mark them
     [Do not scan](discovery-safety.md#do-not-scan) first.
 
-1. Press **Add profile** and choose the **Kind** *Service scan*. Tick **Enabled**.
+1. Press **Add profile**. Under **What it does** tick *Open ports*. Tick **Enabled**.
 2. Under **Scope** pick a prefix, a site, devices or VMs. Only addresses that are in Danbyte are scanned.
 3. Leave **Ports** empty for the [usual ones](service-discovery.md#the-default-port-list).
 4. Start with a low number under **Connects per second**. 20 is filled in.
@@ -81,3 +81,9 @@ comes through a browser or from files, somebody must fetch the data of the distr
 
 The run then has the tabs **Addresses**, **Findings** and **Open ports**. Go through the
 [findings](discovery-findings.md) and accept what you want to keep.
+
+### Read the software of the same hosts too {#both-in-one-profile}
+
+Open ports show few versions, and no packages. To read those as well, open the profile and press
+**Also read installed software**. The hosts need a [login](#a2-give-each-host-a-login), and the profile a new
+authorisation, since Danbyte now signs in.

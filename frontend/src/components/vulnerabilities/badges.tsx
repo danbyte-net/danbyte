@@ -130,10 +130,10 @@ export function hostVulnSummaryText(s: HostVulnerabilitySummary): string {
 
 /** What a banner's version alone suggests is not known: it stands beside the
  * open ones, never in them. */
-export const versionOnlyText = (n: number) =>
-  `${n.toLocaleString()} by version only`
+export const versionOnlyText = (n: number) => `${n.toLocaleString()} possible`
 
-/** The same as a link to the host's tab with only those. */
+/** The same as a link to the host's tab with only those. It stands beside a device's
+ * name, where nothing else says what is counted. */
 export function VersionOnlyLink({
   n,
   kind,
@@ -148,12 +148,22 @@ export function VersionOnlyLink({
     params: { id },
     search: { tab: "vulnerabilities", vstatus: "version" } as const,
     className: "link num text-xs whitespace-nowrap text-muted-foreground",
-    children: versionOnlyText(n),
+    children: `${versionOnlyText(n)} ${n === 1 ? "vulnerability" : "vulnerabilities"}`,
   }
-  return kind === "device" ? (
-    <Link to="/devices/$id" {...props} />
-  ) : (
-    <Link to="/virtual-machines/$id" {...props} />
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {kind === "device" ? (
+          <Link to="/devices/$id" {...props} />
+        ) : (
+          <Link to="/virtual-machines/$id" {...props} />
+        )}
+      </TooltipTrigger>
+      <TooltipContent>
+        Found by the version a program shows on its port. It may be fixed
+        already.
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

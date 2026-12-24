@@ -85,7 +85,7 @@ describe("InstalledOn filtered to a cycle", () => {
                 version: "8u402",
                 cycle: "8",
                 cycle_manual: true,
-                service: null,
+                services: [],
                 eol: null,
                 source: "manual",
                 tags: [],

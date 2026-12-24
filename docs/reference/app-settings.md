@@ -555,7 +555,7 @@ SSH sessions to devices and VMs in the browser. The card also lists the open ter
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Allow the SSH terminal** | Users need the connect permission on the device or VM. Off closes open terminals. | Off |
+| **Allow the SSH terminal** | Users need the connect permission on the device or VM. Off closes open terminals. Nobody can turn it on while the server [forbids it](settings.md#terminal). | Off |
 | **Terminals per user** |  | 5 |
 | **Terminals in total** |  | 50 |
 | **Close after (minutes without input)** |  | 30 |
@@ -792,6 +792,22 @@ When a check that goes up and down counts as flapping.
 | **Never flapping with this status** | Useful for DHCP addresses, for example. | None |
 
 More: [Flapping](../monitoring/alerts.md#flapping).
+
+### Certificates {#monitoring-certificates}
+
+**Settings → Monitoring → Alerts → Certificates**  
+Level: tenant. Who: administrators of the tenant.
+
+Alerts before a certificate expires.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Alert before a certificate expires** | Off resolves the certificate alerts there are. | On |
+| **Warning** | Days before the end. | 30 |
+| **Critical** | Days before the end. Not more than the warning. | 7 |
+| **Not seen for** | Days after which an address no longer counts as using the certificate, and a watched endpoint gets an alert that it can't be read. | 7 |
+
+More: [Expiry alerting](../monitoring/certificates.md#expiry-alerting).
 
 ### Address discovery {#monitoring-address-discovery}
 

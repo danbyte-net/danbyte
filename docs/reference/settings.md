@@ -290,6 +290,30 @@ nginx sends the headers. In a site of your own, take them from `deploy/nginx/dan
 
 The map of another tile server needs its address in the header `Content-Security-Policy`, under `connect-src`.
 
+## Terminal in the browser {#terminal}
+
+The [terminal](../features/device-access.md#the-in-browser-ssh-terminal) is off until an administrator turns it on. To forbid it for everybody, superusers too:
+
+```ini
+DANBYTE_TERMINAL_ALLOWED=False
+```
+
+Then restart both services that read it. This also closes the open terminals:
+
+```bash
+danbyte services restart danbyte-ws danbyte-web
+```
+
+In Docker, run `docker compose -f docker-compose.prod.yml --env-file .env up -d` instead.
+
+| Value | |
+|---|---|
+| Not set, or `True` | The setting in Danbyte decides |
+| `False` | The terminal is off and can't be turned on |
+| Anything else, also empty | Off as well. The log says that the value isn't clear |
+
+When you remove the line, the setting in Danbyte is as it was before.
+
 ## Upgrades and plugins
 
 | Variable | Default | What it does |

@@ -296,13 +296,26 @@ class OtherSubjectTests(Base):
         self.assertEqual(unknown, 2)
         self.assertEqual(installed.why_not(self.tenant, "device", [rule.condition], [
             self.never.pk, self.old.pk, self.srv.pk]), {
-            self.never.pk: "No service scan looks at port 23",
+            self.never.pk: "No discovery profile scans port 23",
             self.old.pk: "Last scanned 40 days ago"})
         new = self.rule(self.has("port", True, ports=[23], accepted=False))
         self.assertEqual(list(self.judge(new)[0]), ["pc"])
         Service.objects.create(tenant=self.tenant, name="Telnet", protocol="tcp", ports=[22, 23],
                                device=self.pc)
         self.assertEqual(self.judge(new)[0], {})
+
+    def test_a_profile_that_also_reads_software(self):
+        """Only its runs over the ports looked at them."""
+        self.scan(self.srv, ports=[23])
+        InventoryProfile.objects.update(kind="inventory", also_kind="service_scan")
+        profile = InventoryProfile.objects.get()
+        run = InventoryRun.objects.create(tenant=self.tenant, profile=profile, kind="inventory")
+        InventoryHostResult.objects.create(tenant=self.tenant, run=run, device=self.never,
+                                           status="ok", finished_at=self.now)
+        rule = self.rule(self.has("port", True, ports=[23]))
+        self.assertEqual(installed.why_not(self.tenant, "device", [rule.condition],
+                                           [self.never.pk]), {self.never.pk: "Never scanned"})
+        self.assertEqual(self.judge(rule), ({}, 3))
 
     def test_a_service(self):
         Service.objects.create(tenant=self.tenant, name="SQL", protocol="tcp", ports=[1433],

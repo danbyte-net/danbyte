@@ -32,7 +32,10 @@ remove the old entries of syncs, see [Change log](../features/change-log.md#sync
 - Time when [nobody could look](../features/monitoring.md#not-measured), such as when an Outpost was away, isn't counted any more. That begins with the upgrade.
 - A check every five minutes really ran every six. Now it runs every five, so there are up to 20 % more results.
 
-**Vulnerabilities of Debian, Ubuntu and Alpine** move to their CVE, with their matches and exceptions. This runs in the background after the upgrade, and nobody gets a message about it twice. **Jobs → Scheduled → Vulnerability records by CVE** says how many are left. Afterwards some matches turn out to be [by version only](../features/vulnerabilities/mappings.md#version-only), and leave the counts.
+**Mapped systems are compared by version ranges.** Until 0.22, Windows, FortiOS and other systems without a version scheme of their own only matched versions a CVE names one by one, so a mapped platform could look clean. After the upgrade everything is compared again once, and such platforms can show many vulnerabilities.
+{ #version-ranges-022 }
+
+**Vulnerabilities of Debian, Ubuntu and Alpine** move to their CVE, with their matches and exceptions. This runs in the background after the upgrade, and nobody gets a message about it twice. **Jobs → Scheduled → Vulnerability records by CVE** says how many are left. Afterwards some matches turn out to be only [possible](../features/vulnerabilities/mappings.md#version-only), and leave the counts.
 { #records-by-cve }
 
 **Permissions that are turned off** still opened their tenants, if somebody else had one there that was on. That has stopped. **After an upgrade** names the people it concerns. Danbyte removes no tenant from anybody, since it can't tell which were added by hand. Look at each person.

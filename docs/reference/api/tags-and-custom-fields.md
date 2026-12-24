@@ -14,6 +14,7 @@ The endpoints behind [tags and custom fields](../../features/tags-and-custom-fie
 | `GET /api/tags/<id>/uses/` | What the tag decides. `door: true` means it gives access, so no rule can set it |
 | `/api/tag-rules/` | The rules that set [automatic tags](../../features/automatic-tags.md) |
 | `POST /api/tag-rules/preview/` | Counts and hosts for a rule that isn't saved: `tag`, `untag`, `not_checked`. `id` names the rule being edited |
+| `GET`, `POST /api/tag-rules/ready-made/` | The ready-made list, and adding from it: `{"items": [{"key": "steam", "tag": true, "not_allowed": "warning"}]}` |
 | `GET /api/tag-rules/<id>/hosts/?state=tagged` | The hosts of a rule. `not_checked` and `exception` give the others |
 | `POST`, `DELETE /api/tag-rules/<id>/exceptions/` | Leaves a host out, or takes it in: `{"object_type": "device", "object_id": "…"}` |
 

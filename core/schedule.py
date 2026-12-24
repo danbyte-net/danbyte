@@ -401,9 +401,9 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         unit="danbyte-inventory",
         commands=("inventory_dispatch",),
         every=15 * MINUTE,
-        title="Package inventory",
-        does="Reads the installed packages of hosts, when that is on.",
-        stops="Installed packages stay as they are, so vulnerabilities can be missed.",
+        title="Discovery profiles",
+        does="Starts the profiles that are due: open ports and installed software.",
+        stops="Services and packages stay as they are, so vulnerabilities can be missed.",
     ),
     ScheduledTask(
         unit="danbyte-certificate-expiry",

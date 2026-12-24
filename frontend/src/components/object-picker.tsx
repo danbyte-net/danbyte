@@ -163,6 +163,8 @@ function useSiteScope(all: boolean | undefined) {
   }
 }
 
+const plural = (noun: string) => (noun.endsWith("x") ? `${noun}es` : `${noun}s`)
+
 /**
  * Generic object selector: a searchable combobox (compact ?picker=1 list)
  * plus a sliders button opening an advanced-search modal with server-side
@@ -337,9 +339,11 @@ export function ObjectPicker<
               onAdd={(picked) =>
                 onPickMany(picked.map((o) => ({ id: o.value, label: o.label })))
               }
-              placeholder={placeholder ?? `Pick ${spec.noun}s`}
-              searchPlaceholder={searchPlaceholder ?? `Search ${spec.noun}s…`}
-              emptyText={emptyText ?? `No ${spec.noun}s.`}
+              placeholder={placeholder ?? `Pick ${plural(spec.noun)}`}
+              searchPlaceholder={
+                searchPlaceholder ?? `Search ${plural(spec.noun)}…`
+              }
+              emptyText={emptyText ?? `No ${plural(spec.noun)}.`}
               max={pickLimit}
               disabled={disabled}
               listFooter={siteFooter}
@@ -362,12 +366,14 @@ export function ObjectPicker<
               options={mergedOptions}
               noneLabel={noneLabel}
               placeholder={placeholder ?? `Pick a ${spec.noun}`}
-              searchPlaceholder={searchPlaceholder ?? `Search ${spec.noun}s…`}
+              searchPlaceholder={
+                searchPlaceholder ?? `Search ${plural(spec.noun)}…`
+              }
               emptyText={
                 emptyText ??
                 (filtering && !allSites && !wide
-                  ? `No ${spec.noun}s at ${filtering.name}.`
-                  : `No ${spec.noun}s.`)
+                  ? `No ${plural(spec.noun)} at ${filtering.name}.`
+                  : `No ${plural(spec.noun)}.`)
               }
               disabled={disabled}
               listFooter={siteFooter}
@@ -600,7 +606,7 @@ function ObjectSearchDialog<T extends { id: string }>({
       >
         <DialogHeader>
           <DialogTitle>
-            {multi ? `Find ${spec.noun}s` : `Find a ${spec.noun}`}
+            {multi ? `Find ${plural(spec.noun)}` : `Find a ${spec.noun}`}
           </DialogTitle>
         </DialogHeader>
 
@@ -717,7 +723,9 @@ function ObjectSearchDialog<T extends { id: string }>({
                     colSpan={spec.columns.length + (multi ? 1 : 0)}
                     className="py-8 text-center text-muted-foreground"
                   >
-                    {results.isLoading ? "Loading…" : `No ${spec.noun}s match.`}
+                    {results.isLoading
+                      ? "Loading…"
+                      : `No ${plural(spec.noun)} match.`}
                   </TableCell>
                 </TableRow>
               )}

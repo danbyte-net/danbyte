@@ -10,9 +10,12 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { automaticText } from "./tag-badge"
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to }: { children?: React.ReactNode; to: string }) => (
-    <a href={to}>{children}</a>
-  ),
+  Link: ({
+    to,
+    params: _params,
+    search: _search,
+    ...rest
+  }: { to: string } & Record<string, unknown>) => <a href={to} {...rest} />,
 }))
 afterEach(cleanup)
 
@@ -42,7 +45,10 @@ it("marks a tag a rule sets, in a list and as a link", () => {
         <TagList tags={[mine, auto]} listTo={listTo} />
       </TooltipProvider>
     )
-    expect(screen.getAllByTestId("automatic-mark")).toHaveLength(1)
+    const marked = document.querySelectorAll("[data-automatic]")
+    expect([...marked].map((m) => m.textContent)).toEqual([
+      expect.stringMatching(/^SCADA/),
+    ])
     // Read out with the name, for who can't see the mark.
     expect(screen.getByText(/Added by rule IGSS, 2h ago/)).toBeTruthy()
     cleanup()

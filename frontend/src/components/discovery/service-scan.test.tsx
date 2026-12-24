@@ -45,6 +45,7 @@ describe("service scan columns", () => {
       "host",
       "port",
       "kind",
+      "platform",
       "confidence",
       "source",
       "evidence",

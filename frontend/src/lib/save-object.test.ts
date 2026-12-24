@@ -91,6 +91,8 @@ const UNMIGRATED_FORMS = new Set<string>([
   "routes/deliveries.$id.tsx",
   // Deployment settings, not a domain object.
   "components/settings/single-sign-on.tsx",
+  // Picks from a list and makes several rules at once.
+  "components/tag-rules/ready-made.tsx",
   // A rule that starts to set tags at once: it can't wait in a plan.
   "components/tag-rules/tag-rule-form.tsx",
   // Rules on change sets, not objects a change set can hold.

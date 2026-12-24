@@ -52,22 +52,6 @@ def _is_at(s, row) -> bool:
         s.virtual_machine_id is not None and row["virtual_machine_id"] == s.virtual_machine_id)
 
 
-def ports_of(tenant, installs) -> dict:
-    """``{install id: number of open ports}`` for software without a service
-    that a scan sees on more than one port of its host: nobody can tell which
-    service it is, so somebody has to choose."""
-    from .findings import product_ports
-
-    installs = [i for i in installs if i.service_id is None]
-    if not installs:
-        return {}
-    on = product_ports(tenant, {i.device_id for i in installs if i.device_id},
-                       {i.virtual_machine_id for i in installs if i.virtual_machine_id})
-    counts = {i.pk: len(on.get((i.device_id, i.virtual_machine_id,
-                                i.application.name.lower()), ())) for i in installs}
-    return {pk: n for pk, n in counts.items() if n > 1}
-
-
 def touch_installs(tenant, run, now) -> None:
     """Software accepted from a banner was seen again: keep its *Last seen*, and
     its version while it is still the banner's own. Packages keep theirs in
@@ -85,7 +69,7 @@ def touch_installs(tenant, run, now) -> None:
     made = {m["id"]: seen[finding] for finding, rec in AcceptedFinding.objects.filter(
         tenant=tenant, undone_at__isnull=True, finding__in=list(seen)).values_list(
         "finding", "made") for m in rec if m["type"] == "api.installedsoftware"}
-    with by_the_system("Another version seen by a service scan"):
+    with by_the_system("Another version seen in a scan of open ports"):
         for i in InstalledSoftware.objects.filter(
                 tenant=tenant, pk__in=list(made), source="discovery",
                 version_source="banner").select_related("application"):

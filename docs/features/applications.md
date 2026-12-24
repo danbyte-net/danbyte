@@ -32,7 +32,7 @@ You can also do it from the application, on the tab **Installed on**, or [import
 | Field | |
 |---|---|
 | **Cycle** | The release that decides the end of life. Empty takes it from the version: `16.4` is 16 |
-| **Service** | The [service](../dcim/devices.md#the-device-page) it answers on |
+| **Services** | The [services](../dcim/devices.md#the-device-page) it answers on, such as `http` and `https` for nginx |
 | **Released**, **End of support** | Your own dates. They are used before those of the cycle |
 | **License**, **Package URL**, **CPE** | For the [SBOM](sbom.md). Empty uses the application's |
 

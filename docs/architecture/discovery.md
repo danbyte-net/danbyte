@@ -139,13 +139,30 @@ The registry of Windows 11 still says *Windows 10*. A client with build 22000 or
 
 The build of a cumulative update gets its KB number only when Microsoft's document names one for it. A month with two of each says nothing about which is whose.
 
+`HostOsFact` has the day of the newest update and when the list was last read. The two fields belong to no OS: a package
+manager can fill them later.
+
+`windows_updates.known` reads from Microsoft's monthly documents which build a KB brought on each release. It is cached
+until another document is stored. `verdicts` is one SQL expression over the hosts, so lists filter and count it in the database.
+
+Some releases take the same updates (`SHARED`): a PC on 26300.10251 calls its cumulative update 26100.10251.
+
 ## What sources read {#readings}
 
 `HostReading` has a row for each host, field and source, written when the source reads (`core.host_reads.report`), and whether it differed then. A list asks only for rows that differ or whose record has changed since, so opening a page compares nothing for the whole fleet.
 
 A name in a certificate is often another one than the host's, so it is only used for an empty field. Serial numbers that makers leave as a filler, such as *To be filled by O.E.M.*, are dropped.
 
-## Service scan {#service-scan}
+## One profile, two runs {#two-kinds}
+
+`InventoryProfile.kinds` is what a profile does: `service_scan`, `inventory`, or both. The columns are `kind` and
+`also_kind`. A worker from before 0.22 only knows `kind`, so during an upgrade it does that one and never signs in
+because of the other.
+
+Each kind is an `InventoryRun` of its own with its own result, ports first. A profile has at most one open run of each
+kind. `last_run_at` belongs to the profile, so one interval counts for both.
+
+## Open ports {#service-scan}
 
 An ordinary TCP connection from an ordinary process: no raw packets, no SYN scan and no root.
 

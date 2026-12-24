@@ -14,7 +14,7 @@ All are under **Settings → Monitoring → Discovery → Host discovery**, exce
 | **Discovery**, under **Settings → Integrations** | The tenant | Off | Whether this tenant uses it |
 | **SSH key login**, **SSH password login** | The tenant | On | [How it may sign in](discovery-credentials.md#transports) |
 | **WinRM over HTTPS** | The tenant | Off | For [Windows](discovery-windows.md#over-winrm) |
-| **nmap** | The tenant | Off | For [service scans](service-discovery.md#the-nmap-engine) |
+| **nmap** | The tenant | Off | For [open ports](service-discovery.md#the-nmap-engine) |
 | **Accept findings automatically** | The tenant | Off | For profiles [without a choice of their own](discovery-findings.md#accept-automatically) |
 | **Map software to its product** | The tenant | When the source names the product | With the one above: [which applications it maps](discovery-findings.md#map-software) |
 | **Never scan these prefixes** | The tenant | Empty | [Left alone](discovery-safety.md#deny-subnets) by everything in Discovery |
@@ -46,4 +46,4 @@ On an Outpost, `OUTPOST_NMAP_BINARY` names its own nmap.
 - **Workers.** Runs use the queue `discovery`. The workers that come with Danbyte listen on it. If you start workers
   with a command of your own, add `discovery` to it, or runs stay *Queued*.
 - **Scheduler.** Every 15 minutes it starts the profiles that are due. You see it under **Jobs → Scheduled tasks** as
-  *Package inventory*. **Run now** works without it.
+  *Discovery profiles*. **Run now** works without it.

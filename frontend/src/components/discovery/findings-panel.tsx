@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 
 import type { DiscoveryFinding, FindingsPage, ObservedService } from "@/lib/api"
@@ -8,6 +9,8 @@ import { Switch } from "@/components/ui/switch"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { AcceptedPanel } from "@/components/discovery/accepted-panel"
+import { useCount } from "@/components/discovery/status"
+import { LoginQuestion } from "@/components/discovery/login-question"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
@@ -75,7 +78,10 @@ function ReviewPanel({ scope }: { scope: Scope }) {
         `/api/discovery/findings/?${qs(scope, showIgnored ? { ignored: "true" } : {})}`
       ) as Promise<FindingsPage>,
   })
+  const scoped = !!(scope.run || scope.profile)
+  const all = useCount("/api/discovery/findings/", scoped)
   const [selected, setSelected] = useState<DiscoveryFinding[]>([])
+  const [asking, setAsking] = useState<DiscoveryFinding[]>([])
   const actions = useFindingActions({
     // What was not accepted stays ticked.
     onAccepted: (refused) =>
@@ -83,12 +89,24 @@ function ReviewPanel({ scope }: { scope: Scope }) {
   })
   const { accept, ignore, reasons, busy, progress } = actions
 
+  // One question for all of them when shared logins would follow.
+  const start = (chosen: DiscoveryFinding[]) =>
+    chosen.some((f) => f.can_accept && f.logins?.length)
+      ? setAsking(chosen)
+      : accept.mutate(chosen)
+
   const columns = useMemo(
     () =>
       buildFindingColumns({
         reasons,
+        asksLogins: true,
         actions: (f) => (
-          <FindingRowActions finding={f} actions={actions} addHost />
+          <FindingRowActions
+            finding={f}
+            actions={actions}
+            addHost
+            onAccept={(one) => start([one])}
+          />
         ),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -103,6 +121,21 @@ function ReviewPanel({ scope }: { scope: Scope }) {
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
   const loose = q.data?.without_host
+  // A profile or a run shows its own. The other ones are in the whole list.
+  const others = (all.data ?? 0) - rows.filter((f) => !f.ignored).length
+  const elsewhere =
+    scoped && others > 0 ? (
+      <p className="text-xs text-muted-foreground">
+        {others.toLocaleString()} more from other{" "}
+        {scope.run ? "runs" : "profiles"} and sources.{" "}
+        <Link
+          to="/discovery/findings"
+          className="text-foreground underline underline-offset-4"
+        >
+          Show all findings
+        </Link>
+      </p>
+    ) : null
   const open = selected.filter((f) => !f.ignored)
   const mine = open.filter((f) => f.can_accept)
   const ignorable = selected.filter((f) => f.can_accept && !f.ignored)
@@ -125,7 +158,7 @@ function ReviewPanel({ scope }: { scope: Scope }) {
               size="sm"
               reason={progress ? undefined : off}
               disabled={busy}
-              onClick={() => accept.mutate(open)}
+              onClick={() => start(open)}
             >
               {progress ||
                 (mine.length
@@ -160,6 +193,7 @@ function ReviewPanel({ scope }: { scope: Scope }) {
               Show ignored
             </label>
           </div>
+          {rows.length > 0 && elsewhere}
           {!!loose?.ports && (
             <p className="text-xs text-muted-foreground">
               {loose.ports.toLocaleString()}{" "}
@@ -171,7 +205,7 @@ function ReviewPanel({ scope }: { scope: Scope }) {
           )}
           {rows.length === 0 ? (
             <EmptyState title="Nothing to review">
-              Findings show here after a service scan or a package inventory.
+              {elsewhere ?? "What a profile finds shows here."}
             </EmptyState>
           ) : (
             <DataTable
@@ -188,6 +222,11 @@ function ReviewPanel({ scope }: { scope: Scope }) {
           )}
         </div>
       </div>
+      <LoginQuestion
+        rows={asking}
+        onClose={() => setAsking([])}
+        onAccept={(asked) => accept.mutate(asked)}
+      />
     </FilterPanelScope>
   )
 }
@@ -218,7 +257,7 @@ export function ObservedServicesPanel({
   if (rows.length === 0)
     return (
       <EmptyState title="No open ports">
-        Ports a service scan finds open show here.
+        Ports that a profile finds open show here.
       </EmptyState>
     )
   return (

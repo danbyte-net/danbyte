@@ -1,9 +1,8 @@
 import * as React from "react"
-import { Sparkles } from "lucide-react"
 
 import type { AutomaticTag, Tag } from "@/lib/api"
 import { readableText } from "@/lib/color"
-import { cn, cssColor } from "@/lib/utils"
+import { cssColor } from "@/lib/utils"
 import { timeAgo } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -18,24 +17,25 @@ export function automaticText(a: AutomaticTag): string {
   return `Added by ${a.rules.length === 1 ? "rule" : "rules"} ${names}, ${timeAgo(a.since)}`
 }
 
-/** The mark of a tag a rule sets: Sparkles in a small square inside the badge. The
- * one place the icon is named. */
-function AutomaticMark() {
-  return (
-    <span
-      aria-hidden
-      data-testid="automatic-mark"
-      className="inline-flex size-3.5 shrink-0 items-center justify-center rounded-[3px] bg-current/16"
-    >
-      <Sparkles className="size-2.5" strokeWidth={2.25} />
-    </span>
-  )
+/** A tag somebody set is filled, one a rule sets is an outline in the tag's colour. The
+ * colours are mixed with the text's and the page's, so that pale yellow can be read on
+ * white and dark blue on black. */
+function outlined(color: string | undefined): React.CSSProperties {
+  const c = color ? cssColor(color) : "var(--muted-foreground)"
+  return {
+    backgroundColor: `color-mix(in oklab, ${c} ${color ? 14 : 0}%, var(--background))`,
+    borderColor: `color-mix(in oklab, ${c} ${color ? 80 : 60}%, var(--foreground))`,
+    color: color
+      ? `color-mix(in oklab, ${c} 40%, var(--foreground))`
+      : "var(--foreground)",
+  }
 }
 
-/** A tag, everywhere one is drawn. One a rule sets carries its mark and says which rule
+/** A tag, everywhere one is drawn. One a rule sets is an outline and says which rule
  * on hover. `asChild` with a link as the only child draws the badge as that link. */
 export function TagBadge({
   tag,
+  byRule = false,
   link,
   suffix,
   className,
@@ -46,6 +46,8 @@ export function TagBadge({
 > & {
   tag: Pick<Tag, "name" | "color"> &
     Partial<Pick<Tag, "text_color" | "automatic">>
+  /** Drawn as a rule's tag, where a rule will set it. */
+  byRule?: boolean
   /** An empty link element the badge becomes. */
   link?: React.ReactElement
   /** After the name: the × of a form. */
@@ -54,7 +56,6 @@ export function TagBadge({
   const automatic = tag.automatic
   const inside = (
     <>
-      {automatic && <AutomaticMark />}
       {tag.name}
       {automatic && (
         <span className="sr-only">. {automaticText(automatic)}</span>
@@ -66,15 +67,17 @@ export function TagBadge({
     <Badge
       variant="secondary"
       asChild={!!link}
-      // 3 px around the square and 5 to the name; the border is the first.
-      className={cn(automatic && "gap-[5px] pl-[2px]", className)}
+      data-automatic={automatic || byRule ? "" : undefined}
+      className={className}
       style={
-        tag.color
-          ? {
-              backgroundColor: cssColor(tag.color),
-              color: tag.text_color || readableText(tag.color),
-            }
-          : undefined
+        automatic || byRule
+          ? outlined(tag.color)
+          : tag.color
+            ? {
+                backgroundColor: cssColor(tag.color),
+                color: tag.text_color || readableText(tag.color),
+              }
+            : undefined
       }
       {...props}
     >

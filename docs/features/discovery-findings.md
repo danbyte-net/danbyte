@@ -11,6 +11,7 @@ accept it, and Danbyte records it. Or you let Danbyte accept them for you.
 
 1. Open **Monitoring → Discovery → Findings**.
 2. Tick the ones you want and press **Accept**. Or press **Ignore** on a row.
+   For all pages, tick the box at the top, then press **Select all**.
 3. If you made a mistake, press **Undo** in the message.
 
 What can't be accepted stays ticked, with the reason. More than 200 at a time run in the background.
@@ -18,11 +19,17 @@ What can't be accepted stays ticked, with the reason. More than 200 at a time ru
 Findings of one device or VM are also on its own page, on the tabs **Services** and **Software**, under
 **Found, not accepted yet**.
 
+The tab **Findings** of a profile or a run only has its own. A line there says how many more there are, with a link to
+all of them.
+
+To set a platform on many hosts at once, choose the platform under **Platform** in the filters. The page of a platform
+also says on how many more hosts it was found. **Review** opens those.
+
 | Finding | What accepting adds |
 |---|---|
 | **Add service** | A service on the device or VM, with its port |
 | **Add software** | The [installed software](applications.md#installed-software) with its version. Also the application, if you don't have it |
-| **Link to service** | Which service the software answers on |
+| **Link to service** | One more service the software answers on |
 | **Map to CPE** | The [product](vulnerabilities/mappings.md) of the application, for known vulnerabilities |
 
 Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds) too.
@@ -30,7 +37,7 @@ Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds)
 - Nothing that you recorded is changed. A version you entered stays.
 - An ignored finding comes back when the port shows something else. **Show ignored** lists them.
 - When a port is closed later, its service stays and says *Not seen since*.
-- Software that answers on several ports isn't linked. Choose the service yourself.
+- Software that answers on several ports, such as nginx on 80 and 443, is linked to the service of each.
 
 ### How sure it is {#how-a-product-is-named}
 
@@ -90,8 +97,8 @@ It is in the edit form too. **Use** fills in the field, and **Add and use** make
 
 | Field | Read by | Shown when |
 |---|---|---|
-| Platform | Package inventory | Yours doesn't fit the system |
-| Software version | Package inventory, SNMP, Oxidized, hypervisors | You typed another one |
+| Platform | Installed software | Yours doesn't fit the system |
+| Software version | Installed software, SNMP, Oxidized, hypervisors | You typed another one |
 | Serial number of a device | Zabbix, hypervisors | It is empty or another one |
 | DNS name of the primary address | The certificate on one of its ports | It is empty |
 
@@ -113,8 +120,8 @@ Under *Found on* in the filters you find them.
 certificate and the site filled in. The services then move to it. A scan never makes a device by itself.
 
 !!! warning "A platform can bring a login"
-    When accepting **Set platform** makes a [shared login](device-access/logins.md#shared-credentials) cover the host,
-    the row names that login first. From then on, that login can be used there.
+    When accepting **Set platform** makes a [shared login](device-access/logins.md#shared-credentials) cover hosts,
+    Danbyte asks first. It names each login once, with the number of hosts. From then on, the login can be used there.
 
 ## Permissions {#permissions}
 

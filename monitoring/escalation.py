@@ -73,7 +73,7 @@ def run_alert_maintenance(now=None) -> dict:
         log.exception("advancing recurring maintenance windows failed")
     firing = list(
         Alert.objects.filter(status=AlertStatus.FIRING).select_related(
-            "target_ip", "template"
+            "target_ip", "template", "watched_endpoint"
         )
     )
     if not firing:

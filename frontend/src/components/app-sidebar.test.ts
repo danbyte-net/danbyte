@@ -122,6 +122,7 @@ describe("app sidebar sections", () => {
       "/application-groups",
       "/lifecycle",
       "/vulnerabilities",
+      "/windows-updates",
       "/eol-products",
       "/support-contracts",
     ])
@@ -145,6 +146,7 @@ describe("app sidebar sections", () => {
     expect(gate("/lifecycle")).toEqual(["device", "virtualmachine"])
     expect(gate("/applications")).toBe("application")
     expect(gate("/application-groups")).toBe("applicationgroup")
+    expect(gate("/windows-updates")).toBe("installedsoftware")
     expect(gate("/eol-products")).toBe("eolproduct")
     expect(gate("/support-contracts")).toBe("supportcontract")
     expect(gate("/manufacturers")).toBe("manufacturer")

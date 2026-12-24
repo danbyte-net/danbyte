@@ -402,18 +402,19 @@ def _open_ports(tenant, object_type, match, now):
 
 
 def _scanned(tenant, object_type, ports, now):
-    """Hosts a service scan went through lately that looked at all of ``ports``."""
+    """Hosts a scan of open ports went through lately that looked at all of ``ports``."""
     from danbyte_checks import service_scan
     from discovery.models import InventoryHostResult, InventoryProfile
 
     column = _HOST[object_type]
     done = InventoryHostResult.objects.filter(
         _fresh(tenant, "finished_at", now), tenant=tenant, status="ok",
-        run__profile__kind="service_scan", **{f"{column}__isnull": False})
+        run__kind="service_scan", **{f"{column}__isnull": False})
     if ports:
         covering = []
         for pk, listed in InventoryProfile.objects.filter(
-                tenant=tenant, kind="service_scan").values_list("pk", "ports"):
+                Q(kind="service_scan") | Q(also_kind="service_scan"),
+                tenant=tenant).values_list("pk", "ports"):
             try:
                 if set(ports) <= set(service_scan.parse_ports(listed or [])):
                     covering.append(pk)
@@ -538,7 +539,7 @@ def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
         versions = _odd_versions(subject, tenant, object_type, match, odd - there, now)
         if subject.key in ("service", "port") and scanned is None:
             scanned = dict(InventoryHostResult.objects.filter(
-                **here, status="ok", run__profile__kind="service_scan").order_by().values(
+                **here, status="ok", run__kind="service_scan").order_by().values(
                 column).annotate(at=Max("finished_at")).values_list(column, "at"))
             lately = _ids(_scanned(tenant, object_type, (), now), hosts)
         for pk in hosts:
@@ -550,7 +551,7 @@ def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
                 at = scanned.get(pk)
                 ports = ", ".join(map(str, match.get("ports") or ()))
                 why = ("Never scanned" if at is None
-                       else f"No service scan looks at port {ports}" if pk in lately
+                       else f"No discovery profile scans port {ports}" if pk in lately
                        else f"Last scanned {_ago(at, now)}")
             elif pk not in read:
                 why = "Never read"

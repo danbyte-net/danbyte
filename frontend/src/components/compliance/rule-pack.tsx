@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -35,6 +35,7 @@ import {
 import { packRuleColumns } from "@/components/columns/compliance-columns"
 
 import { invalidateCompliance } from "./compliance-shared"
+import { PlacesForm, WHAT_IS_WHAT, usePlaces } from "./what-is-what"
 
 /** The pack a new tenant is offered. */
 export const DATA_QUALITY = "data-quality"
@@ -43,7 +44,17 @@ const n = (count: number, one: string) =>
   `${count.toLocaleString()} ${one}${count === 1 ? "" : "s"}`
 
 export const canPick = (r: CompliancePackRule) =>
-  r.state !== "added" && !r.error
+  r.state !== "added" && (!r.error || !!r.needs?.length)
+
+/** What the user has to say before the ticked rules can be added. */
+export const openPlaces = (
+  rules: CompliancePackRule[],
+  picked: Set<string>
+) => [
+  ...new Set(
+    rules.filter((r) => picked.has(r.key)).flatMap((r) => r.needs ?? [])
+  ),
+]
 
 /** What is ticked when a pack opens: what the tenant has not decided on. */
 export const defaultPicks = (rules: CompliancePackRule[]) =>
@@ -117,7 +128,27 @@ function useRulePack(key: string, onDone?: () => void) {
     },
     onError: (e) => apiErrorToast(e),
   })
-  const label = applyLabel(picked.size, updates)
+  // The step "What is what", for these places. Null: the list of rules.
+  const [step, setStep] = useState<string[] | null>(null)
+  const needs = openPlaces(rules ?? [], picked)
+  const places = usePlaces({
+    only: step ?? [],
+    enabled: step !== null,
+    onSaved: () => setStep(null),
+  })
+  const leave = () => {
+    places.reset()
+    setStep(null)
+  }
+  /** The step for one rule, which is ticked with it. */
+  const choose = useCallback(
+    (r: CompliancePackRule) => {
+      if (r.needs?.length) setTicked(new Set([...picked, r.key]))
+      setStep(r.places ?? [])
+    },
+    [picked]
+  )
+  const label = needs.length ? "Next" : applyLabel(picked.size, updates)
   return {
     q,
     rules,
@@ -126,7 +157,18 @@ function useRulePack(key: string, onDone?: () => void) {
     mayAdd,
     updates,
     save,
-    submit: (
+    places: step === null ? null : places,
+    choose,
+    submit: step ? (
+      <>
+        <Button variant="outline" onClick={leave}>
+          Back
+        </Button>
+        {places.submit}
+      </>
+    ) : needs.length ? (
+      <Button onClick={() => setStep(needs)}>{label}</Button>
+    ) : (
       <Button
         writes="POST /api/compliance/packs/{}/"
         disabled={save.isPending || (!picked.size && !updates)}
@@ -139,7 +181,7 @@ function useRulePack(key: string, onDone?: () => void) {
 }
 
 function RulePackTable({ pack }: { pack: ReturnType<typeof useRulePack> }) {
-  const { q, rules, picked, setTicked, mayAdd } = pack
+  const { q, rules, picked, setTicked, mayAdd, choose } = pack
   const columns = useMemo(
     () =>
       packRuleColumns({
@@ -147,9 +189,11 @@ function RulePackTable({ pack }: { pack: ReturnType<typeof useRulePack> }) {
         canPick: (r) => mayAdd && canPick(r),
         pickable: mayAdd ? (rules ?? []).filter(canPick) : [],
         onPick: setTicked,
+        onChoose: mayAdd ? choose : undefined,
       }),
-    [picked, rules, mayAdd, setTicked]
+    [picked, rules, mayAdd, setTicked, choose]
   )
+  if (pack.places) return <PlacesForm state={pack.places} />
   if (q.isError) return <QueryError error={q.error} />
   if (!rules) return <Loading />
   return (
@@ -171,18 +215,24 @@ export function RulePackStart() {
   return (
     <Card className="mx-auto max-w-5xl">
       <CardHeader>
-        <CardTitle>Start with these rules</CardTitle>
+        <CardTitle>
+          {pack.places ? "What is what" : "Start with these rules"}
+        </CardTitle>
         <CardDescription>
-          Counted on your inventory. Nothing is added until you choose.
+          {pack.places
+            ? WHAT_IS_WHAT
+            : "Counted on your inventory. Nothing is added until you choose."}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <RulePackTable pack={pack} />
       </CardContent>
       <CardFooter className="justify-end gap-2">
-        <Button variant="outline" asChild>
-          <Link to="/compliance-rules/new">Build your own</Link>
-        </Button>
+        {!pack.places && (
+          <Button variant="outline" asChild>
+            <Link to="/compliance-rules/new">Build your own</Link>
+          </Button>
+        )}
         {pack.submit}
       </CardFooter>
     </Card>
@@ -230,16 +280,20 @@ function RulePackDialogBody({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
+        <DialogTitle>{pack.places ? "What is what" : title}</DialogTitle>
+        <DialogDescription>
+          {pack.places ? WHAT_IS_WHAT : description}
+        </DialogDescription>
       </DialogHeader>
       <div className="max-h-[65vh] min-w-0 overflow-y-auto">
         <RulePackTable pack={pack} />
       </div>
       <DialogFooter>
-        <Button variant="outline" onClick={onDone}>
-          Close
-        </Button>
+        {!pack.places && (
+          <Button variant="outline" onClick={onDone}>
+            Close
+          </Button>
+        )}
         {pack.submit}
       </DialogFooter>
     </>

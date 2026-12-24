@@ -1496,6 +1496,27 @@
       "docs": "monitoring/alerts/#flapping"
     },
     {
+      "key": "monitoring.certificates",
+      "label": "Certificates",
+      "description": "Days before a certificate alert",
+      "page": "monitoring",
+      "keywords": [
+        "certificate",
+        "expiry",
+        "expires",
+        "tls",
+        "ssl",
+        "days before",
+        "watched endpoint",
+        "renew",
+        "warning"
+      ],
+      "scopes": ["tenant"],
+      "fields": ["Warning", "Critical", "Not seen for"],
+      "tab": "alerts",
+      "docs": "monitoring/certificates/#expiry-alerting"
+    },
+    {
       "key": "monitoring.snmp-discovery",
       "label": "SNMP discovery",
       "description": "What a poll fills in on ports and addresses",

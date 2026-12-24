@@ -24,10 +24,10 @@ The switch of the tenant is `discovery_enabled` on `/api/integrations/settings/`
 
 | Call | What it does |
 |---|---|
-| `profiles/` | `kind` is `inventory` or `service_scan`, and can't be changed |
-| `POST profiles/<id>/run/` | **Run now**. 202 with the run, 409 with the reason when it can't. `accept_new_host_keys` for one run |
-| `POST profiles/bulk-run/` | **Run now** for up to 100 `ids`. Answers `started`, and `refused` with a `reason`. Never accepts new host keys |
-| `GET profiles/<id>/hosts/` | What it would read, and why not. Contacts nothing |
+| `profiles/` | `kinds` is a list of `service_scan` (open ports) and `inventory` (installed software). Filter: `kind` |
+| `POST profiles/<id>/run/` | **Run now**. 202 with the first run, and all of them in `runs`: one for each of `kinds`. 409 with the reason when it can't. `accept_new_host_keys` for one run |
+| `POST profiles/bulk-run/` | `ids`, at most 100. The answer has `started` and `refused`, each refused one with its reason. Never accepts new host keys |
+| `GET profiles/<id>/hosts/` | What it would read, and why not. Contacts nothing. `kind` picks one of the two |
 | `GET profiles/<id>/host-keys/` | Keys that wait to be accepted |
 | `POST profiles/bulk-update/`, `POST profiles/bulk-delete/` | Only `enabled` can be changed for many |
 | `GET policy-scopes/`, `GET outposts/` | For the form: the policies whose scope can be copied, and the Outposts |
@@ -44,6 +44,8 @@ The switch of the tenant is `discovery_enabled` on `/api/integrations/settings/`
 | `auto_accept` | `off`, `high`, `medium`, `all`, or empty for the tenant's. `accepts` says what the next run accepts, and `accept_note` why it is less |
 | `auto_map` | `off`, `named`, `name`, or empty for the tenant's. `maps` says what the next run maps |
 | `authorisation` | Writing it saves your name and the time. A change that [needs it again](../../features/discovery-safety.md#authorisation) empties it unless you send it in the same call |
+| `kind` | From before 0.22, when a profile did one of the two. It can still be sent for a new profile that does one. Reading gives the first it was given. Send `kinds` to change it |
+| `last_run`, `last_runs` | The last run, and the last of each of `kinds` |
 | `blocked_reason`, `next_run_at` | Why it can't run, and when it runs next |
 
 ## Runs {#runs}
@@ -70,11 +72,12 @@ Following neighbours is on the [SNMP page](snmp.md#neighbours). `POST runs/<id>/
 | Call | What it does |
 |---|---|
 | `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The packages. `os` has the system, and `windows_parts` what could be read |
-| `GET /api/devices/<id>/updates/`, `GET /api/virtual-machines/<id>/updates/` | The updates of a Windows host, newest first. `updates.state` is `read`, `refused`, `failed` or `unknown`, and `last_updated_on` the day |
-| `GET /api/windows-updates/`, `<KB or build>/` | All updates that some host has, or one of them, with the number of hosts |
-| `GET /api/windows-updates/<KB or build>/hosts/` | Each Windows host with `verdict`: `installed`, `newer`, `missing`, `unknown` or `other_release` |
+| `GET /api/devices/<id>/updates/`, `GET /api/virtual-machines/<id>/updates/` | The updates, the newest first. `updates` has the `state` of the last read (`read`, `refused`, `failed` or `unknown`), `read_at` and `last_updated_on` |
+| `GET /api/windows-updates/` | Every update that some host has, with the number of `hosts` |
+| `GET /api/windows-updates/<KB or build>/` | One update: the `builds` that brought it and the number of hosts for each `verdict` |
+| `GET /api/windows-updates/<KB or build>/hosts/` | Every Windows host with its `verdict`: `installed`, `newer`, `missing`, `not_listed`, `unknown` or `other_release`. Filter with `f_verdict` |
 | `GET services/` | Open ports. `current=false` also gives closed ones |
-| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept. For `version`, `serial` and `dns_name`, `proposal` has `value`, `current` and `sources` |
+| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept, `platform` for the hosts found with that platform. For `version`, `serial` and `dns_name`, `proposal` has `value`, `current` and `sources` |
 | `POST findings/accept/` | `ids`, 1 to 500. With `background: true` up to 50,000, and 202 above 200 |
 | `POST findings/ignore/` | `ids`, and `ignore` |
 | `GET findings/accepted/` | What was accepted. Filters: `run`, `profile`, `automatic` |

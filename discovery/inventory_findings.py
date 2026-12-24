@@ -316,16 +316,20 @@ def _host_names(tenant, keys) -> dict:
     return out
 
 
-def build(request, tenant, hosts_q: Q, *, include_ignored=False) -> list[dict]:
-    """Every inventory proposal on hosts the caller may view."""
+def build(request, tenant, hosts_q: Q, *, include_ignored=False, only=KINDS) -> list[dict]:
+    """Every inventory proposal on hosts the caller may view, or those of the
+    kinds ``only``."""
     from .models import HostPackage
 
     decisions = _decisions(tenant)
-    rows = platform_rows(tenant, visible_facts(request, tenant, hosts_q), hosts_q,
-                         include_ignored=include_ignored, decisions=decisions)
-    rows += text_rows(tenant, hosts_q, include_ignored=include_ignored, decisions=decisions)
-    pkgs = HostPackage.objects.filter(tenant=tenant, removed_at__isnull=True).filter(hosts_q)
-    rows += software_rows(tenant, pkgs, include_ignored=include_ignored, decisions=decisions)
+    said = {"include_ignored": include_ignored, "decisions": decisions}
+    rows = []
+    if "platform" in only:
+        rows += platform_rows(tenant, visible_facts(request, tenant, hosts_q), hosts_q, **said)
+    rows += text_rows(tenant, hosts_q, only=only, **said)
+    if "application" in only or "link" in only:
+        pkgs = HostPackage.objects.filter(tenant=tenant, removed_at__isnull=True).filter(hosts_q)
+        rows += [r for r in software_rows(tenant, pkgs, **said) if r["kind"] in only]
     rank = {k: i for i, k in enumerate(KINDS)}
     rows.sort(key=lambda r: (rank[r["kind"]], r["title"]))
     return rows

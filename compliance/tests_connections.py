@@ -596,6 +596,10 @@ class RunTests(_Base):
 
 
 class PackTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self.say(self.access, self.dist)
+
     def rows(self):
         return {x["key"]: x for x in self.client.get(
             "/api/compliance/packs/data-quality/").json()["rules"]}

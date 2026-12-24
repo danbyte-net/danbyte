@@ -2816,6 +2816,8 @@ export interface Device {
   vulnerabilities?: HostVulnerabilities | null
   /** Open-match summary (#451): table rows and the detail read. */
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   /** The locate beacon while it is on (docs/dcim/devices.md → Locate). */
   locate?: { until: string; at: string | null; by: string } | null
   description: string
@@ -3273,6 +3275,15 @@ export interface Application extends ApplicationMini {
 export type InstalledSoftwareSource =
   "manual" | "import" | "discovery" | "group"
 
+/** A service a program answers on. */
+export interface SoftwareService {
+  id: string
+  name: string
+  protocol: ServiceProtocol
+  ports: number[]
+  protocol_ports?: Partial<Record<ServiceProtocol, number[]>>
+}
+
 export interface InstalledSoftware extends EffectiveOsDates {
   id: string
   numid: number | null
@@ -3283,14 +3294,10 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The end-of-life cycle; derived from the version unless set by hand. */
   cycle: string
   cycle_manual: boolean
-  service: {
-    id: string
-    name: string
-    protocol: ServiceProtocol
-    ports: number[]
-  } | null
-  /** Without a service because a scan sees it on this many ports; 0 else. */
-  on_ports: number
+  /** What it answers on. */
+  services: SoftwareService[]
+  /** The first of them, from before there could be several. */
+  service: SoftwareService | null
   release_date: string | null
   end_of_support: string | null
   /** End-of-life status of the (application, cycle); null while off. */
@@ -8293,6 +8300,8 @@ export interface VirtualMachine {
   /** Open vulnerability records (#451), as on a device row. */
   vulnerabilities?: HostVulnerabilities | null
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   status: StatusMini | null
   /** The software version running (#395). */
   software_version?: string
@@ -10433,6 +10442,12 @@ export interface MonitoringSettings {
   /** MAC tracking (#284): learned MACs listed per port before "+N more";
    * 0 = all (0-64). */
   mac_port_display_limit: number
+  /** Certificate alerts: on, days of the warning and of critical, and after
+   * how many days without seeing a certificate it counts as gone. */
+  cert_expiry_alerts_enabled: boolean
+  cert_expiry_warning_days: number
+  cert_expiry_critical_days: number
+  cert_binding_stale_days: number
   /** "Uplink above": more distinct learned MACs than this makes a port an
    * uplink; 0 turns the count rule off (0-4096). */
   mac_uplink_threshold: number
@@ -11545,7 +11560,11 @@ export type AlertLifecycle = "firing" | "resolved"
 
 export interface MonitoringAlert {
   id: string
-  target_ip: { id: string; ip_address: string }
+  /** Null for a watched endpoint, which has a host name and no address. */
+  target_ip: { id: string; ip_address: string } | null
+  watched_endpoint: string | null
+  /** The address, or the endpoint as host:port. */
+  where: string
   template: { id: string; name: string; kind: CheckKind } | null
   rule_name: string | null
   kind: CheckKind
@@ -11889,6 +11908,51 @@ export interface CompliancePackRule {
   not_checked: string | null
   /** Why it cannot be added, or null. */
   error: string | null
+  /** The places it needs that the user has said nothing about yet. */
+  needs?: string[]
+  /** The places it needs that a user says something about. */
+  places?: string[]
+}
+
+/** What rule packs need to know about the tenant's own catalogs, such as which
+ * roles are access switches (compliance/places.py). */
+export interface CompliancePlace {
+  key: string
+  name: string
+  about: string
+  ref: {
+    model: string
+    api: string
+    badge: "" | "color" | "status"
+    noun: string
+  }
+  ask: boolean
+  /** "I don't have this" is an answer. */
+  can_lack: boolean
+  /** `used`: from rules already added. `guess`: by name, only filled in. */
+  state: "chosen" | "none" | "used" | "guess" | "missing"
+  ids: string[]
+  refs: Record<string, ComplianceRef>
+  count: { n: number; of: "device" | "address" } | null
+  /** The packs' rules that need it; `id` once added. */
+  rules: { key: string; name: string; id: string | null }[]
+}
+
+export type CompliancePlaceChoice = { ids: string[]; none: boolean }
+
+/** Response of PUT /api/compliance/places/. */
+export interface CompliancePlacesResult {
+  places: CompliancePlace[]
+  changes: {
+    id: string
+    name: string
+    changed: boolean
+    /** Parts edited here, which stay. */
+    kept: string[]
+    /** Why the rule stays as it is, or "". */
+    reason: string
+  }[]
+  clashes: Partial<Record<string, string>>
 }
 
 /** Response of GET /api/compliance/packs/<key>/. */
@@ -11948,6 +12012,12 @@ export interface ComplianceRule {
   blocks?: boolean
   /** Set on a device or VM while it fails the rule. */
   fail_tags?: Tag[]
+  /** Set while it was checked and passes. */
+  pass_tags?: Tag[]
+  /** Hosts with a tag of this rule; null when it sets none. */
+  tagged_hosts?: number | null
+  /** The tag rule it was made from with "Also not allowed". */
+  made_from?: { id: string; name: string } | null
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -12948,6 +13018,8 @@ export interface DeploymentSettings {
   /** What a scheduled drift check starts, in every tenant. */
   config_drift_targets: { id: string; name: string; tenant: string }[]
   ssh_terminal_enabled: boolean
+  /** `DANBYTE_TERMINAL_ALLOWED` on the server forbids it. */
+  ssh_terminal_locked: boolean
   tokens_may_read_secrets: boolean
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null
@@ -22081,6 +22153,8 @@ export type VulnVersionScheme =
   | "dpkg"
   | "apk"
   | "rpm"
+  | "winbuild"
+  | "dotted"
   | "generic"
 
 export interface ProductMapping {
@@ -22123,6 +22197,33 @@ export interface VulnCoverageRow {
   blank_version: number
   version_not_understood: number
   records: Record<string, number>
+  /** Null when every record could be compared. */
+  not_compared: VulnNotCompared | null
+}
+
+/** Records that were neither matched nor ruled out, and why. */
+export interface VulnNotCompared {
+  records: number
+  candidates: number
+  reason: "build" | "exact_only" | "scheme" | "bounds" | "version"
+  /** `version`: how many hosts or installs have such a version. */
+  hosts?: number
+}
+
+/** What an object's vulnerability list could not tell. */
+export interface VulnComparison {
+  compared: boolean
+  not_compared: (VulnNotCompared & {
+    name: string
+    mapping: string
+    scheme: VulnVersionScheme
+  })[]
+}
+
+export interface VulnCoverage {
+  results: VulnCoverageRow[]
+  /** A platform's hosts that are matched by their Windows build. */
+  windows?: { hosts: number; loaded: boolean } | null
 }
 
 export interface CpeSearchRow {
@@ -22405,6 +22506,8 @@ export interface DiscoverySettings {
   }
   can_change: boolean
   updated_at: string
+  /** There is a login a profile could sign in with. */
+  logins: boolean
 }
 
 export type InventoryRunStatus =
@@ -22449,7 +22552,8 @@ export interface InventoryRunCounts {
   [status: string]: number | undefined
 }
 
-/** `inventory` reads packages; `service_scan` scans TCP ports (#451 B3). */
+/** `inventory` logs in and reads packages; `service_scan` scans TCP ports
+ * (#451 B3). */
 export type DiscoveryProfileKind = "inventory" | "service_scan"
 
 /** Where a profile runs: the server, one Outpost, or each host's Outpost. */
@@ -22487,7 +22591,10 @@ export interface InventoryProfile {
   name: string
   description: string
   enabled: boolean
+  /** From before a profile could do both: the first it was given. */
   kind: DiscoveryProfileKind
+  /** What it does, in the order it runs. */
+  kinds: DiscoveryProfileKind[]
   /** Service scan: ports and "a-b" ranges; empty = the default list. */
   ports: (number | string)[]
   /** Service scan: new connections per second across a run. */
@@ -22563,6 +22670,15 @@ export interface InventoryProfile {
     finished_at: string | null
     counts: InventoryRunCounts
   } | null
+  /** The last run of each of its kinds. */
+  last_runs: {
+    id: string
+    kind: DiscoveryProfileKind
+    status: InventoryRunStatus
+    created_at: string
+    finished_at: string | null
+    counts: InventoryRunCounts
+  }[]
   /** When it starts by itself; null when it doesn't. */
   next_run_at: string | null
   created_at: string
@@ -22784,8 +22900,6 @@ export interface DiscoveryFinding {
     application?: { id: string; name: string } | null
     application_name?: string
     version?: string
-    /** `software`: the ports of the host the product answers on. */
-    on_ports?: number
     identifier?: string
     /** `platform`: the tenant's platform (null: create one), its name, the
      * host's platform now and the end-of-life cycle it gets. */
@@ -23110,6 +23224,54 @@ export interface HostUpdate {
 export interface HostUpdatePage extends Paginated<HostUpdate> {
   /** Null for a host that is not Windows. */
   updates: HostUpdatesState | null
+}
+
+/** One row of /api/windows-updates/: an update some host has. */
+export interface WindowsUpdateRow {
+  /** The KB, else the build: what its page is opened with. */
+  id: string
+  kb: string
+  build: string
+  kind: string
+  hosts: number
+  first_installed_on: string | null
+  last_installed_on: string | null
+  url: string
+}
+
+/** Whether a host has one update (discovery/windows_updates.py). */
+export type UpdateVerdict =
+  | "installed"
+  | "newer"
+  /** Its build is older. */
+  | "missing"
+  /** Only that its list does not have it: no build to go by. */
+  | "not_listed"
+  | "unknown"
+  | "other_release"
+
+/** /api/windows-updates/<KB or build>/. */
+export interface WindowsUpdateDetail {
+  id: string
+  kb: string
+  build: string
+  url: string
+  hosts: Record<UpdateVerdict, number>
+  /** The builds that brought it, one per release; empty when not known. */
+  builds: string[]
+}
+
+/** One row of /api/windows-updates/<KB or build>/hosts/. */
+export interface WindowsUpdateHost {
+  id: string
+  host: { kind: "device" | "virtual_machine"; id: string; name: string }
+  site: { id: string; name: string } | null
+  os: string
+  build: string
+  verdict: UpdateVerdict
+  installed_on: string | null
+  last_updated_on: string | null
+  updates_read_at: string | null
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {
@@ -24552,6 +24714,12 @@ export interface TagRule {
   /** The tag also goes where somebody set it by hand. */
   take_over: boolean
   runs_as_name: string
+  /** The compliance rule made from it with "Also not allowed". */
+  not_allowed: {
+    id: string
+    name: string
+    severity: ComplianceSeverity
+  } | null
   /** Hosts with a tag of this rule, of those you may view. */
   hosts: number
   checked_at: string | null
@@ -24603,4 +24771,30 @@ export interface TagRuleHosts {
     tags: Tag[]
     since: string | null
   }[]
+}
+
+/** GET /api/tag-rules/ready-made/: common programs and ports to make rules from. */
+export interface ReadyMadeEntry {
+  key: string
+  group: string
+  name: string
+  looks_for: string[]
+  publisher: string
+  source: string
+  /** The name was seen in Windows' own list, not only derived. */
+  sure: boolean
+  /** Often installed for one user only: not seen then. */
+  one_user: boolean
+  tag: string
+  /** Hosts of yours that have it; null when you may not see that. */
+  hosts: number | null
+  /** What was added from it already. */
+  added: ("tag" | "not_allowed")[]
+}
+export interface ReadyMade {
+  groups: { key: string; label: string; tag: string }[]
+  /** The tags that exist, by name. */
+  tags: Record<string, Tag>
+  entries: ReadyMadeEntry[]
+  may: { tag: boolean; not_allowed: boolean }
 }

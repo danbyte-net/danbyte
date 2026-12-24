@@ -497,6 +497,7 @@ import { Route as SupportContractsIdRouteImport } from './routes/support-contrac
 import { Route as SupportContractsNewRouteImport } from './routes/support-contracts.new'
 import { Route as TagRulesIdRouteImport } from './routes/tag-rules.$id'
 import { Route as TagRulesNewRouteImport } from './routes/tag-rules.new'
+import { Route as TagRulesReadyMadeRouteImport } from './routes/tag-rules.ready-made'
 import { Route as TagsIndexRouteImport } from './routes/tags.index'
 import { Route as TagsIdRouteImport } from './routes/tags.$id'
 import { Route as TagsNewRouteImport } from './routes/tags.new'
@@ -546,6 +547,8 @@ import { Route as WebhooksIndexRouteImport } from './routes/webhooks.index'
 import { Route as WebhooksNewRouteImport } from './routes/webhooks.new'
 import { Route as WindowsServersIndexRouteImport } from './routes/windows-servers.index'
 import { Route as WindowsServersIdRouteImport } from './routes/windows-servers.$id'
+import { Route as WindowsUpdatesIndexRouteImport } from './routes/windows-updates.index'
+import { Route as WindowsUpdatesUpdateRouteImport } from './routes/windows-updates.$update'
 import { Route as WirelessLanGroupsIndexRouteImport } from './routes/wireless-lan-groups.index'
 import { Route as WirelessLanGroupsIdRouteImport } from './routes/wireless-lan-groups.$id'
 import { Route as WirelessLanGroupsNewRouteImport } from './routes/wireless-lan-groups.new'
@@ -3129,6 +3132,11 @@ const TagRulesNewRoute = TagRulesNewRouteImport.update({
   path: '/tag-rules/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TagRulesReadyMadeRoute = TagRulesReadyMadeRouteImport.update({
+  id: '/tag-rules/ready-made',
+  path: '/tag-rules/ready-made',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TagsIndexRoute = TagsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -3373,6 +3381,16 @@ const WindowsServersIndexRoute = WindowsServersIndexRouteImport.update({
 const WindowsServersIdRoute = WindowsServersIdRouteImport.update({
   id: '/windows-servers/$id',
   path: '/windows-servers/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WindowsUpdatesIndexRoute = WindowsUpdatesIndexRouteImport.update({
+  id: '/windows-updates/',
+  path: '/windows-updates/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WindowsUpdatesUpdateRoute = WindowsUpdatesUpdateRouteImport.update({
+  id: '/windows-updates/$update',
+  path: '/windows-updates/$update',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WirelessLanGroupsIndexRoute = WirelessLanGroupsIndexRouteImport.update({
@@ -4450,6 +4468,7 @@ export interface FileRoutesByFullPath {
   '/support-contracts/new': typeof SupportContractsNewRoute
   '/tag-rules/$id': typeof TagRulesIdRoute
   '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -4479,6 +4498,7 @@ export interface FileRoutesByFullPath {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -4623,6 +4643,7 @@ export interface FileRoutesByFullPath {
   '/watched-endpoints/': typeof WatchedEndpointsIndexRoute
   '/webhooks/': typeof WebhooksIndexRoute
   '/windows-servers/': typeof WindowsServersIndexRoute
+  '/windows-updates/': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups/': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans/': typeof WirelessLansIndexRoute
   '/zabbix/': typeof ZabbixIndexRoute
@@ -5043,6 +5064,7 @@ export interface FileRoutesByTo {
   '/support-contracts/new': typeof SupportContractsNewRoute
   '/tag-rules/$id': typeof TagRulesIdRoute
   '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -5072,6 +5094,7 @@ export interface FileRoutesByTo {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -5216,6 +5239,7 @@ export interface FileRoutesByTo {
   '/watched-endpoints': typeof WatchedEndpointsIndexRoute
   '/webhooks': typeof WebhooksIndexRoute
   '/windows-servers': typeof WindowsServersIndexRoute
+  '/windows-updates': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans': typeof WirelessLansIndexRoute
   '/zabbix': typeof ZabbixIndexRoute
@@ -5722,6 +5746,7 @@ export interface FileRoutesById {
   '/support-contracts/new': typeof SupportContractsNewRoute
   '/tag-rules/$id': typeof TagRulesIdRoute
   '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -5751,6 +5776,7 @@ export interface FileRoutesById {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -5895,6 +5921,7 @@ export interface FileRoutesById {
   '/watched-endpoints/': typeof WatchedEndpointsIndexRoute
   '/webhooks/': typeof WebhooksIndexRoute
   '/windows-servers/': typeof WindowsServersIndexRoute
+  '/windows-updates/': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups/': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans/': typeof WirelessLansIndexRoute
   '/zabbix/': typeof ZabbixIndexRoute
@@ -6402,6 +6429,7 @@ export interface FileRouteTypes {
     | '/support-contracts/new'
     | '/tag-rules/$id'
     | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -6431,6 +6459,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -6575,6 +6604,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints/'
     | '/webhooks/'
     | '/windows-servers/'
+    | '/windows-updates/'
     | '/wireless-lan-groups/'
     | '/wireless-lans/'
     | '/zabbix/'
@@ -6995,6 +7025,7 @@ export interface FileRouteTypes {
     | '/support-contracts/new'
     | '/tag-rules/$id'
     | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -7024,6 +7055,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -7168,6 +7200,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints'
     | '/webhooks'
     | '/windows-servers'
+    | '/windows-updates'
     | '/wireless-lan-groups'
     | '/wireless-lans'
     | '/zabbix'
@@ -7673,6 +7706,7 @@ export interface FileRouteTypes {
     | '/support-contracts/new'
     | '/tag-rules/$id'
     | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -7702,6 +7736,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -7846,6 +7881,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints/'
     | '/webhooks/'
     | '/windows-servers/'
+    | '/windows-updates/'
     | '/wireless-lan-groups/'
     | '/wireless-lans/'
     | '/zabbix/'
@@ -8174,6 +8210,7 @@ export interface RootRouteChildren {
   SilencesNewRoute: typeof SilencesNewRoute
   TagRulesIdRoute: typeof TagRulesIdRoute
   TagRulesNewRoute: typeof TagRulesNewRoute
+  TagRulesReadyMadeRoute: typeof TagRulesReadyMadeRoute
   VirtualMachinesIdRoute: typeof VirtualMachinesIdRoute
   VirtualMachinesNewRoute: typeof VirtualMachinesNewRoute
   VirtualSwitchesIdRoute: typeof VirtualSwitchesIdRoute
@@ -8182,6 +8219,7 @@ export interface RootRouteChildren {
   VmGroupsNewRoute: typeof VmGroupsNewRoute
   VulnerabilitiesIdRoute: typeof VulnerabilitiesIdRoute
   WindowsServersIdRoute: typeof WindowsServersIdRoute
+  WindowsUpdatesUpdateRoute: typeof WindowsUpdatesUpdateRoute
   ApplicationGroupsIndexRoute: typeof ApplicationGroupsIndexRoute
   ApplicationsIndexRoute: typeof ApplicationsIndexRoute
   BgpInstancesIndexRoute: typeof BgpInstancesIndexRoute
@@ -8238,6 +8276,7 @@ export interface RootRouteChildren {
   VulnerabilitiesIndexRoute: typeof VulnerabilitiesIndexRoute
   WatchedEndpointsIndexRoute: typeof WatchedEndpointsIndexRoute
   WindowsServersIndexRoute: typeof WindowsServersIndexRoute
+  WindowsUpdatesIndexRoute: typeof WindowsUpdatesIndexRoute
   ZabbixIndexRoute: typeof ZabbixIndexRoute
   AlertRulesIdEditRoute: typeof AlertRulesIdEditRoute
   ApplicationGroupsIdEditRoute: typeof ApplicationGroupsIdEditRoute
@@ -11701,6 +11740,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TagRulesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tag-rules/ready-made': {
+      id: '/tag-rules/ready-made'
+      path: '/tag-rules/ready-made'
+      fullPath: '/tag-rules/ready-made'
+      preLoaderRoute: typeof TagRulesReadyMadeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tags/': {
       id: '/tags/'
       path: '/'
@@ -12042,6 +12088,20 @@ declare module '@tanstack/react-router' {
       path: '/windows-servers/$id'
       fullPath: '/windows-servers/$id'
       preLoaderRoute: typeof WindowsServersIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/windows-updates/': {
+      id: '/windows-updates/'
+      path: '/windows-updates'
+      fullPath: '/windows-updates/'
+      preLoaderRoute: typeof WindowsUpdatesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/windows-updates/$update': {
+      id: '/windows-updates/$update'
+      path: '/windows-updates/$update'
+      fullPath: '/windows-updates/$update'
+      preLoaderRoute: typeof WindowsUpdatesUpdateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/wireless-lan-groups/': {
@@ -14790,6 +14850,7 @@ const rootRouteChildren: RootRouteChildren = {
   SilencesNewRoute: SilencesNewRoute,
   TagRulesIdRoute: TagRulesIdRoute,
   TagRulesNewRoute: TagRulesNewRoute,
+  TagRulesReadyMadeRoute: TagRulesReadyMadeRoute,
   VirtualMachinesIdRoute: VirtualMachinesIdRoute,
   VirtualMachinesNewRoute: VirtualMachinesNewRoute,
   VirtualSwitchesIdRoute: VirtualSwitchesIdRoute,
@@ -14798,6 +14859,7 @@ const rootRouteChildren: RootRouteChildren = {
   VmGroupsNewRoute: VmGroupsNewRoute,
   VulnerabilitiesIdRoute: VulnerabilitiesIdRoute,
   WindowsServersIdRoute: WindowsServersIdRoute,
+  WindowsUpdatesUpdateRoute: WindowsUpdatesUpdateRoute,
   ApplicationGroupsIndexRoute: ApplicationGroupsIndexRoute,
   ApplicationsIndexRoute: ApplicationsIndexRoute,
   BgpInstancesIndexRoute: BgpInstancesIndexRoute,
@@ -14854,6 +14916,7 @@ const rootRouteChildren: RootRouteChildren = {
   VulnerabilitiesIndexRoute: VulnerabilitiesIndexRoute,
   WatchedEndpointsIndexRoute: WatchedEndpointsIndexRoute,
   WindowsServersIndexRoute: WindowsServersIndexRoute,
+  WindowsUpdatesIndexRoute: WindowsUpdatesIndexRoute,
   ZabbixIndexRoute: ZabbixIndexRoute,
   AlertRulesIdEditRoute: AlertRulesIdEditRoute,
   ApplicationGroupsIdEditRoute: ApplicationGroupsIdEditRoute,

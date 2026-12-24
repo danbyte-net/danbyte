@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from django.conf import settings
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiResponse,
@@ -95,6 +96,25 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
     vault_token_set = serializers.SerializerMethodField()
+    # DANBYTE_TERMINAL_ALLOWED on the server forbids the terminal.
+    ssh_terminal_locked = serializers.SerializerMethodField()
+
+    def get_ssh_terminal_locked(self, obj) -> bool:
+        return not settings.TERMINAL_ALLOWED
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["ssh_terminal_enabled"] = instance.terminal_on
+        return data
+
+    def validate_ssh_terminal_enabled(self, value):
+        """Forbidden on the server: nobody turns it on. Off is what the page
+        was shown, so sending that back keeps what is stored."""
+        if settings.TERMINAL_ALLOWED:
+            return value
+        if value:
+            raise serializers.ValidationError("Turned off on the server (.env).")
+        return self.instance.ssh_terminal_enabled if self.instance else False
 
     #: What a scheduled drift check starts, in every tenant.
     config_drift_targets = serializers.SerializerMethodField()
@@ -196,6 +216,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "config_drift_last_run",
             "config_drift_targets",
             "ssh_terminal_enabled",
+            "ssh_terminal_locked",
             "ssh_terminal_per_person",
             "ssh_terminal_total",
             "ssh_terminal_idle_minutes",
@@ -239,7 +260,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         read_only_fields = ["updated_at", "config_drift_last_run", "config_drift_targets",
                         "favicon_url",
                         "links_to", "address_proposed",
-                        "login_logo_url", "upgrade_notes_done"]
+                        "login_logo_url", "upgrade_notes_done", "ssh_terminal_locked"]
 
     def get_links_to(self, obj) -> str:
         return public_url()

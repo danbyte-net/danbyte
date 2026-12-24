@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router"
 import { toSetting } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
 import { api } from "@/lib/api"
-import type { Paginated, VulnMatch } from "@/lib/api"
+import type { Paginated, VulnComparison, VulnMatch } from "@/lib/api"
 import { useUrlSet } from "@/lib/url-filters"
 import { FilterPanelScope } from "@/components/filter-panel"
 import { DataTable, selectionColumn } from "@/components/data-table"
@@ -16,6 +16,7 @@ import {
   ExceptionDialog,
   useExceptionPerms,
 } from "@/components/vulnerabilities/exception-dialog"
+import { NotCompared } from "@/components/vulnerabilities/not-compared"
 import { versionOnlyText } from "@/components/vulnerabilities/badges"
 import { EmptyState } from "@/components/empty-state"
 import { FacetGroup } from "@/components/filter-rail"
@@ -96,7 +97,7 @@ export function vulnTabSearch(
 
 const STATUS_LABELS = {
   open: "Open",
-  version: "By version only",
+  version: "Possible",
   resolved: "Resolved",
 } as const
 type MatchStatus = keyof typeof STATUS_LABELS
@@ -124,9 +125,11 @@ export function VulnerabilitiesTab({
   const q = useQuery({
     queryKey: ["vulnerabilities", kind, id],
     queryFn: () =>
-      api<Paginated<VulnMatch> & { advisories_missing?: string[] }>(
-        matchesUrl(kind, id)
-      ),
+      api<
+        Paginated<VulnMatch> & {
+          advisories_missing?: string[]
+        } & Partial<VulnComparison>
+      >(matchesUrl(kind, id)),
   })
   const [statusParam, setStatusParam] = useUrlSet("vstatus")
   const status = useMemo(() => effectiveStatus(statusParam), [statusParam])
@@ -255,6 +258,26 @@ export function VulnerabilitiesTab({
 
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
+  const doubts = (q.data?.not_compared ?? []).map((n) => (
+    <NotCompared key={n.mapping} value={n} scheme={n.scheme} name={n.name} />
+  ))
+  if ((all ?? []).length === 0 && doubts.length > 0)
+    return (
+      <EmptyState title="Not everything could be compared">
+        No match so far, but that doesn't mean there are none.
+        <div className="mt-3 grid justify-items-center gap-1.5 text-left">
+          {doubts}
+        </div>
+      </EmptyState>
+    )
+  if ((all ?? []).length === 0 && q.data?.compared === false)
+    return (
+      <EmptyState title="Nothing to compare yet">
+        {kind === "platform" || kind === "application"
+          ? "Map it to a product under Vulnerability data on its overview."
+          : "Neither its platform nor its software is mapped to a product with a known version."}
+      </EmptyState>
+    )
   if ((all ?? []).length === 0)
     return kind === "record" ? (
       <EmptyState title="Nothing affected">
@@ -275,6 +298,7 @@ export function VulnerabilitiesTab({
       <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
         {rail}
         <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {doubts}
           {counts.version > 0 && !status.has("version") && (
             <div className="flex items-center gap-2 text-xs">
               <span className="num">{versionOnlyText(counts.version)}</span>

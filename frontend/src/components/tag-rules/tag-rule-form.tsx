@@ -9,13 +9,20 @@ import { Plus, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { ApiError, api } from "@/lib/api"
-import type { ComplianceField, Tag, TagRule, TagRulePreview } from "@/lib/api"
+import type {
+  ComplianceField,
+  ComplianceSeverity,
+  Tag,
+  TagRule,
+  TagRulePreview,
+} from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
   blankRule,
   fromTreeWithPaths,
   matchText,
   nodeForPath,
+  saysNotInstalled,
   toTree,
 } from "@/lib/filter-expr"
 import type {
@@ -28,7 +35,11 @@ import type {
 import { useDebounced } from "@/lib/use-debounced"
 import { useMe } from "@/lib/use-me"
 import { patchVersioned, useOpened } from "@/lib/edit-conflict"
-import { useComplianceFields } from "@/components/compliance/rule-form"
+import { OneUserNote } from "@/components/compliance/compliance-shared"
+import {
+  SEVERITIES,
+  useComplianceFields,
+} from "@/components/compliance/rule-form"
 import { VersionFields } from "@/components/compliance/has-match"
 import { DataTable } from "@/components/data-table"
 import { ExpressionBuilder, MAX_GROUPS } from "@/components/filter-expression"
@@ -38,6 +49,7 @@ import {
   FormCheckbox,
   FormFooter,
   FormSection,
+  FormSelect,
   FormTags,
   FormText,
   FormTextarea,
@@ -137,6 +149,9 @@ export function TagRuleForm({
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
   const [keep, setKeep] = useState(rule?.keep ?? false)
   const [takeOver, setTakeOver] = useState(rule?.take_over ?? false)
+  const [severity, setSeverity] = useState<ComplianceSeverity | null>(
+    rule?.not_allowed?.severity ?? null
+  )
   const [errors, setErrors] = useState<Record<string, unknown>>({})
 
   const fieldsQ = useComplianceFields(types)
@@ -153,6 +168,10 @@ export function TagRuleForm({
     condition: expr,
     keep,
     take_over: takeOver,
+    // Left out for who can't see compliance rules: then nothing changes there.
+    ...(canDo("compliancerule", "view")
+      ? { not_allowed_severity: severity }
+      : {}),
     steps: steps.map((s) => ({ version: s.version, tag_ids: s.tagIds })),
   }
 
@@ -174,9 +193,13 @@ export function TagRuleForm({
       if (err instanceof ApiError && err.status === 400) {
         setErrors(err.body as Record<string, unknown>)
         if (
-          !["condition", "steps", "name", "object_types"].some(
-            (k) => k in (err.body as object)
-          )
+          ![
+            "condition",
+            "steps",
+            "name",
+            "object_types",
+            "not_allowed_severity",
+          ].some((k) => k in (err.body as object))
         )
           apiErrorToast(err)
         else toast.error("Fix the marked fields.")
@@ -336,6 +359,32 @@ export function TagRuleForm({
         )}
       </FormSection>
 
+      {(rule?.not_allowed
+        ? canDo("compliancerule", "change")
+        : canDo("compliancerule", "add")) && (
+        <FormSection title="Compliance" card>
+          <FormCheckbox
+            label="Also not allowed"
+            info="Makes a compliance rule that fails on the same hosts. It follows this rule until you change what it looks for."
+            checked={severity !== null}
+            onChange={(on) => setSeverity(on ? "warning" : null)}
+          />
+          {severity && (
+            <FormSelect
+              label="Severity"
+              value={severity}
+              onChange={(v) => setSeverity(v as ComplianceSeverity)}
+              options={SEVERITIES}
+            />
+          )}
+          {!!errors.not_allowed_severity && (
+            <p className="text-[12px] text-destructive">
+              {textOf(errors.not_allowed_severity)}
+            </p>
+          )}
+        </FormSection>
+      )}
+
       <Preview
         body={{ ...body, id: rule?.id }}
         ready={expr !== null && steps.every((s) => s.tagIds.length > 0)}
@@ -480,6 +529,7 @@ function Preview({
           <span className="text-muted-foreground">Counting…</span>
         )}
       </div>
+      {saysNotInstalled(body.condition as Expr | null) && <OneUserNote />}
       {ready && uses.length > 0 && (
         <p className="text-muted-foreground">Also used by {uses.join(", ")}.</p>
       )}

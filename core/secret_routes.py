@@ -104,6 +104,8 @@ SENDERS: dict[str, str] = {
     "monitoring.viewsets:SharedCredentialViewSet.reveal": "shown",
     "monitoring.redfish:_Client.__init__": "bmc",
     "api.models:SecretBackedPSK._resolve_key": "kept",
+    "compliance.tag_uses:_check_template": "kept",
+    "compliance.tag_uses:sends_login": "kept",
     "core.secret_routes:outposts_get_any": "kept",
     "core.site_tls:on_issued": "kept",
     "monitoring.acme_engine:_client": "kept",

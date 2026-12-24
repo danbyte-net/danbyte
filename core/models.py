@@ -838,6 +838,14 @@ class DeploymentSettings(SettingsRow):
         default=2, db_default=2, validators=[MaxValueValidator(10)],
         help_text="Keep a session this many minutes for its page to come back. 0 = end it.")
 
+    @property
+    def terminal_on(self) -> bool:
+        """Whether the terminal may be used: the setting, unless
+        ``DANBYTE_TERMINAL_ALLOWED`` forbids it. Ask this, not the field."""
+        from django.conf import settings
+
+        return bool(settings.TERMINAL_ALLOWED and self.ssh_terminal_enabled)
+
     # ─── API tokens and stored secrets (auth_api.prove) ────────────────────
     tokens_may_read_secrets = models.BooleanField(
         default=True, db_default=True,

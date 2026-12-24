@@ -19,6 +19,9 @@ The endpoints behind [Applications](../../features/applications.md) and
 | `POST /api/application-group-assignments/set/` | Makes the groups of one host exactly `group_ids` |
 
 - Deleting an application that is installed, or has children or flows, is a 409. So is deleting a group in use.
+- `service_ids` sets all services of an install. `service_id` still works: it sets exactly that one, and `null` clears them
+  all. Reading gives `services`, and in `service` the first of them. Send one of the two; both together are a 400 unless
+  `service_id` is among `service_ids`.
 - `license` must be an SPDX expression, else it is a 400.
 - `observed_version` is what Discovery reads. It never changes `version`.
 
@@ -33,7 +36,7 @@ curl -X POST https://danbyte.example.com/api/installed-software/ \
 | File | Matched by | Good to know |
 |---|---|---|
 | `application` | `slug` | `parent` by slug, `manufacturer` by name |
-| `installedsoftware` | `application`, `device` or `virtual_machine`, and `version` | `group` by slug |
+| `installedsoftware` | `application`, `device` or `virtual_machine`, and `version` | `group` by slug. `services` by name with `;` between them |
 | `applicationgroup` | `slug` | Its applications aren't in the file |
 | `applicationflow` | `application` and `name` | An address by address, a prefix by CIDR, a range by id. `source_any` and `destination_any` are `True` or `False` |
 

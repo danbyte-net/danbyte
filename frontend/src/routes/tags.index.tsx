@@ -31,7 +31,11 @@ import { RowActions } from "@/components/row-actions"
 import { usePageTitle } from "@/lib/page-title"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { SegmentedTabs } from "@/components/segmented-tabs"
-import { TagRulesTab, useTagRules } from "@/components/tag-rules/tag-rules-tab"
+import {
+  TagRulesTab,
+  useGovernanceRules,
+  useTagRules,
+} from "@/components/tag-rules/tag-rules-tab"
 import { useMe, objCan } from "@/lib/use-me"
 import { useUrlSearch, toggled, useKnown, useUrlSet } from "@/lib/url-filters"
 
@@ -48,6 +52,7 @@ function TagsPage() {
     queryFn: () => apiAll<Tag>("/api/tags/?search="),
   })
   const rules = useTagRules()
+  const governance = useGovernanceRules()
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background px-4 py-2 lg:px-6">
@@ -64,7 +69,9 @@ function TagsPage() {
             {
               value: "automatic",
               label: "Automatic",
-              count: rules.data?.count ?? null,
+              count: rules.data
+                ? rules.data.count + (governance.data?.length ?? 0)
+                : null,
             },
           ]}
         />

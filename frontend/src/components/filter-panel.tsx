@@ -136,18 +136,23 @@ function focusItself(e: Event) {
 export function FilterPanelScope({
   rail,
   inTable = false,
+  startClosed = false,
   children,
 }: {
   /** The panel, for the narrow window's sheet. */
   rail: ReactNode
   /** No toolbar of its own here: the `DataTable` inside draws the button. */
   inTable?: boolean
+  /** A short table opens without the panel, whatever the other lists do; the
+   * button then shows and hides it here only. Read once, when it opens. */
+  startClosed?: boolean
   children: ReactNode
 }) {
   const docked = useFilterPanel()
   const floating = useFloatingFilters()
   const [open, setOpen] = useState(false)
-  const shown = floating ? open : docked
+  const [own, setOwn] = useState<boolean | null>(startClosed ? false : null)
+  const shown = floating ? open : (own ?? docked)
   const button = useRef<HTMLButtonElement>(null)
   const spot = useRef({ getBoundingClientRect: () => new DOMRect() })
   const cameFrom = useRef<Element | null>(null)
@@ -166,6 +171,7 @@ export function FilterPanelScope({
   const clear = useCallback(() => onClear.current(), [])
   const toggle = useCallback(() => {
     if (!isWide()) return setSheet((s) => !s)
+    if (!floating && own !== null) return setOwn(!own)
     if (!floating) return setFilterPanel(!shown)
     if (!shown && button.current) {
       const rect = floatSpot(button.current)
@@ -173,7 +179,7 @@ export function FilterPanelScope({
       cameFrom.current = document.activeElement
     }
     setOpen(!shown)
-  }, [shown, floating])
+  }, [shown, floating, own])
 
   const has = panel !== null
   useEffect(() => {

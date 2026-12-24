@@ -123,7 +123,8 @@ def _open_matches(request, kind: str, hosts=None, *, version_only: bool | None =
         if not rbac.has_action(user, tenant, "installedsoftware", "view"):
             # Inventory-read matches (packages, the Windows build) read with
             # installed-software view, as in ``match_api.visible_matches``.
-            m = m.filter(host_package__isnull=True).exclude(via="os_build")
+            m = m.filter(host_package__isnull=True).exclude(
+                via="os_build", mapping__isnull=True)
     # A match an exception covers is not open work.
     m = m.filter(excepted__isnull=True)
     if version_only is None:

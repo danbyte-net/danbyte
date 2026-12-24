@@ -8263,6 +8263,10 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
     version = models.CharField(max_length=64, blank=True, default="", db_default="")
     cycle = models.CharField(max_length=64, blank=True, default="", db_default="")
     cycle_manual = models.BooleanField(default=False, db_default=False)
+    #: What it answers on: nginx on 80 and 443. All on its own device or VM.
+    services = models.ManyToManyField("Service", blank=True, related_name="software")
+    #: The first of ``services`` (``api.software_services``), for scripts and
+    #: imports from before there could be several. Goes in a later release.
     service = models.ForeignKey(
         "Service", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="installed_software",
@@ -8369,12 +8373,12 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
         from .applications import drop_unused_mappings, sync_install
 
         with transaction.atomic():
-            before = None
+            before = service = None
             if not self._state.adding:
-                before, version, source = (
+                before, version, source, service = (
                     type(self).objects.filter(pk=self.pk)
-                    .values_list("eol_mapping_id", "version", "version_source").first()
-                    or (None, "", "")
+                    .values_list("eol_mapping_id", "version", "version_source", "service_id")
+                    .first() or (None, "", "", None)
                 )
                 if source and source == self.version_source and version != self.version \
                         and not self.from_banner:
@@ -8386,8 +8390,23 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
                 kwargs["update_fields"] = {
                     *kwargs["update_fields"], "cycle", "eol_mapping"}
             super().save(*args, **kwargs)
+            if self.service_id != service and (
+                    kwargs.get("update_fields") is None or "service" in kwargs["update_fields"]
+                    or "service_id" in kwargs["update_fields"]):
+                self.services.set([self.service_id] if self.service_id else [])
             if before and before != self.eol_mapping_id:
                 drop_unused_mappings([before])
+
+    def set_services(self, services) -> None:
+        """Exactly these, in the change log as one change of the list."""
+        from audit.bulk import log_field_change
+
+        was = sorted(str(s) for s in self.services.all())
+        self.services.set(services)
+        log_field_change(self, "services", was, sorted(str(s) for s in services))
+
+    def add_service(self, service) -> None:
+        self.set_services([*self.services.all(), service])
 
 
 class ApplicationGroup(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):

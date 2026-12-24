@@ -288,7 +288,7 @@ def me_json(request):
         # Whether the in-browser SSH terminal is enabled deployment-wide. The SPA
         # only offers the terminal when this is on; the WS consumer re-checks it
         # (and the connect verb) server-side regardless.
-        "ssh_terminal_enabled": ds.ssh_terminal_enabled,
+        "ssh_terminal_enabled": ds.terminal_on,
         # Whether anything is monitored here: without it no page asks.
         "monitoring_used": CheckState.objects.filter(tenant=tenant).exists(),
         # Where a password typed into a form is kept (components/kept-by.tsx).

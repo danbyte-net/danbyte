@@ -21,7 +21,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         from discovery.runner import dispatch
 
-        with record_run("inventory", "Package inventory") as rec:
+        with record_run("inventory", "Discovery profiles") as rec:
             out = dispatch()
             summary = (f"{out['queued']} runs queued, {out['abandoned']} given up, "
                        f"{out['purged']} removed packages purged")

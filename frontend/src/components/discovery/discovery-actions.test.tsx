@@ -44,7 +44,12 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 const profile = (over: Partial<InventoryProfile>) =>
-  ({ id: "p1", name: "Linux", kind: "inventory", ...over }) as InventoryProfile
+  ({
+    id: "p1",
+    name: "Linux",
+    kinds: ["inventory"],
+    ...over,
+  }) as InventoryProfile
 
 function actionsCell(p: InventoryProfile, canChange: boolean, canDel: boolean) {
   const onEdit = vi.fn()
@@ -127,8 +132,11 @@ describe("profile row actions", () => {
   })
 
   it("say what a delete takes", () => {
-    expect(profileDeleteText("inventory")).toMatch(/runs go.*Packages/)
-    expect(profileDeleteText("service_scan")).toMatch(/runs go.*Open ports/)
+    expect(profileDeleteText(["inventory"])).toMatch(/runs go.*Packages/)
+    expect(profileDeleteText(["service_scan"])).toMatch(/runs go.*Open ports/)
+    expect(profileDeleteText(["service_scan", "inventory"])).toBe(
+      "Its runs go with it. Open ports it found and packages it read stay."
+    )
   })
 })
 

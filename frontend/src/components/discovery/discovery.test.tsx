@@ -44,6 +44,8 @@ function profile(over: Partial<InventoryProfile> = {}): InventoryProfile {
     description: "",
     enabled: true,
     kind: "inventory",
+    kinds: ["inventory"],
+    last_runs: [],
     ports: [],
     connects_per_second: 20,
     rate_cap: 200,

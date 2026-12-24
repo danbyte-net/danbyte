@@ -14,7 +14,7 @@ import type { DiscoveryFinding } from "@/lib/api"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 const calls: { url: string; body?: { ids: string[] } }[] = []
-const answer = vi.hoisted(() => ({ accept: {} as unknown }))
+const answer = vi.hoisted(() => ({ accept: {} as unknown, all: 0 }))
 
 vi.mock("@tanstack/react-router", async () => ({
   ...(await vi.importActual<object>("@tanstack/react-router")),
@@ -27,6 +27,8 @@ vi.mock("@/lib/api", async () => ({
   api: (url: string, init?: { body?: string }) => {
     calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined })
     if (url.includes("/accept/")) return Promise.resolve(answer.accept)
+    if (url === "/api/discovery/findings/?page_size=1")
+      return Promise.resolve({ results: [], count: answer.all })
     return Promise.resolve({ results: [], count: 0, perms: [] })
   },
 }))
@@ -67,7 +69,7 @@ const finding = (over: Partial<DiscoveryFinding>): DiscoveryFinding => ({
   ...over,
 })
 
-const show = () =>
+const show = (scope?: { profile?: string; run?: string }) =>
   render(
     <QueryClientProvider
       client={
@@ -75,7 +77,7 @@ const show = () =>
       }
     >
       <TooltipProvider>
-        <FindingsPanel />
+        <FindingsPanel scope={scope} />
       </TooltipProvider>
     </QueryClientProvider>
   )
@@ -168,5 +170,77 @@ describe("accepting what is ticked", () => {
     await screen.findAllByText("ssh")
     fireEvent.click(screen.getAllByRole("checkbox")[0])
     await screen.findByRole("button", { name: "Accept 1" })
+  })
+})
+
+describe("a profile's own findings", () => {
+  it("say how many more there are elsewhere", async () => {
+    answer.all = 13
+    show({ profile: "p1" })
+    await screen.findByText(/^11 more from other profiles and sources/)
+    screen.getByText("Show all findings")
+  })
+
+  it("lead to the others when there are none", async () => {
+    answer.all = 11
+    rows.list = []
+    show({ run: "r1" })
+    await screen.findByText("Nothing to review")
+    await screen.findByText(/^11 more from other runs and sources/)
+  })
+
+  it("say nothing when these are all, or on the whole list", async () => {
+    answer.all = 2
+    show({ profile: "p1" })
+    await screen.findByText("ssh")
+    await waitFor(() =>
+      expect(calls.some((c) => c.url.endsWith("?page_size=1"))).toBe(true)
+    )
+    expect(screen.queryByText(/more from other/)).toBeNull()
+    cleanup()
+    calls.length = 0
+    show()
+    await screen.findByText("ssh")
+    expect(calls.some((c) => c.url.endsWith("?page_size=1"))).toBe(false)
+  })
+})
+
+describe("platforms that bring shared logins", () => {
+  const platform = (n: number, logins: string[]) =>
+    finding({
+      id: `platform:device:${n}`,
+      kind: "platform",
+      host: { kind: "device", id: `${n}`, name: `pc${n}` },
+      proposal: { platform: { id: "p1", name: "Windows 11 26H2" } },
+      logins,
+    })
+
+  it("ask once for all, each login with its hosts", async () => {
+    answer.accept = { created: [], already: [], refused: [] }
+    rows.list = Array.from({ length: 60 }, (_, n) =>
+      platform(n, n < 20 ? ["Windows PCs", ""] : ["Windows PCs"])
+    )
+    show()
+    await screen.findByText("pc0")
+    expect(screen.queryByText(/will then sign in/)).toBeNull()
+    // The page first, then all pages.
+    fireEvent.click(screen.getAllByRole("checkbox")[0])
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Select all 60" })
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Accept 60" }))
+    await screen.findByText("Accept 60 findings?")
+    expect(screen.getAllByText("Windows PCs")).toHaveLength(1)
+    screen.getByText("60 hosts")
+    screen.getByText("A login you may not see")
+    screen.getByText("20 hosts")
+    expect(calls.some((c) => c.url.includes("/accept/"))).toBe(false)
+    const buttons = screen.getAllByRole("button", { name: "Accept" })
+    fireEvent.click(buttons[buttons.length - 1])
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.url.includes("/accept/"))?.body?.ids
+      ).toHaveLength(60)
+    )
   })
 })

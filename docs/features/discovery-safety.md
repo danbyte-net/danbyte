@@ -13,7 +13,7 @@ It never changes anything on a host, never tries passwords, and uses no exploits
 
 Under **Scope** you pick what it covers. All that you pick is added together. A profile without a scope reads nothing.
 
-| Pick | Reads packages on | Scans for services |
+| Pick | Reads installed software on | Scans open ports on |
 |---|---|---|
 | Devices, virtual machines | These | All their addresses |
 | Sites | Hosts at the site | Addresses at the site |
@@ -43,6 +43,7 @@ These changes need it again:
 
 - the scope, or **Runs on**;
 - the ports or the engine of a scan, or more nmap probes or a faster timing;
+- one more thing under **What it does**, such as *Installed software*, which signs in;
 - turning on **Follow neighbours**;
 - letting **Accept automatically** or **Map software to its product** do more.
 
@@ -90,6 +91,8 @@ the server also refuses internal addresses, except those in `DANBYTE_SSRF_ALLOWL
 | **Connects per second** in a scan | 200 at most, or `DANBYTE_DISCOVERY_SCAN_MAX_RATE` |
 | Ports in a profile | 1,024 |
 | How long a run may take | 6 hours |
+
+Tick several profiles and press **Run now** to start them together. One that can't run stays ticked and says why.
 
 A schedule is looked at every 15 minutes. A run only starts between **Window from** and **Window to**, also with
 **Run now**.

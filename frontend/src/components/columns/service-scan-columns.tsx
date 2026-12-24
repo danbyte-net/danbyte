@@ -132,9 +132,6 @@ function HostLink({ host }: { host: NonNullable<DiscoveryFinding["host"]> }) {
   )
 }
 
-/** Why software has no service: a scan sees it on several. */
-export const severalPorts = (n: number) => `On ${n} ports: choose the service`
-
 const confidenceFacet = <
   T extends { confidence: ServiceConfidence | "" },
 >() => ({
@@ -436,8 +433,6 @@ export function buildAcceptedColumns(): ColumnDef<AcceptedFinding, unknown>[] {
 
 /** What to know before accepting. */
 function findingNote(f: DiscoveryFinding): string {
-  if (f.kind === "software" && (f.proposal.on_ports ?? 0) > 1)
-    return severalPorts(f.proposal.on_ports ?? 0)
   return loginNote(f)
 }
 
@@ -460,6 +455,9 @@ export function buildFindingColumns(
     reasons?: ReadonlyMap<string, string>
     /** Drop columns: a host's own page leaves `host` out. */
     omit?: string[]
+    /** The page asks about shared logins when accepting (`LoginQuestion`):
+     * the rows leave them out. */
+    asksLogins?: boolean
   } = {}
 ): ColumnDef<DiscoveryFinding, unknown>[] {
   const cols: ColumnDef<DiscoveryFinding, unknown>[] = [
@@ -547,6 +545,7 @@ export function buildFindingColumns(
       cell: ({ row }) => {
         const f = row.original
         const p = f.proposal
+        const note = opts.asksLogins && f.logins?.length ? "" : findingNote(f)
         const what =
           f.kind === "cpe" && p.application
             ? `${proposalText(f)} for ${p.application.name}`
@@ -569,9 +568,9 @@ export function buildFindingColumns(
               </TruncatedText>
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
-            {findingNote(f) && (
-              <span className="text-warning text-xs whitespace-normal">
-                {findingNote(f)}
+            {note && (
+              <span className="text-xs whitespace-normal text-amber-600 dark:text-amber-400">
+                {note}
               </span>
             )}
             {opts.reasons?.has(f.id) && (
@@ -589,6 +588,27 @@ export function buildFindingColumns(
           label: "Proposal",
           get: (f: DiscoveryFinding) => f.kind,
           formatValue: (v) => ({ label: labelOf(FINDING_KIND_LABELS, v) }),
+        },
+      },
+    },
+    // To take all hosts of one release at once. `?platform=<id>` links here.
+    {
+      id: "platform",
+      accessorFn: (f) => (f.kind === "platform" ? proposalText(f) : ""),
+      header: ({ column }) => <SortHeader column={column} label="Platform" />,
+      cell: ({ row }) =>
+        row.original.kind === "platform" ? proposalText(row.original) : dash,
+      meta: {
+        label: "Platform",
+        defaultHidden: true,
+        facet: {
+          kind: "enum",
+          label: "Platform",
+          get: (f: DiscoveryFinding) =>
+            f.kind === "platform"
+              ? (f.proposal.platform?.id ?? f.proposal.platform_name ?? null)
+              : null,
+          formatValue: (v, f) => ({ label: proposalText(f) || v }),
         },
       },
     },
@@ -613,7 +633,9 @@ export function buildFindingColumns(
       cell: ({ row }) => {
         if (INVENTORY_KINDS.has(row.original.kind))
           return (
-            <span className="text-xs whitespace-nowrap">Package inventory</span>
+            <span className="text-xs whitespace-nowrap">
+              Installed software
+            </span>
           )
         const src = row.original.evidence.at(0)?.source
         return src ? (
@@ -636,7 +658,7 @@ export function buildFindingColumns(
           formatValue: (v) => ({
             label:
               v === "inventory"
-                ? "Package inventory"
+                ? "Installed software"
                 : labelOf(SOURCE_LABELS, v),
           }),
         },

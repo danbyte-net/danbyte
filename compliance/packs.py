@@ -14,9 +14,10 @@ pack's rule, the tenant is offered the change, part by part:
 * the rule was deleted here: never added back by an update
   (``CompliancePack.added`` holds every rule ever added).
 
-A pack names statuses and IP roles by slug, since each tenant has its own
-rows. They are looked up when the rule is added; a tenant that has renamed
-its *Active* status gets the type's default status instead.
+A pack names no status or role, since each tenant has its own. It names
+*places* (``compliance.places``), such as the access switches, and the tenant
+says what stands there. They are looked up when a rule is added, and again when
+the tenant changes its answer (:func:`place_changes`).
 """
 from __future__ import annotations
 
@@ -28,7 +29,8 @@ from django.db import transaction
 
 from core.expressions import validate as validate_expression
 
-from .models import CONNECTION_CHECKS, CompliancePack, ComplianceRule
+from .models import CONNECTION_CHECKS, CompliancePack, CompliancePlace, ComplianceRule
+from .places import GUESS, MISSING, NONE, Place, Places
 from .runs import request_run
 
 # ─── building a rule's expressions ───────────────────────────────────────────
@@ -50,16 +52,33 @@ def _cmp(key, op, value):
     return {"kind": "cmp", "field": key, "cmp": op, "value": value}
 
 
-#: Resolved per tenant: ``slug`` names the row in the field's catalog. A row
-#: the tenant lacks drops an ``optional`` condition.
-ACTIVE = {"kind": "slug", "field": "status", "cmp": "in", "slug": "active"}
-NO_LOOPBACKS = {"kind": "slug", "field": "address_roles", "cmp": "not_in",
-                "slug": "loopback", "optional": True}
-#: The roles an access switch and what it hangs off usually have.
-ACCESS_ROLES = ("access-switch", "access")
-UPLINK_ROLES = ("distribution-switch", "distribution", "core-switch", "core")
-_ACCESS = {"kind": "slug", "field": "role", "cmp": "in", "slug": ACCESS_ROLES,
-           "missing": "No access switch role"}
+PLACES = (
+    Place(
+        "active-status", "Active", "The status of what is in use. Rules skip all the rest.",
+        "status", ("active",), "No Active status", default_status=True, can_lack=False),
+    Place(
+        "access-switches", "Access switches",
+        "The switches that computers, phones and access points are cabled to.",
+        "devicerole", ("access", "edge", "adgang"), "No access switch role",
+        but_not=("point", "points", "control"), ask=True, apart=("uplink-switches",)),
+    Place(
+        "uplink-switches", "Distribution or core switches",
+        "The switches that your access switches are cabled up to.",
+        "devicerole",
+        ("distribution", "distri", "dist", "aggregation", "agg", "core", "kerne"),
+        "No distribution or core switch role", ask=True, apart=("access-switches",)),
+    Place(
+        "loopback-addresses", "Loopback addresses",
+        "The IP role of loopbacks. Rules on subnets leave them out.",
+        "iprole", ("loopback",), "No loopback role"),
+)
+
+#: Filled in per tenant: the rows the tenant has at ``place``. A place it lacks
+#: drops an ``optional`` condition.
+ACTIVE = {"kind": "place", "field": "status", "cmp": "in", "place": "active-status"}
+NO_LOOPBACKS = {"kind": "place", "field": "address_roles", "cmp": "not_in",
+                "place": "loopback-addresses", "optional": True}
+_ACCESS = {"kind": "place", "field": "role", "cmp": "in", "place": "access-switches"}
 #: A subnet hosts live in: no host route and no point-to-point link.
 _SUBNET = _cmp("point_to_point", "=", "false")
 #: Gear that has a serial number and an address of its own.
@@ -84,6 +103,22 @@ class PackRule:
     suggested: bool = True
 
     @property
+    def places(self) -> list[str]:
+        """The keys of the places the rule needs."""
+        found: list[str] = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if "place" in node and node["place"] not in found:
+                    found.append(node["place"])
+                for term in node.get("terms") or ():
+                    walk(term)
+
+        for part in (self.scope, self.condition, *self.params.values()):
+            walk(part)
+        return found
+
+    @property
     def spec(self) -> str:
         """A hash of the rule as the pack writes it: another one means the
         pack changed it."""
@@ -98,6 +133,10 @@ class Pack:
     name: str
     description: str
     rules: tuple[PackRule, ...]
+    places: tuple[Place, ...] = ()
+
+    def place(self, key: str) -> Place:
+        return next(p for p in self.places if p.key == key)
 
     def rule(self, key: str) -> PackRule | None:
         return next((r for r in self.rules if r.key == key), None)
@@ -229,7 +268,7 @@ DATA_QUALITY = Pack(
             "counts as one device.",
             "Cable the switch to a second distribution switch, or document the cable that "
             "is there.",
-            check_type="uplinks", params={"min_count": 2, "uplink_roles": UPLINK_ROLES},
+            check_type="uplinks", params={"min_count": 2, "uplink_roles": {"place": "uplink-switches"}},
             suggested=False,
         ),
         PackRule(
@@ -241,6 +280,7 @@ DATA_QUALITY = Pack(
             check_type="power_feeds", suggested=False,
         ),
     ),
+    places=PLACES,
 )
 
 PACKS: dict[str, Pack] = {DATA_QUALITY.key: DATA_QUALITY}
@@ -271,42 +311,24 @@ class CannotAdd(Exception):
 
 
 class Resolver:
-    """Finds the tenant's rows for the slugs a pack names, each once."""
+    """Fills in the tenant's rows for the places a pack names."""
 
-    def __init__(self, tenant):
+    def __init__(self, tenant, pack: Pack, choices: dict | None = None):
         from .fields import Registry
 
         self.tenant = tenant
+        self.pack = pack
         self.registry = Registry(tenant)
-        self._memo: dict = {}
+        self.places = Places(tenant, choices)
 
-    def _row(self, ref: str, slug: str, object_type: str):
-        key = (ref, slug, object_type)
-        if key not in self._memo:
-            self._memo[key] = self._find(ref, slug, object_type)
-        return self._memo[key]
-
-    def _find(self, ref, slug, object_type):
-        from .fields import ref_model
-
-        rows = ref_model(ref).objects.filter(tenant=self.tenant)
-        if ref == "status":
-            return (
-                rows.filter(slug=slug, available_to__contains=[object_type]).first()
-                or rows.filter(default_for__contains=[object_type]).first()
-            )
-        return rows.filter(slug=slug).first()
-
-    def _slugs(self, ref, node, types) -> list[str]:
-        """The ids of the tenant's rows a node names, in the order given."""
-        slugs = node["slug"] if isinstance(node["slug"], tuple) else (node["slug"],)
-        found = []
-        for slug in slugs:
-            for t in types:
-                row = self._row(ref, slug, t)
-                if row is not None and str(row.pk) not in found:
-                    found.append(str(row.pk))
-        return found
+    def _ids(self, key: str, types) -> list[str]:
+        place = self.pack.place(key)
+        state, ids = self.places.state(place, types)
+        if state == NONE:
+            raise CannotAdd(f"You don't have {place.name.lower()}")
+        if not ids or state == GUESS and place.ask:
+            raise CannotAdd(place.missing)
+        return ids
 
     def _expr(self, node, types):
         if node is None:
@@ -314,15 +336,20 @@ class Resolver:
         if node["kind"] == "group":
             terms = [t for t in (self._expr(t, types) for t in node["terms"]) if t is not None]
             return {**node, "terms": terms} if terms else None
-        if node["kind"] != "slug":
+        if node["kind"] != "place":
             return node
-        ref = self.registry.of(types[0])[node["field"]].ref
-        found = self._slugs(ref, node, types)
-        if not found:
+        try:
+            found = self._ids(node["place"], types)
+        except CannotAdd:
             if node.get("optional"):
                 return None
-            raise CannotAdd(node.get("missing") or f"No {node['slug'].capitalize()} status")
+            raise
         return {"kind": "cmp", "field": node["field"], "cmp": node["cmp"], "values": found}
+
+    def open_places(self, spec: PackRule) -> list[str]:
+        """The places of a rule the user still has to say something about."""
+        return [k for k in spec.places if self.pack.place(k).ask
+                and self.places.state(self.pack.place(k), spec.types)[0] in (GUESS, MISSING)]
 
     def values(self, spec: PackRule) -> dict:
         """The rule's fields for this tenant; :class:`CannotAdd` when it has
@@ -330,11 +357,9 @@ class Resolver:
         types = list(spec.types)
         field_for = self.registry.field_for(types)
         params = {**_PARAMS, **spec.params}
-        if params["uplink_roles"]:
-            params["uplink_roles"] = self._slugs(
-                "devicerole", {"slug": params["uplink_roles"]}, types)
-            if not params["uplink_roles"]:
-                raise CannotAdd("No distribution or core switch role")
+        for name, value in params.items():
+            if isinstance(value, dict):
+                params[name] = self._ids(value["place"], types)
         return {
             "name": spec.name, "description": spec.description,
             "remediation": spec.remediation, "severity": spec.severity,
@@ -452,10 +477,11 @@ class Entry:
 
 
 def entries(tenant, pack: Pack, resolver: Resolver | None = None) -> list[Entry]:
-    resolver = resolver or Resolver(tenant)
+    resolver = resolver or Resolver(tenant, pack)
     record = CompliancePack.objects.filter(tenant=tenant, pack=pack.key).first()
     rules = {r.pack_rule: r
              for r in ComplianceRule.objects.filter(tenant=tenant, pack=pack.key)}
+    learn(pack, rules.values(), resolver)
     offered = set(record.offered) if record else set()
     added = set(record.added) if record else set()
     out = []
@@ -467,6 +493,106 @@ def entries(tenant, pack: Pack, resolver: Resolver | None = None) -> list[Entry]
             out.append(Entry(spec, "removed" if spec.key in added
                              else "skipped" if spec.key in offered else "new"))
     return out
+
+
+def learn(pack: Pack, rules, resolver: Resolver) -> None:
+    """Take what the added rules say for a place the tenant was never asked
+    about: their roles were found by slug before."""
+    for rule in rules:
+        spec = pack.rule(rule.pack_rule)
+        given = (rule.pack_state or {}).get("values") or {}
+        for key in spec.places if spec is not None else ():
+            if pack.place(key).ask and key not in resolver.places.used:
+                ids = _said(spec, given, key)
+                if ids:
+                    resolver.places.used[key] = ids
+
+
+def _said(spec: PackRule, given: dict, key: str) -> list[str]:
+    """The ids ``given`` has where ``spec`` names the place ``key``."""
+    for name, value in spec.params.items():
+        if isinstance(value, dict) and value.get("place") == key:
+            return list(given.get(name) or ())
+
+    def leaves(node):
+        if node:
+            yield from ([node] if node.get("kind") != "group" else
+                        (x for t in node.get("terms") or () for x in leaves(t)))
+
+    for part in ("scope", "condition"):
+        for node in leaves(getattr(spec, part)):
+            if node.get("place") == key:
+                for have in leaves(given.get(part)):
+                    if have.get("field") == node["field"] and have.get("cmp") == node["cmp"]:
+                        return list(have.get("values") or ())
+    return []
+
+
+def place_changes(tenant, choices: dict) -> list[dict]:
+    """What ``choices`` (``{place key: {"ids", "none"}}``) would do to the
+    rules already added: ``[{"rule", "values", "kept", "reason"}]``.
+
+    A part still as the pack gave it takes the new rows. One that was edited is
+    kept, and so is a rule whose place is now empty: nothing could stand
+    there, and deleting a rule is the user's to do."""
+    out = []
+    for pack in PACKS.values():
+        rules = [r for r in ComplianceRule.objects.filter(tenant=tenant, pack=pack.key)
+                 if pack.rule(r.pack_rule) is not None
+                 and set(choices) & set(pack.rule(r.pack_rule).places)]
+        if not rules:
+            continue
+        now, then = Resolver(tenant, pack), Resolver(tenant, pack, choices)
+        for resolver in (now, then):
+            learn(pack, rules, resolver)
+        for rule in sorted(rules, key=lambda r: r.name):
+            spec = pack.rule(rule.pack_rule)
+            given = (rule.pack_state or {}).get("values") or {}
+            try:
+                new = then.values(spec)
+            except CannotAdd as exc:
+                out.append({"rule": rule, "values": {}, "kept": [], "reason": str(exc)})
+                continue
+            try:
+                old = now.values(spec)
+            except CannotAdd:
+                old = None  # a chosen row was deleted: the rule is broken
+            values, kept = {}, []
+            for key, label, fields in UNITS:
+                want, have = _unit(new, fields), _unit(rule, fields)
+                if key not in ("applies", "check") or want == have or (
+                        old is not None and want == _unit(old, fields)):
+                    continue
+                if have == _unit(given, fields):
+                    values |= {f: new[f] for f in fields}
+                else:
+                    kept.append(label)
+            if values or kept:
+                out.append({"rule": rule, "values": values, "kept": kept, "reason": ""})
+    return out
+
+
+def apply_places(tenant, choices: dict) -> list[dict]:
+    """Keep ``choices`` and bring the rules along (:func:`place_changes`)."""
+    with transaction.atomic():
+        changes = place_changes(tenant, choices)
+        for key, choice in choices.items():
+            CompliancePlace.objects.get_or_create(tenant=tenant, place=key)
+            row = CompliancePlace.objects.select_for_update().get(tenant=tenant, place=key)
+            row.chosen, row.none = list(choice["ids"]), choice["none"]
+            row.save()
+        for c in changes:
+            rule = c["rule"]
+            if not c["values"]:
+                continue
+            for name, value in c["values"].items():
+                setattr(rule, name, value)
+            state = rule.pack_state
+            rule.pack_state = {**state, "values": {**state["values"], **c["values"]}}
+            rule.save()
+    if any(c["values"] and c["rule"].check_type in CONNECTION_CHECKS for c in changes):
+        request_run(tenant.pk)
+    return changes
 
 
 def updates_in(found: list[Entry]) -> int:
@@ -483,7 +609,7 @@ def apply(tenant, pack: Pack, add: list[str], update: bool) -> dict:
     here in line. Rules already added are left alone by ``add``. Every write
     is an ordinary save, so the change log has it. Returns ``{"added": n,
     "updated": n, "kept": n, "skipped": [{key, reason}]}``."""
-    resolver = Resolver(tenant)
+    resolver = Resolver(tenant, pack)
     connected = False
     result = {"added": 0, "updated": 0, "kept": 0, "skipped": []}
     with transaction.atomic():

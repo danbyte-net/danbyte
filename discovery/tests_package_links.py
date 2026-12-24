@@ -240,9 +240,9 @@ class ReadFeedsModelTests(ApiBase):
         self.assertEqual((inst.version, inst.observed_version, inst.source),
                          ("1.26.3", "1.26.3", "discovery"))
         self.assertTrue(ChangeLogEntry.objects.filter(
-            object_id=str(inst.pk), action="create", cause="Package inventory").exists())
+            object_id=str(inst.pk), action="create", cause="Installed software").exists())
         self.assertTrue(ChangeLogEntry.objects.filter(
-            object_id=str(self.vm.pk), cause="Package inventory",
+            object_id=str(self.vm.pk), cause="Installed software",
             changes__has_key="software_version").exists())
         self.assertIsNotNone(inst.numid)
 

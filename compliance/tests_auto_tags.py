@@ -16,7 +16,14 @@ from discovery.models import HostOsFact, HostPackage
 from monitoring.models import SharedCredential
 
 from . import auto_tags
-from .models import AutomaticTag, ComplianceRule, TagCheckDue, TagRule, TagRuleException
+from .models import (
+    AutomaticTag,
+    ComplianceRule,
+    ComplianceTriage,
+    TagCheckDue,
+    TagRule,
+    TagRuleException,
+)
 from .tests_installed import Base as InstalledBase
 
 
@@ -76,9 +83,11 @@ class RuleTests(Base):
         self.assertEqual(auto_tags.run(self.tenant.pk), 2)
         self.assertEqual(self.tagged(), {"srv": ["Red*"]})
         entries = ChangeLogEntry.objects.filter(object_id=str(self.pc.pk))
-        self.assertCountEqual([e.changes for e in entries if "set_by_rule" in e.changes], [
-            {"tags": {"old": ["Red"], "new": None}, "set_by_rule": rule.name},
-            {"tags": {"old": None, "new": ["Red"]}, "set_by_rule": rule.name}])
+        self.assertCountEqual([e.changes for e in entries if "automatic_tags" in e.changes], [
+            {"tags": {"old": ["Red"], "new": None},
+             "automatic_tags": "Red removed by rule No TeamViewer"},
+            {"tags": {"old": None, "new": ["Red"]},
+             "automatic_tags": "Red added by rule No TeamViewer"}])
         rule.refresh_from_db()
         self.assertEqual((rule.error, bool(rule.checked_at)), ("", True))
 
@@ -386,6 +395,45 @@ class FailTagTests(Base):
         auto_tags.run(self.tenant.pk)
         self.assertEqual(self.tagged(), {})
 
+    def test_while_it_passes(self):
+        """Checked and passed: not one nobody read, nor one the rule isn't about."""
+        r = self.fail_rule(pass_tag_ids=[self.blue.pk], scope={
+            "kind": "cmp", "field": "name", "cmp": "!=", "value": "old"})
+        self.assertEqual(r.status_code, 201, r.content)
+        self.read(self.old, ("Chrome", "1"))
+        self.never.tags.add(self.mine)
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged(), {"pc": ["Red*"], "srv": ["Blue*"], "never": ["Mine"]})
+        # Acknowledged or not, it fails: the tag stays.
+        ComplianceTriage.objects.create(
+            tenant=self.tenant, rule=ComplianceRule.objects.get(), object_type="device",
+            object_id=self.pc.pk, acknowledged_at=self.now)
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged()["pc"], ["Red*"])
+        # Too long ago to know: "passes" would be a claim, "fails" waits for a check.
+        HostOsFact.objects.update(collected_at=self.now - timedelta(days=90))
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged(), {"pc": ["Red*"], "never": ["Mine"]})
+        HostOsFact.objects.update(collected_at=self.now)
+        self.forget(self.pc, "TeamViewer")
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged()["pc"], ["Blue*"])
+        listed = self.client.get(self.COMPLIANCE).json()["results"][0]
+        self.assertEqual((listed["tagged_hosts"], [t["name"] for t in listed["pass_tags"]]),
+                         (2, ["Blue"]))
+
+    def test_tags_for_passing_that_are_refused(self):
+        for body, field in (
+                ({"pass_tag_ids": [self.red.pk]}, "pass_tag_ids"),
+                ({"pass_tag_ids": [self.blue.pk], "check_type": "eol_status",
+                  "eol_fail_on": "eol", "condition": None}, "pass_tag_ids")):
+            r = self.fail_rule(**body)
+            self.assertEqual((r.status_code, list(r.json())), (400, [field]), r.content)
+        SharedCredential.objects.create(
+            tenant=self.tenant, name="W", kind="ssh_password").tags.add(self.blue)
+        r = self.fail_rule(fail_tag_ids=[], pass_tag_ids=[self.blue.pk])
+        self.assertIn("a shared login", str(r.json()["pass_tag_ids"]))
+
     def test_other_checks_too(self):
         r = self.fail_rule(check_type="required", field="serial_number", condition=None)
         self.assertEqual(r.status_code, 201, r.content)
@@ -431,6 +479,88 @@ class FailTagTests(Base):
         self.assertEqual(r.status_code, 200, r.content)
         rule.refresh_from_db()
         self.assertEqual(rule.fail_tags_by, self.su)
+
+
+class NotAllowedTests(Base):
+    """*Also not allowed*: a compliance rule from the same conditions."""
+
+    def test_it_fails_on_the_hosts_that_get_the_tag(self):
+        other = {"kind": "cmp", "field": "name", "cmp": "!=", "value": "srv"}
+        self.read(self.srv, ("TeamViewer", "3"))
+        for node, wanted in (
+                (self.has(names=["TeamViewer*"]), {"pc", "srv"}),
+                ({"kind": "group", "op": "and", "terms": [other, self.has(names=["TeamViewer*"])]},
+                 {"pc"}),
+                ({"kind": "group", "op": "and", "terms": [
+                    self.has(names=["TeamViewer*"]), self.has(names=["Chrome"])]}, {"pc"}),
+                ({"kind": "group", "op": "or", "terms": [
+                    self.has(names=["Microsoft Defender"]), self.has(names=["Chrome"])]},
+                 {"pc", "srv"})):
+            rule = self.make(node, not_allowed_severity="critical")
+            made = ComplianceRule.objects.get()
+            self.assertEqual(set(self.tagged()), wanted)
+            failing, _unknown = self.judge(made)
+            self.assertEqual((set(failing), made.severity), (wanted, "critical"))
+            made.delete()
+            rule.delete()
+
+    def test_only_the_versions_that_get_a_tag(self):
+        self.read(self.never, ("IGSS", "16"))
+        self.make(self.has(names=["IGSS"]), not_allowed_severity="warning", steps=[
+            {"version": {"cmp": "lte", "value": "10"}, "tag_ids": [self.red.pk]},
+            {"version": {"cmp": "is", "value": "11"}, "tag_ids": [self.blue.pk]}])
+        self.assertEqual(list(self.judge(ComplianceRule.objects.get())[0]), ["pc"])
+
+    def test_it_follows_the_tag_rule_until_it_is_changed(self):
+        rule = self.make(not_allowed_severity="info")
+        url = f"{self.URL}{rule.pk}/"
+        got = self.client.get(url).json()["not_allowed"]
+        self.assertEqual((got["name"], got["severity"]), ("No TeamViewer not allowed", "info"))
+        self.client.patch(url, {"condition": self.has(names=["Chrome"])}, format="json")
+        made = ComplianceRule.objects.get()
+        self.assertEqual(made.condition, self.has(names=["Chrome"], negated=True))
+        mine = f"/api/compliance-rules/{made.pk}/"
+        self.assertEqual(self.client.get(mine).json()["made_from"],
+                         {"id": str(rule.pk), "name": rule.name})
+        # One of the two sets the tag, never both.
+        r = self.client.patch(mine, {"fail_tag_ids": [self.blue.pk]}, format="json")
+        self.assertIn("already sets a tag", str(r.json()["fail_tag_ids"]))
+        self.client.patch(mine, {"description": "x"}, format="json")
+        made.refresh_from_db()
+        self.assertEqual(made.tag_rule, rule)
+        self.client.patch(mine, {"condition": self.has(names=["x"], negated=True)},
+                          format="json")
+        made.refresh_from_db()
+        self.assertIsNone(made.tag_rule)
+        self.assertIsNone(self.client.get(url).json()["not_allowed"])
+
+    def test_taken_off_and_gone(self):
+        rule = self.make(not_allowed_severity="info")
+        url = f"{self.URL}{rule.pk}/"
+        self.client.patch(url, {"not_allowed_severity": None}, format="json")
+        self.assertFalse(ComplianceRule.objects.exists())
+        self.client.patch(url, {"not_allowed_severity": "info"}, format="json")
+        self.client.delete(url)
+        self.assertIsNone(ComplianceRule.objects.get().tag_rule)   # stays, on its own
+
+    def test_what_is_refused(self):
+        self.login(self.su)
+        named = {"kind": "cmp", "field": "name", "cmp": "=", "value": "pc"}
+        for node in (named, {"kind": "group", "op": "or", "terms": [
+                named, self.has(names=["x"])]}):
+            r = self.client.post(self.URL, self.body(node, not_allowed_severity="info"),
+                                 format="json")
+            self.assertEqual((r.status_code, list(r.json())),
+                             (400, ["not_allowed_severity"]), r.content)
+        user = User.objects.create_user("t")
+        UserProfile.objects.create(user=user, role="custom")
+        perm = ObjectPermission.objects.create(name="t", actions=["view", "change"], object_types=[
+            "tag", "device", "installedsoftware"])
+        perm.users.add(user)
+        perm.tenants.add(self.tenant)
+        self.login(user)
+        r = self.client.post(self.URL, self.body(not_allowed_severity="info"), format="json")
+        self.assertEqual(r.json(), {"not_allowed_severity": ["You need add on compliance rules."]})
 
 
 class DueTests(Base):

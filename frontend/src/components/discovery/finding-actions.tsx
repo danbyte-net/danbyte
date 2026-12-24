@@ -257,12 +257,15 @@ export function FindingRowActions({
   finding: f,
   actions: { accept, ignore, busy },
   addHost = false,
+  onAccept = (one) => accept.mutate([one]),
 }: {
   finding: DiscoveryFinding
   actions: FindingActions
   /** Offer the device or VM of an address without one; its own page has that
    * among its buttons. */
   addHost?: boolean
+  /** Accept pressed, where a question may come first. */
+  onAccept?: (f: DiscoveryFinding) => void
 }) {
   // An address without a device: that can be added from here.
   const address = addHost && f.host?.kind === "ip_address" ? f.host.id : null
@@ -275,7 +278,7 @@ export function FindingRowActions({
           writes="POST /api/discovery/findings/accept/"
           label="Accept"
           disabled={busy}
-          onClick={() => accept.mutate([f])}
+          onClick={() => onAccept(f)}
         >
           <Check className="size-4" />
         </RowAction>

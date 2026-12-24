@@ -29,13 +29,13 @@ Filters. Separate several values with a comma, or repeat the parameter:
 | `excepted` | `false` (default) leaves out what has an exception, `true` gives only those, `all` both. One CVE's own page uses `all` |
 | `priority` | `fix_first`, `high`, `medium`, `low` |
 | `severity`, `kev`, `epss_min`, `cve`, `q` | |
-| `confidence` | `exact`, `range`, `partial`, `banner`. Those by version only (`banner`) are left out of all lists and counts unless you ask for them here |
+| `confidence` | `exact`, `range`, `partial`, `banner`. Possible ones (`banner`) are left out of all lists and counts unless you ask for them here |
 | `via` | `platform`, `application`, `package`, `os_build` |
 | `device`, `virtual_machine`, `platform`, `application`, `mapping`, `site` | Ids |
 
 - `ordering` takes a column, with `-` for the other way. An unknown one is a 400.
 - The filters of the page are `f_<name>`, such as `f_first_seen=7d` or `f_epss=0.5..`.
-- `version_only` counts those by version only, on lists, the summary and hosts.
+- `version_only` counts the possible ones, on lists, the summary and hosts.
 - `first_seen_at` is when a row appeared. `last_seen_at` is when Danbyte last found it.
 
 On `GET /api/devices/` and `GET /api/virtual-machines/`:
@@ -56,7 +56,7 @@ With `view=table`, and on one device or VM, each row has `vulnerability_summary`
 | `/api/vulnerabilities/mappings/` | List, add, change, delete. One of `platform`, `device_type` or `application`, and an `identifier`. Without one, the object's own is used |
 | `GET /api/vulnerabilities/mappings/suggestions/` | Suggestions, with where each comes from. `nvd=true` also asks NVD |
 | `POST /api/vulnerabilities/mappings/bulk-create/` | Up to 500 rows. If one is wrong, none is created |
-| `GET /api/vulnerabilities/coverage/` | For each mapping how many were compared, matched, or have a version that can't be read |
+| `GET /api/vulnerabilities/coverage/` | For each mapping how many were compared, matched, or have a version that can't be read. `not_compared` says how many records couldn't be compared, and why |
 | `GET /api/vulnerabilities/cpe/search/?q=` | Finds CPE names. 30 searches a minute for each user, then 429 |
 
 ## Exceptions {#exceptions}

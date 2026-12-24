@@ -242,6 +242,10 @@ def _open(tenant, rows, confidences) -> list:
         return []
     ids = [r["id"] for r in rows]
     observed = {e["observed_id"] for r in rows for e in r["evidence"]}
+    # Links that were made once and are gone: somebody unlinked them.
+    linked = {s for was in AcceptedFinding.objects.filter(
+        tenant=tenant, was__has_key="services").values_list("was", flat=True)
+        for s in was["services"]} if any(r["kind"] == "join" for r in rows) else set()
     # Accepted once: whoever took it back, deleted or unlinked it meant it.
     before = {r.finding: r for r in AcceptedFinding.objects.filter(
         tenant=tenant, finding__in=[*ids, *(f"{k}:{o}" for o in observed
@@ -256,6 +260,8 @@ def _open(tenant, rows, confidences) -> list:
         if r["id"] in before or r["id"] in ignored:
             continue
         if r["kind"] == "join":
+            if r["proposal"]["service"] in linked:
+                continue
             rest = r["id"].partition(":")[2]
             if any((rec := before.get(f"{k}:{rest}")) is not None and rec.was.get("linked")
                    for k in ("service", "software")):

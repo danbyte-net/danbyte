@@ -4,20 +4,21 @@ import { useQuery } from "@tanstack/react-query"
 import type { UseQueryResult } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 
-import type { Paginated, TagRule } from "@/lib/api"
+import type { ComplianceRule, Paginated, Tag, TagRule } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { versionText } from "@/lib/filter-expr"
 import { useMe } from "@/lib/use-me"
 import { TagBadge } from "@/components/cells/tag-badge"
 import { TimeCell } from "@/components/cells/time-ago"
-import { actionsColumn } from "@/components/columns/actions-column"
 import {
   OBJECT_TYPE_LABEL,
   exprSummary,
+  ruleSummary,
 } from "@/components/compliance/compliance-shared"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
+import { RowActions } from "@/components/row-actions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
@@ -30,6 +31,52 @@ export function useTagRules() {
     queryFn: () => apiAll<TagRule>("/api/tag-rules/"),
     enabled: canDo("tag", "view"),
   })
+}
+
+/** What the list shows: a tag rule, or a governance rule that sets tags. */
+type Row =
+  { kind: "tag"; rule: TagRule } | { kind: "governance"; rule: ComplianceRule }
+
+/** The governance rules that set tags. */
+export function useGovernanceRules() {
+  const { canDo } = useMe()
+  return useQuery({
+    queryKey: ["compliance-rules"],
+    queryFn: () => apiAll<ComplianceRule>("/api/compliance-rules/"),
+    enabled: canDo("compliancerule", "view"),
+    select: (d) =>
+      d.results.filter((r) => r.fail_tags?.length || r.pass_tags?.length),
+  })
+}
+
+const tagsOf = (r: Row): Tag[] =>
+  r.kind === "tag"
+    ? r.rule.steps.flatMap((s) => s.tags)
+    : [...(r.rule.fail_tags ?? []), ...(r.rule.pass_tags ?? [])]
+
+function GovernanceTags({ rule }: { rule: ComplianceRule }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {(
+        [
+          ["fails", rule.fail_tags],
+          ["passes", rule.pass_tags],
+        ] as const
+      ).map(
+        ([when, tags]) =>
+          !!tags?.length && (
+            <span key={when} className="inline-flex items-center gap-1">
+              <span className="text-[12px] whitespace-nowrap text-muted-foreground">
+                {when}
+              </span>
+              {tags.map((t) => (
+                <TagBadge key={t.id} tag={t} byRule />
+              ))}
+            </span>
+          )
+      )}
+    </div>
+  )
 }
 
 /** A rule's state in one badge: off, standing still, or fine. */
@@ -52,7 +99,7 @@ export function TagRuleSteps({ rule }: { rule: TagRule }) {
             </span>
           )}
           {s.tags.map((t) => (
-            <TagBadge key={t.id} tag={t} />
+            <TagBadge key={t.id} tag={t} byRule />
           ))}
         </span>
       ))}
@@ -68,77 +115,119 @@ export function TagRulesTab({
 }) {
   const { canDo } = useMe()
   const canEdit = canDo("tag", "change")
+  const canGovern = canDo("compliancerule", "change")
   const [deleting, setDeleting] = useState<TagRule | null>(null)
   const [find, setFind] = useState("")
+  const governance = useGovernanceRules()
+  const all = useMemo<Row[]>(
+    () => [
+      ...(query.data?.results ?? []).map((rule) => ({
+        kind: "tag" as const,
+        rule,
+      })),
+      ...(governance.data ?? []).map((rule) => ({
+        kind: "governance" as const,
+        rule,
+      })),
+    ],
+    [query.data, governance.data]
+  )
   const rows = useMemo(() => {
     const q = find.trim().toLowerCase()
-    return (query.data?.results ?? []).filter(
+    return all.filter(
       (r) =>
         !q ||
-        r.name.toLowerCase().includes(q) ||
-        r.steps.some((s) =>
-          s.tags.some((t) => t.name.toLowerCase().includes(q))
-        )
+        r.rule.name.toLowerCase().includes(q) ||
+        tagsOf(r).some((t) => t.name.toLowerCase().includes(q))
     )
-  }, [query.data, find])
-  const columns = useMemo<ColumnDef<TagRule>[]>(
+  }, [all, find])
+  const columns = useMemo<ColumnDef<Row>[]>(
     () => [
       {
         id: "name",
-        accessorKey: "name",
+        accessorFn: (r) => r.rule.name,
         header: ({ column }) => <SortHeader column={column} label="Rule" />,
-        cell: ({ row }) => (
+        cell: ({ row: { original: r } }) => (
           <Link
-            to="/tag-rules/$id"
-            params={{ id: row.original.id }}
+            to={r.kind === "tag" ? "/tag-rules/$id" : "/compliance-rules/$id"}
+            params={{ id: r.rule.id }}
             className="link"
           >
-            {row.original.name}
+            {r.rule.name}
           </Link>
         ),
       },
       {
+        id: "kind",
+        accessorFn: (r) => (r.kind === "tag" ? "Tag rule" : "Governance rule"),
+        header: ({ column }) => <SortHeader column={column} label="Kind" />,
+        cell: ({ getValue }) => (
+          <span className="whitespace-nowrap text-muted-foreground">
+            {getValue<string>()}
+          </span>
+        ),
+      },
+      {
         id: "state",
-        accessorFn: (r) => (!r.enabled ? 2 : r.error ? 0 : 1),
+        accessorFn: (r) =>
+          !r.rule.enabled ? 2 : r.kind === "tag" && r.rule.error ? 0 : 1,
         header: ({ column }) => <SortHeader column={column} label="State" />,
-        cell: ({ row }) => <TagRuleState rule={row.original} />,
+        cell: ({ row: { original: r } }) =>
+          r.kind === "tag" ? (
+            <TagRuleState rule={r.rule} />
+          ) : r.rule.enabled ? (
+            <Badge variant="success">On</Badge>
+          ) : (
+            <Badge variant="outline">Off</Badge>
+          ),
       },
       {
         id: "tags",
         accessorFn: (r) =>
-          r.steps.flatMap((s) => s.tags.map((t) => t.name)).join(", "),
+          tagsOf(r)
+            .map((t) => t.name)
+            .join(", "),
         header: "Tags",
-        cell: ({ row }) => <TagRuleSteps rule={row.original} />,
+        cell: ({ row: { original: r } }) =>
+          r.kind === "tag" ? (
+            <TagRuleSteps rule={r.rule} />
+          ) : (
+            <GovernanceTags rule={r.rule} />
+          ),
       },
       {
         id: "hosts",
-        accessorKey: "hosts",
+        accessorFn: (r) =>
+          r.kind === "tag" ? r.rule.hosts : (r.rule.tagged_hosts ?? 0),
         header: ({ column }) => <SortHeader column={column} label="Hosts" />,
-        cell: ({ row }) => (
+        cell: ({ row: { original: r }, getValue }) => (
           <Link
-            to="/tag-rules/$id"
-            params={{ id: row.original.id }}
-            search={{ tab: "hosts" } as never}
+            to={r.kind === "tag" ? "/tag-rules/$id" : "/compliance-rules/$id"}
+            params={{ id: r.rule.id }}
+            search={{ tab: r.kind === "tag" ? "hosts" : "results" } as never}
             className="link num"
           >
-            {row.original.hosts.toLocaleString()}
+            {getValue<number>().toLocaleString()}
           </Link>
         ),
       },
       {
         id: "condition",
-        accessorFn: (r) => exprSummary(r.condition, r.refs),
+        accessorFn: (r) =>
+          r.kind === "tag"
+            ? exprSummary(r.rule.condition, r.rule.refs)
+            : ruleSummary(r.rule),
         header: "Where",
-        cell: ({ row }) => (
+        cell: ({ getValue }) => (
           <span className="text-[12px] text-muted-foreground">
-            {exprSummary(row.original.condition, row.original.refs)}
+            {getValue<string>()}
           </span>
         ),
       },
       {
         id: "applies",
         accessorFn: (r) =>
-          r.object_types.map((t) => OBJECT_TYPE_LABEL[t] ?? t).join(", "),
+          r.rule.object_types.map((t) => OBJECT_TYPE_LABEL[t] ?? t).join(", "),
         header: "Applies to",
         cell: ({ getValue }) => (
           <span className="text-muted-foreground">{getValue<string>()}</span>
@@ -146,24 +235,42 @@ export function TagRulesTab({
       },
       {
         id: "checked",
-        accessorKey: "checked_at",
+        accessorFn: (r) => (r.kind === "tag" ? r.rule.checked_at : null),
         header: ({ column }) => <SortHeader column={column} label="Checked" />,
-        cell: ({ row }) =>
-          row.original.checked_at ? (
-            <TimeCell iso={row.original.checked_at} />
+        cell: ({ getValue }) => {
+          const at = getValue<string | null>()
+          return at ? (
+            <TimeCell iso={at} />
           ) : (
             <span className="text-muted-foreground">-</span>
-          ),
+          )
+        },
       },
-      actionsColumn<TagRule>({
-        editTo: "/tag-rules/$id/edit",
-        editParams: (r) => ({ id: r.id }),
-        canEdit: () => canEdit,
-        onDelete: setDeleting,
-        canDelete: () => canEdit,
-      }),
+      {
+        id: "actions",
+        enableHiding: false,
+        cell: ({ row: { original: r } }) => (
+          <RowActions
+            editTo={
+              r.kind === "tag"
+                ? canEdit
+                  ? "/tag-rules/$id/edit"
+                  : undefined
+                : canGovern
+                  ? "/compliance-rules/$id/edit"
+                  : undefined
+            }
+            editParams={{ id: r.rule.id }}
+            onDelete={
+              r.kind === "tag" && canEdit
+                ? () => setDeleting(r.rule)
+                : undefined
+            }
+          />
+        ),
+      },
     ],
-    [canEdit]
+    [canEdit, canGovern]
   )
   return (
     <ListPageShell
@@ -181,12 +288,17 @@ export function TagRulesTab({
           </Button>
         )
       }
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/tag-rules/ready-made">Ready-made rules</Link>
+        </Button>
+      }
       query={query}
     >
-      {query.data?.count === 0 ? (
+      {query.data && all.length === 0 ? (
         <EmptyState title="No automatic tags yet.">
           A rule tags devices and virtual machines by what is on them, such as
-          TeamViewer.
+          TeamViewer. Add one, or pick from the ready-made rules.
         </EmptyState>
       ) : (
         <DataTable

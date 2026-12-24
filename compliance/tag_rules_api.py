@@ -23,11 +23,11 @@ from core.expressions import ExpressionError, leaves
 from core.expressions import validate as validate_expression
 from core.models import Tag
 
-from . import auto_tags, version_match
+from . import auto_tags, not_allowed, version_match
 from .api import _ref_errors, _regex_errors, _value_check, _view_scope, refs_for
 from .fields import Registry
 from .installed import SUBJECTS, found, link, not_seen, why_not
-from .models import AutomaticTag, TagRule, TagRuleException, TagRuleStep
+from .models import AutomaticTag, Severity, TagRule, TagRuleException, TagRuleStep
 from .tag_uses import refused, uses_of
 
 MAX_STEPS = 10
@@ -67,6 +67,12 @@ class TagRuleSerializer(serializers.ModelSerializer):
         choices=[(t, t) for t in auto_tags.HOSTS]), allow_empty=False)
     refs = serializers.SerializerMethodField()
     runs_as_name = serializers.SerializerMethodField()
+    not_allowed = serializers.SerializerMethodField(
+        help_text="The compliance rule made from it: ``{id, name, severity}``, or null.")
+    not_allowed_severity = serializers.ChoiceField(
+        choices=Severity.choices, allow_null=True, required=False, write_only=True,
+        help_text="Also not allowed: makes a compliance rule from the same conditions, "
+                  "with this severity. null: none.")
     hosts = serializers.SerializerMethodField(
         help_text="How many hosts have a tag of this rule, of those you may view.")
 
@@ -74,6 +80,7 @@ class TagRuleSerializer(serializers.ModelSerializer):
         model = TagRule
         fields = ["id", "name", "description", "enabled", "object_types", "condition", "refs",
                   "steps", "keep", "take_over", "runs_as_name", "hosts", "checked_at", "error",
+                  "not_allowed", "not_allowed_severity",
                   "created_at", "updated_at"]
         read_only_fields = ["checked_at", "error", "created_at", "updated_at"]
 
@@ -101,16 +108,16 @@ class TagRuleSerializer(serializers.ModelSerializer):
     def get_runs_as_name(self, obj) -> str:
         return people_now().name(obj.runs_as) or ""
 
-    def get_hosts(self, obj) -> int:
+    def get_not_allowed(self, obj) -> dict | None:
+        row = getattr(obj, "not_allowed", None)
         request = self.context["request"]
-        n = 0
-        for object_type, column in auto_tags.HOSTS.items():
-            rows = AutomaticTag.objects.filter(tag_rule=obj, **{f"{column}__isnull": False})
-            mine = _viewed(request, obj.tenant, object_type)
-            if mine is not None:
-                rows = rows.filter(**{f"{column}__in": mine.order_by().values("pk")})
-            n += rows.order_by().values(column).distinct().count()
-        return n
+        if row is None or not rbac.has_action(
+                request.user, obj.tenant, "compliancerule", "view"):
+            return None
+        return {"id": str(row.pk), "name": row.name, "severity": row.severity}
+
+    def get_hosts(self, obj) -> int:
+        return auto_tags.tagged_hosts(self.context["request"], obj)
 
     # ── writing ──
 
@@ -134,7 +141,25 @@ class TagRuleSerializer(serializers.ModelSerializer):
         attrs["condition"] = condition = self._condition(
             condition, types, tenant, user, "condition" in attrs)
         self._steps(attrs, condition, tenant)
+        self._not_allowed(attrs, condition, tenant, user)
         return attrs
+
+    def _not_allowed(self, attrs, condition, tenant, user):
+        """The compliance rule beside it: the rights for one, and conditions that can
+        be turned round."""
+        have = not_allowed.of(self.instance) if self.instance is not None else None
+        severity = attrs.get("not_allowed_severity", have.severity if have else None)
+        if have is None and severity is None:
+            return
+        verb = "delete" if severity is None else "change" if have else "add"
+        problem = None
+        if not rbac.has_action(user, tenant, "compliancerule", verb):
+            problem = f"You need {verb} on compliance rules."
+        elif severity and not_allowed.parts(condition) is None:
+            problem = not_allowed.NOT_POSSIBLE
+        if problem:
+            raise serializers.ValidationError({"not_allowed_severity": [problem]})
+        attrs["not_allowed_severity"] = severity
 
     def _condition(self, ast, types, tenant, user, given):
         if not isinstance(ast, dict) or (ast.get("kind") == "group" and not ast.get("terms")):
@@ -203,16 +228,19 @@ class TagRuleSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         steps = validated_data.pop("steps")
+        severity = validated_data.pop("not_allowed_severity", None)
         with transaction.atomic():
             rule = TagRule.objects.create(
                 runs_as=self.context["request"].user, **validated_data)
             self._save(rule, steps)
+            not_allowed.follow(rule, severity)
             if rule.enabled:
                 auto_tags.request_rule(rule)
-        return rule
+        return self._fresh(rule)
 
     def update(self, instance, validated_data):
         steps = validated_data.pop("steps", None)
+        severity = validated_data.pop("not_allowed_severity", None)
         with transaction.atomic():
             for k, v in validated_data.items():
                 setattr(instance, k, v)
@@ -220,12 +248,17 @@ class TagRuleSerializer(serializers.ModelSerializer):
             instance.error = ""
             instance.save()
             self._save(instance, steps)
+            not_allowed.follow(instance, severity)
             if instance.enabled:
                 auto_tags.trim(instance)
                 auto_tags.request_rule(instance)
             else:
                 auto_tags.release(instance, keep=instance.keep)
-        return instance
+        return self._fresh(instance)
+
+    @staticmethod
+    def _fresh(rule):
+        return TagRule.objects.select_related("tenant", "runs_as", "not_allowed").get(pk=rule.pk)
 
 
 def steps_text(rule) -> list[str]:
@@ -255,12 +288,12 @@ def _has_nodes(condition, version=None) -> list[dict]:
 
 
 class TagRuleViewSet(TenantScopedViewSet):
-    queryset = TagRule.objects.select_related("tenant", "runs_as").prefetch_related(
+    queryset = TagRule.objects.select_related("tenant", "runs_as", "not_allowed").prefetch_related(
         "steps__tags")
     serializer_class = TagRuleSerializer
     rbac_object_type = "tag"
     rbac_action_map = {"create": "change", "destroy": "change", "preview": "change",
-                       "exceptions": "change"}
+                       "exceptions": "change", "ready_made": "view"}
 
     def get_queryset(self):
         # Not cut like tags are: a rule has no site, its hosts do.
@@ -370,6 +403,23 @@ class TagRuleViewSet(TenantScopedViewSet):
                     "tags": [str(i) for i in tags if i in ids], "found": text.get(o.pk, "")})
         return sorted(out, key=lambda r: r["change"] == "tag")[:SAMPLE] \
             if any(r["change"] == "untag" for r in out) else out[:SAMPLE]
+
+    @extend_schema(
+        summary="Ready-made rules to pick from, and adding them", tags=["tags"],
+        request=OpenApiTypes.OBJECT,
+        responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
+            "groups and entries, each with hosts: how many of yours have it. POST {items: "
+            "[{key, tag, not_allowed}]} adds rules and answers {added, compliance}.")))
+    @action(detail=False, methods=["get", "post"], url_path="ready-made")
+    def ready_made(self, request):
+        """``tag`` true makes a tag rule, ``not_allowed`` a severity makes a compliance
+        rule; both give a tag rule with its compliance rule beside it."""
+        from . import ready_made_api
+
+        tenant = self._tenant_or_403()
+        if request.method == "GET":
+            return Response(ready_made_api.listing(request, tenant))
+        return Response(ready_made_api.add(request, tenant, self.get_serializer), status=201)
 
     @extend_schema(
         summary="The hosts of a tag rule", tags=["tags"],

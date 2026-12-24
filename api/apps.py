@@ -30,6 +30,9 @@ class ApiConfig(AppConfig):
         from . import summary_hooks
 
         summary_hooks.connect()
+        from . import software_services
+
+        software_services.connect_signals()
         from . import flow_requirements
 
         flow_requirements.connect_signals()

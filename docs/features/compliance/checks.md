@@ -23,7 +23,7 @@ met.
 **Known vulnerabilities** fails on what you choose: those in CISA KEV, a priority, or a CVSS score and higher. Those
 with an exception don't count. Those found only
 [by a version that a program shows](../vulnerabilities/mappings.md#version-only) count if you tick
-**Also by version only**.
+**Also possible ones**.
 
 ## Conditions {#scope-and-conditions}
 

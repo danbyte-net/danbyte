@@ -112,6 +112,7 @@ import {
   Shapes,
   Cable,
   Library,
+  MonitorDown,
   Spline,
 } from "lucide-react"
 
@@ -958,6 +959,13 @@ export const sections: NavSection[] = [
             icon: ShieldAlert,
             anyOf: ["device", "virtualmachine"],
             feature: "vulnerabilities",
+          },
+          {
+            title: "Windows updates",
+            url: "/windows-updates",
+            icon: MonitorDown,
+            objectType: "installedsoftware",
+            integration: ["discovery"],
           },
           {
             title: "End-of-life products",

@@ -204,6 +204,17 @@ def _all_rows(request, tenant, *, include_ignored=False):
     return rows
 
 
+def _platform_rows(request, tenant, platform, *, include_ignored=False):
+    """Only the findings that propose ``platform``."""
+    _services, inventory = _may(request, tenant)
+    if not inventory:
+        return []
+    rows = inventory_findings.build(
+        request, tenant, _inventory_hosts_q(request, tenant), include_ignored=include_ignored,
+        only=("platform",))
+    return [r for r in rows if (r["proposal"]["platform"] or {}).get("id") == str(platform)]
+
+
 def _public(row: dict) -> dict:
     return {k: v for k, v in row.items() if k != "evidence_key"}
 
@@ -225,13 +236,19 @@ def discovery_findings(request):
     Filters as observed services, plus ``kind``, ``ignored`` (``true``:
     ignored ones too) and ``acceptable`` (``true``: only those the caller may
     accept). Each row says whether they may (``can_accept``). ``totals`` counts
-    the open ones by kind."""
+    the open ones by kind. ``platform`` answers only the ``platform`` findings
+    that propose this one."""
     tenant = gate.require(request)
     p = request.query_params
     kinds = [k for k in (p.get("kind") or "").split(",") if k]
     if any(k not in ALL_KINDS for k in kinds):
         raise ValidationError({"kind": f"One of: {', '.join(ALL_KINDS)}."})
-    rows = _all_rows(request, tenant, include_ignored=_wants(request, "ignored"))
+    ignored = _wants(request, "ignored")
+    platform = _uuid_param(request, "platform")
+    if platform is None:
+        rows = _all_rows(request, tenant, include_ignored=ignored)
+    else:
+        rows = _platform_rows(request, tenant, platform, include_ignored=ignored)
     accepting.mark_acceptable(request.user, tenant, rows)
     if _wants(request, "acceptable"):
         rows = [r for r in rows if r["can_accept"]]

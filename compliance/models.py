@@ -216,9 +216,19 @@ class ComplianceRule(TimestampedModel):
     #: Tags a device or VM carries while it fails the rule (#616), put there with
     #: what ``fail_tags_by`` may change.
     fail_tags = models.ManyToManyField("core.Tag", blank=True, related_name="failing_rules")
+    #: And while it passes: only where that was checked, never where nobody knows.
+    pass_tags = models.ManyToManyField("core.Tag", blank=True, related_name="passing_rules")
     fail_tags_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", editable=False)
+    #: Made from this tag rule with *Also not allowed*, and follows it until somebody
+    #: changes what it looks for (:mod:`compliance.not_allowed`).
+    tag_rule = models.OneToOneField(
+        "compliance.TagRule", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="not_allowed", editable=False)
+    #: The entry of :mod:`compliance.ready_made` it was added from.
+    ready_made = models.CharField(max_length=32, blank=True, default="", db_default="",
+                                  editable=False)
 
     class Meta:
         ordering = ["object_type", "name"]
@@ -325,6 +335,33 @@ class CompliancePack(TimestampedModel):
 
     def __str__(self) -> str:
         return self.pack
+
+
+class CompliancePlace(TimestampedModel):
+    """What a tenant has at a place that rule packs name (``compliance.places``):
+    which device roles are its access switches. For every pack that names it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="compliance_places"
+    )
+    #: ``places.Place.key``.
+    place = models.CharField(max_length=48)
+    #: Ids in the catalog of the place's kind.
+    chosen = models.JSONField(default=list, blank=True, db_default=[])
+    #: The tenant has no such thing: rules that need it stay out.
+    none = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        ordering = ["place"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "place"], name="uniq_complianceplace_tenant_place"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.place
 
 
 # ─── End-of-life data (#8) ───────────────────────────────────────────────────
@@ -549,6 +586,9 @@ class TagRule(TimestampedModel):
     runs_as = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", editable=False)
+    #: The entry of :mod:`compliance.ready_made` it was added from.
+    ready_made = models.CharField(max_length=32, blank=True, default="", db_default="",
+                                  editable=False)
     #: Bookkeeping, by UPDATE (out of the change log).
     checked_at = models.DateTimeField(null=True, blank=True, editable=False)
     error = models.CharField(max_length=300, blank=True, default="", db_default="",

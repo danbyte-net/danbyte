@@ -249,15 +249,15 @@ class AcrossHostsTests(UpdatesBase):
         got = self.get("/api/windows-updates/KB5044281/")
         self.assertEqual(got["builds"], ["20348.2762"])
         self.assertEqual(got["hosts"], {"installed": 1, "newer": 2, "missing": 2, "unknown": 1,
-                                        "other_release": 1})
+                                        "not_listed": 0, "other_release": 1})
 
     def test_a_kb_nobody_names(self):
         """Without a build only the list of the host answers."""
         for kb in ("KB5000001", "KB5050001"):
             self.assertEqual(self.get(f"/api/windows-updates/{kb}/")["builds"], [])
         self.assertEqual(self.verdicts("KB5000001"), {
-            "behind": "installed", "pc": "installed", "has": "missing", "newer": "missing",
-            "shut-new": "unknown", "shut-old": "unknown", "shut": "unknown"})
+            "behind": "installed", "pc": "installed", "has": "not_listed",
+            "newer": "not_listed", "shut-new": "unknown", "shut-old": "unknown", "shut": "unknown"})
 
     def test_a_cumulative_update_by_its_build(self):
         pc = self.host("win11", "10.0.0.11")
