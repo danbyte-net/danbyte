@@ -27,6 +27,7 @@ import {
 import type { ComplianceSearch, RuleGrouping } from "./compliance-search"
 import { DeleteRule } from "./delete-rule-dialog"
 import { RulePackButton } from "./rule-pack"
+import { WhatIsWhatButton } from "./what-is-what"
 
 /** `/compliance?tab=rules` - every rule, enabled or not, with its live
  * result; worst first, grouped by severity or object type on request. */
@@ -107,6 +108,7 @@ export function RulesTab({
             ]}
           />
           {(canAdd || canEdit) && <RulePackButton />}
+          {(canAdd || canEdit) && <WhatIsWhatButton />}
           {canAdd && (
             <Button size="sm" asChild>
               <Link to="/compliance-rules/new">Add rule</Link>

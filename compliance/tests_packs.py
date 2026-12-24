@@ -41,6 +41,7 @@ from . import packs
 from .engine import evaluate, evaluate_for_object
 from .models import (
     CompliancePack,
+    CompliancePlace,
     ComplianceRule,
     ComplianceTriage,
     EolMapping,
@@ -112,6 +113,11 @@ class _Base(APITestCase):
 
     def rule(self, key, tenant=None):
         return ComplianceRule.objects.get(tenant=tenant or self.tenant, pack_rule=key)
+
+    def say(self, access, uplink):
+        """The tenant's answer to which roles are which."""
+        for key, role in (("access-switches", access), ("uplink-switches", uplink)):
+            CompliancePlace.objects.create(tenant=self.tenant, place=key, chosen=[str(role.pk)])
 
     def add(self, keys=ALL, **extra):
         r = self.client.post(URL, {"add": keys, **extra}, format="json")
@@ -232,7 +238,8 @@ class PackRulesTests(_Base):
 
     def test_every_rule_passes_the_forms_checks(self):
         """A copy can be opened and saved: the serializer takes it as it is."""
-        DeviceRole.objects.create(tenant=self.tenant, name="Core", slug="core")
+        core = DeviceRole.objects.create(tenant=self.tenant, name="Core", slug="core")
+        self.say(self.access, core)
         self.add()
         rules = self.client.get("/api/compliance-rules/?page_size=100").json()["results"]
         self.assertEqual(len(rules), len(ALL))

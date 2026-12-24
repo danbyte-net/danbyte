@@ -107,6 +107,7 @@ from compliance.eol_api import (
     eol_settings,
 )
 from compliance.eol_custom import EolCustomProductViewSet
+from compliance.places_api import compliance_places
 from compliance.tag_rules_api import TagRuleViewSet
 from core import (
     deployment,
@@ -710,6 +711,7 @@ urlpatterns = [
     path("compliance/run/", compliance_run, name="compliance-run"),
     path("compliance/packs/", compliance_packs, name="compliance-packs"),
     path("compliance/packs/<slug:key>/", compliance_pack, name="compliance-pack"),
+    path("compliance/places/", compliance_places, name="compliance-places"),
     path("compliance/fields/", compliance_fields, name="compliance-fields"),
     path("compliance/installed/", compliance_installed, name="compliance-installed"),
     path("compliance/devices/<uuid:device_id>/", compliance_device_status,

@@ -13,7 +13,7 @@ How [Compliance](../features/compliance.md) judges objects, and the reasons. For
 | `fields.py` | The fields and operators a condition can use |
 | `eol.py`, `vuln_rule.py` | The checks on end of life and vulnerabilities |
 | `connections.py`, `runs.py` | The checks on connections, and their background run |
-| `packs.py` | The rule pack |
+| `packs.py`, `places.py` | The rule pack, and what it must know about the tenant |
 | `whatif.py` | Testing a change before it is made |
 
 ## Judging {#judging}
@@ -69,6 +69,19 @@ it.
 
 Each rule of the pack remembers what the pack gave it. An update writes only the parts that are still the same: name,
 severity, description, guide, object types and check. A deleted rule is remembered too, so that it doesn't come back.
+
+### Places {#places}
+
+A pack never names a role or status. It names a *place*, such as `access-switches`, and describes it: the catalog, a
+line on what belongs there, words to guess by, and places that must hold other rows. All of it is plain data in
+`Pack.places`, so that a pack from a file can bring its own. `CompliancePlace` has the tenant's answer for each key, and
+two packs with the same key share it.
+
+A guess for a place with `ask` is only filled in, and no rule uses it before it is saved. Status *Active* and the
+loopback role come with Danbyte, so they are used unasked, and only by their whole name.
+
+A new answer goes to the added rules through the same comparison as an update of the pack. A rule from before the
+question keeps its roles, and they show as the answer.
 
 ## Tests
 

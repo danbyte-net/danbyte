@@ -369,6 +369,8 @@ class NumIdModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
         if attrs.get("slug"):
             return attrs
         if self.instance is not None and getattr(self.instance, "slug", ""):
+            # An emptied slug field keeps the slug it had.
+            attrs.pop("slug", None)
             return attrs
         source = (
             attrs.get("name")

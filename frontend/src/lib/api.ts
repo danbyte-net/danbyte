@@ -11908,6 +11908,51 @@ export interface CompliancePackRule {
   not_checked: string | null
   /** Why it cannot be added, or null. */
   error: string | null
+  /** The places it needs that the user has said nothing about yet. */
+  needs?: string[]
+  /** The places it needs that a user says something about. */
+  places?: string[]
+}
+
+/** What rule packs need to know about the tenant's own catalogs, such as which
+ * roles are access switches (compliance/places.py). */
+export interface CompliancePlace {
+  key: string
+  name: string
+  about: string
+  ref: {
+    model: string
+    api: string
+    badge: "" | "color" | "status"
+    noun: string
+  }
+  ask: boolean
+  /** "I don't have this" is an answer. */
+  can_lack: boolean
+  /** `used`: from rules already added. `guess`: by name, only filled in. */
+  state: "chosen" | "none" | "used" | "guess" | "missing"
+  ids: string[]
+  refs: Record<string, ComplianceRef>
+  count: { n: number; of: "device" | "address" } | null
+  /** The packs' rules that need it; `id` once added. */
+  rules: { key: string; name: string; id: string | null }[]
+}
+
+export type CompliancePlaceChoice = { ids: string[]; none: boolean }
+
+/** Response of PUT /api/compliance/places/. */
+export interface CompliancePlacesResult {
+  places: CompliancePlace[]
+  changes: {
+    id: string
+    name: string
+    changed: boolean
+    /** Parts edited here, which stay. */
+    kept: string[]
+    /** Why the rule stays as it is, or "". */
+    reason: string
+  }[]
+  clashes: Partial<Record<string, string>>
 }
 
 /** Response of GET /api/compliance/packs/<key>/. */

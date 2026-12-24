@@ -43,14 +43,33 @@ Later you find the list on the tab **Rules**, under **Rule pack**.
 | Subnets with hosts have a gateway | Info |
 | Subnets say what they are for | Info |
 
-- *Active* is your status with that name. Planned and retired objects aren't checked.
+- *Active* is your status with that name, unless you [choose others](#what-is-what). Planned and retired objects aren't checked.
 - Patch panels, PDUs and devices without interfaces need no management IP and no serial number.
 - Loopback prefixes, single addresses and point-to-point links aren't counted as subnets.
-- The uplink rule needs your device roles to be named like *Access switch* and *Distribution switch* or *Core switch*.
-  If it says *Not available*, make your own with your roles.
+- The uplink rule must know [which roles are your switches](#what-is-what). Press **Choose roles** beside it.
 - The rules on uplinks and power need your cables, and aren't ticked at first.
 
 They become ordinary rules that you can change or delete.
+
+### Say what is what {#what-is-what}
+
+Everyone names device roles in their own way. A rule on access switches must know which roles those are, so Danbyte asks
+you before you add it.
+
+1. Press **Choose roles** beside the rule. If you tick the rule first, press **Next**.
+2. Check the roles. Danbyte fills in those it finds by name, marked *Guessed by name*, with the number of devices.
+3. Add or remove roles. If you don't have such switches, tick **I don't have this**, and the rule stays out.
+4. Press **Save**. The list now shows how many devices would fail.
+
+![Which roles are access switches and which are distribution or core switches](../assets/compliance/what-is-what.png)
+
+A role can't be both an access switch and a distribution or core switch.
+
+Your answers count for every rule pack. To change them, open the tab **Rules** and press **What is what**. There you can
+also choose which status means *Active*, and which IP role is for loopbacks. Before you save, you see which rules change
+with it. What you have edited in a rule stays.
+
+If you delete a role that a rule uses, the rule says *Broken* until you choose another.
 
 ### When the pack gets better {#when-a-pack-changes}
 
@@ -139,6 +158,7 @@ is assigned to and those who can change rules get one.
 |---|---|
 | See rules and results | *view* on compliance rules |
 | Add, change or delete rules | *add*, *change* or *delete* on compliance rules |
+| Say what is what | *add* or *change* on compliance rules, and *change* if rules change with it. You choose from the roles you may view |
 | Acknowledge or snooze | *change* on compliance triage, and *view* on the objects |
 | Go past a rule that blocks | *override_block* on compliance rules |
 

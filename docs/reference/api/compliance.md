@@ -23,6 +23,8 @@ Reading needs *view* on compliance rules.
 | `GET /api/compliance/devices/<id>/` | One device. It also needs *view* on it |
 | `GET /api/compliance/packs/`, `GET /api/compliance/packs/<key>/` | Rule packs, and what each rule would find. Saves nothing |
 | `POST /api/compliance/packs/<key>/` | `add` with keys of rules, `update: true` to take what is new |
+| `GET /api/compliance/places/` | [What is what](../../features/compliance.md#what-is-what): the roles and statuses that packs mean. `state` is `chosen`, `none`, `used` (from rules added before), `guess` or `missing` |
+| `PUT /api/compliance/places/` | `{"places": {"access-switches": {"ids": […]}, "uplink-switches": {"none": true}}}`. `changes` has the rules that change with it. `dry_run: true` saves nothing |
 | `POST /api/compliance/triage/` | `action`, `items`, `until` and `note` |
 
 - `evaluate/` can be narrowed with `severity`, `object_type`, `rule`, `object`, `site`, `tag`, `state` and `q`. The

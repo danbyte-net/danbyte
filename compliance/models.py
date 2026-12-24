@@ -337,6 +337,33 @@ class CompliancePack(TimestampedModel):
         return self.pack
 
 
+class CompliancePlace(TimestampedModel):
+    """What a tenant has at a place that rule packs name (``compliance.places``):
+    which device roles are its access switches. For every pack that names it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="compliance_places"
+    )
+    #: ``places.Place.key``.
+    place = models.CharField(max_length=48)
+    #: Ids in the catalog of the place's kind.
+    chosen = models.JSONField(default=list, blank=True, db_default=[])
+    #: The tenant has no such thing: rules that need it stay out.
+    none = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        ordering = ["place"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "place"], name="uniq_complianceplace_tenant_place"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.place
+
+
 # ─── End-of-life data (#8) ───────────────────────────────────────────────────
 # Opt-in, deployment-wide. A deployment admin switches it on and picks the
 # sources; the fetched catalog (EolProduct) is cached data, not seed data, and

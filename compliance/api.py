@@ -194,6 +194,34 @@ def _is_blank_ast(ast) -> bool:
     )
 
 
+def ref_rows(ref: str, ids, tenant, user) -> dict[str, dict]:
+    """``{id: {model, name, color, missing[, hidden]}}`` for the rows of one
+    catalog that still exist."""
+    rows: dict[str, dict] = {}
+    ids = {i for i in ids if valid_pk(ref_model(ref), i)}
+    qs = _tenant_rows(ref, tenant, ids)
+    slug = qs.model._meta.model_name
+    decision = rbac.row_filter(user, tenant, slug, "view") if user is not None else True
+    if decision is None:
+        visible = set()
+    elif decision is True:
+        visible = None
+    else:
+        try:
+            visible = {str(pk) for pk in qs.filter(decision).values_list("pk", flat=True)}
+        except Exception:  # noqa: BLE001 - a constraint that doesn't fit: show nothing
+            visible = set()
+    for obj in qs:
+        key = str(obj.pk)
+        if visible is not None and key not in visible:
+            rows[key] = {"model": ref, "name": None, "color": "", "missing": False,
+                         "hidden": True}
+        else:
+            rows[key] = {"model": ref, "name": str(obj),
+                         "color": getattr(obj, "color", "") or "", "missing": False}
+    return rows
+
+
 def refs_for(rules, tenant, user) -> dict:
     """``{rule id: {ref id: {model, name, color, missing[, hidden]}}}`` for the
     references in each rule's scope and conditions, so a page draws their
@@ -217,27 +245,7 @@ def refs_for(rules, tenant, user) -> dict:
             wanted.setdefault(ref, set()).add(v)
     rows: dict[str, dict] = {}
     for ref, ids in wanted.items():
-        ids = {i for i in ids if valid_pk(ref_model(ref), i)}
-        qs = _tenant_rows(ref, tenant, ids)
-        slug = qs.model._meta.model_name
-        decision = rbac.row_filter(user, tenant, slug, "view") if user is not None else True
-        if decision is None:
-            visible = set()
-        elif decision is True:
-            visible = None
-        else:
-            try:
-                visible = {str(pk) for pk in qs.filter(decision).values_list("pk", flat=True)}
-            except Exception:  # noqa: BLE001 - a constraint that doesn't fit: show nothing
-                visible = set()
-        for obj in qs:
-            key = str(obj.pk)
-            if visible is not None and key not in visible:
-                rows[key] = {"model": ref, "name": None, "color": "", "missing": False,
-                             "hidden": True}
-            else:
-                rows[key] = {"model": ref, "name": str(obj),
-                             "color": getattr(obj, "color", "") or "", "missing": False}
+        rows |= ref_rows(ref, ids, tenant, user)
     out = {}
     for rule in rules:
         out[str(rule.id)] = {
@@ -1841,7 +1849,8 @@ def compliance_packs(request):
         response=OpenApiTypes.OBJECT,
         description=(
             "key, name, description and rules: [{key, name, description, severity, "
-            "object_types, state, rule_id, update, in_scope, failing, not_checked, error}]."
+            "object_types, state, rule_id, update, in_scope, failing, not_checked, error, "
+            "needs, places}]."
         ),
     ),
 )
@@ -1894,7 +1903,7 @@ def _pack_detail(request, tenant, pack) -> dict:
     from .engine import preview_rules
     from .packs import CannotAdd, Resolver, entries
 
-    resolver = Resolver(tenant)
+    resolver = Resolver(tenant, pack)
     found = entries(tenant, pack, resolver)
     drafts, blocked = {}, {}
     for e in found:
@@ -1925,6 +1934,9 @@ def _pack_detail(request, tenant, pack) -> dict:
             **(tried[draft.id] if draft is not None else {
                 "in_scope": None, "failing": None, "unknown": None, "not_checked": None,
                 "error": blocked.get(e.spec.key)}),
+            # The places of ``places/`` the rule waits for.
+            "needs": resolver.open_places(e.spec) if e.rule is None else [],
+            "places": [k for k in e.spec.places if pack.place(k).ask],
         })
     return {"key": pack.key, "name": pack.name, "description": pack.description,
             "rules": rows}
