@@ -49,10 +49,31 @@ matches its inventory and its exceptions will be per tenant.
 | KEV entry | CISA KEV catalog | date added, due date, required action, known ransomware use |
 | EPSS score | FIRST EPSS | probability of exploitation in the next 30 days and its percentile, with the score date |
 
-An OSV advisory that names a CVE as an alias is filed under that CVE, so its
-KEV and EPSS data apply to it; the CVE then lists the advisory ids as
-aliases. An advisory without a CVE keeps its own id. When both exist, NVD's
+An OSV advisory that names one CVE is filed under that CVE, so its KEV and EPSS
+data apply to it; the CVE then lists the advisory ids as aliases. That goes for
+an alias, and for what Debian, Ubuntu and Alpine say about a CVE
+(`DEBIAN-CVE-2023-38408`). An advisory without a CVE keeps its own id. So does one
+over several CVEs (a DSA or USN): it makes a match of its own only while one of
+its CVEs has no record here. When both exist, NVD's
 description and score win and OSV adds the affected packages.
+
+<span id="records-by-cve"></span>
+
+!!! note "After an upgrade to 0.22"
+    Before 0.22 the records of Debian, Ubuntu and Alpine stood beside their CVE,
+    without KEV and EPSS. They move to their CVE in the background, a minute's work
+    at a time, with their matches and exceptions. Two rows of one CVE on one host
+    become one. *First seen*, exceptions and what was notified stay, and nobody
+    is notified again about what only moved. Links with the old id open the CVE.
+
+    - **Jobs → Scheduled tasks → Vulnerability records by CVE** says how many are
+      left. Switched off, it stops after the group it is at. Switched on, it goes on.
+    - `danbyte-admin maintenance count-records` counts what would move and changes
+      nothing.
+    - A worker that still runs the version before can write an old id during the
+      upgrade. The next run, at most five minutes later, moves it as well.
+    - The scores and KEV dates come with the next download, or with the next file
+      you import. Priorities follow then.
 
 A CVE Microsoft's data names is the same row as the NVD one: one record per
 CVE id, never two. Description and CVSS come first from NVD, then from
@@ -1086,7 +1107,7 @@ when it found matches the policy asks about (`notify_on`):
 |---|---|
 | `fix_first` | priority is fix first |
 | `critical` | record's CVSS severity is critical |
-| `kev` | record is in CISA KEV; also an earlier match whose record has since joined KEV |
+| `kev` | record is in CISA KEV; also an earlier match whose record has since joined KEV (a date more than 30 days before that notification is not news, and not sent) |
 
 For example *3 new vulnerabilities to fix first on 12 devices*, then one line
 per record (`CVE-2023-20198 (KEV, CVSS 10.0, fix first) on 9 devices`, at

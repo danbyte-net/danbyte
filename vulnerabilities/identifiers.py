@@ -171,12 +171,12 @@ def package_key(ecosystem: str, name: str, purl: str = "") -> tuple[str, str] | 
     return ptype, clean
 
 
-_DISTRO_CVE = re.compile(r"^(?:DEBIAN|UBUNTU)-(CVE-\d{4}-\d{4,})$")
+_DISTRO_CVE = re.compile(r"^[A-Z]+-(CVE-\d{4}-\d{4,})$")
 
 
 def cve_named(vuln_id: str) -> str:
-    """The CVE a record is about: OSV files Debian's and Ubuntu's word on
-    CVE-2023-38408 as DEBIAN-CVE-2023-38408, a record of its own."""
+    """The CVE a record is about: OSV files Debian's word on CVE-2023-38408
+    as DEBIAN-CVE-2023-38408, a record of its own."""
     m = _DISTRO_CVE.match(vuln_id)
     return m[1] if m else vuln_id
 

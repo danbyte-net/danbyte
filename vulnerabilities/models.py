@@ -127,6 +127,9 @@ class Cve(models.Model):
     #: ``CVE-2023-20198``, or an OSV id (``GHSA-…``, ``PYSEC-…``).
     vuln_id = models.CharField(max_length=64, unique=True)
     aliases = models.JSONField(default=list, blank=True, db_default=[])
+    #: Row ids of records that were merged into this one
+    #: (:mod:`vulnerabilities.record_ids`): what the change log still names.
+    former_ids = models.JSONField(default=list, blank=True, db_default=[], editable=False)
     summary = models.TextField(blank=True, default="", db_default="")
     published = models.DateTimeField(null=True, blank=True)
     #: NVD's ``lastModified`` (or OSV's ``modified`` for an OSV-only row);
@@ -180,6 +183,13 @@ class Cve(models.Model):
 
     def __str__(self) -> str:
         return self.vuln_id
+
+    @classmethod
+    def now_at(cls, pks) -> dict:
+        """``{row id that is gone: the row it was merged into}``."""
+        gone = {str(pk) for pk in pks}
+        rows = cls.objects.filter(former_ids__has_any_keys=list(gone)).only("former_ids")
+        return {old: row.pk for row in rows for old in row.former_ids if old in gone}
 
 
 class CveProduct(models.Model):

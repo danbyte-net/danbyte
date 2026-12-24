@@ -151,7 +151,22 @@ def _candidates(keys: Iterable[tuple], cve_ids: Iterable[str] | None):
         by_key[(kind, part, vendor, product)].add(cve_id)
     ids = set().union(*by_key.values()) if by_key else set()
     cves = {c.pk: c for c in Cve.objects.filter(pk__in=ids).only(*_CVE_FIELDS)}
-    return {k: [cves[i] for i in v if i in cves] for k, v in by_key.items()}
+    return {k: _once([cves[i] for i in v if i in cves]) for k, v in by_key.items()}
+
+
+def _once(cves: list) -> list:
+    """Without the advisories whose CVEs all speak for themselves here: a DSA
+    or USN over five CVEs beside the five records of the same package."""
+    names = {c.vuln_id for c in cves}
+    names |= {cve_named(n) for n in names}
+
+    def said(c) -> bool:
+        if c.configurations or not c.osv:
+            return False
+        named = [set(a.get("upstream") or ()) for a in c.osv.values()]
+        return all(n and c.vuln_id not in n and n <= names for n in named)
+
+    return [c for c in cves if not said(c)]
 
 
 def _package_rows(tenant, objects, cves) -> list[tuple]:
@@ -199,7 +214,7 @@ def _package_candidates(tenant, objects, cves) -> dict:
         by_key[("purl", "", vendor, product)].add(cve_id)
     ids = set().union(*by_key.values()) if by_key else set()
     found = {c.pk: c for c in Cve.objects.filter(pk__in=ids).only(*_CVE_FIELDS)}
-    return {k: [found[i] for i in v if i in found] for k, v in by_key.items()}
+    return {k: _once([found[i] for i in v if i in found]) for k, v in by_key.items()}
 
 
 _MSRC_CVE_FIELDS = ("id", "vuln_id", "msrc", "cvss_score", "epss", "kev_added", "rejected")
