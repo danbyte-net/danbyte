@@ -24829,28 +24829,78 @@ export interface TagRuleHosts {
   }[]
 }
 
-/** GET /api/tag-rules/ready-made/: common programs and ports to make rules from. */
-export interface ReadyMadeEntry {
+/** What a ready-made rule waits for before it can be switched on. */
+export type ReadyMadeNeed =
+  "" | "programs" | "versions" | "roles" | "names" | "eol"
+/** GET /api/tag-rules/ready-made/: one question with one rule. */
+export interface ReadyMadeUse {
   key: string
-  group: string
+  kind: "programs" | "versions" | "days" | "fixed" | "missing" | "eol"
+  /** What the days are of, such as "The newest update". */
+  days_of: string
   name: string
-  looks_for: string[]
-  publisher: string
-  source: string
-  /** The name was seen in Windows' own list, not only derived. */
-  sure: boolean
-  /** Often installed for one user only: not seen then. */
-  one_user: boolean
-  tag: string
-  /** Hosts of yours that have it; null when you may not see that. */
+  about: string
+  info: string
+  needs: ReadyMadeNeed
+  /** What it asks for is known of no host yet: not read, its ports not scanned, or
+   * no platform with end-of-life data. */
+  waits: "" | "read" | "scan" | "platform"
+  /** Hosts it hits; null when nobody knows or you may not see it. */
   hosts: number | null
-  /** What was added from it already. */
-  added: ("tag" | "not_allowed")[]
+  error: string
+  /** The tag it proposes. Without an id there is no such tag yet. */
+  tag: Pick<Tag, "name" | "color"> & Partial<Tag>
+  rule: {
+    id: string
+    kind: "tag" | "compliance"
+    name: string
+    enabled: boolean
+    /** Somebody edited it since it was added. */
+    changed: boolean
+    keep: boolean
+    tags: Tag[]
+    /** Hosts that have its tag now. */
+    tagged: number
+    not_allowed: ComplianceSeverity | null
+  } | null
+  /** You may switch it. */
+  may: boolean
 }
 export interface ReadyMade {
-  groups: { key: string; label: string; tag: string }[]
-  /** The tags that exist, by name. */
-  tags: Record<string, Tag>
-  entries: ReadyMadeEntry[]
-  may: { tag: boolean; not_allowed: boolean }
+  uses: ReadyMadeUse[]
+  may_ban: boolean
+}
+export interface ReadyMadeOptions {
+  programs: string[]
+  versions: Record<string, string>
+  roles: string[]
+  names: string[]
+  days: number | null
+}
+/** /api/tag-rules/ready-made/<key>/: its choices and what it hits with them. */
+export interface ReadyMadeDetail {
+  key: string
+  needs: ReadyMadeNeed
+  options: ReadyMadeOptions
+  programs: {
+    key: string
+    label: string
+    looks_for: string[]
+    one_user: boolean
+    proposed: string
+    why: "" | "supported" | "faults"
+    year: boolean
+    hosts: number | null
+  }[]
+  place: {
+    name: string
+    about: string
+    guessed: boolean
+    ref: NonNullable<ComplianceField["ref"]>
+    refs: Record<string, ComplianceRef>
+  } | null
+  hosts: { object_type: string; id: string; name: string; found: string }[]
+  total: number | null
+  not_checked: number
+  error: string
 }

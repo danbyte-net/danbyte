@@ -17,6 +17,7 @@ fits and whether it may. From these a host is judged:
 from __future__ import annotations
 
 import ipaddress
+import logging
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -36,6 +37,8 @@ from django.db.models import (
 from django.utils import timezone
 
 from .installed import Part, _ago, _clean, _is_blank, name_q
+
+log = logging.getLogger("danbyte.compliance")
 
 FIELD = "interface"
 MAX_LIST = 50
@@ -806,12 +809,24 @@ def _changed(items: set) -> None:
 
 
 def states_changed(transitions) -> None:
-    """The state of an address changed: ``monitoring`` says so once per batch of
-    results, and only for a change."""
+    """The state of an address changed: ``monitoring`` says so once per batch of results,
+    only for a change, and after it wrote the states. Never raises: monitoring goes on,
+    and the nightly run takes what is missed."""
+    from django.db import transaction
+
+    try:
+        if not asking():
+            return
+        # In a transaction of the caller, a savepoint: a fault here doesn't spoil it.
+        with transaction.atomic():
+            _states_changed(transitions)
+    except Exception:  # noqa: BLE001
+        log.exception("could not note the changed state of %s addresses", len(transitions))
+
+
+def _states_changed(transitions) -> None:
     from api.models import IPAddress
 
-    if not asking():
-        return
     items = set()
     for port, nic in IPAddress.objects.filter(
             pk__in={t.target_ip_id for t in transitions}).values_list(

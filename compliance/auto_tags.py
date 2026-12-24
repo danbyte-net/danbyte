@@ -143,9 +143,10 @@ def _may_set_tags(tenant, user) -> bool:
         user, tenant, "tag", "change")
 
 
-def judge(rule: TagRule, object_type: str, steps, hosts=None, user=None) -> Found:
+def judge(rule: TagRule, object_type: str, steps, hosts=None, user=None, among=None) -> Found:
     """What a tag rule says. ``steps`` are ``[(version, tag ids)]``; ``hosts`` limits it
-    to those ids. Also for a rule that is not saved."""
+    to those ids. ``among`` are the hosts to look at, else the ones ``user`` may change.
+    Also for a rule that is not saved."""
     from django.db import DatabaseError
 
     from .engine import Plan, _query_error, statement_timeout
@@ -158,7 +159,8 @@ def judge(rule: TagRule, object_type: str, steps, hosts=None, user=None) -> Foun
     out.error = plan.error(shell) or ""
     if out.error:
         return out
-    base = reach(rule.tenant, user, object_type)
+    base = reach(rule.tenant, user, object_type) if among is None else \
+        _model(object_type).objects.filter(tenant=rule.tenant, pk__in=among)
     if hosts is not None:
         base = base.filter(pk__in=hosts)
     try:

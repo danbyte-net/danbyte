@@ -16,6 +16,26 @@ A tag belongs to a tenant, and with site separation it can belong to a site (`ow
 - `ConfigContext.tags` is a plain relation and not a tagged item. It holds which tags a context matches. A merge moves these too.
 - Black or white text on a color is chosen by its luminance, `0.299 r + 0.587 g + 0.114 b`. Above 0.6 it is black, so amber has black text and green has white.
 
+## Ready-made rules
+
+The list of [ready-made rules](../features/automatic-tags.md#turn-on-a-ready-made-rule) is data in `compliance/ready_made.py`, not rows
+in the database. Turning one on makes a normal `TagRule` with the key in `ready_made`. "Operating system out of support" makes a
+compliance rule with a tag for failing, because end-of-life is a check and not a condition.
+
+- **Names must be proven.** Each program says where its name was seen in the Windows list of programs or in a Linux package. A name
+  that nobody has seen there stays out, because a rule that never matches looks like a clean network.
+  `scripts/ready_made_names.py` refreshes the test data.
+- **Changed** is not stored. The options are read back from the rule's condition with `Use.chosen_in`, and the condition is built again.
+  If the two differ, somebody edited it, or a later Danbyte has another list for that rule. An existing rule is never rewritten.
+- **Versions** come from the end-of-life catalog. PuTTY and 7-Zip have none there, so theirs are in the file, and are no longer
+  proposed 183 days after their date.
+- **.NET Framework** 3.5 stays beside a newer one and is still supported. So the rule asks for "no Framework of this version or newer",
+  while for .NET one old runtime is enough. It is a rule of its own because nobody reads .NET on Linux, and those hosts would be
+  "not checked" in the rule on programs.
+- **Windows roles** come from `Win32_ServerFeature`, which only gives the name in the language of Windows. A host whose list lacks
+  "File and Storage Services" is not in English, so the English names answer "not checked" and not "no".
+- **Ports instead of a role** only count where the roles were not read. A role that was read as missing wins over open ports.
+
 ## Custom fields
 
 The values are JSON on the object, by key. The definitions are in `customization/`. Every model with `CustomFieldsMixin` is offered by itself, also those of plugins.

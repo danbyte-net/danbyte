@@ -1,5 +1,5 @@
 """What a host has, as something a rule can ask for: a package or program, accepted
-software, a service, an open port (#616).
+software, a service, an open port, a Windows role, the day of its last update (#616).
 
 Each :class:`Subject` answers one question about all hosts of a type at once, with
 three sets: the hosts that have it, the hosts of which that is known, and the hosts
@@ -12,12 +12,15 @@ program's name with another one's version.
 """
 from __future__ import annotations
 
+import json
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db.models import (
+    BooleanField,
     Case,
     CharField,
     Count,
@@ -182,6 +185,10 @@ class Subject:
     name: str = "name"
     version: str = "version"
     kind: str = ""
+    #: ``(tenant, object type, match, hosts, now)`` → ``{host: text}``: what was found
+    #: on the hosts, and why it isn't known of them. Only where a row doesn't say it.
+    says: Callable | None = None
+    why: Callable | None = None
 
     def clean(self, match) -> tuple[dict | None, str | None]:
         """``(clean, error)`` for the ``match`` of a condition."""
@@ -198,7 +205,8 @@ class Subject:
             if problem:
                 return None, f"{by_key[key].label}: {problem}"
             out[key] = value
-        if not self.open and not set(out) - {"version", "protocol", "monitored", "seen_within"}:
+        if not self.open and not set(out) - {"version", "protocol", "monitored", "seen_within",
+                                             "else_ports"}:
             return None, "Say what to look for."
         return out, None
 
@@ -251,6 +259,8 @@ class Subject:
             what = f"{what} on port {ports}" if what else f"port {ports}"
         if match.get("publisher"):
             what = f"{what} from {match['publisher']}".strip()
+        if match.get("days"):
+            what = f"{match['days']} days"
         return " ".join(filter(None, [what or self.label.lower(),
                                       version_match.words(match.get("version"))]))
 
@@ -563,6 +573,156 @@ def _known_ports(tenant, object_type, match, now):
     return _scanned(tenant, object_type, match.get("ports") or (), now)
 
 
+# ─── Windows roles and features ──────────────────────────────────────────────
+
+_ROLES = "windows_parts__features__state"
+#: Windows gives the names of roles in its own language. Every English Windows Server
+#: has the first one; without it a list says nothing about the English names of rules.
+_ENGLISH = "File and Storage Services"
+WINDOWS_ROLES = ("Web Server (IIS)", "DNS Server", "DHCP Server", "Hyper-V",
+                 "Active Directory Domain Services")
+
+
+class _AnyOf(Func):
+    """Does a JSON list of texts have one that fits a pattern?"""
+
+    function = "jsonb_path_exists"
+    template = "%(function)s(%(expressions)s::jsonpath)"
+    output_field = BooleanField()
+
+
+def _role_q(names) -> _AnyOf:
+    pattern = "^(" + "|".join(".*".join(map(re.escape, re.split(r"\*+", n))) for n in names) + ")$"
+    return _AnyOf(F("features"),
+                  Value(f'$[*] ? (@ like_regex {json.dumps(pattern)} flag "i")'))
+
+
+def _role_facts(tenant, object_type, names, now):
+    """The hosts of which it is known whether they have a role: read lately, and no
+    Windows, a Windows for PCs, or a server that answered. An older read without roles
+    says nothing."""
+    read = _read(tenant, object_type, now).filter(
+        ~Q(os_id="windows") | Q(**{f"{_ROLES}__in": ["read", "not_applicable"]})
+        | Q(**{f"{_ROLES}__isnull": True}) & ~Q(features=[]))
+    if {n.lower() for n in names} & {n.lower() for n in WINDOWS_ROLES}:
+        read = read.filter(Q(features=[]) | Q(features__contains=[_ENGLISH]))
+    return read
+
+
+def _asked_ports(tenant, object_type, match, now):
+    """Hosts with every one of ``else_ports`` open."""
+    column = _HOST[object_type]
+    ports = match["else_ports"]
+    return _open_ports(tenant, object_type, {"ports": ports, "protocol": "tcp"}, now).order_by(
+        ).values(column).annotate(n=Count("port", distinct=True)).filter(
+        n=len(ports)).values(column)
+
+
+def _hosts(tenant, object_type):
+    from .engine import _models
+
+    return _models()[object_type].objects.filter(tenant=tenant).annotate(host=F("pk"))
+
+
+def _with_role(tenant, object_type, match, now):
+    column = _HOST[object_type]
+    q = Q(pk__in=_read(tenant, object_type, now).filter(
+        _role_q(match.get("names") or ["*"])).values(column))
+    if match.get("else_ports"):
+        # Only where Windows did not say.
+        q |= Q(pk__in=_asked_ports(tenant, object_type, match, now)) & ~Q(
+            pk__in=_role_facts(tenant, object_type, match["names"], now).filter(
+                os_id="windows").values(column))
+    return _hosts(tenant, object_type).filter(q)
+
+
+def _known_roles(tenant, object_type, match, now):
+    column = _HOST[object_type]
+    known = _role_facts(tenant, object_type, match["names"], now).values(column)
+    if not match.get("else_ports"):
+        return known
+    return known.union(_scanned(tenant, object_type, match["else_ports"], now), all=True)
+
+
+def _facts(tenant, object_type, hosts, *fields) -> dict:
+    from discovery.models import HostOsFact
+
+    column = _HOST[object_type]
+    return {row[column]: row for row in HostOsFact.objects.filter(
+        tenant=tenant, **{f"{column}__in": list(hosts)}).values(column, *fields)}
+
+
+def _role_says(tenant, object_type, match, hosts, now) -> dict:
+    facts = _facts(tenant, object_type, hosts, "features", "os_id")
+    have = {row["host"] for row in _with_role(tenant, object_type, match, now).filter(
+        pk__in=list(hosts)).values("host")}
+    fits = [re.compile(".*".join(map(re.escape, re.split(r"\*+", n))), re.I)
+            for n in match["names"]]
+    ports = ", ".join(map(str, match.get("else_ports") or ()))
+    out = {}
+    for pk in hosts:
+        roles = [f for f in (facts.get(pk) or {}).get("features") or []
+                 if any(p.fullmatch(f) for p in fits)]
+        out[pk] = f"No {' or '.join(match['names'])}" if pk not in have else \
+            ", ".join(roles[:SHOWN]) or f"Ports {ports} are open"
+    return out
+
+
+def _role_why(tenant, object_type, match, hosts, now) -> dict:
+    facts = _facts(tenant, object_type, hosts, "collected_at", _ROLES, "features")
+    fresh = _ids(_read(tenant, object_type, now).values(_HOST[object_type]), hosts)
+    out = {}
+    for pk in hosts:
+        row = facts.get(pk)
+        if row is None:
+            out[pk] = "Never read"
+        elif pk not in fresh:
+            out[pk] = f"Last read {_ago(row['collected_at'], now)}"
+        elif row["features"]:
+            out[pk] = "Its Windows is not in English, so its roles have other names"
+        else:
+            out[pk] = "The login can't read the roles"
+    return out
+
+
+# ─── the last update ─────────────────────────────────────────────────────────
+
+
+def _before(match, now):
+    return timezone.localtime(now).date() - timedelta(days=match["days"])
+
+
+def _updated(tenant, object_type, now):
+    from discovery.models import HostOsFact
+
+    return HostOsFact.objects.filter(
+        _fresh(tenant, "updates_read_at", now), tenant=tenant, last_updated_on__isnull=False,
+        **{f"{_HOST[object_type]}__isnull": False})
+
+
+def _not_updated(tenant, object_type, match, now):
+    return _updated(tenant, object_type, now).filter(
+        last_updated_on__lt=_before(match, now)).annotate(**_host(object_type))
+
+
+def _known_updated(tenant, object_type, match, now):
+    return _updated(tenant, object_type, now).values(_HOST[object_type])
+
+
+def _updated_says(tenant, object_type, match, hosts, now) -> dict:
+    return {pk: f"Last updated {row['last_updated_on'].isoformat()}"
+            for pk, row in _facts(tenant, object_type, hosts, "last_updated_on").items()
+            if row["last_updated_on"]}
+
+
+def _updated_why(tenant, object_type, match, hosts, now) -> dict:
+    facts = _facts(tenant, object_type, hosts, "updates_read_at", "last_updated_on")
+    return {pk: "Its updates were never read" if not (row := facts.get(pk))
+            or row["updates_read_at"] is None
+            else f"Its updates were last read {_ago(row['updates_read_at'], now)}"
+            if row["last_updated_on"] else "Its updates have no date" for pk in hosts}
+
+
 _PROTOCOL = Part("protocol", "Protocol", "choice", choices=(("tcp", "TCP"), ("udp", "UDP")))
 
 SUBJECTS: dict[str, Subject] = {s.key: s for s in (
@@ -590,6 +750,15 @@ SUBJECTS: dict[str, Subject] = {s.key: s for s in (
          Part("version", "Version", "version"), _PROTOCOL,
          Part("accepted", "Has a service in Danbyte", "bool")),
         _open_ports, _known_ports, "services", "ipaddress", name="product"),
+    Subject(
+        "windows_role", "Windows role or feature", "is installed", "is not installed",
+        (Part("names", "Name", "names"),
+         Part("else_ports", "If not read, all open", "ports")),
+        _with_role, _known_roles, "packages", "", says=_role_says, why=_role_why),
+    Subject(
+        "last_update", "Last update", "is older than", "is not older than",
+        (Part("days", "Days", "days"),),
+        _not_updated, _known_updated, "packages", "", says=_updated_says, why=_updated_why),
     Subject(
         "antivirus", "Antivirus", "is installed", "is not installed",
         (Part("names", "Name", "names"), Part("on", "Is on", "bool"),
@@ -630,13 +799,21 @@ def _line(subject: Subject, row) -> str:
         if subject.key in ("package", "dotnet") else text
 
 
-def found(tenant, object_type: str, nodes, hosts, now=None) -> dict:
+def found(tenant, object_type: str, nodes, hosts, now=None, hits=False) -> dict:
     """``{host id: "TeamViewer 15.62, first seen 2026-12-21"}`` for the conditions
-    ``nodes`` on ``hosts``: what is there, or what was looked for and is not."""
+    ``nodes`` on ``hosts``: what is there, or what was looked for and is not. ``hits``:
+    the hosts fit the rule, so "one of ten programs" only names the ones that are there."""
     now = now or timezone.now()
     out: dict = {pk: [] for pk in hosts}
+    missing: dict = {pk: [] for pk in hosts}
     for node in nodes:
         subject, match = SUBJECTS[node["field"]], node["match"]
+        # What a condition asks to be there, and is not.
+        absent = missing if hits and not node["negated"] else out
+        if subject.says:
+            for pk, text in subject.says(tenant, object_type, match, hosts, now).items():
+                (absent if text.startswith("No ") else out)[pk].append(text)
+            continue
         rows = subject.rows(tenant, object_type, match, now).filter(host__in=list(hosts))
         fit = None
         if subject.named:
@@ -651,21 +828,27 @@ def found(tenant, object_type: str, nodes, hosts, now=None) -> dict:
                 getattr(row, subject.kind) if subject.kind else "",
             ) if match.get("version") else True
             # A version that can't be compared is named too: it is why nobody knows.
-            if fits is not False or not node["negated"]:
+            if fits is not False or not node["negated"] or (hits and subject.named):
                 by_host.setdefault(row.host, []).append((fits, row))
         for pk, lines in out.items():
             have = by_host.get(pk, [])
             fitting = [r for fits, r in have if fits]
-            if node["negated"] or fitting:
+            if hits and node["negated"] and not have:
+                lines.append(f"No {subject.describe(match)}")
+            elif node["negated"] or fitting:
                 shown = fitting or [r for _f, r in have]
+                if hits and node["negated"] and fitting:
+                    # It is there, so this is not why the host fits the rule.
+                    lines = missing[pk]
                 lines += [_line(subject, r) for r in shown[:SHOWN]]
                 if len(shown) > SHOWN:
                     lines.append(f"{len(shown) - SHOWN} more")
             else:
-                lines.append(f"No {subject.describe(match)}"
+                absent[pk].append(f"No {subject.describe(match)}"
                              + (f": {', '.join(_line(subject, r) for _f, r in have[:SHOWN])}"
                                 if have else ""))
-    return {pk: "; ".join(dict.fromkeys(lines)) for pk, lines in out.items() if lines}
+    return {pk: "; ".join(dict.fromkeys(shown)) for pk, lines in out.items()
+            if (shown := lines or missing[pk])}
 
 
 def _ago(at, now) -> str:
@@ -696,6 +879,11 @@ def why_not(tenant, object_type: str, nodes, hosts, now=None) -> dict:
         subject, match = SUBJECTS[node["field"]], node["match"]
         have, known, unsure = subject.sets(tenant, object_type, match, now)
         there, known, odd = (_ids(ids, hosts) for ids in (have, known, unsure))
+        if subject.why:
+            left = [pk for pk in hosts if pk not in there | known]
+            for pk, text in subject.why(tenant, object_type, match, left, now).items():
+                out[pk].append(text)
+            continue
         doubts = _doubts(subject, tenant, object_type, match, odd - there, now)
         versions = _odd_versions(subject, tenant, object_type, match, odd - there, now)
         if subject.key in ("service", "port") and scanned is None:
@@ -775,6 +963,10 @@ def there(tenant, hosts: dict, field: str, match: dict, search: str | None = Non
     ``hosts`` is ``{object type: queryset}`` of the ones the asker may view."""
     now = now or timezone.now()
     subject = SUBJECTS[field]
+    if field == "windows_role" and search is not None:
+        return _roles_there(tenant, hosts, search, now)
+    if subject.says:
+        return []
     column = subject.version if search is None else subject.name
     counts: dict = {}
     for t, visible in hosts.items():
@@ -789,19 +981,23 @@ def there(tenant, hosts: dict, field: str, match: dict, search: str | None = Non
         counts.items(), key=lambda kv: (-kv[1], kv[0]))[:OFFERED]]
 
 
+def _roles_there(tenant, hosts, search, now) -> list[dict]:
+    """The roles the hosts have. There are few different lists of them."""
+    counts: Counter = Counter()
+    for t, visible in hosts.items():
+        column = _HOST[t]
+        for features, n in _read(tenant, t, now).filter(
+                **{f"{column}__in": visible.order_by().values("pk")}).order_by().values_list(
+                "features").annotate(n=Count(column)):
+            for name in features or ():
+                if search.lower() in name.lower():
+                    counts[name] += n
+    return [{"value": v, "hosts": n} for v, n in sorted(
+        counts.items(), key=lambda kv: (-kv[1], kv[0]))[:OFFERED]]
+
+
 def subjects_of(ast) -> set[str]:
     """What an expression asks of a host: keys of :data:`SUBJECTS`."""
     from core.expressions import leaves
 
     return {node["field"] for _path, node in leaves(ast) if node.get("kind") == "has"}
-
-
-def not_seen(ast, may_view: Callable[[str], bool]) -> list[dict]:
-    """The leaves that ask for what somebody may not view: the answer would tell
-    them. ``[{path, detail}]``."""
-    from core.expressions import leaves
-
-    return [{"path": path, "detail": f"You can't view {SUBJECTS[node['field']].label.lower()}s"
-                                     " on hosts, so you can't make a rule on them."}
-            for path, node in leaves(ast)
-            if node.get("kind") == "has" and not may_view(SUBJECTS[node["field"]].slug)]

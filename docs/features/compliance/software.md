@@ -4,8 +4,8 @@ icon: lucide/package-search
 
 # Rules on software
 
-A governance rule can look at what is on a host: a package or program, .NET, antivirus, accepted software, a service or an open port. It then
-shows the hosts where something is that you don't allow, or where something is missing.
+A governance rule can look at what is on a host: a package or program, .NET, antivirus, accepted software, a service, an open port,
+a Windows role or the last update. It then shows the hosts where something is that you don't allow, or where something is missing.
 
 [Discovery](../discovery.md) reads the packages, programs and ports. To put a tag on those hosts instead, see
 [Automatic tags](../automatic-tags.md).
@@ -35,8 +35,13 @@ text to open the host's packages.
 | **Open port** | Port, product, version, protocol, has a service in Danbyte or not |
 | **Antivirus** | Name, is on, signatures older than … days. Windows only |
 | **.NET** | Framework, Runtime, ASP.NET Core Runtime, Desktop Runtime or SDK, and version. Windows only |
+| **Windows role or feature** | Name, such as `Web Server (IIS)` or `Hyper-V` |
+| **Last update** | How many days ago the newest Windows update was installed |
 
 The first choice is on the row. **More** adds the others. All of them must fit the same program, service or port.
+
+**Windows role or feature** is for Windows Server. With **If not read, all open** you name ports that count instead, on hosts
+where Danbyte could not read the roles.
 
 **Package or program** is what Danbyte read on the host. **Software** is what somebody accepted or added on the host's
 **Software** tab.
@@ -103,12 +108,17 @@ For Edge, use **Package or program** `Microsoft Edge` with the version.
 | **Open port** | A scan of those ports reached it lately |
 | **Antivirus** | The login could read the list of Windows Security, or Defender if you look for that. An antivirus that is found but may be off isn't checked for **Is on** |
 | **.NET** | The login could read it |
+| **Windows role or feature** | Its roles were read lately. With ports named, a scan of those ports is enough |
+| **Last update** | Its updates were read lately, and at least one has a date |
 
 "Lately" is the last 30 days. For a discovery profile that runs less often than every 15 days, it is twice its interval: a host
 read every 90 days is checked for 180 days.
 
 On Windows, Danbyte reads the programs that are installed for all users. A program that a user installed only for themselves is
 not seen, and neither are apps from the Microsoft Store.
+
+Windows Server gives the names of its roles in its own language. Choose the name from the list, and it is the one your hosts
+have. A ready-made rule looks for the English names, so a server in another language is **Not checked** there.
 
 A program that was found counts, also when the login could not read everything.
 

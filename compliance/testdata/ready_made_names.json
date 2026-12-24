@@ -1,4 +1,587 @@
 {
+"edge": {
+"it": [
+"Microsoft Edge"
+],
+"other": [
+"Microsoft .NET Core Runtime - 2.1.30 (x64)",
+"Microsoft .NET Core SDK 2.2.207 (x64)",
+"Microsoft .NET Core SDK 2.2.402 (x64)",
+"Microsoft .NET Core SDK 3.0.103 (x64)",
+"Microsoft .NET Core SDK Uninstall Tool (x86)",
+"Microsoft .NET Framework 4.5.1 Developer Pack (KB2861696)",
+"Microsoft .NET Framework 4.6.2 Developer Pack",
+"Microsoft .NET Framework Developer Pack",
+"Microsoft .NET Framework Repair Tool",
+"Microsoft .NET Framework Runtime 4.8.1",
+"Microsoft .NET Framework Version 1.1 Redistributable Package",
+"Microsoft .NET Native Runtime",
+"Microsoft .NET Runtime 10.0",
+"Microsoft .NET Runtime 10.0 Preview",
+"Microsoft .NET Runtime 11.0",
+"Microsoft .NET Runtime 11.0 Preview",
+"Microsoft .NET Runtime 2.2",
+"Microsoft .NET Runtime 3.1",
+"Microsoft .NET Runtime 5.0",
+"Microsoft .NET Runtime 6.0",
+"Microsoft .NET Runtime 7.0",
+"Microsoft .NET Runtime 7.0 Preview",
+"Microsoft .NET Runtime 8.0",
+"Microsoft .NET Runtime 8.0 Preview",
+"Microsoft .NET Runtime 9.0",
+"Microsoft .NET Runtime 9.0 Preview",
+"Microsoft .NET SDK 10.0",
+"Microsoft .NET SDK 10.0 Preview",
+"Microsoft .NET SDK 11.0",
+"Microsoft .NET SDK 11.0 Preview",
+"Microsoft .NET SDK 3.1",
+"Microsoft .NET SDK 5.0",
+"Microsoft .NET SDK 6.0",
+"Microsoft .NET SDK 7.0",
+"Microsoft .NET SDK 7.0 Preview",
+"Microsoft .NET SDK 8.0",
+"Microsoft .NET SDK 8.0 Preview",
+"Microsoft .NET SDK 9.0",
+"Microsoft .NET SDK 9.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 10.0",
+"Microsoft .NET Windows Desktop Runtime 10.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 11.0",
+"Microsoft .NET Windows Desktop Runtime 11.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 3.1",
+"Microsoft .NET Windows Desktop Runtime 5.0",
+"Microsoft .NET Windows Desktop Runtime 6.0",
+"Microsoft .NET Windows Desktop Runtime 6.0 (x86)",
+"Microsoft .NET Windows Desktop Runtime 7.0",
+"Microsoft .NET Windows Desktop Runtime 7.0 (x86)",
+"Microsoft .NET Windows Desktop Runtime 7.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 8.0",
+"Microsoft .NET Windows Desktop Runtime 8.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 9.0",
+"Microsoft .NET Windows Desktop Runtime 9.0 Preview",
+"Microsoft 365 Agents Playground",
+"Microsoft 365 Apps for enterprise",
+"Microsoft 365 Companion Apps (People/Files/Calendar)",
+"Microsoft 365 Copilot",
+"Microsoft ASP.NET Core Hosting Bundle 10.0",
+"Microsoft ASP.NET Core Hosting Bundle 10.0 Preview"
+]
+},
+"chrome": {
+"it": [
+"Google Chrome"
+],
+"other": [
+"Google",
+"Google Ads Editor",
+"Google Assistant",
+"Google Assistant Preview",
+"Google Book Scraper",
+"Google Calendar",
+"Google Chat Electron",
+"Google Chrome (EXE)",
+"Google Chrome Beta",
+"Google Chrome Beta (EXE)",
+"Google Chrome Canary",
+"Google Chrome Dev",
+"Google Chrome Dev (EXE)",
+"Google Chrome OS Readiness Tool Bundle",
+"Google Cloud SDK",
+"Google Credential Provider for Windows",
+"Google Desktop",
+"Google Drive",
+"Google Earth Pro",
+"Google Meet",
+"Google Pinyin IME",
+"Google Play Games",
+"Google Play Music Desktop Player",
+"Google Read-Write CLI",
+"Google Readonly CLI",
+"Google Talk",
+"Google Update",
+"Google Updater",
+"Google Web Designer",
+"Google Workspace CLI",
+"Google Workspace SyncTM for Microsoft Outlook®",
+"Google 日本語入力",
+"google-android-build-tools",
+"google-android-build-tools-19.1.0-installer",
+"google-android-build-tools-20.0.0-installer",
+"google-android-build-tools-21.1.2-installer",
+"google-android-build-tools-22.0.1-installer",
+"google-android-build-tools-23.0.1-installer",
+"google-android-build-tools-23.0.2-installer",
+"google-android-build-tools-23.0.3-installer",
+"google-android-build-tools-24.0.0-installer",
+"google-android-build-tools-24.0.1-installer",
+"google-android-build-tools-24.0.2-installer",
+"google-android-build-tools-24.0.3-installer",
+"google-android-build-tools-25.0.0-installer",
+"google-android-build-tools-25.0.1-installer",
+"google-android-build-tools-25.0.2-installer",
+"google-android-build-tools-25.0.3-installer",
+"google-android-build-tools-26.0.0-installer",
+"google-android-build-tools-26.0.1-installer",
+"google-android-build-tools-26.0.2-installer",
+"google-android-build-tools-26.0.3-installer",
+"google-android-build-tools-27.0.0-installer",
+"google-android-build-tools-27.0.1-installer",
+"google-android-build-tools-27.0.2-installer",
+"google-android-build-tools-27.0.3-installer",
+"google-android-build-tools-28.0.0-installer",
+"google-android-build-tools-28.0.1-installer",
+"google-android-build-tools-28.0.2-installer",
+"google-android-build-tools-28.0.3-installer"
+]
+},
+"firefox": {
+"it": [
+"Mozilla Firefox (MSIX)",
+"Mozilla Firefox (MSIX) Nightly",
+"Mozilla Firefox (ach)",
+"Mozilla Firefox (af)",
+"Mozilla Firefox (an)",
+"Mozilla Firefox (ar)",
+"Mozilla Firefox (ast)",
+"Mozilla Firefox (az)",
+"Mozilla Firefox (be)",
+"Mozilla Firefox (bg)",
+"Mozilla Firefox (bn)",
+"Mozilla Firefox (br)",
+"Mozilla Firefox (bs)",
+"Mozilla Firefox (ca)",
+"Mozilla Firefox (ca-valencia)",
+"Mozilla Firefox (cak)",
+"Mozilla Firefox (cs)",
+"Mozilla Firefox (cy)",
+"Mozilla Firefox (da)",
+"Mozilla Firefox (de)",
+"Mozilla Firefox (dsb)",
+"Mozilla Firefox (el)",
+"Mozilla Firefox (en-CA)",
+"Mozilla Firefox (en-GB)",
+"Mozilla Firefox (en-US)",
+"Mozilla Firefox (eo)",
+"Mozilla Firefox (es-AR)",
+"Mozilla Firefox (es-CL)",
+"Mozilla Firefox (es-ES)",
+"Mozilla Firefox (es-MX)",
+"Mozilla Firefox (et)",
+"Mozilla Firefox (eu)",
+"Mozilla Firefox (fa)",
+"Mozilla Firefox (ff)",
+"Mozilla Firefox (fi)",
+"Mozilla Firefox (fr)",
+"Mozilla Firefox (fur)",
+"Mozilla Firefox (fy-NL)",
+"Mozilla Firefox (ga-IE)",
+"Mozilla Firefox (gd)",
+"Mozilla Firefox (gl)",
+"Mozilla Firefox (gn)",
+"Mozilla Firefox (gu-IN)",
+"Mozilla Firefox (he)",
+"Mozilla Firefox (hi-IN)",
+"Mozilla Firefox (hr)",
+"Mozilla Firefox (hsb)",
+"Mozilla Firefox (hu)",
+"Mozilla Firefox (hy-AM)",
+"Mozilla Firefox (ia)",
+"Mozilla Firefox (id)",
+"Mozilla Firefox (is)",
+"Mozilla Firefox (it)",
+"Mozilla Firefox (ja)",
+"Mozilla Firefox (ka)",
+"Mozilla Firefox (kab)",
+"Mozilla Firefox (kk)",
+"Mozilla Firefox (km)",
+"Mozilla Firefox (kn)",
+"Mozilla Firefox (ko)",
+"Mozilla Firefox (lij)",
+"Mozilla Firefox (lt)",
+"Mozilla Firefox (lv)",
+"Mozilla Firefox (mk)",
+"Mozilla Firefox (mr)",
+"Mozilla Firefox (ms)",
+"Mozilla Firefox (my)",
+"Mozilla Firefox (nb-NO)",
+"Mozilla Firefox (ne-NP)",
+"Mozilla Firefox (nl)",
+"Mozilla Firefox (nn-NO)",
+"Mozilla Firefox (oc)",
+"Mozilla Firefox (pa-IN)",
+"Mozilla Firefox (pl)",
+"Mozilla Firefox (pt-BR)",
+"Mozilla Firefox (pt-PT)",
+"Mozilla Firefox (rm)",
+"Mozilla Firefox (ro)",
+"Mozilla Firefox (ru)",
+"Mozilla Firefox (sc)",
+"Mozilla Firefox (sco)",
+"Mozilla Firefox (si)",
+"Mozilla Firefox (sk)",
+"Mozilla Firefox (sl)",
+"Mozilla Firefox (son)",
+"Mozilla Firefox (sq)",
+"Mozilla Firefox (sr)",
+"Mozilla Firefox (sv-SE)",
+"Mozilla Firefox (szl)",
+"Mozilla Firefox (ta)",
+"Mozilla Firefox (te)",
+"Mozilla Firefox (tg)",
+"Mozilla Firefox (th)",
+"Mozilla Firefox (tl)",
+"Mozilla Firefox (tr)",
+"Mozilla Firefox (trs)",
+"Mozilla Firefox (uk)",
+"Mozilla Firefox (ur)",
+"Mozilla Firefox (uz)",
+"Mozilla Firefox (vi)",
+"Mozilla Firefox (xh)",
+"Mozilla Firefox (zh-CN)",
+"Mozilla Firefox (zh-TW)"
+],
+"other": [
+"Mozilla Firefox",
+"Mozilla Firefox ESR",
+"Mozilla Firefox ESR (MSIX)",
+"Mozilla Firefox ESR (ach)",
+"Mozilla Firefox ESR (af)",
+"Mozilla Firefox ESR (an)",
+"Mozilla Firefox ESR (ar)",
+"Mozilla Firefox ESR (ast)",
+"Mozilla Firefox ESR (az)",
+"Mozilla Firefox ESR (be)",
+"Mozilla Firefox ESR (bg)",
+"Mozilla Firefox ESR (bn)",
+"Mozilla Firefox ESR (br)",
+"Mozilla Firefox ESR (bs)",
+"Mozilla Firefox ESR (ca)",
+"Mozilla Firefox ESR (ca-valencia)",
+"Mozilla Firefox ESR (cak)",
+"Mozilla Firefox ESR (cs)",
+"Mozilla Firefox ESR (cy)",
+"Mozilla Firefox ESR (da)",
+"Mozilla Firefox ESR (de)",
+"Mozilla Firefox ESR (dsb)",
+"Mozilla Firefox ESR (el)",
+"Mozilla Firefox ESR (en-CA)",
+"Mozilla Firefox ESR (en-GB)",
+"Mozilla Firefox ESR (en-US)",
+"Mozilla Firefox ESR (eo)",
+"Mozilla Firefox ESR (es-AR)",
+"Mozilla Firefox ESR (es-CL)",
+"Mozilla Firefox ESR (es-ES)",
+"Mozilla Firefox ESR (es-MX)",
+"Mozilla Firefox ESR (et)",
+"Mozilla Firefox ESR (eu)",
+"Mozilla Firefox ESR (fa)",
+"Mozilla Firefox ESR (ff)",
+"Mozilla Firefox ESR (fi)",
+"Mozilla Firefox ESR (fr)",
+"Mozilla Firefox ESR (fur)",
+"Mozilla Firefox ESR (fy-NL)",
+"Mozilla Firefox ESR (ga-IE)",
+"Mozilla Firefox ESR (gd)",
+"Mozilla Firefox ESR (gl)",
+"Mozilla Firefox ESR (gn)",
+"Mozilla Firefox ESR (gu-IN)",
+"Mozilla Firefox ESR (he)",
+"Mozilla Firefox ESR (hi-IN)",
+"Mozilla Firefox ESR (hr)",
+"Mozilla Firefox ESR (hsb)",
+"Mozilla Firefox ESR (hu)",
+"Mozilla Firefox ESR (hy-AM)",
+"Mozilla Firefox ESR (ia)",
+"Mozilla Firefox ESR (id)",
+"Mozilla Firefox ESR (is)",
+"Mozilla Firefox ESR (it)",
+"Mozilla Firefox ESR (ja)",
+"Mozilla Firefox ESR (ka)",
+"Mozilla Firefox ESR (kab)",
+"Mozilla Firefox ESR (kk)",
+"Mozilla Firefox ESR (km)",
+"Mozilla Firefox ESR (kn)"
+]
+},
+"java": {
+"it": [
+"Eclipse Temurin JRE with Hotspot",
+"Eclipse Temurin JRE with Hotspot 11",
+"Eclipse Temurin JRE with Hotspot 17",
+"Eclipse Temurin JRE with Hotspot 18",
+"Eclipse Temurin JRE with Hotspot 19",
+"Eclipse Temurin JRE with Hotspot 19 (x86)",
+"Eclipse Temurin JRE with Hotspot 20",
+"Eclipse Temurin JRE with Hotspot 21",
+"Eclipse Temurin JRE with Hotspot 22",
+"Eclipse Temurin JRE with Hotspot 23",
+"Eclipse Temurin JRE with Hotspot 24",
+"Eclipse Temurin JRE with Hotspot 25",
+"Eclipse Temurin JRE with Hotspot 26",
+"Eclipse Temurin JRE with Hotspot 27",
+"Eclipse Temurin JRE with Hotspot 8",
+"Java 8 Update 513",
+"Java 8 Update 513 (64-bit)"
+],
+"other": [
+"ECLiPSe Constraint Logic Programming System Version 7.0",
+"ECLiPSe Constraint Logic Programming System Version 7.1",
+"Eclipse IDE for C/C++ Developers",
+"Eclipse IDE for Eclipse Committers",
+"Eclipse IDE for Embedded C/C++ Developers",
+"Eclipse IDE for Enterprise Java and Web Developers",
+"Eclipse IDE for Java Developers",
+"Eclipse IDE for Java and DSL Developers",
+"Eclipse IDE for PHP Developers",
+"Eclipse IDE for RCP and RAP Developers",
+"Eclipse IDE for Scout Developers",
+"Eclipse Installer",
+"Eclipse Modeling Tools",
+"Eclipse Mosquitto MQTT broker",
+"Eclipse Temurin JDK with Hotspot",
+"Eclipse Temurin JDK with Hotspot 11",
+"Eclipse Temurin JDK with Hotspot 16",
+"Eclipse Temurin JDK with Hotspot 17",
+"Eclipse Temurin JDK with Hotspot 18",
+"Eclipse Temurin JDK with Hotspot 19",
+"Eclipse Temurin JDK with Hotspot 20",
+"Eclipse Temurin JDK with Hotspot 21",
+"Eclipse Temurin JDK with Hotspot 22",
+"Eclipse Temurin JDK with Hotspot 23",
+"Eclipse Temurin JDK with Hotspot 24",
+"Eclipse Temurin JDK with Hotspot 25",
+"Eclipse Temurin JDK with Hotspot 26",
+"Eclipse Temurin JDK with Hotspot 27",
+"Eclipse Temurin JDK with Hotspot 8",
+"EclipseFlashTool18",
+"Java",
+"Java 8",
+"Java Runtime Environment",
+"Java SE Development Kit 17",
+"Java SE Development Kit 8 (x64)",
+"Java SE Development Kit 8 (x86)",
+"Java Service Steward",
+"Java(TM) SE Development Kit 17",
+"Java(TM) SE Development Kit 18",
+"Java(TM) SE Development Kit 19",
+"Java(TM) SE Development Kit 20",
+"Java(TM) SE Development Kit 21",
+"Java(TM) SE Development Kit 22",
+"Java(TM) SE Development Kit 23",
+"Java(TM) SE Development Kit 24",
+"Java(TM) SE Development Kit 25",
+"Java(TM) SE Development Kit 26",
+"Java(TM) SE Development Kit 27",
+"JavaRuntimeEnvironment",
+"JavaScript Obfuscator",
+"eclipse-debian-helper",
+"eclipse-titan",
+"java-common",
+"java-compiler",
+"java-package",
+"java-policy",
+"java-propose-classpath",
+"java-runtime",
+"java-runtime-headless",
+"java-sdk"
+]
+},
+"python": {
+"it": [
+"Python 3.0",
+"Python 3.1",
+"Python 3.10",
+"Python 3.11",
+"Python 3.12",
+"Python 3.13",
+"Python 3.14",
+"Python 3.15",
+"Python 3.2",
+"Python 3.3",
+"Python 3.4",
+"Python 3.5",
+"Python 3.6",
+"Python 3.7",
+"Python 3.8",
+"Python 3.9",
+"Python 3.9.4150.0"
+],
+"other": [
+"Python 2",
+"Python 3",
+"Python Embeddable Package 3.14",
+"Python Install Manager",
+"Python Launcher",
+"Python Tk Gui Builder",
+"python-abydos-doc",
+"python-acme-doc",
+"python-acstore-doc",
+"python-agate-doc",
+"python-agatedbf-doc",
+"python-agateexcel-doc",
+"python-agatesql-doc",
+"python-aio-pika-doc",
+"python-aioamqp-doc",
+"python-aiocoap-doc",
+"python-aiodogstatsd-doc",
+"python-aioftp-doc",
+"python-aiohappyeyeballs-doc",
+"python-aiohttp-doc",
+"python-aiohttp-security-doc",
+"python-aiohttp-session-doc",
+"python-aioitertools-doc",
+"python-aiomysql-doc",
+"python-aioquic-doc",
+"python-aiorpcx-doc",
+"python-aiosqlite-doc",
+"python-altgraph-doc",
+"python-amqp-doc",
+"python-amqplib-doc",
+"python-ansible-runner-doc",
+"python-anyqt-doc",
+"python-aodhclient-doc",
+"python-apispec-doc",
+"python-apptools-doc",
+"python-apsw-doc",
+"python-apt-common",
+"python-apt-dev",
+"python-apt-doc",
+"python-ara-doc",
+"python-argon2-doc",
+"python-arpeggio-doc",
+"python-arrayfire-doc",
+"python-arrow-doc",
+"python-asdf-doc",
+"python-ase-doc",
+"python-astroplan-doc",
+"python-astropy-doc",
+"python-astroquery-doc",
+"python-asv-bench-memray-doc",
+"python-asv-runner-doc",
+"python-async-property-doc",
+"python-asyncio-mqtt-doc",
+"python-asyncssh-doc",
+"python-attr-doc",
+"python-authlib-doc",
+"python-autodocsumm-doc",
+"python-automaton-doc",
+"python-autoray-doc",
+"python-azure-doc"
+]
+},
+"openssl": {
+"it": [
+"OpenSSL Light",
+"OpenSSL Light 4.1.1 for ARM (64-bit)",
+"OpenSSL Light LTS"
+],
+"other": [
+"OpenSSL",
+"openssl",
+"openssl-ibmca",
+"openssl-pkcs11-sign-provider",
+"openssl-provider-fips",
+"openssl-provider-legacy"
+]
+},
+"putty": {
+"it": [
+"PuTTY release 0.85",
+"PuTTY release 0.85 (64-bit Arm)",
+"PuTTY release 0.85 (64-bit Arm, portable)",
+"PuTTY release 0.85 (64-bit)",
+"PuTTY release 0.85 (64-bit, portable)",
+"PuTTY release 0.85 (Portable x86)"
+],
+"other": [
+"PuTTY",
+"PuTTY CAC",
+"putty",
+"putty-doc",
+"putty-tools"
+]
+},
+"winscp": {
+"it": [
+"WinSCP Beta",
+"WinSCP RC"
+],
+"other": [
+"WinSCP"
+]
+},
+"7zip": {
+"it": [],
+"other": [
+"7zip",
+"7zip-rar",
+"7zip-standalone"
+]
+},
+"sql-server": {
+"it": [],
+"other": [
+"Microsoft .NET Core Runtime - 2.1.30 (x64)",
+"Microsoft .NET Core SDK 2.2.207 (x64)",
+"Microsoft .NET Core SDK 2.2.402 (x64)",
+"Microsoft .NET Core SDK 3.0.103 (x64)",
+"Microsoft .NET Core SDK Uninstall Tool (x86)",
+"Microsoft .NET Framework 4.5.1 Developer Pack (KB2861696)",
+"Microsoft .NET Framework 4.6.2 Developer Pack",
+"Microsoft .NET Framework Developer Pack",
+"Microsoft .NET Framework Repair Tool",
+"Microsoft .NET Framework Runtime 4.8.1",
+"Microsoft .NET Framework Version 1.1 Redistributable Package",
+"Microsoft .NET Native Runtime",
+"Microsoft .NET Runtime 10.0",
+"Microsoft .NET Runtime 10.0 Preview",
+"Microsoft .NET Runtime 11.0",
+"Microsoft .NET Runtime 11.0 Preview",
+"Microsoft .NET Runtime 2.2",
+"Microsoft .NET Runtime 3.1",
+"Microsoft .NET Runtime 5.0",
+"Microsoft .NET Runtime 6.0",
+"Microsoft .NET Runtime 7.0",
+"Microsoft .NET Runtime 7.0 Preview",
+"Microsoft .NET Runtime 8.0",
+"Microsoft .NET Runtime 8.0 Preview",
+"Microsoft .NET Runtime 9.0",
+"Microsoft .NET Runtime 9.0 Preview",
+"Microsoft .NET SDK 10.0",
+"Microsoft .NET SDK 10.0 Preview",
+"Microsoft .NET SDK 11.0",
+"Microsoft .NET SDK 11.0 Preview",
+"Microsoft .NET SDK 3.1",
+"Microsoft .NET SDK 5.0",
+"Microsoft .NET SDK 6.0",
+"Microsoft .NET SDK 7.0",
+"Microsoft .NET SDK 7.0 Preview",
+"Microsoft .NET SDK 8.0",
+"Microsoft .NET SDK 8.0 Preview",
+"Microsoft .NET SDK 9.0",
+"Microsoft .NET SDK 9.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 10.0",
+"Microsoft .NET Windows Desktop Runtime 10.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 11.0",
+"Microsoft .NET Windows Desktop Runtime 11.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 3.1",
+"Microsoft .NET Windows Desktop Runtime 5.0",
+"Microsoft .NET Windows Desktop Runtime 6.0",
+"Microsoft .NET Windows Desktop Runtime 6.0 (x86)",
+"Microsoft .NET Windows Desktop Runtime 7.0",
+"Microsoft .NET Windows Desktop Runtime 7.0 (x86)",
+"Microsoft .NET Windows Desktop Runtime 7.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 8.0",
+"Microsoft .NET Windows Desktop Runtime 8.0 Preview",
+"Microsoft .NET Windows Desktop Runtime 9.0",
+"Microsoft .NET Windows Desktop Runtime 9.0 Preview",
+"Microsoft 365 Agents Playground",
+"Microsoft 365 Apps for enterprise",
+"Microsoft 365 Companion Apps (People/Files/Calendar)",
+"Microsoft 365 Copilot",
+"Microsoft ASP.NET Core Hosting Bundle 10.0",
+"Microsoft ASP.NET Core Hosting Bundle 10.0 Preview"
+]
+},
 "teamviewer": {
 "it": [
 "TeamViewer",
@@ -8,37 +591,21 @@
 "TeamViewer QuickSupport"
 ]
 },
-"anydesk": {
+"chrome-remote-desktop": {
 "it": [
-"AnyDesk"
-],
-"other": []
-},
-"rustdesk": {
-"it": [],
-"other": []
-},
-"splashtop": {
-"it": [
-"Splashtop Business",
-"Splashtop Streamer"
+"Chrome Remote Desktop Host"
 ],
 "other": [
-"Splashtop Personal",
-"Splashtop SOS - On-Demand Remote Support",
-"Splashtop Streamer Deployment",
-"Splashtop Streamer Deployment (MSI)",
-"Splashtop Wired XDisplay Agent"
+"ChromeCacheView",
+"ChromeDriver",
+"ChromeDriver for Chrome 110",
+"ChromeDriver for Chrome 111",
+"chrome-gnome-shell"
 ]
 },
 "realvnc": {
 "it": [
-"RealVNC Server 7.11.1",
-"RealVNC Server 7.20.0",
-"RealVNC Viewer 7.12.0",
-"RealVNC Viewer 7.6.1",
-"VNC Server 7.1.0",
-"VNC Viewer 7.5.1"
+"RealVNC Server 7.20.0"
 ],
 "other": [
 "RealVNC Connect",
@@ -56,16 +623,6 @@
 "vncviewer"
 ]
 },
-"tightvnc": {
-"it": [
-"TightVNC",
-"tightvncserver"
-],
-"other": [
-"tightvnc-java",
-"tightvncpasswd"
-]
-},
 "ultravnc": {
 "it": [
 "UltraVNC",
@@ -75,10 +632,10 @@
 },
 "tigervnc": {
 "it": [
-"TigerVNC",
 "tigervnc-standalone-server"
 ],
 "other": [
+"TigerVNC",
 "tigervnc-common",
 "tigervnc-scraping-server",
 "tigervnc-tools",
@@ -86,43 +643,27 @@
 "tigervnc-xorg-extension"
 ]
 },
-"parsec": {
+"tightvnc": {
 "it": [
-"Parsec"
+"tightvncserver"
 ],
-"other": [
-"Parsec Virtual Display Driver",
-"Parsec Virtual USB Adapter Driver",
-"parsec-service",
-"parsec-tool",
-"parsec47",
-"parsec47-data"
-]
+"other": []
 },
-"nomachine": {
-"it": [
-"NoMachine"
-],
-"other": [
-"NoMachine Cloud Server",
-"NoMachine Enterprise Client",
-"NoMachine Enterprise Cloud Server",
-"NoMachine Enterprise Cloud Server Cluster",
-"NoMachine Enterprise Desktop",
-"NoMachine Small Business Cloud Server",
-"NoMachine Workgroup Cloud Server"
-]
+"rustdesk": {
+"it": [],
+"other": []
 },
-"chrome-remote-desktop": {
+"splashtop": {
 "it": [
-"Chrome Remote Desktop Host"
+"Splashtop Streamer"
 ],
 "other": [
-"ChromeCacheView",
-"ChromeDriver",
-"ChromeDriver for Chrome 110",
-"ChromeDriver for Chrome 111",
-"chrome-gnome-shell"
+"Splashtop Business",
+"Splashtop Personal",
+"Splashtop SOS - On-Demand Remote Support",
+"Splashtop Streamer Deployment",
+"Splashtop Streamer Deployment (MSI)",
+"Splashtop Wired XDisplay Agent"
 ]
 },
 "supremo": {
@@ -137,11 +678,18 @@
 ],
 "other": []
 },
-"hamachi": {
+"parsec": {
 "it": [
-"Hamachi"
+"Parsec"
 ],
-"other": []
+"other": [
+"Parsec Virtual Display Driver",
+"Parsec Virtual USB Adapter Driver",
+"parsec-service",
+"parsec-tool",
+"parsec47",
+"parsec47-data"
+]
 },
 "xrdp": {
 "it": [
@@ -219,7 +767,7 @@
 "Microsoft .NET Windows Desktop Runtime 9.0 Preview",
 "Microsoft 365 Agents Playground",
 "Microsoft 365 Apps for enterprise",
-"Microsoft 365 Copilot"
+"Microsoft 365 Companion Apps (People/Files/Calendar)"
 ]
 },
 "github-copilot": {
@@ -247,22 +795,6 @@
 "Github Launcher"
 ]
 },
-"ollama": {
-"it": [
-"Ollama"
-],
-"other": [
-"Ollama (Portable)",
-"Ollama Operator",
-"ollamate"
-]
-},
-"lm-studio": {
-"it": [
-"LM Studio"
-],
-"other": []
-},
 "cursor": {
 "it": [
 "Cursor"
@@ -271,44 +803,6 @@
 "Cursor Installer Creator",
 "Cursor助手"
 ]
-},
-"claude": {
-"it": [
-"Claude"
-],
-"other": [
-"Claude Account Switcher",
-"Claude Code",
-"Claude Code Haha",
-"Claude Code Switcher",
-"Claude Code Traffic Light",
-"Claude Code Tray (unofficial)",
-"Claude Code Usage Monitor",
-"Claude Code Usage Monitor Pro",
-"Claude Code Usage Taskbar",
-"Claude Code 配置管理器 - 命令行版本",
-"Claude Platform CLI",
-"Claude Primer",
-"Claude Science",
-"Claude Sessions Sidekick",
-"Claude Usage Tray",
-"Claude Workbench",
-"Claude-Usage-Widget",
-"ClaudeBar for Windows",
-"ClaudeForge",
-"ClaudeRig",
-"ClaudeToZenn",
-"ClaudeUsageTray",
-"claude-code-config-manager",
-"claude-history",
-"claudeRig UI"
-]
-},
-"gpt4all": {
-"it": [
-"GPT4All"
-],
-"other": []
 },
 "steam": {
 "it": [
@@ -375,18 +869,6 @@
 "gogottrpc"
 ]
 },
-"ea-app": {
-"it": [
-"EA app"
-],
-"other": []
-},
-"ubisoft-connect": {
-"it": [
-"Ubisoft Connect"
-],
-"other": []
-},
 "minecraft": {
 "it": [
 "Minecraft Launcher"
@@ -396,73 +878,6 @@
 "Minecraft Note Block Studio",
 "Minecraft Package Manager",
 "MinecraftInsomnia"
-]
-},
-"geforce-now": {
-"it": [
-"NVIDIA GeForce NOW"
-],
-"other": [
-"NVIDIA CUDA Toolkit",
-"NVIDIA DisplayID Firmware Updater",
-"NVIDIA DisplayPort Firmware Updater",
-"NVIDIA PhysX (Legacy)",
-"NVIDIA PhysX System Software",
-"NVIDIA Profile Inspector",
-"NVIDIA UEFI Firmware Updater (40xx series)",
-"NVIDIA UEFI Firmware Updater (50xx series)",
-"NVIDIA Video Effects",
-"Nvidia FrameView",
-"Nvidia GPU Exporter",
-"nvidia-384",
-"nvidia-alternative",
-"nvidia-alternative--kmod-alias",
-"nvidia-alternative-550.163.01",
-"nvidia-alternative-any",
-"nvidia-cg-dev",
-"nvidia-cg-doc",
-"nvidia-cg-toolkit",
-"nvidia-common",
-"nvidia-compute-utils",
-"nvidia-compute-utils-460",
-"nvidia-compute-utils-460-server",
-"nvidia-compute-utils-465",
-"nvidia-compute-utils-470",
-"nvidia-compute-utils-470-server",
-"nvidia-compute-utils-510",
-"nvidia-compute-utils-515",
-"nvidia-compute-utils-515-server",
-"nvidia-compute-utils-520",
-"nvidia-compute-utils-525",
-"nvidia-compute-utils-525-server",
-"nvidia-compute-utils-530",
-"nvidia-compute-utils-535",
-"nvidia-compute-utils-535-server",
-"nvidia-compute-utils-550",
-"nvidia-compute-utils-550-server",
-"nvidia-compute-utils-565-server",
-"nvidia-compute-utils-570",
-"nvidia-compute-utils-570-server",
-"nvidia-compute-utils-575",
-"nvidia-compute-utils-575-server",
-"nvidia-compute-utils-580",
-"nvidia-compute-utils-580-server",
-"nvidia-compute-utils-590",
-"nvidia-compute-utils-590-server",
-"nvidia-compute-utils-595",
-"nvidia-compute-utils-595-server",
-"nvidia-compute-utils-610",
-"nvidia-compute-utils-615",
-"nvidia-compute-utils-615-server",
-"nvidia-cuda-dev",
-"nvidia-cuda-gdb",
-"nvidia-cuda-mps",
-"nvidia-cuda-samples",
-"nvidia-cuda-toolkit",
-"nvidia-cuda-toolkit-doc",
-"nvidia-cuda-toolkit-gcc",
-"nvidia-cudnn",
-"nvidia-detect"
 ]
 },
 "lutris": {
@@ -487,12 +902,6 @@
 },
 "transmission": {
 "it": [
-"Transmission 4.0.5 (a6fe2a64aa)",
-"Transmission 4.0.5 (a6fe2a64aa) (x64)",
-"Transmission 4.1.1 (56442e2929)",
-"Transmission 4.1.1 (56442e2929) (x64)",
-"Transmission 4.1.3 (838877323f)",
-"Transmission 4.1.3 (838877323f) (x64)",
 "Transmission 4.1.4 (a6d907d9ea)",
 "Transmission 4.1.4 (a6d907d9ea) (x64)",
 "transmission-daemon",
@@ -510,8 +919,6 @@
 },
 "deluge": {
 "it": [
-"Deluge 1.3.15",
-"Deluge 2.1.1",
 "Deluge 2.2.0",
 "deluge",
 "deluged"
@@ -525,43 +932,17 @@
 "deluge-web"
 ]
 },
-"biglybt": {
-"it": [
-"BiglyBT",
-"biglybt"
-],
+"frostwire": {
+"it": [],
 "other": [
-"biglybtd"
+"FrostWire"
 ]
 },
 "soulseek": {
-"it": [
-"SoulseekQt"
-],
-"other": []
-},
-"emule": {
-"it": [
-"amule",
-"eMule"
-],
+"it": [],
 "other": [
-"Amulet",
-"aMule Portable",
-"amule-common",
-"amule-daemon",
-"amule-emc",
-"amule-gnome-support",
-"amule-utils",
-"amule-utils-gui",
-"eMule (community version)"
+"SoulseekQt"
 ]
-},
-"frostwire": {
-"it": [
-"FrostWire"
-],
-"other": []
 },
 "ktorrent": {
 "it": [
@@ -583,73 +964,6 @@
 ],
 "other": [
 "Dropbox Capture"
-]
-},
-"google-drive": {
-"it": [
-"Google Drive"
-],
-"other": [
-"Google",
-"Google Ads Editor",
-"Google Assistant",
-"Google Assistant Preview",
-"Google Book Scraper",
-"Google Calendar",
-"Google Chat Electron",
-"Google Chrome",
-"Google Chrome (EXE)",
-"Google Chrome Beta",
-"Google Chrome Beta (EXE)",
-"Google Chrome Canary",
-"Google Chrome Dev",
-"Google Chrome Dev (EXE)",
-"Google Chrome OS Readiness Tool Bundle",
-"Google Cloud SDK",
-"Google Credential Provider for Windows",
-"Google Desktop",
-"Google Earth Pro",
-"Google Meet",
-"Google Pinyin IME",
-"Google Play Games",
-"Google Play Music Desktop Player",
-"Google Read-Write CLI",
-"Google Readonly CLI",
-"Google Talk",
-"Google Update",
-"Google Updater",
-"Google Web Designer",
-"Google Workspace CLI",
-"Google Workspace SyncTM for Microsoft Outlook®",
-"Google 日本語入力",
-"google-android-build-tools",
-"google-android-build-tools-19.1.0-installer",
-"google-android-build-tools-20.0.0-installer",
-"google-android-build-tools-21.1.2-installer",
-"google-android-build-tools-22.0.1-installer",
-"google-android-build-tools-23.0.1-installer",
-"google-android-build-tools-23.0.2-installer",
-"google-android-build-tools-23.0.3-installer",
-"google-android-build-tools-24.0.0-installer",
-"google-android-build-tools-24.0.1-installer",
-"google-android-build-tools-24.0.2-installer",
-"google-android-build-tools-24.0.3-installer",
-"google-android-build-tools-25.0.0-installer",
-"google-android-build-tools-25.0.1-installer",
-"google-android-build-tools-25.0.2-installer",
-"google-android-build-tools-25.0.3-installer",
-"google-android-build-tools-26.0.0-installer",
-"google-android-build-tools-26.0.1-installer",
-"google-android-build-tools-26.0.2-installer",
-"google-android-build-tools-26.0.3-installer",
-"google-android-build-tools-27.0.0-installer",
-"google-android-build-tools-27.0.1-installer",
-"google-android-build-tools-27.0.2-installer",
-"google-android-build-tools-27.0.3-installer",
-"google-android-build-tools-28.0.0-installer",
-"google-android-build-tools-28.0.1-installer",
-"google-android-build-tools-28.0.2-installer",
-"google-android-build-tools-28.0.3-installer"
 ]
 },
 "box": {
@@ -675,45 +989,9 @@
 "boxshade"
 ]
 },
-"nextcloud": {
-"it": [
-"Nextcloud",
-"nextcloud-desktop"
-],
-"other": [
-"Nextcloud Desktop",
-"Nextcloud Talk",
-"Nextcloud Talk Beta",
-"nextcloud-desktop-cmd",
-"nextcloud-desktop-common",
-"nextcloud-desktop-doc",
-"nextcloud-desktop-l10n",
-"nextcloud-spreed-signaling",
-"nextcloud-spreed-signaling-client",
-"nextcloud-spreed-signaling-common",
-"nextcloud-spreed-signaling-proxy"
-]
-},
-"owncloud": {
-"it": [
-"ownCloud",
-"owncloud-client"
-],
-"other": [
-"ownCloud Infinite Scale Desktop Client",
-"owncloud-client-cmd",
-"owncloud-client-data"
-]
-},
 "mega": {
 "it": [
 "MEGAsync"
-],
-"other": []
-},
-"pcloud": {
-"it": [
-"pCloud Drive"
 ],
 "other": []
 },
@@ -748,66 +1026,24 @@
 "rclone-deck"
 ]
 },
-"openvpn": {
+"nextcloud": {
 "it": [
-"OpenVPN",
-"OpenVPN 2.7.1-I001 amd64",
-"OpenVPN 2.7.1-I001 arm64",
-"OpenVPN 2.7.1-I001 x86",
-"OpenVPN Connect",
-"openvpn"
+"Nextcloud",
+"nextcloud-desktop"
 ],
 "other": [
-"OpenVPN Configuration Generator",
-"openvpn-auth-ldap",
-"openvpn-auth-radius",
-"openvpn-dco-dkms",
-"openvpn-systemd-resolved",
-"openvpn3-client"
+"Nextcloud Desktop",
+"Nextcloud Talk",
+"Nextcloud Talk Beta",
+"nextcloud-desktop-cmd",
+"nextcloud-desktop-common",
+"nextcloud-desktop-doc",
+"nextcloud-desktop-l10n",
+"nextcloud-spreed-signaling",
+"nextcloud-spreed-signaling-client",
+"nextcloud-spreed-signaling-common",
+"nextcloud-spreed-signaling-proxy"
 ]
-},
-"wireguard": {
-"it": [
-"WireGuard",
-"wireguard",
-"wireguard-tools"
-],
-"other": [
-"wireguard-go",
-"wireguard-modules"
-]
-},
-"tailscale": {
-"it": [
-"Tailscale"
-],
-"other": [
-"Tailscale Command Palette"
-]
-},
-"zerotier": {
-"it": [
-"ZeroTier One"
-],
-"other": []
-},
-"nordvpn": {
-"it": [
-"NordVPN"
-],
-"other": []
-},
-"expressvpn": {
-"it": [
-"ExpressVPN"
-],
-"other": []
-},
-"surfshark": {
-"it": [
-"Surfshark"
-],
-"other": []
 },
 "proton-vpn": {
 "it": [
@@ -830,10 +1066,7 @@
 ]
 },
 "mullvad": {
-"it": [
-"Mullvad VPN 2025.7.0",
-"Mullvad VPN 2026.5"
-],
+"it": [],
 "other": [
 "Mullvad Browser",
 "Mullvad VPN",
@@ -842,21 +1075,39 @@
 "MullvadVPN"
 ]
 },
+"nordvpn": {
+"it": [
+"NordVPN"
+],
+"other": []
+},
+"ivpn": {
+"it": [
+"IVPN Client"
+],
+"other": []
+},
+"tailscale": {
+"it": [
+"Tailscale"
+],
+"other": [
+"Tailscale Command Palette"
+]
+},
 "netbird": {
 "it": [
-"NetBird",
 "Netbird"
 ],
 "other": []
 },
 "tor": {
 "it": [
-"Tor Browser",
-"tor",
-"torbrowser-launcher"
+"tor"
 ],
 "other": [
 "TORTUS",
+"Tor Browser",
 "Torflix",
 "Torpedo Remote",
 "TorrentOxide",
@@ -865,6 +1116,7 @@
 "TortoiseHg",
 "TortoiseSVN",
 "tor-geoipdb",
+"torbrowser-launcher",
 "torcs",
 "torcs-data",
 "torget",
@@ -880,31 +1132,6 @@
 "torus-trooper-data"
 ]
 },
-"strongswan": {
-"it": [
-"strongswan"
-],
-"other": [
-"strongswan-charon",
-"strongswan-libcharon",
-"strongswan-nm",
-"strongswan-pki",
-"strongswan-starter",
-"strongswan-swanctl"
-]
-},
-"wireshark": {
-"it": [
-"Wireshark",
-"tshark",
-"wireshark"
-],
-"other": [
-"wireshark-common",
-"wireshark-dev",
-"wireshark-doc"
-]
-},
 "nmap": {
 "it": [
 "Nmap",
@@ -914,29 +1141,6 @@
 "other": [
 "nmap-common",
 "nmapsi4"
-]
-},
-"putty": {
-"it": [
-"PuTTY",
-"PuTTY release 0.81",
-"PuTTY release 0.81 (64-bit Arm)",
-"PuTTY release 0.81 (64-bit)",
-"PuTTY release 0.84",
-"PuTTY release 0.84 (64-bit Arm)",
-"PuTTY release 0.84 (64-bit Arm, portable)",
-"PuTTY release 0.85",
-"PuTTY release 0.85 (64-bit Arm)",
-"PuTTY release 0.85 (64-bit Arm, portable)",
-"PuTTY release 0.85 (64-bit)",
-"PuTTY release 0.85 (64-bit, portable)",
-"PuTTY release 0.85 (Portable x86)",
-"putty"
-],
-"other": [
-"PuTTY CAC",
-"putty-doc",
-"putty-tools"
 ]
 },
 "advanced-ip-scanner": {
@@ -977,17 +1181,22 @@
 ]
 },
 "softperfect-scanner": {
-"it": [
-"SoftPerfect Network Scanner"
-],
+"it": [],
 "other": [
 "SoftPerfect Bandwidth Manager",
 "SoftPerfect Cache Relocator",
 "SoftPerfect Connection Emulator",
+"SoftPerfect Network Scanner",
 "SoftPerfect RAM Disk",
 "SoftPerfect Switch Port Mapper",
 "SoftPerfect WiFi Guard"
 ]
+},
+"masscan": {
+"it": [
+"masscan"
+],
+"other": []
 },
 "john": {
 "it": [
@@ -1020,99 +1229,27 @@
 ],
 "other": []
 },
-"masscan": {
+"wireshark": {
 "it": [
-"masscan"
-],
-"other": []
-},
-"postgresql": {
-"it": [
-"PostgreSQL 10",
-"PostgreSQL 11",
-"PostgreSQL 12",
-"PostgreSQL 13",
-"PostgreSQL 14",
-"PostgreSQL 15",
-"PostgreSQL 16",
-"PostgreSQL 17",
-"PostgreSQL 18",
-"postgresql-16",
-"postgresql-17"
+"Wireshark",
+"tshark",
+"wireshark"
 ],
 "other": [
-"PostgreSQL 9",
-"postgresql",
-"postgresql-16-age",
-"postgresql-16-asn1oid",
-"postgresql-16-auto-failover",
-"postgresql-16-bgw-replstatus",
-"postgresql-16-credcheck",
-"postgresql-16-cron",
-"postgresql-16-debversion",
-"postgresql-16-decoderbufs",
-"postgresql-16-dirtyread",
-"postgresql-16-extra-window-functions",
-"postgresql-16-first-last-agg",
-"postgresql-16-h3",
-"postgresql-16-hll",
-"postgresql-16-hypopg",
-"postgresql-16-icu-ext",
-"postgresql-16-ip4r",
-"postgresql-16-jit-llvm",
-"postgresql-16-jsquery",
-"postgresql-16-londiste-sql",
-"postgresql-16-mimeo",
-"postgresql-16-mysql-fdw",
-"postgresql-16-numeral",
-"postgresql-16-ogr-fdw",
-"postgresql-16-omnidb",
-"postgresql-16-orafce",
-"postgresql-16-partman",
-"postgresql-16-periods",
-"postgresql-16-pg-catcheck",
-"postgresql-16-pg-checksums",
-"postgresql-16-pg-fact-loader",
-"postgresql-16-pg-failover-slots",
-"postgresql-16-pg-gvm",
-"postgresql-16-pg-qualstats",
-"postgresql-16-pg-stat-kcache",
-"postgresql-16-pg-track-settings",
-"postgresql-16-pg-wait-sampling",
-"postgresql-16-pgagent",
-"postgresql-16-pgaudit",
-"postgresql-16-pgauditlogtofile",
-"postgresql-16-pgextwlist",
-"postgresql-16-pgfincore",
-"postgresql-16-pgl-ddl-deploy",
-"postgresql-16-pglogical",
-"postgresql-16-pglogical-ticker",
-"postgresql-16-pgmemcache",
-"postgresql-16-pgmp",
-"postgresql-16-pgpcre",
-"postgresql-16-pgpool2",
-"postgresql-16-pgq-node",
-"postgresql-16-pgq3",
-"postgresql-16-pgrouting",
-"postgresql-16-pgrouting-doc",
-"postgresql-16-pgrouting-scripts",
-"postgresql-16-pgsphere",
-"postgresql-16-pgtap",
-"postgresql-16-pgvector",
-"postgresql-16-pldebugger",
-"postgresql-16-pllua"
+"wireshark-common",
+"wireshark-dev",
+"wireshark-doc"
 ]
 },
 "mysql": {
 "it": [
 "MySQL Server 8.4",
+"mysql-server",
 "mysql-server-8.0"
 ],
 "other": [
 "MySQL",
 "MySQL Connector/ODBC",
-"MySQL Installer",
-"MySQL Installer - Community",
 "MySQL Notifier",
 "MySQL Shell",
 "MySQL Workbench 8.0 CE",
@@ -1123,7 +1260,6 @@
 "mysql-common-5.6",
 "mysql-router",
 "mysql-sandbox",
-"mysql-server",
 "mysql-server-core-8.0",
 "mysql-shell",
 "mysql-source-8.0",
@@ -1135,7 +1271,6 @@
 },
 "mariadb": {
 "it": [
-"MariaDB 10.9 (x64)",
 "mariadb-server"
 ],
 "other": [
@@ -1170,10 +1305,6 @@
 },
 "mongodb": {
 "it": [
-"MongoDB 8.0.18 2008R2Plus SSL (64 bit)",
-"MongoDB 8.2.6 2008R2Plus SSL (64 bit)",
-"MongoDB 8.3.4 2008R2Plus SSL (64 bit)",
-"MongoDB 9.0.8 2008R2Plus SSL (64 bit)",
 "MongoDB 9.0.9 2008R2Plus SSL (64 bit)"
 ],
 "other": [
@@ -1189,25 +1320,43 @@
 "MongoDB Tools"
 ]
 },
-"redis": {
+"postgresql": {
 "it": [
-"redis-server",
-"valkey-server"
+"postgresql-16",
+"postgresql-17"
 ],
 "other": []
 },
-"xampp": {
+"redis": {
 "it": [
-"XAMPP 8.1",
-"XAMPP 8.2"
+"redis",
+"redis-server",
+"valkey",
+"valkey-server"
 ],
-"other": []
+"other": [
+"Redis Assistant",
+"Redis Insight",
+"Redis on Windows",
+"Redisant Toolbox",
+"redis-gui",
+"redis-redisearch",
+"redis-redisearch-doc",
+"redis-sentinel",
+"redis-tools",
+"redis-windows",
+"valkey-redis-compat",
+"valkey-sentinel",
+"valkey-tools"
+]
 },
 "apache": {
 "it": [
-"apache2"
+"apache2",
+"httpd"
 ],
 "other": [
+"HttpDisk",
 "apache2-api-20120211",
 "apache2-api-20120211-openssl1.1",
 "apache2-bin",
@@ -1218,7 +1367,10 @@
 "apache2-suexec",
 "apache2-suexec-custom",
 "apache2-suexec-pristine",
-"apache2-utils"
+"apache2-utils",
+"httpd-cgi",
+"httpd-wsgi3",
+"httpdirfs"
 ]
 },
 "nginx": {
@@ -1287,6 +1439,13 @@
 "lighttpd-modules-mysql"
 ]
 },
+"caddy": {
+"it": [
+"Caddy",
+"caddy"
+],
+"other": []
+},
 "haproxy": {
 "it": [
 "haproxy"
@@ -1297,31 +1456,13 @@
 "haproxy-log-analysis"
 ]
 },
-"squid": {
-"it": [
-"squid"
-],
-"other": [
-"squid-cgi",
-"squid-common",
-"squid-deb-proxy",
-"squid-deb-proxy-client",
-"squid-langpack",
-"squid-openssl",
-"squid-purge",
-"squidclient",
-"squidguard",
-"squidguard-doc",
-"squidtaild",
-"squidview"
-]
-},
 "tomcat": {
 "it": [
 "tomcat10",
 "tomcat11"
 ],
 "other": [
+"tomcat-jakartaee-migration",
 "tomcat10-admin",
 "tomcat10-common",
 "tomcat10-docs",
@@ -1334,98 +1475,55 @@
 "tomcat11-user"
 ]
 },
-"bind": {
-"it": [
-"bind9"
-],
-"other": [
-"bind9-dev",
-"bind9-dnsutils",
-"bind9-doc",
-"bind9-dyndb-ldap",
-"bind9-host",
-"bind9-libs",
-"bind9-utils",
-"bind9utils"
-]
+"proxmox": {
+"it": [],
+"other": []
 },
-"dhcp": {
+"libvirt": {
 "it": [
-"isc-dhcp-server",
-"kea-dhcp4-server"
+"libvirt-daemon-system"
 ],
 "other": []
 },
-"postfix": {
+"docker": {
 "it": [
-"postfix"
+"docker.io"
 ],
 "other": [
-"postfix-cdb",
-"postfix-doc",
-"postfix-gld",
-"postfix-ldap",
-"postfix-lmdb",
-"postfix-mongodb",
-"postfix-mta-sts-resolver",
-"postfix-mysql",
-"postfix-pcre",
-"postfix-pgsql",
-"postfix-policyd-spf-perl",
-"postfix-policyd-spf-python",
-"postfix-sqlite",
-"postfixadmin"
+"docker.io-doc"
 ]
 },
-"dovecot": {
+"podman": {
 "it": [
-"dovecot-core"
-],
-"other": []
-},
-"samba": {
-"it": [
-"samba"
+"Podman",
+"podman"
 ],
 "other": [
-"samba-ad-dc",
-"samba-ad-provision",
-"samba-client",
-"samba-common",
-"samba-common-bin",
-"samba-dev",
-"samba-dsdb-modules",
-"samba-libs",
-"samba-testsuite",
-"samba-vfs-ceph",
-"samba-vfs-glusterfs",
-"samba-vfs-modules",
-"samba-vfs-modules-extra",
-"sambamba"
+"Podman CLI",
+"Podman Desktop",
+"PodmanTUI",
+"podman-compose",
+"podman-docker",
+"podman-remote",
+"podman-toolbox"
 ]
 },
-"openldap": {
+"incus": {
 "it": [
-"slapd"
+"Incus",
+"incus"
 ],
 "other": [
-"slapd-contrib",
-"slapd-smbk5pwd"
-]
-},
-"mosquitto": {
-"it": [
-"mosquitto"
-],
-"other": [
-"mosquitto-clients",
-"mosquitto-dev"
+"incus-agent",
+"incus-base",
+"incus-client",
+"incus-extra",
+"incus-migrate",
+"incus-tools"
 ]
 },
 "virtualbox": {
 "it": [
-"Oracle VM VirtualBox 7.0.10",
-"Oracle VirtualBox 7.1.10",
 "VirtualBox",
 "virtualbox"
 ],
@@ -1451,248 +1549,46 @@
 "virtualbox-source"
 ]
 },
-"docker": {
+"dns": {
 "it": [
-"Docker Desktop",
-"docker.io"
+"Unbound",
+"bind9",
+"pdns-server",
+"unbound"
 ],
 "other": [
-"Docker Buildx",
-"Docker CLI",
-"Docker Compose",
-"Docker Desktop Edge",
-"Docker Sandboxes",
-"Dockering",
-"docker-buildx",
-"docker-clean",
-"docker-cli",
-"docker-compose",
-"docker-compose-v2",
-"docker-credential-wincred",
-"docker-doc",
-"docker-registry",
-"docker.io-doc",
-"dockerbeam"
+"Bind 9",
+"bind9-dev",
+"bind9-dnsutils",
+"bind9-doc",
+"bind9-dyndb-ldap",
+"bind9-host",
+"bind9-libs",
+"bind9-utils",
+"bind9utils",
+"bindechexascii",
+"bindfs",
+"bindgen",
+"bindgen-0.65",
+"bindgen-0.71",
+"unbound-anchor",
+"unbound-host"
 ]
 },
-"podman": {
+"dhcp": {
 "it": [
-"Podman",
-"Podman Desktop",
-"podman"
+"isc-dhcp-server",
+"kea",
+"kea-dhcp4-server"
 ],
 "other": [
-"Podman CLI",
-"PodmanTUI",
-"podman-compose",
-"podman-docker",
-"podman-remote",
-"podman-toolbox"
-]
-},
-"multipass": {
-"it": [
-"Multipass"
-],
-"other": []
-},
-"libvirt": {
-"it": [
-"libvirt-daemon-system"
-],
-"other": []
-},
-"zabbix-agent": {
-"it": [
-"Zabbix Agent 2",
-"zabbix-agent",
-"zabbix-agent2"
-],
-"other": [
-"zabbix-cli",
-"zabbix-frontend-php",
-"zabbix-java-gateway",
-"zabbix-proxy-mysql",
-"zabbix-proxy-pgsql",
-"zabbix-proxy-sqlite3",
-"zabbix-sender",
-"zabbix-server-mysql",
-"zabbix-server-pgsql",
-"zabbix-web-service"
-]
-},
-"wazuh-agent": {
-"it": [
-"Wazuh Agent"
-],
-"other": []
-},
-"datadog-agent": {
-"it": [
-"Datadog Agent"
-],
-"other": [
-"Datadog .NET Tracer",
-"Datadog APM .NET Tracer"
-]
-},
-"splunk-forwarder": {
-"it": [
-"UniversalForwarder"
-],
-"other": []
-},
-"winlogbeat": {
-"it": [
-"Beats winlogbeat 8.17.0 (x86_64)",
-"Beats winlogbeat 9.2.3 (x86_64)"
-],
-"other": [
-"Beats Winlogbeat",
-"Beats auditbeat",
-"Beats filebeat",
-"Beats functionbeat",
-"Beats heartbeat",
-"Beats metricbeat",
-"Beats packetbeat",
-"Beats winlogbeat"
-]
-},
-"node-exporter": {
-"it": [
-"prometheus-node-exporter"
-],
-"other": []
-},
-"nrpe": {
-"it": [
-"nagios-nrpe-server"
-],
-"other": []
-},
-"net-snmp": {
-"it": [
-"snmpd"
-],
-"other": []
-},
-"veeam-agent": {
-"it": [
-"Veeam Agent for Microsoft Windows"
-],
-"other": [
-"Veeam Agent"
-]
-},
-"urbackup": {
-"it": [
-"UrBackup (remove only)"
-],
-"other": [
-"UrBackup",
-"UrBackup Client",
-"UrBackup Server"
-]
-},
-"duplicati": {
-"it": [
-"Duplicati",
-"Duplicati 2"
-],
-"other": []
-},
-"borg": {
-"it": [
-"borgbackup"
-],
-"other": [
-"borgbackup-doc",
-"borgbackup-is-borgbackup2",
-"borgbackup2",
-"borgbackup2-doc"
-]
-},
-"restic": {
-"it": [
-"restic"
-],
-"other": [
-"Restic REST Server",
-"restic-browser",
-"restic-mount",
-"restic-rest-server",
-"resticprofile"
-]
-},
-"bacula": {
-"it": [
-"bacula-fd"
-],
-"other": []
-},
-"python2": {
-"it": [],
-"other": [
-"Python 2",
-"Python 3",
-"Python 3.0",
-"Python 3.1",
-"Python 3.10",
-"Python 3.11",
-"Python 3.12",
-"Python 3.13",
-"Python 3.14",
-"Python 3.15",
-"Python 3.2",
-"Python 3.3",
-"Python 3.4",
-"Python 3.5",
-"Python 3.6",
-"Python 3.7",
-"Python 3.8",
-"Python 3.9",
-"Python 3.9.4150.0",
-"Python Embeddable Package 3.14",
-"Python Install Manager",
-"Python Launcher",
-"Python Tk Gui Builder",
-"python-abydos-doc",
-"python-acme-doc",
-"python-acstore-doc",
-"python-agate-doc",
-"python-agatedbf-doc",
-"python-agateexcel-doc",
-"python-agatesql-doc",
-"python-aio-pika-doc",
-"python-aioamqp-doc",
-"python-aiocoap-doc",
-"python-aiodogstatsd-doc",
-"python-aioftp-doc",
-"python-aiohappyeyeballs-doc",
-"python-aiohttp-doc",
-"python-aiohttp-security-doc",
-"python-aiohttp-session-doc",
-"python-aioitertools-doc",
-"python-aiomysql-doc",
-"python-aioquic-doc",
-"python-aiorpcx-doc",
-"python-aiosqlite-doc",
-"python-altgraph-doc",
-"python-amqp-doc",
-"python-amqplib-doc",
-"python-ansible-runner-doc",
-"python-anyqt-doc",
-"python-aodhclient-doc",
-"python-apispec-doc",
-"python-apptools-doc",
-"python-apsw-doc",
-"python-apt-common",
-"python-apt-dev",
-"python-apt-doc",
-"python-ara-doc",
-"python-argon2-doc",
-"python-arpeggio-doc",
-"python-arrayfire-doc"
+"kea-admin",
+"kea-common",
+"kea-ctrl-agent",
+"kea-dev",
+"kea-dhcp-ddns-server",
+"kea-dhcp6-server",
+"kea-doc"
 ]
 }
 }

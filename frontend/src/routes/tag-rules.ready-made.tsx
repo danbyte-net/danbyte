@@ -13,7 +13,7 @@ function ReadyMadePage() {
       wide
       crumbs={[{ label: "Tags", to: "/tags" }, { label: "Ready-made rules" }]}
       title="Ready-made rules"
-      subtitle="Tick what you want. Each one becomes a rule of your own that you can change."
+      subtitle="Turn on what you want. Each one becomes a rule of your own that you can change."
     >
       <ReadyMadeRules />
     </EditPageShell>

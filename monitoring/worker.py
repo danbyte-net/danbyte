@@ -348,7 +348,6 @@ def _mark_skipped(states, settings_map) -> None:
         state.next_run = next_turn(state, interval, started) if interval else None
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
-        states_changed(transitions)
     CheckState.objects.bulk_update(
         states,
         ["status", "since", "in_flight", "in_flight_since", "next_run"],
@@ -358,6 +357,8 @@ def _mark_skipped(states, settings_map) -> None:
     # write never passes _persist, which heals everything else.
     _heal_excluded([s.id for s in states], now)
     if transitions:
+        # After the states are written: a rule reads them.
+        states_changed(transitions)
         from .alerts import process_transitions
 
         process_transitions(transitions, now)
@@ -534,7 +535,6 @@ def _persist(
         record_ssh_results(results)
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
-        states_changed(transitions)
     if states:
         CheckState.objects.bulk_update(states, STATE_FIELDS, batch_size=2000)
 
@@ -552,6 +552,8 @@ def _persist(
         states = [s for s in states if s.target_ip_id not in gone]
 
     if transitions:
+        # After the states are written: a rule reads them.
+        states_changed(transitions)
         from .alerts import process_transitions
 
         process_transitions(transitions, now)
