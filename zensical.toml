@@ -381,6 +381,7 @@ nav = [
       { "Monitoring" = "architecture/monitoring.md" },
       { "Outposts" = "architecture/outposts.md" },
       { "Planning and change sets" = "architecture/planning.md" },
+      { "Sizing" = "architecture/sizing.md" },
       { "Power and cooling" = "architecture/facilities.md" },
       { "Prefixes and addresses" = "architecture/addresses.md" },
       { "PRTG" = "architecture/prtg.md" },
