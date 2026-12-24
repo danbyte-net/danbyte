@@ -14,6 +14,9 @@ notation finds every row carrying it plus the port it is located on (#284).
 ``key:value`` tokens narrow the query: ``type:device site:esbjerg
 role:firewall status:active tag:core``. Every hit is re-checked against the
 caller's RBAC row scope for its type before it is returned.
+
+Programs, packages and Windows updates that a read found are no rows of the
+index: ``discovery.search`` answers for them, one hit per name.
 """
 from __future__ import annotations
 
@@ -72,7 +75,9 @@ def _resolve_type(value: str) -> str | None:
             return slug
     if v.endswith("s") and v[:-1] in SPECS:
         return v[:-1]
-    return None
+    from discovery.search import TYPES
+
+    return TYPES.get(v)
 
 
 def parse_query(raw: str) -> tuple[str, dict[str, list[str]]]:
@@ -657,7 +662,16 @@ def search(request):
     rows = _drop_hidden_matches(rows, mac or q, request.user, tenant)
     rows = _mask_names(rows, mac or q, request.user, tenant)
 
-    labels = _type_labels()
+    from discovery import search as found_software
+
+    # They have no role or status, and a site only through their hosts: with
+    # such a token somebody looks for objects.
+    if q and not mac and not set(tokens) - {"type"}:
+        types = {t for t in map(_resolve_type, tokens.get("type", [])) if t}
+        if more := found_software.hits(request, tenant, q, types):
+            rows = sorted(rows + more, key=lambda r: (-float(r["score"]), r["title"]))
+
+    labels = {**_type_labels(), **found_software.LABELS}
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["object_type"]] = counts.get(r["object_type"], 0) + 1
@@ -670,6 +684,7 @@ def search(request):
     page = rows[offset : offset + limit]
     _redact_context(page, request.user, tenant)
     _redact_controllers(page, request.user, tenant)
+    found_software.count_hosts(request, tenant, page)
     hits = [
         {
             "type": r["object_type"],

@@ -19,6 +19,7 @@ from __future__ import annotations
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex
 from django.db import models
 
 from api.models import NumIdMixin
@@ -562,10 +563,36 @@ class HostPackage(models.Model):
             models.Index(fields=["tenant", "purl_type", "match_name"], name="disc_pkg_tenant"),
             models.Index(fields=["removed_at"], name="disc_pkg_removed",
                          condition=models.Q(removed_at__isnull=False)),
+            models.Index(fields=["tenant", "name"], name="disc_pkg_name",
+                         condition=models.Q(removed_at__isnull=True)),
         ]
 
     def __str__(self) -> str:
         return f"{self.name} {self.version}"
+
+
+class PackageName(models.Model):
+    """One name some host of the tenant has as a :class:`HostPackage`: what the
+    search looks in, thousands of names instead of a million rows
+    (``discovery.package_names`` keeps it). It is a list of where to look, never
+    an answer: a name counts only when a host the asker may view has it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=128)
+    #: ``api.search_index.fold`` of the name.
+    folded = models.TextField()
+    #: A Windows program, not a package of a Linux distribution.
+    windows = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["tenant", "name"],
+                                               name="uniq_disc_package_name")]
+        indexes = [GinIndex(fields=["folded"], name="disc_package_name_trgm",
+                            opclasses=["gin_trgm_ops"])]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class HostUpdate(models.Model):
