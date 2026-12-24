@@ -81,8 +81,8 @@ The change log names the set, who made it, who approved it and who merged it. Yo
 
 ## Who is told {#who-hears-of-it}
 
-When a set is approved, the people at its sites get a message with the time and the expected impact. They are told again when the time changes, when
-it is live and when it is called off. Pick more people under **Also tell**.
+When a set is approved, the users who look after its sites get a message with the time and the expected impact. They are told again when the time changes, when
+it is live and when it is called off. Pick more under **Also tell**.
 
 They may see the name of a set even if they can't open it. Keep secrets out of the name. Everyone can choose what they get under
 [**Preferences → Profile → Task emails**](../reference/app-settings.md#prefs-task-emails).

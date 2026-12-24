@@ -23,7 +23,7 @@ It is one change: everything moves, or nothing does.
 | IP ranges | Start and end |
 | DHCP | Scopes, exclusions, reservations and options, when they are only in Danbyte |
 | DNS | A and AAAA records of the moved addresses, when they are only in Danbyte |
-| Routing | Static routes, BGP neighbors, EIGRP summaries, and lines in prefix lists that name a moved prefix |
+| Routing | Static routes, BGP neighbours, EIGRP summaries, and lines in prefix lists that name a moved prefix |
 | Monitoring | **Prefix deny** in the same VRF |
 
 FHRP groups, NAT rules, services and primary addresses point to the address, so they follow by themselves. The preview counts them as **linked**.

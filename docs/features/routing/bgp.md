@@ -1,6 +1,6 @@
 # BGP
 
-BGP has three parts in Danbyte: the **instance** on a device, its **sessions** with neighbors, and **peer groups** with settings that sessions share.
+BGP has three parts in Danbyte: the **instance** on a device, its **sessions** with neighbours, and **peer groups** with settings that sessions share.
 
 | To | See |
 |---|---|
@@ -28,7 +28,7 @@ You can choose `ipv4-unicast`, `ipv6-unicast`, `vpnv4-unicast`, `vpnv6-unicast`,
 
 ## Peer groups {#peer-groups}
 
-A peer group has the settings of a kind of neighbor once: remote AS, address families, policies, timers, keychain and more. It isn't tied to a
+A peer group has the settings of a kind of neighbour once: remote AS, address families, policies, timers, keychain and more. It isn't tied to a
 device. The same group `SPINES` can be used on every leaf.
 
 As **Remote AS**, pick a number, *External* (any other AS) or *Internal* (own AS).
@@ -62,7 +62,7 @@ customer's VRF in Danbyte. An address on an interface of the session's own devic
 ### Different settings for each address family {#address-families-per-neighbour}
 
 The tab **Address families** of a session or peer group has a row for each family, with its own policies and prefix lists. Press **Add family**.
-**Activate** off means that the family is turned off for this neighbor.
+**Activate** off means that the family is turned off for this neighbour.
 
 If a value is set in several places, the first of these is used:
 

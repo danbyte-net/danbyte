@@ -39,7 +39,7 @@ use, open its own map.
 |---|---|
 | Zoom in | Click a box, and choose **Zoom into** if there is a menu |
 | Go back | Click a step in the path above the map, or use the Back button of the browser |
-| See the neighbors of a prefix | Press **Zoom out** on its map. The arrow beside it lists the sizes |
+| See the neighbours of a prefix | Press **Zoom out** on its map. The arrow beside it lists the sizes |
 | See smaller networks in the same view | Press **Show /25** below the last row |
 
 A view shows eight sizes, for example `/19` to `/26` in a `/18`. The place you are at is in the address of the page, so you can send the link.

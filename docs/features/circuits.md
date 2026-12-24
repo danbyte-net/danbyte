@@ -62,7 +62,7 @@ A provider network is the other end of a line that doesn't end at one of your si
 
 | Map | Shows |
 |---|---|
-| [Topology](topology.md#provider-networks) | A provider network as a card, with a line to each device a circuit is connected to. A circuit between two of your sites is a dashed line {: #circuits-between-two-sites-on-the-topology } |
+| [Topology](topology.md#provider-networks) | A provider network as a card, with a line to each connected device. A circuit between two of your sites is a dashed line {: #circuits-between-two-sites-on-the-topology } |
 | [Site map](site-map.md#provider-networks) | A provider network in the middle of the sites it serves |
 
 A line is only drawn when both ends are known: connected by cable, or on a VM.

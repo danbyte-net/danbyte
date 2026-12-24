@@ -68,7 +68,7 @@ The rule and the set say why.
 
 Only members of the group count, also not a superuser outside it.
 
-For people who only decide, **Create the group Service delivery managers** in the rule makes a group that can view everything and give business
+For users who only decide, **Create the group Service delivery managers** in the rule makes a group that can view everything and give business
 approvals.
 
 ## In an emergency {#without-approval}
