@@ -5,6 +5,8 @@
 Open the SLA. On **Overview**, choose the time, and on the left the members, sites or checks you want to see. All charts
 follow.
 
+![The analysis of an SLA: availability, coverage, budget left, and a bar for each day against the target](../../assets/monitoring/sla.png)
+
 | Chart | Answers |
 |---|---|
 | **Availability over time** | Which day was bad. Click a day for its hours |

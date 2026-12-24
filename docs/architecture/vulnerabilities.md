@@ -20,9 +20,15 @@ The records are public, so all tenants share them. Mappings, matches and excepti
 Only records that name a mapped product are kept, or a package or Windows release that Discovery found. One year of NVD
 names tens of thousands of products.
 
-There is one row for each CVE id. An OSV advisory with a CVE as alias is filed under that CVE, so KEV and EPSS apply to
-it. When several sources describe a CVE, NVD's text and score win, then Microsoft's, then OSV's. Microsoft's fixed
-builds are kept beside NVD's ranges, whichever came first.
+There is one row for each CVE id. An OSV advisory over one CVE is filed under that CVE, so KEV and EPSS apply to it.
+That goes for an alias and for what Debian, Ubuntu and Alpine say about a CVE (`DEBIAN-CVE-2023-38408`). An advisory
+over several CVEs (a DSA or USN) keeps its own id, and matches only while one of its CVEs has no row. When several
+sources describe a CVE, NVD's text and score win, then Microsoft's, then OSV's. Microsoft's fixed builds are kept beside
+NVD's ranges, whichever came first.
+
+Until 0.22 the distributions' records stood beside the CVE. The job *Vulnerability records by CVE* moves them, a
+minute's work at a time, with matches, exceptions, *first seen* and what was notified. An old id still opens the CVE.
+`danbyte-admin maintenance count-records` counts what is left and changes nothing.
 
 ### CVSS {#cvss}
 
@@ -107,6 +113,11 @@ CVE matches only if all releases agree. Red Hat and its relatives are compared b
 Windows :   Microsoft names products, not builds. `msrc_products.py` places a host from its build, edition, installation
 type and architecture. Builds are compared only in the same line. Updates are cumulative, so the lowest fixed build
 counts, and hotpatches need nothing special.
+
+A version that comes only from a banner gives the confidence `banner`. It is kept out of every count, because a
+distribution corrects a fault without changing the number the program shows. When the banner has the package version,
+the distribution's advisories decide for every CVE they name. `OpenSSH_for_Windows` is Microsoft's own build and is
+always `banner`.
 
 When a package on the host is linked to an application, the package decides (`_drop_covered`). A Debian
 `3.0.11-1~deb12u2` has the fix, though the maker's range says that everything before 3.0.15 is affected.

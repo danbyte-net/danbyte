@@ -45,6 +45,18 @@ A device is listed when its version is in the range the CVE names. The column **
 
 To turn *Partial* into a sure answer, map the device type too.
 
+### Version only {#version-only}
+
+A fourth confidence, *Version only*, means that Danbyte knows the version only from what the program says on its port,
+as in `OpenSSH_8.4p1`. Debian and Ubuntu correct faults without changing that number, so a host with every update can
+look vulnerable.
+
+- These stand apart as *2 by version only*, with a link. They are in no count, priority, score or message.
+- Where the text names the package, as SSH on Debian and Ubuntu does (`Debian-5+deb11u7`), the distribution's own advice
+  decides instead.
+- To be sure, let Discovery [read the packages](../discovery-packages.md) of the host.
+- If you enter the version yourself, it counts like any other.
+
 ### When something is missing {#not-listed}
 
 | Reason | What to do |
@@ -66,7 +78,7 @@ To turn *Partial* into a sure answer, map the device type too.
 | **Cisco NX-OS** | `9.3(10)`, `7.0(3)I7(9)` | `cisco:nx-os` |
 | **Juniper Junos** | `21.4R3-S5` | `juniper:junos` |
 | **Arista EOS** | `4.28.3M` | `arista:eos` |
-| **Semantic versioning** | `1.24.0`, `16.4`, `1.1.1w` | Applications with a CPE, npm, Cargo and Go |
+| **Semantic versioning** | `1.24.0`, `16.4`, `1.1.1w`, `9.3p2` | Applications with a CPE, npm, Cargo and Go |
 | **Python PEP 440** | Python packages | `pypi` |
 | **Debian package**, **Alpine package** | `1:2.3-4+deb12u1`, `1.2.3-r0` | `deb`, `apk`. RPM packages have their own, only in *Automatic* |
 | **Exact only** | Any version with a digit. Finds only the versions a CVE names one by one | All others |
