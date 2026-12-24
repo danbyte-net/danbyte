@@ -1,3 +1,7 @@
+---
+icon: lucide/rotate-3d
+---
+
 # Panel and 3D model of a device
 
 The **Panel** card on a device's **Overview** draws its front with the ports, so that you can see which are in use and work on them.
@@ -9,9 +13,6 @@ The **Panel** card on a device's **Overview** draws its front with the ports, so
 | **3D** | The [3D model](#3d-model) |
 
 Set up the photo, the drawing and the model on the [device type](device-catalog.md).
-
-![The panel of a switch, with port use under it](../assets/screens/device-panel-light.webp#only-light)
-![The panel of a switch, with port use under it](../assets/screens/device-panel-dark.webp#only-dark)
 
 ## Work on a port {#right-click-menus}
 
@@ -25,12 +26,12 @@ You see what you may do. Connecting needs *add* on cables, for example. The same
 
 ### Status of a part {#part-status}
 
-Disks, power supplies and fans show their status as a colour. Click or right-click one to change it. It needs *change* on inventory
+Disks, power supplies and fans show their status as a color. Click or right-click one to change it. It needs *change* on inventory
 items.
 
-## What the colours mean {#the-panels-key}
+## What the colors mean {#the-panels-key}
 
-| Colour of a port | Means |
+| Color of a port | Means |
 |---|---|
 | By speed, on the scale under the panel | It has a cable, or SNMP reports it up |
 | Red | SNMP reports it down |
@@ -64,7 +65,7 @@ Installed modules show in their bays. Click one to see it, or right-click to cha
 
 To give the device a model of its own, press **Upload** on the **3D model** card. It takes GLB, glTF, STEP, IGES, STL and OBJ.
 **Remove** goes back to the type's. **Map ports** places the ports on the model. All three need *change* on the device. See
-[3D models](device-catalog.md#3d-models).
+[3D models](device-catalog/3d.md#3d-models).
 
 ## Find the device in the hall {#locate}
 

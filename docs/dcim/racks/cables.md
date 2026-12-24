@@ -1,0 +1,83 @@
+---
+icon: lucide/cable
+---
+
+# Racks: cables in the rack
+
+Danbyte can keep which cable manager and which opening in the roof or floor each cable uses. Then you can see how full a cable manager is, follow a cable in 3D
+and get a better cable length.
+
+## Where cables can run {#pathways}
+
+The **Pathways** tab of a rack lists the places for cables. You don't have to add them: every cabinet starts with those that its model or frame has.
+
+| Kind | |
+|---|---|
+| **Vertical** | A cable manager or a channel beside the rails |
+| **Horizontal** | A cable manager in a unit |
+| **Entry** | An opening in the roof, the floor or a side panel |
+| **0U channel** | Where a [vertical PDU](../racks.md#zero-u-side-mounting-vertical-pdus) hangs |
+
+| Source | Means |
+|---|---|
+| **Kit** | It comes with the rack's [kit](../model-packs/format.md#rack-kits) |
+| **Default** | Every rack with this frame has it |
+| **Type** | It was added on the rack type |
+| **Manual** | It was added on this rack |
+
+- **Add** makes a new one. On the rack type's **Pathways** tab, it is for all racks of the type.
+- **Edit** changes it for this rack. What you don't change goes on following the kit or type. **Reset** takes back your changes.
+- **Hide** says that this rack doesn't have it.
+
+The fill limit is the part of the space that cables may use. It is 40 % until you set it. An open 4-post rack starts without any.
+
+You need *change* on rack pathways at the rack's site. On a rack type you also need *change* on rack types, and you can't be limited to some sites.
+
+### On the drawing {#pathways-elevation}
+
+Turn on **Display → Pathways** on the rack's [elevation](elevation.md). Press a pathway to change it, drag its end to other units, or press an empty place to add one.
+
+## The way of a cable {#cable-ways}
+
+The **Way** card on a cable's page shows its way through each rack, for example:
+
+```
+Gi1/0/12 → Right rear → Roof rear-right → tray OH-A
+```
+
+Danbyte proposes a way from the ports, the managers and the [route in the room](../../features/floor-plans/cables.md). You decide:
+
+| Button | |
+|---|---|
+| **Accept** | Stores the proposal |
+| **Change** | Lets you choose the pathways yourself, in order |
+| **Dismiss** | This cable has no way in this rack |
+| **Reset** | Removes what is stored, and shows a proposal again |
+| **Show in rack** | Opens the rack in 3D with the cable lit |
+
+A way you set yourself is never replaced. When a device is moved, it says **Out of date**.
+
+An administrator chooses under [**Settings → Devices & maps → Floor plans → Cable routes**](../../reference/app-settings.md#devices-cable-routes) what happens with a proposal: **Suggest
+the route** waits for **Accept**, and **Save the route** stores it when both ends of the cable are set.
+
+You need *add* or *change* on cable routes at the rack's site, and *view* on the cable.
+
+### Many cables at once
+
+This command shows what it would propose for each cable in a rack. With `--apply` it stores it. Ways that a user set or dismissed are kept.
+
+```bash
+manage.py propose_cable_ways --tenant <slug> --rack <name> --apply
+```
+
+### Lengths {#cable-way-lengths}
+
+With a stored way, the cable's length is counted from port to port: along the way in both racks and along the trays between them. The service loop and extra length are added as in
+[Lengths](../../features/floor-plans/cables.md#lengths). A length that somebody typed is never changed.
+
+## See the cables in 3D {#cable-ways-3d}
+
+In the rack's [3D view](elevation.md#the-rack-in-3d), a stored way is solid and a proposed one is see-through. Only stored ones count for how full a manager is.
+
+- **Fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, the usual one for its type is used.
+- Click a cable to follow it. It stays visible behind other equipment, its ends are marked **A** and **B**, and patch panels on the way have numbers. **Fit** shows all of it, and ++esc++ lets it go.

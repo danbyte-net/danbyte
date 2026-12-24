@@ -2,96 +2,38 @@
 icon: lucide/users
 ---
 
-# Tenant
+# Tenants
 
-The hard-isolation scope. Lives in `core.models`.
+A tenant is a world of its own: its sites, addresses, devices and settings are never mixed with those of another. A company mostly has one. A service provider has one for each customer.
 
-## Fields
+If you only want to separate the sites of one company, use [Permissions](../features/permissions.md#site-roles-local-it-in-one-click) or [Site separation](../access/site-separation.md).
 
-| Field | Type | Default | Notes |
-|---|---|---|---|
-| `id` | UUID | `uuid4()` | PK |
-| `org` | FK → `Organization` | required | The SaaS install owner |
-| `group` | FK → `TenantGroup` | `null` | Optional slot in the org's tenant-group tree (see below) |
-| `name` | char(255) | required | Human label |
-| `slug` | slug | required | URL-safe; unique within `org` |
-| `color` | char(7) | `""` | Optional `#xxxxxx` - shown as a sidebar dot |
-| `description` | text | `""` | |
-| `is_active` | bool | `True` | Inactive tenants are hidden from the switcher; their API and Outpost tokens are refused and their scheduled syncs skipped |
-| `created_at` / `updated_at` | timestamp | auto | |
+## Add a tenant {#fields}
 
-## Constraints
+1. Open **Organization → Tenants** and add one.
+2. Type the name. The short name (**Slug**) is made from it.
+3. Pick a color, so that you see at once in which tenant you are.
+4. Save, and give people access under [**Admin → Access**](../features/permissions.md#which-tenants).
 
-```python
-class Meta:
-    unique_together = [("org", "slug"), ("org", "name")]
-    ordering = ["name"]
-```
+You need *add* on tenants, without a limit to tenants. Everybody switches between theirs at the top of the menu.
 
-## Tenant groups
+## Put tenants in groups {#tenant-groups}
 
-`TenantGroup` (also in `core.models`) is a **self-nesting tree for organizing
-tenants** - *Customers → Enterprise → acme*. Groups are **org-scoped** (like the
-tenants they organize, not tenant-scoped), carry `name` / `slug` (unique per
-org) / `parent` / `description`, and are cycle-guarded - a group can't be its
-own ancestor. Deleting a group nulls its children's `parent` and its tenants'
-`group`; it never deletes tenants.
+With many customers, make groups on the same page, such as *Customers → Large*, and pick the **Tenant group** on the tenant. Deleting a group keeps its tenants. You need *add*, *change* or *delete* on tenant groups.
 
-Manage groups on the **Tenants** page, where each tenant can be dropped into a
-group on its form. A blank slug is made from the name; a name that gives none
-(Cyrillic, Greek, CJK) gets `group`, `group-2`, … A slug already used in the
-organisation is refused with a `slug` field error. NetBox `tenantgroup` hierarchies import losslessly.
-Every member can read the tree; adding, editing or deleting a group needs
-the matching right on **Tenant groups** (`tenantgroup`).
+## Stop using a tenant
 
-## Deleting a tenant
+Turn off **Active** on its form. It is then hidden, its API tokens and Outposts are refused, and nothing is synced. All its data stays, and turning it on again brings everything back.
 
-Deleting a tenant is a **full teardown**: it permanently removes the tenant and
-everything it owns - prefixes, IPs, VLANs, devices, sites, circuits, and its
-per-tenant catalogs (statuses, roles, VRFs, …). The single-delete dialog makes
-you **type the tenant name to confirm** (GitHub-style) and shows the record
-counts first.
+## Delete a tenant {#deleting-a-tenant}
 
-Structural catalogs reference their tenant with `on_delete=PROTECT` (a guard
-against accidental mass deletion), so the delete is done as a deliberate,
-ordered cascade through those protections inside one transaction - if anything
-fails, nothing is removed. Very large tenants can take a while (it may delete
-millions of monitoring/audit rows).
+!!! danger "Everything in it is deleted for good"
+    Prefixes, devices, sites, circuits, results of checks and the change log. Make a [backup](../getting-started/backup-restore.md) first, or turn the tenant off instead.
 
-## Bulk actions
+Danbyte shows how much there is, and asks you to type the name. It either deletes all or, if something goes wrong, nothing. A large tenant takes a while.
 
-Select tenants on the **Tenants** list to reveal a bulk bar:
+## Many at once {#bulk-actions}
 
-- **Edit** - set the **tenant group** or **active status** for all selected
-  tenants at once (`POST /api/tenants/bulk-update/`).
-- **Delete** - force-delete every selected tenant and all its data, after a
-  single confirmation (`POST /api/tenants/bulk-delete/`).
+Tick tenants to change the group or turn them on or off, or to delete them.
 
-Both are gated by the same `tenant` `change` / `delete` RBAC as single edits.
-
-## Resolution
-
-The active tenant is resolved on every request:
-
-```python
-def _get_active_tenant(request=None):
-    if request is not None:
-        tid = request.session.get("current_tenant_id")
-        if tid:
-            t = Tenant.objects.filter(pk=tid, is_active=True).first()
-            if t is not None:
-                return t
-    return Tenant.objects.filter(is_active=True).first()
-```
-
-So:
-
-- Session-stored `current_tenant_id` → that tenant
-- Otherwise → first active tenant
-
-The switcher UI (Phase 2) will POST to a route that updates `current_tenant_id`.
-
-## Related
-
-- Domain data carries `tenant = FK(Tenant, on_delete=CASCADE)`; structural catalogs (Status, VRF, Site, Manufacturer, DeviceRole, …) use `on_delete=PROTECT`, so a tenant delete is a deliberate ordered cascade (see [Deleting a tenant](#deleting-a-tenant)) - a heavy operation
-- See [Tenant + VRF](../architecture/tenant-vrf.md) for the wider picture
+How it works inside: [Tenants and VRFs: how it works](../architecture/tenant-vrf.md).

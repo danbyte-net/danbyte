@@ -1,6 +1,10 @@
+---
+icon: lucide/spline
+---
+
 # Fibre strands: how it works
 
-How [fibre strands](../dcim/fiber.md) are stored, coloured and followed, and why. For developers of Danbyte.
+How [fibre strands](../dcim/fiber.md) are stored, colored and followed, and why. For developers of Danbyte.
 
 ## What is stored
 
@@ -10,21 +14,21 @@ How [fibre strands](../dcim/fiber.md) are stored, coloured and followed, and why
 | `Cable.strands` | A JSON object by position: `{"7": {"label": "Cust-A pri", "status": "in-use"}}` |
 | `RearPort.positions` | The strands of a panel's rear port |
 | `FrontPort.positions` and its first rear position | The strands a connector carries, such as 2 for LC duplex or 12 for MPO |
-| `FiberSettings` | The tenant's colours, and how much fibre the forms show: `off`, `count` or `accurate` |
+| `FiberSettings` | The tenant's colors, and how much fibre the forms show: `off`, `count` or `accurate` |
 
 **Why not a row for each strand.** That was the other choice. A trunk with 288 strands would be 288 rows before anybody had written a label. The JSON object only holds strands that somebody has said something about. The position is the key in both, so
 the labels can become rows later.
 
-Colours are never stored. They follow from the position and the tenant's colours.
+Colors are never stored. They follow from the position and the tenant's colors.
 
-## Colours
+## Colors
 
 `api/fiber_colors.py` and `frontend/src/lib/fiber.ts` hold the same list and must be changed together. It is TIA-598-C: blue, orange, green, brown, slate, white, red, black, yellow, violet, rose, aqua. It is a standard, like the cable types, and so it
 is not data that Danbyte puts into a tenant.
 
-After 12 the colours repeat. `(position - 1) // 12` tells which dozen a strand is in. The second dozen has a stripe, and each later one a ring more.
+After 12 the colors repeat. `(position - 1) // 12` tells which dozen a strand is in. The second dozen has a stripe, and each later one a ring more.
 
-That is how ribbon cables are marked. Loose-tube cables use the colour of the tube instead: strand 25 is the blue one in the green tube. Danbyte doesn't store which construction a cable has.
+That is how ribbon cables are marked. Loose-tube cables use the color of the tube instead: strand 25 is the blue one in the green tube. Danbyte doesn't store which construction a cable has.
 
 White can't be seen on a light page and black not on a dark one, so a dot always has an outline (`components/fiber/fiber-dot.tsx`).
 

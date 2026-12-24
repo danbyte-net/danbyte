@@ -4,84 +4,60 @@ icon: lucide/terminal
 
 # Makefile
 
-The control surface for the four user-level systemd services. Run `make` with
-no arg to print all targets.
+For work on Danbyte. `make` alone lists all targets.
 
-## Setup
+## Services {#per-service-control}
 
-| Target | What it does |
-|---|---|
-| `make install-services` | Symlink unit files in `services/` to `~/.config/systemd/user/`, then `daemon-reload`; enable the four timers and start `danbyte-fastlane` and `danbyte-scheduler`; take away the timers older releases ran the scheduler's jobs from |
-| `make retire-timers` | Only that last step: stop, disable and unlink the timers in `RETIRED_TIMERS` (a job that was off joins `DANBYTE_SCHEDULER_OFF`) |
-| `make uninstall-services` | Remove the symlinks |
-| `make reload` | `systemctl --user daemon-reload` |
-| `make linger` | `sudo loginctl enable-linger $USER` so services survive logout |
-
-## Per-service control
-
-For each of `mockups`, `infra`, `backend`, `workers`, `fastlane`, `scheduler`, `docs`:
+For `infra`, `backend`, `workers`, `fastlane`, `scheduler`, `docs` and `mockups`:
 
 ```bash
-make <service>-up        # start
-make <service>-down      # stop
-make <service>-restart   # restart
-make <service>-logs      # tail journalctl
+make backend-up        # also -down, -restart, -logs
+make up                # infra, backend, workers and docs. Also down, restart, status, logs
 ```
 
-## Bulk control
+`make up` doesn't start the frontend: use `make frontend-dev`.
+{ #bulk-control }
 
 | Target | What it does |
 |---|---|
-| `make up` | Start mockups + infra + backend + workers (+ docs) |
-| `make down` | Stop them all |
-| `make restart` | Restart them all |
-| `make status` | `systemctl --user status` for all |
-| `make logs` | Tail journalctl for all |
-| `make logs-file` | Tail the on-disk logs in `$(LOG_DIR)` (prod; `/var/log/danbyte`) |
+| `install-services` | Links the units in `services/`, turns on the timers, starts the scheduler and the fast lane {: #setup } |
+| `uninstall-services`, `reload` | Removes the links, reads them again |
+| `linger` | Keeps the services running when you log out |
+| `retire-timers` | Removes the timers of older releases |
+| `logs-file` | Follows the files in `/var/log/danbyte` |
 
-## Django shortcuts
-
-These use the project venv automatically.
+## Django {#django-shortcuts}
 
 | Target | What it does |
 |---|---|
-| `make migrate` | `python manage.py migrate` |
-| `make makemigrations` | `python manage.py makemigrations` |
-| `make superuser` | `python manage.py createsuperuser` |
-| `make shell` | `python manage.py shell` |
-| `make test` | `python manage.py test` |
-| `make test-fast` | The suite across every core: `python manage.py test --parallel auto` (`PARALLEL=<n>`, `ARGS=<labels or flags>`) |
-| `make test-timings` | A parallel run that rewrites `danbyte/test_timings.json`, the per-module seconds that balance the CI shards |
-| `make check` | `python manage.py check` |
-| `make sbom` | Write Danbyte's own CycloneDX SBOM to `sbom.cdx.json` (see [Danbyte's SBOM](../getting-started/sbom.md)) |
-| `make lock` | Regenerate `requirements.lock` from `requirements.txt`: exact versions and the sha256 of every file, keeping the versions already pinned. Every install from the lock is hash-checked (`--require-hashes`); see [Dependencies](../getting-started/dependencies.md) |
-| `make lock-upgrade` | The same, moving every package to its newest release |
-| `make lock-check` | Fail when `make lock` would change `requirements.lock` (CI runs it; needs the package index) |
-| `make seed-demo` | Opt-in demo IPAM data (`seed_demo`, `seed_demo_172`); idempotent |
-| `make seed-fabric` | Opt-in leaf/spine EVPN fabric for the routing pages (`seed_fabric`); idempotent |
-| `make seed-floorplan-demo TENANT=<slug>` | Opt-in demo floor plan in that tenant (`seed_floorplan_demo`, see [Floor plans](../features/floor-plans.md#try-it-the-demo-floor-plan)); idempotent |
-| `make seed-building-demo TENANT=<slug>` | Opt-in demo building of five aligned levels in that tenant (`seed_building_demo`, see [Building levels](../features/floor-plans/floors.md#building-levels)); idempotent |
+| `migrate`, `makemigrations`, `superuser`, `shell`, `check` | `manage.py` with the project's Python |
+| `test`, `test-fast` | All tests. `test-fast` uses every core. `ARGS=` picks some |
+| `test-timings` | Measures again how long each module takes, for sharing them out in CI |
+| `lock`, `lock-upgrade`, `lock-check` | Writes `requirements.lock` again, with new versions, or only checks it. See [Dependencies](../getting-started/dependencies.md) |
+| `sbom` | Writes [Danbyte's SBOM](../getting-started/sbom.md) |
+| `cad-tools` | Builds the converter for DWG |
 
-## Root steps
+## Demo data {#demo}
 
-These run files from the tree as root, or install them where root runs them:
+They only add, and can be run again. Never use them on an installation with real data.
+
+| Target | What it makes |
+|---|---|
+| `seed-demo` | Prefixes, devices, monitoring in the tenant `acme` |
+| `seed-fabric` | A leaf and spine network with EVPN |
+| `seed-floorplan-demo TENANT=<slug>` | A [floor plan](../features/floor-plans.md) |
+| `seed-building-demo TENANT=<slug>` | A building with [five levels](../features/floor-plans/floors.md) |
+
+## As root {#root-steps}
 
 | Target | What it does |
 |---|---|
-| `make host-sync` | What the installer does as root: logrotate, the nginx site (re-rendered only while it is still what Danbyte rendered) and the site-certificate unit, for the install in `APP`. `HOST=` names a new site; `ADOPT=1` takes the new render over a site edited by hand, keeping a backup |
-| `make install-tls-unit` | The site-certificate unit alone, with a root-owned copy of its script in `/usr/local/libexec/danbyte/`, for the install in `APP` |
-| `make proxy-install` / `proxy-reload` | The development reverse proxy, see [Reverse proxy](nginx-proxy.md) |
+| `host-sync` | logrotate, the nginx site and the unit for the certificate. `APP=` is the installation, `HOST=` the name of a new site, `ADOPT=1` replaces a site you edited |
+| `install-tls-unit` | Only the unit for the certificate |
+| `proxy-install`, `proxy-reload` | The [proxy for development](nginx-proxy.md) |
 
-`APP` defaults to the tree itself, and `APP` and `HOST` count only on the
-command line. Root runs only files root owns, so these targets refuse a tree
-that is neither root's nor yours - such as a production install's app
-directory, which the service account owns: a file changed there would run as
-root. Run the root steps of such an install from the unpacked bundle of the
-release it runs (`sudo ./install.sh --host-only`), or from a checkout root
-made:
+They refuse a folder that belongs to the service account, since what it can change must not run as root. Use a copy that root made:
 
 ```bash
 sudo make -C /root/danbyte-vX.Y.Z host-sync APP=/opt/danbyte/danbyte
 ```
-
-See [Upgrading → After an upgrade](../getting-started/upgrading.md#after-an-upgrade).

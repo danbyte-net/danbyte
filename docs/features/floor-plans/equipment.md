@@ -1,3 +1,7 @@
+---
+icon: lucide/square-plus
+---
+
 # Floor plans: placing equipment
 
 Put racks, cabinets and devices on the plan and arrange them. Press **Edit** first. It needs
@@ -9,6 +13,8 @@ Put racks, cabinets and devices on the plan and arrange them. Press **Edit** fir
 2. Click a row to place it in the middle of the view, or drag it onto the plan. Tick several
    rows and press **Place N** to place them side by side.
 3. Press **Save**.
+
+![The Place list, open over the plan. The badge on each row is the floor it is on already](../../assets/floor-plans/place.png)
 
 The list starts with what belongs to the room near the pointer, then the plan's location, then the
 rest of the site. Devices mounted in a rack or cabinet aren't listed, because they are placed with
@@ -27,7 +33,7 @@ the device. To do it for the whole floor, choose **Place… → Set rooms from a
 ## Other tiles {#open-a-tile-type}
 
 Aisles, cooling units, cameras and other things on a floor are tiles with a *tile type*. Add the
-types you need under **Customize → Floor tiles**, with a name, a colour, an icon and a size in cells.
+types you need under **Customize → Floor tiles**, with a name, a color, an icon and a size in cells.
 Each device role also works as a type.
 
 Pick **Tiles** (++g++), click a type, then click a cell or drag a rectangle. You can link the tile
@@ -70,7 +76,7 @@ would then overlap.
 
 ## How tiles look {#icon-tiles}
 
-A placed device or rack has the colour of its role. Its icon is the first of these that is set: the
+A placed device or rack has the color of its role. Its icon is the first of these that is set: the
 device's own, its device type's, the tile type's, the role's.
 
 These choices are under **Display**. When you may change the plan they are saved for everyone, else
@@ -84,7 +90,7 @@ they last for your visit.
 | **Icons when zoomed out** | Small objects become icons, and crowded ones are grouped with a count |
 | **Tile icons** | Shows an icon in each tile |
 | **Photos** | Shows a photo of each object that has one. **Show as photo** does it for one tile |
-| **Area names** | Position, size and colour of room names |
+| **Area names** | Position, size and color of room names |
 
 With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
 

@@ -1,3 +1,7 @@
+---
+icon: lucide/server
+---
+
 # Devices: how it works
 
 How the [device](../dcim/devices.md) pages are built, with the numbers and the reasons. For developers of Danbyte.
@@ -42,7 +46,7 @@ The page for all devices reads stored counts, one row for each device, so that i
 | Module (in `frontend/src/lib/`) | |
 |---|---|
 | `faceplate-geometry.ts`, `faceplate-layout.ts` | Sizes and places of the ports |
-| `faceplate-colors.ts`, `speed.ts` | Colours |
+| `faceplate-colors.ts`, `speed.ts` | Colors |
 | `port-label.ts` | The text on a port |
 
 - The drawing uses real millimetres on a bar of one unit: an SFP cage is narrower than a QSFP, and an RJ45 is taller than both. Odd numbers are on top and there is a gap after twelve, as on most switches.

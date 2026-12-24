@@ -3870,6 +3870,8 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         "device_profiles",
         # Its own column, Vulnerabilities (device-columns.tsx, #451).
         "vulnerabilities", "vulnerability_summary",
+        # Its own column, OS last updated.
+        "os_updated_on",
         # The locate beacon: the device page's Locate toggle.
         "locate",
     )
@@ -3953,6 +3955,8 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
     vulnerabilities = serializers.SerializerMethodField()
     # The open-match summary: table row and detail read, else null.
     vulnerability_summary = serializers.SerializerMethodField()
+    # The day of the newest update on it, annotated by the viewset.
+    os_updated_on = serializers.DateField(read_only=True, default=None)
     tags = TagSerializer(many=True, read_only=True)
     rack = serializers.SerializerMethodField()
     u_height = serializers.SerializerMethodField()
@@ -4938,7 +4942,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
                   "software_version_source",
                   "warranty_end", "expected_on", "arrival", "order_ref",
                   "coverage", "lifecycle_next", "vulnerabilities",
-                  "vulnerability_summary", "locate",
+                  "vulnerability_summary", "os_updated_on", "locate",
                   "description", "comments", "airflow", "effective_airflow",
                   "cooling_method", "effective_cooling_method",
                   "width_mm", "height_mm", "depth_mm",
@@ -8316,7 +8320,9 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
     list_columns_exclude = ("lifecycle_next", "prtg_sync", "prtg_plan", "prtg_host",
                             "device_profiles", "local_context_data",
                             # Its own column, Vulnerabilities (#451).
-                            "vulnerabilities", "vulnerability_summary")
+                            "vulnerabilities", "vulnerability_summary",
+                            # Its own column, OS last updated.
+                            "os_updated_on")
     cluster = ClusterMiniSerializer(read_only=True)
     #: What the PRTG plan made of a save that changed prtg_sync; else null.
     prtg_plan = serializers.SerializerMethodField()
@@ -8456,6 +8462,8 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
     def get_lifecycle_next(self, obj):
         return _lifecycle_next(self, obj, device=False)
 
+    # The day of the newest update on it, annotated by the viewset.
+    os_updated_on = serializers.DateField(read_only=True, default=None)
     # Open vulnerability records (#451), as on the device row.
     vulnerabilities = serializers.SerializerMethodField()
     vulnerability_summary = serializers.SerializerMethodField()
@@ -8577,7 +8585,8 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
         list_serializer_class = _VMListSerializer
         fields = ["id", "name", "cluster", "cluster_id", "group", "group_id",
                   "role", "role_id", "platform", "platform_id", "lifecycle_next",
-                  "vulnerabilities", "vulnerability_summary", "device", "device_id",
+                  "vulnerabilities", "vulnerability_summary", "os_updated_on", "device",
+                  "device_id",
                   "site", "site_id", "status", "status_id",
                   "power_state", "power_state_at",
                   "synced_from", "synced_from_id", "drift_count",

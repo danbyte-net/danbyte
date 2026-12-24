@@ -13,7 +13,13 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from api.models import (
-    Device, DeviceType, InterfaceTemplate, Manufacturer, Site, VLAN, Zone,
+    VLAN,
+    Device,
+    DeviceType,
+    InterfaceTemplate,
+    Manufacturer,
+    Site,
+    Zone,
 )
 from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
@@ -63,6 +69,52 @@ class _CatalogBase(APITestCase):
     def _login(self, user):
         self.client.force_login(user)
         self.client.post(f"/api/tenants/{self.tenant.id}/switch/")
+
+
+class ImportHomeTests(_CatalogBase):
+    """Where imported types belong, by what the importer may do (#619)."""
+
+    TYPE = "manufacturer: GlobalCo\nmodel: {0}\nslug: globalco-{0}\nu_height: 1\n"
+
+    def importer(self, name, *grants):
+        user = User.objects.create_user(name, password="x")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+        for i, (types, actions, sites) in enumerate(grants):
+            grant = ObjectPermission.objects.create(
+                name=f"{name}-{i}", object_types=types, actions=actions)
+            grant.users.add(user)
+            grant.sites.set(sites)
+        self._login(user)
+        return self.client.post("/api/device-types/import-yaml/",
+                                {"items": [self.TYPE.format(name)]}, format="json")
+
+    def home(self, name):
+        return DeviceType.objects.get(tenant=self.tenant, model=name).owning_site
+
+    def test_the_catalog_only_and_everywhere(self):
+        r = self.importer("cat", (["devicetype"], ["view", "add"], []))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["results"][0]["ok"], r.content)
+        self.assertIsNone(self.home("cat"))
+
+    def test_the_catalog_of_one_site(self):
+        r = self.importer("one", (["devicetype"], ["view", "add"], [self.a]))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.home("one"), self.a)
+
+    def test_several_sites_are_no_home(self):
+        for name, grant in (
+                ("two", (["devicetype"], ["view", "add"], [self.a, self.b])),
+                ("ed", (["devicetype", "device"], ["view", "add", "change"],
+                        [self.a, self.b]))):
+            with self.subTest(name):
+                r = self.importer(name, grant)
+                self.assertEqual(r.status_code, 403, r.content)
+                self.assertIn("several sites", r.json()["detail"])
+
+    def test_somebody_who_may_not_add_types(self):
+        r = self.importer("no", (["device"], ["view", "change"], [self.a]))
+        self.assertEqual(r.status_code, 403, r.content)
 
 
 class CatalogSeparationOnTests(_CatalogBase):

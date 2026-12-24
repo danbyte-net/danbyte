@@ -28,6 +28,7 @@ from vulnerabilities.identifiers import (
 )
 from vulnerabilities.msrc_products import normalise_arch, resolve_fact
 
+from . import host_updates
 from .models import HostOsFact, HostPackage
 
 CHUNK = 2000
@@ -195,6 +196,7 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
             for k, v in fields.items():
                 setattr(fact, k, v)
             fact.save()
+        host_updates.store(fact, result.os, now)
         # A new Windows build (or edition, release) re-matches the host
         # against Microsoft's fixed builds even when no package moved.
         os_moved = before != tuple(getattr(fact, f) for f in _OS_COMPARED)

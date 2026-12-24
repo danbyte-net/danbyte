@@ -10555,6 +10555,18 @@ export interface MonitoringDenySubnet {
 
 /** A monitoring engine - the built-in `local` (core workers) or a remote
  * **Outpost** installed at a site. GET /api/monitoring/engines/. */
+/** Time in which an engine could not look. */
+export interface MonitoringGap {
+  id: string
+  starts_at: string
+  /** Null while it lasts. */
+  ends_at: string | null
+  by_hand: boolean
+  reason: string
+  why: string
+  created_by_name: string | null
+}
+
 export interface MonitoringEngine {
   id: string
   name: string
@@ -11033,9 +11045,10 @@ export interface StatusSegment {
   start: string
   end: string
   status: CheckStatus
-  /** Why it is not counted: before an availability reset, or while the
-   * address was excluded from monitoring. */
-  note?: "not_counted" | "excluded"
+  /** Why it is not counted: before an availability reset, while the address
+   * was excluded from monitoring, or when nobody could look (`why`). */
+  note?: "not_counted" | "excluded" | "away"
+  why?: string
 }
 
 export interface TransitionRow {
@@ -15984,6 +15997,7 @@ export interface ScheduledTask {
   cadence: string
   last_run: ScheduledRunBrief | null
   recent: ScheduledRunBrief[]
+  late?: boolean
 }
 
 export interface EngineHeartbeat {
@@ -19243,6 +19257,16 @@ export interface SlaAgreement {
   holiday_calendar_detail: { id: string; name: string } | null
   count_degraded_as: "up" | "down"
   count_stale_as: "unmeasured" | "down"
+  /** From before 0.22: stale counts as down from here on. Null: nothing waits. */
+  stale_down_from: string | null
+  /** The same with both figures, null for a reader who sees a part. `done`: a
+   * rolling agreement that changed already. */
+  stale_change: {
+    from: string
+    now: number | null
+    then: number | null
+    done: boolean
+  } | null
   count_unknown_as: "unmeasured" | "down"
   exclude_maintenance: boolean
   min_outage_seconds: number
@@ -23001,11 +23025,43 @@ export interface HostOsFact {
   architecture: string
   hotfixes: WindowsHotfix[]
   features: string[]
+  /** Windows: the updates on it, and how many. */
+  updates?: HostUpdatesState & { count: number }
   /** Windows: whether each part was read. Empty for a read from before that
    * was asked. */
   windows_parts: Partial<Record<WindowsPartName, WindowsPart>>
   transport: InventoryTransport | ""
   collected_at: string
+}
+
+/** What is known about the updates of a host (discovery/host_updates.py). */
+export interface HostUpdatesState {
+  /** Of the last read of the host; `unknown` when nobody noted it. */
+  state: "read" | "refused" | "failed" | "unknown"
+  source: WindowsPart["source"]
+  /** Windows' own code, short. */
+  error: string
+  /** When the list was last read; null when it never was. */
+  read_at: string | null
+  /** The day of the newest update. */
+  last_updated_on: string | null
+}
+
+/** One row of /api/devices/<id>/updates/. */
+export interface HostUpdate {
+  id: string
+  /** Empty for a cumulative update only known by its build. */
+  kb: string
+  build: string
+  kind: string
+  installed_on: string | null
+  /** Microsoft's page of the KB. */
+  url: string
+}
+
+export interface HostUpdatePage extends Paginated<HostUpdate> {
+  /** Null for a host that is not Windows. */
+  updates: HostUpdatesState | null
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {

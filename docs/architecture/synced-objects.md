@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-down-to-line
+---
+
 # Synced objects: what can be written
 
 Which objects from [syncs](../features/external-sync.md) can be made by hand, and why some can't. For developers of Danbyte.

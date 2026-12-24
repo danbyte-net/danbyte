@@ -99,7 +99,7 @@ export function DeviceInventoryPanel({ deviceId }: { deviceId: string }) {
               the{" "}
               <a
                 href={docsUrl(
-                  "features/iac-runner/#groups-and-interfaces-network-automation"
+                  "features/iac-runner/#step-3-the-two-endpoints-a-runner-needs"
                 )}
                 target="_blank"
                 rel="noreferrer"

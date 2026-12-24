@@ -243,7 +243,7 @@ function Body({ t }: { t: SlaTemplate }) {
                 value: COUNT_LABEL[t.count_degraded_as],
               },
               {
-                label: "Stale counts as",
+                label: "Down for long counts as",
                 value: COUNT_LABEL[t.count_stale_as],
               },
               {

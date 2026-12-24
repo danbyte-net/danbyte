@@ -142,7 +142,8 @@ class FollowsTests(_Redis, TestCase):
         beat, _ = self.scheduler("dispatch", off={"digest"})
         beat.redis, beat.connect = None, lambda: self.redis
         beat.tick(T0)
-        self.assertEqual(job_switch.scheduler(), {"bare_metal": True, "off": ["digest"]})
+        self.assertEqual(job_switch.scheduler(), {
+            "bare_metal": True, "off": ["digest"], "since": beat._since})
         beat.say_stopped()
         self.assertIsNone(job_switch.scheduler())
 
@@ -313,3 +314,75 @@ class PageTests(_Redis, APITestCase):
         self.assertIn("off on the Jobs page, by root", lines["dispatch"])
         self.assertIn("off on the server, .env", lines["discover"])
         self.assertNotIn("(off", lines["digest"])
+
+
+class LateJobTests(_Redis, APITestCase):
+    """The Late badge: a job that is on and missed its turns."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(User.objects.create_superuser("late", password="x"))
+        self.now = timezone.now()
+
+    def runs(self, since_hours=5):
+        self.redis.set(job_switch.ALIVE_KEY, json.dumps({
+            "bare_metal": True, "off": [],
+            "since": (self.now - timedelta(hours=since_hours)).timestamp()}))
+
+    def ran(self, name, minutes, status=ScheduledRun.OK):
+        ScheduledRun.objects.create(name=name, label=name, status=status,
+                                    started_at=self.now - timedelta(minutes=minutes))
+
+    def late(self, name):
+        return {j["name"]: j for j in self.client.get(URL).json()["jobs"]}[name]["late"]
+
+    def test_it_missed_three_turns(self):
+        self.runs()
+        self.ran("dispatch", 26)
+        self.ran("discover", 12)
+        self.assertTrue(self.late("dispatch"))
+        self.assertFalse(self.late("discover"))
+        tasks = {t["name"]: t for t in self.client.get("/api/jobs/scheduled/").json()["tasks"]}
+        self.assertTrue(tasks["dispatch"]["late"])
+
+    def test_the_scheduler_has_stopped(self):
+        self.redis.set(job_switch.LAST_KEY, (self.now - timedelta(minutes=26)).timestamp())
+        self.ran("dispatch", 26)
+        self.assertTrue(self.late("dispatch"))
+        got = self.client.get(URL).json()
+        self.assertIs(got["scheduler_running"], False)
+        self.assertIsNotNone(got["scheduler_last_run"])
+        # Never ran: "Not run yet" says it.
+        self.assertFalse(self.late("discover"))
+
+    def test_its_turn_comes_after_a_restart(self):
+        self.runs(since_hours=0)
+        self.ran("dispatch", 600)
+        self.ran("digest", 60 * 48)
+        self.assertFalse(self.late("dispatch"))
+        self.assertFalse(self.late("digest"))
+
+    def test_it_is_still_running(self):
+        self.runs()
+        self.ran("discover", 90, ScheduledRun.RUNNING)
+        self.assertTrue(self.late("discover"))  # its process is gone
+        self.redis.set(beat_mod.LOCK_KEY.format(name="discover"), "held")
+        self.assertFalse(self.late("discover"))
+
+    def test_it_is_off_or_was_just_switched_on(self):
+        self.runs()
+        self.ran("discover", 600)
+        row = ScheduledJob.objects.create(name="discover", on=False)
+        self.assertFalse(self.late("discover"))
+        row.on = True
+        row.save()
+        self.assertFalse(self.late("discover"))
+        ScheduledJob.objects.update(updated_at=self.now - timedelta(hours=1))
+        self.assertTrue(self.late("discover"))
+
+    def test_nobody_knows_without_redis(self):
+        self.ran("dispatch", 600)
+        with mock.patch("django_rq.get_connection", side_effect=ConnectionError):
+            got = self.client.get(URL).json()
+        self.assertIsNone(got["scheduler_running"])
+        self.assertFalse(any(j["late"] for j in got["jobs"]))

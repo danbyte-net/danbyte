@@ -1,3 +1,7 @@
+---
+icon: lucide/server
+---
+
 # Devices API
 
 The endpoints behind [devices](../../dcim/devices.md). Every field with its type is in the

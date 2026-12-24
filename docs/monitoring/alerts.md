@@ -1,9 +1,13 @@
+---
+icon: lucide/bell-ring
+---
+
 # Alerts
 
 An alert opens when a check goes down, stale or degraded, and closes when it is up again. You find them under
 **Monitoring → Alerts**. To get them by mail or chat, add a [channel](notifications.md).
 
-Down and stale are critical and degraded is a warning, unless you add rules. A check that is *unknown* never raises an alert.
+Down and stale are critical and degraded is a warning, unless you add rules. When a check goes from down to stale it is the same alert, and nobody gets a second message. A check that is *unknown* never raises an alert.
 
 ## Handle an alert
 

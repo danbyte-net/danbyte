@@ -199,6 +199,8 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
     member_count = serializers.IntegerField(read_only=True, default=0)
     #: The open (or rolling) period's headline, when computed.
     current = serializers.SerializerMethodField()
+    #: That stale begins to count as down here, or has: from when, and both figures.
+    stale_change = serializers.SerializerMethodField()
 
     class Meta:
         model = SlaAgreement
@@ -207,7 +209,8 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
             "for_label", "customer", "customer_detail", "customer_name",
             "target_pct", "warning_pct", "period", "timezone", "service_hours",
             "holiday_calendar", "holiday_calendar_detail", "count_degraded_as",
-            "count_stale_as", "count_unknown_as", "exclude_maintenance",
+            "count_stale_as", "stale_down_from", "stale_change", "count_unknown_as",
+            "exclude_maintenance",
             "min_outage_seconds", "aggregation", "latency_objectives", "objectives",
             "objectives_in_state", "status",
             "effective_from", "revision", "group_count", "member_count", "current",
@@ -269,6 +272,20 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
         return {"period_key": res.period_key, "computed_at": res.computed_at,
                 "burn": obj.burn_state or None if full else None,
                 "history": getattr(obj, "_history", None) if full else None, **body}
+
+    def get_stale_change(self, obj):
+        from .sla_stale import told
+
+        res = getattr(obj, "_current", None)
+        whole = res is not None and _viewer_figures(
+            self.context.get("request"), obj, res)["limited"] is None
+        return told(obj, res, whole)
+
+    def validate_stale_down_from(self, value):
+        """The upgrade sets it. Clearing it keeps the rule the agreement has."""
+        if value is not None and value != getattr(self.instance, "stale_down_from", None):
+            raise serializers.ValidationError("It can only be cleared.")
+        return value
 
     def validate_credit_tiers(self, value):
         if not isinstance(value, list) or len(value) > 10:
@@ -463,6 +480,10 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
             raise ValidationError({"customer": "Pick the contact."})
         if kind == "name" and not (name or "").strip():
             raise ValidationError({"customer_name": "Give the name."})
+        if self.instance is not None and (
+                attrs.get("count_stale_as", self.instance.count_stale_as)
+                != self.instance.count_stale_as):
+            attrs["stale_down_from"] = None  # somebody chose
         target = attrs.get("target_pct", getattr(self.instance, "target_pct", None))
         warning = attrs.get("warning_pct", getattr(self.instance, "warning_pct", None))
         if warning is not None and target is not None and not target < warning <= 100:

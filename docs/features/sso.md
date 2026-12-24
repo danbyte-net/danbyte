@@ -4,235 +4,89 @@ icon: lucide/key-round
 
 # Single sign-on (SSO)
 
-Let people sign in to Danbyte with your identity provider - **OpenID Connect
-(OIDC)** or **SAML 2.0** - instead of a local password. Works with Entra ID
-(Azure AD), Keycloak, Okta, Google Workspace, AD FS, and any standards-compliant
-provider. It's optional and off until an administrator adds a provider.
+People sign in with your identity provider, such as Entra ID, Okta, Keycloak or Google Workspace. Danbyte speaks OpenID Connect (OIDC) and SAML 2.0. Passwords in Danbyte and [LDAP](sign-in.md#company-directory-ldap-active-directory) go on working beside it.
 
-SSO sits alongside the existing
-[LDAP directory](permissions.md#company-directory-ldap-active-directory)
-and local logins; you can run any mix.
+Which one to choose? OIDC, when the provider has both.
 
-## How it works
+## Add a provider with OIDC {#add-an-oidc-provider-example-microsoft-entra-id}
 
-1. An administrator adds an **identity provider** under **Settings →
-   Sign-in → Single sign-on → Identity providers**.
-2. Each enabled provider shows a **Sign in with…** button on the login page.
-3. On sign-in, Danbyte reads the person's **email, username, and name** from the
-   provider and either matches an existing account or - with **just-in-time
-   (JIT) provisioning** on - creates one.
-4. The groups the provider asserts are mapped to Danbyte groups, so all the
-   usual [permissions](permissions.md) (tenant scope, roles, constraints) apply.
-   Only groups you've explicitly mapped grant anything.
+The names are those of Microsoft Entra ID.
 
-Group membership is re-synced on every login, so the provider decides *who's in
-what* and Danbyte decides *what that means*.
+1. In Danbyte, open [**Settings → Sign-in → Single sign-on → Identity providers**](../reference/app-settings.md#sign-in-providers) and press **Add provider**. Write a name and a **slug**, such as `entra`. The slug is part of an address and shouldn't be changed later.
+2. In Entra, open **App registrations → New registration**. Choose accounts in your organization only. As redirect address for **Web**, use the one Danbyte shows:
 
-## Provisioning
+    `https://<danbyte>/api/auth/sso/<slug>/callback/`
 
-- **JIT on** (default): first sign-in creates the account automatically.
-- **JIT off**: only accounts an admin already created may sign in; unknown users
-  are refused. Toggle it per provider.
+3. Under **Certificates & secrets**, make a client secret.
+4. Under **Token configuration**, add the claims `auth_time` and, for groups, `groups`.
+5. Fill in Danbyte's form and save:
 
-A JIT-created account is granted access to the provider's **tenant** (or the
-provider's *default tenant* when it's for all tenants).
+    | Field | Value |
+    |---|---|
+    | Issuer | `https://login.microsoftonline.com/<tenant id>/v2.0` |
+    | Client ID | The application's ID |
+    | Client secret | The secret's value. It is never shown again |
+    | Scopes | `openid email profile` |
 
-### Linking an existing account
+6. Sign in with it in a private window.
 
-After its first sign-in an account is bound to that provider and the IdP's
-subject, and later sign-ins match by that binding only. On a first sign-in
-Danbyte may instead link an account an admin already created (by username, or
-by email when the IdP marks it verified) - but only when that is safe. It
-refuses, and nobody is signed in, when the account:
+`auth_time` is needed to [confirm that it's you](../access/prove-its-you.md) before a stored password is shown.
 
-- has a local password (an admin must link it deliberately);
-- is already bound to another provider, or to another subject at this one;
-- is a superuser, staff, or **Admin**-role account - through any provider;
-- for a **tenant-scoped** provider: isn't an account of that tenant alone -
-  its tenants must be exactly the provider's tenant, its groups and grants
-  narrowed to it, and it must not be a directory (LDAP) account.
+With **Keycloak**, make a confidential client. The issuer is `https://<keycloak>/realms/<realm>`.
 
-A tenant-scoped provider also never signs in a superuser, staff, or
-Admin-role account, even one it is bound to: those reach every tenant.
+## Add a provider with SAML {#saml-20}
 
-To give an existing administrator SSO, create the account without
-administrator rights (or take them away), let the person sign in through the
-for all tenants provider once, then grant them - or let a superuser group
-mapping grant superuser. When you replace a provider, delete the old one:
-accounts bound to a deleted provider can be linked again by a for all tenants
-provider (never a tenant-scoped one).
+1. Add the provider in Danbyte with the protocol SAML and save it. It then shows its **Reply URL** and **Identifier**.
+2. In Entra, open **Enterprise applications → New application → Create your own application**, then **Single sign-on → SAML**. Fill in the two values.
+3. Make sure that it sends the mail address, the name and, if you want, groups.
+4. Copy **App Federation Metadata Url** into **Metadata URL of the identity provider** in Danbyte, and save.
+5. In Entra, choose who may use the application.
 
-## Add an OIDC provider (example: Microsoft Entra ID)
+Danbyte reads the rest from that address, and again every hour, so a new signing certificate is no problem. Without internet access, fill in the entity ID, address and certificate yourself. Then you must also change the certificate yourself.
 
-**In Entra → App registrations → New registration:**
+!!! note "A provider in your own network"
+    An issuer or metadata address in a private network works, and writes a warning to the log. To stop the warning, allow it under [**Settings → Network → Allowed internal addresses**](../reference/app-settings.md#network-allowed).
 
-- **Supported account types:** single tenant (your org only).
-- **Redirect URI** (platform **Web**): the **callback URL** Danbyte shows on the
-  provider's edit screen - `https://<your-danbyte>/api/auth/sso/<slug>/callback/`.
-- After registering, note the **Application (client) ID** and **Directory
-  (tenant) ID**, then create a **client secret** under *Certificates & secrets*.
-- Under *Token configuration*, add the optional **auth_time** claim to the ID
-  token. People need it to [prove it's them](../access/prove-its-you.md) before
-  a stored secret is shown.
-- *(Optional, for group mapping)* under *Token configuration*, add the **groups**
-  claim. Entra emits group **object IDs**.
+## Who gets an account {#provisioning}
 
-**In Danbyte: Settings → Sign-in → Single sign-on → Identity providers → Add provider:**
+With **just-in-time provisioning** on, which it is by default, an account is made the first time somebody signs in. With it off, only people you have added can.
 
-| Field | Value |
+People get the provider's tenant and their mapped groups.
+
+### Accounts you already have {#linking-an-existing-account}
+
+An existing account is used when the username matches, or the mail address if the provider says that it is verified. It is **refused** when the account:
+
+- has a password in Danbyte,
+- belongs to another provider,
+- is a superuser or administrator,
+- for a provider of one tenant: also reaches other tenants.
+
+To give an administrator single sign-on, take the administrator rights away, let the person sign in once, and give them back.
+
+When you replace a provider, delete the old one. Its people can then be found again by the new one.
+
+## Groups {#group-mapping}
+
+On a saved provider, add a line for each group: what the provider sends, and the group in Danbyte. Entra sends the group's **object ID**, Keycloak and Okta mostly its name. The groups are set at each sign-in, and only those with a line count.
+
+A line can also make its members **superusers**. It never takes that away again. For one site's own IT, use the site's **Access** tab. See [From AD or SSO](../access/local-it.md#from-ad-or-sso).
+
+## Hide the password form {#hiding-the-local-sign-in-form}
+
+When everybody uses single sign-on, turn on **Hide username and password on the sign-in page** under [**Settings → Sign-in → Single sign-on → Local sign-in**](../reference/app-settings.md#sign-in).
+
+You can still get in when the provider is down: use the link **Sign in with a local account**, or `/login?local=1`. LDAP uses the same form.
+
+## If it doesn't work
+
+| You see | Look at |
 |---|---|
-| Name | e.g. `Entra` (shown on the button) |
-| Slug | e.g. `entra` (part of the callback URL - stable once set) |
-| Protocol | OpenID Connect |
-| Issuer | `https://login.microsoftonline.com/<tenant-id>/v2.0` |
-| Client ID | the Application (client) ID |
-| Client secret | the secret value (write-only; blank on edit keeps it) |
-| Scopes | `openid email profile` |
+| The provider refuses the redirect address | It must be the same to the letter, with `https` and the slug |
+| Signed in, but nothing can be seen | No group is mapped, or the provider sends no groups |
+| *Refused* for an existing account | [Accounts you already have](#linking-an-existing-account) |
+| It stopped working after a while, with SAML | The certificate was changed. Use the metadata address |
 
-The default claim mapping (`preferred_username`, `email`, `given_name`,
-`family_name`, `groups`) matches Entra; adjust it for other providers.
+The second factor is the provider's job. Danbyte doesn't ask for its own.
 
-!!! note "Redirect URI must match exactly"
-    The URI you register at the IdP must equal the callback URL shown on the
-    provider - same scheme, host, and `<slug>`. Behind a reverse proxy, make
-    sure Danbyte sees the external `https` host.
-
-## Hiding the local sign-in form
-
-When everyone signs in through SSO, the username/password form is noise. Turn
-on **Hide username and password on the sign-in page** under
-**Settings → Sign-in → Single sign-on → Local sign-in** and the login page
-leads with the provider buttons instead; a **Sign in with a local account**
-link underneath reveals the form for the accounts that still need it.
-
-Three rules keep it safe:
-
-- **It never locks anyone out.** The API keeps accepting local credentials
-  while the form is hidden - the reveal link (or the deep link
-  `/login?local=1`) is the break-glass when the IdP is down.
-- **It fails open.** With no enabled provider, the form stays visible whatever
-  the setting says - hiding the only way in would help nobody.
-- **LDAP counts as local sign-in here.** Directory users sign in through the
-  same form, so they use the same link.
-
-## Group mapping
-
-On a saved provider, add mappings: the **group value the IdP asserts** → a
-**Danbyte group**. For Entra that value is the group's **object ID**; for
-Keycloak/Okta it's usually the group name. Members of a mapped group receive that
-Danbyte group's permissions on their next login.
-
-To fill a site's local IT group or Head office, map from the site's **Access**
-tab: see [From AD or SSO](../access/local-it.md#from-ad-or-sso).
-
-A mapping can also **grant superuser**: members of that IdP group become
-Danbyte superusers when they log in. This is deliberately **grant-only** - an
-IdP that momentarily omits the groups claim must never silently de-admin
-anyone, so leaving the IdP group does **not** strip the flag; revoke it
-manually on the user's edit page. The option is unavailable on tenant-scoped
-providers (superuser is global), and each grant is logged. Superuser can of
-course also be set directly on **Users → edit** - including for SSO and LDAP
-accounts.
-
-## SAML 2.0
-
-SAML uses the same provider model, JIT provisioning, default group, and group
-mapping as OIDC. There are two ways to point Danbyte at the IdP:
-
-- **Metadata URL of the identity provider** (recommended): paste the IdP's federation-metadata URL and
-  Danbyte fetches the **entity ID**, **SSO URL**, and **signing certificate(s)**
-  from it on save - and re-reads them hourly, so the login keeps working when the
-  IdP rotates its signing certificate. The fetch goes **directly to the IdP**
-  (same trust tier as the OIDC issuer / LDAP / Vault address); for a cloud IdP it
-  needs internet, for an on-prem IdP it only needs the LAN. A metadata URL or
-  OIDC issuer on a private or loopback address is allowed and logged as a
-  warning; add the address to the outbound allowlist to silence it (see
-  [Outbound requests](../reference/settings.md#outbound-requests-ssrf-guard)).
-- **Manual**: supply the IdP's **entity ID**, **SSO URL**, and **signing
-  certificate** (PEM or base64) by hand. Use this on fully offline installs, or
-  any time you'd rather not fetch. The X.509 field accepts several concatenated
-  PEM blocks if the IdP publishes more than one signing cert.
-
-When you save a SAML provider, its edit screen shows the values to register at
-the IdP:
-
-- **ACS / Reply URL** - `https://<danbyte>/api/auth/sso/<slug>/acs/`
-- **SP Identifier (Entity ID)** - `https://<danbyte>/api/auth/sso/<slug>/metadata/`
-- **SP metadata URL** - some IdPs import SP config from it directly.
-
-Danbyte requires the **assertion to be signed** and validates the issuer,
-audience (must be this SP), recipient (must be this ACS), `InResponseTo` (replay
-protection), and the validity window before trusting it.
-
-### Example: Microsoft Entra ID (SAML)
-
-Entra does SAML through an **Enterprise Application** (separate from the OIDC app
-registration):
-
-1. Entra admin center → **Enterprise applications → New application → Create your
-   own application** → *Integrate any other application* → create.
-2. **Single sign-on → SAML.**
-3. **Basic SAML Configuration:** set **Identifier (Entity ID)** to Danbyte's SP
-   Identifier and **Reply URL (ACS)** to Danbyte's ACS URL (both shown on the
-   provider's edit screen).
-4. **Attributes & Claims:** ensure email/username (and a **groups** claim if you
-   want group mapping) are emitted.
-5. **SAML Certificates:** copy the **App Federation Metadata Url** - this is the
-   easy path.
-6. In Danbyte, create a SAML provider, paste that URL into **Metadata URL of the identity provider**,
-   and save. Danbyte fills the entity ID, SSO URL, and signing cert for you.
-   Assign users/groups to the Enterprise Application in Entra and you're done.
-
-    !!! tip "Why the metadata URL beats downloading the cert"
-        Entra shows one certificate in *SAML Certificates* but signs assertions
-        with a separate, app-specific signing certificate, and it rotates on its
-        own schedule. Pulling from the metadata URL always has the current
-        signing cert, so you never pick the wrong one or get locked out on
-        rotation. If you must go manual, take the **Login URL** and **Microsoft
-        Entra Identifier** from *Set up*, and be sure the pasted cert is the one
-        actually signing (the metadata lists it).
-
-7. Set the claim mapping to the attribute names Entra emits (the defaults -
-   `emailaddress`, `givenname`, `surname`, `name` - already match).
-
-### Example: Keycloak
-
-Keycloak can be the IdP for either protocol and can federate to your AD over
-LDAP, so AD accounts sign in via Keycloak:
-
-- **OIDC:** create a confidential client; issuer is
-  `https://<keycloak>/realms/<realm>`, with the client ID/secret. Redirect URI =
-  Danbyte's OIDC callback URL.
-- **SAML:** create a SAML client with client ID = Danbyte's SP Identifier and a
-  valid redirect/ACS = Danbyte's ACS URL; export the realm's SAML signing
-  certificate into the provider.
-
-## Security notes
-
-- **Account binding is by the IdP's stable subject** (OIDC `sub` / SAML
-  `NameID`), never a mutable email. An existing local account that already has a
-  password is never silently taken over by an SSO assertion - an administrator
-  must link it deliberately. An unverified email never links an account, and an
-  account bound to one provider is never linked by another (see
-  [Linking an existing account](#linking-an-existing-account)).
-- **MFA is the identity provider's job.** An SSO sign-in doesn't ask for
-  Danbyte's own second factor, even when the account has an authenticator or
-  requires two-factor - enforce MFA at the IdP.
-- The OIDC flow uses `state`, `nonce` and PKCE with S256 (RFC 7636), so an
-  IdP client that requires PKCE works, and validates the ID token against the
-  provider's JWKS (issuer, audience, `azp` when multi-audience, nonce, expiry).
-  A token or JWKS Danbyte cannot use (a key of another type than the token's
-  algorithm, a JWKS that is not a JSON object) ends in the SSO error on the
-  login page. Without a `kid`, the one signing key of the token's type is used.
-- **SAML is SP-initiated and replay-safe:** every login is started from Danbyte,
-  and each response must carry an `InResponseTo` for a request Danbyte issued and
-  hasn't already consumed (tracked in the database, since the IdP's cross-site
-  ACS POST can't carry the session cookie). Unsolicited/IdP-initiated responses
-  are rejected. The assertion signature, issuer, audience (this SP), recipient
-  (this ACS), and validity window are all mandatory.
-- The client secret is stored encrypted at rest and never returned by the API.
-- A tenant provider can only map (or default to) groups narrowed to its
-  tenant, can't grant superuser, and only links or signs in accounts of its
-  tenant.
-- The provider is operator-configured, so Danbyte reaches it directly (TLS-
-  verified) - the same trust tier as the LDAP/Vault configuration.
+How it works inside: [Users and permissions: how it works](../architecture/access.md#single-sign-on).

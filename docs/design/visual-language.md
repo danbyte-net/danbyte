@@ -642,7 +642,7 @@ There are four kinds of page. Don't mix them.
 | **Reference** (`reference/`) | Tables: settings, commands, calls, limits. No reasons | As long as the table |
 | **How it works** (`architecture/`) | For developers of Danbyte: how it is built, the numbers and the reasons | As long as needed |
 
-1. **Say what it is, then how to start.** The first screen has both.
+1. **Say what it is, then how to start.** The first screen has both. Every page in the menu has an `icon:`, the same as its subject has in Danbyte. For a group, see `scripts/docs_menu_icons.py`.
 
     | Before | After |
     |---|---|
@@ -654,7 +654,7 @@ There are four kinds of page. Don't mix them.
     |---|---|
     | "With the floor-plan add permission, **+** beside the switcher adds a floor. **Above** adds a floor (on top, or below a chosen floor above ground)…" | "1. Open the plan and press **+** beside the floor's name. 2. Choose **Above** for a floor, or **Below** for a basement." |
 
-3. **No design talk on a user's page.** How it is built, why it was decided and pixel sizes go on the developers' page, see rule 11. A release's change goes in the release notes.
+3. **No design talk on a user's page.** Ask of each sentence: does it help the reader decide or do something? If it says why, or how it was found out, it goes to the developers' page. How it is built, why it was decided and pixel sizes go on the developers' page, see rule 11. A release's change goes in the release notes.
 
     | Before | After |
     |---|---|
@@ -690,7 +690,7 @@ There are four kinds of page. Don't mix them.
     |---|---|
     | Three pages of tables at the end of a feature page | "Use the API: [Floor plans API](../reference/api/floor-plans.md)" |
 
-9. **One picture where a reader would otherwise have to imagine the screen.** Light and dark, from the demo data, in `docs/assets/screens/`.
+9. **One picture where a reader would otherwise have to imagine the screen.** From demo data, light, 1440 pixels wide, under 300 kB, in `docs/assets/<area>/`.
 
     | Before | After |
     |---|---|

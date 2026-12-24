@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 // @ts-expect-error -- Lucide's per-icon modules ship without types
-import { __iconNode as lucideBuilding } from "lucide-react/dist/esm/icons/building-2.mjs"
+import { __iconData as lucideBuilding } from "lucide-react/dist/esm/icons/building-complex.mjs"
 // @ts-expect-error -- Lucide's per-icon modules ship without types
-import { __iconNode as lucideCloud } from "lucide-react/dist/esm/icons/cloud.mjs"
+import { __iconData as lucideCloud } from "lucide-react/dist/esm/icons/cloud.mjs"
 // @ts-expect-error -- Lucide's per-icon modules ship without types
-import { __iconNode as lucideGlobe } from "lucide-react/dist/esm/icons/globe.mjs"
+import { __iconData as lucideGlobe } from "lucide-react/dist/esm/icons/globe.mjs"
 
 import {
   CARD as CANVAS_CARD,
@@ -124,8 +124,8 @@ describe("note icons", () => {
     node.map(([tag, { key: _key, ...a }]) => [tag, a])
 
   it("are Lucide's own icon nodes", () => {
-    expect(NOTE_ICONS.cloud).toEqual(strip(lucideCloud))
-    expect(NOTE_ICONS.globe).toEqual(strip(lucideGlobe))
-    expect(NOTE_ICONS.building).toEqual(strip(lucideBuilding))
+    expect(NOTE_ICONS.cloud).toEqual(strip(lucideCloud.node))
+    expect(NOTE_ICONS.globe).toEqual(strip(lucideGlobe.node))
+    expect(NOTE_ICONS.building).toEqual(strip(lucideBuilding.node))
   })
 })
