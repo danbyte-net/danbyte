@@ -117,15 +117,7 @@ class TagRuleSerializer(serializers.ModelSerializer):
         return {"id": str(row.pk), "name": row.name, "severity": row.severity}
 
     def get_hosts(self, obj) -> int:
-        request = self.context["request"]
-        n = 0
-        for object_type, column in auto_tags.HOSTS.items():
-            rows = AutomaticTag.objects.filter(tag_rule=obj, **{f"{column}__isnull": False})
-            mine = _viewed(request, obj.tenant, object_type)
-            if mine is not None:
-                rows = rows.filter(**{f"{column}__in": mine.order_by().values("pk")})
-            n += rows.order_by().values(column).distinct().count()
-        return n
+        return auto_tags.tagged_hosts(self.context["request"], obj)
 
     # ── writing ──
 

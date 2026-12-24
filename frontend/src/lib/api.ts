@@ -11967,6 +11967,10 @@ export interface ComplianceRule {
   blocks?: boolean
   /** Set on a device or VM while it fails the rule. */
   fail_tags?: Tag[]
+  /** Set while it was checked and passes. */
+  pass_tags?: Tag[]
+  /** Hosts with a tag of this rule; null when it sets none. */
+  tagged_hosts?: number | null
   /** The tag rule it was made from with "Also not allowed". */
   made_from?: { id: string; name: string } | null
   /** The pack it was added from, and the parts edited since. */

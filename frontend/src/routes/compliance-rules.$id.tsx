@@ -250,20 +250,27 @@ function RuleOverview({
           },
         ]
       : []),
-    ...(r.fail_tags?.length
-      ? [
-          {
-            label: "Tag while failing",
-            value: (
-              <span className="inline-flex flex-wrap gap-1">
-                {r.fail_tags.map((t) => (
-                  <TagBadge key={t.id} tag={t} byRule />
-                ))}
-              </span>
-            ),
-          },
-        ]
-      : []),
+    ...(
+      [
+        ["Tag while failing", r.fail_tags],
+        ["Tag while passing", r.pass_tags],
+      ] as const
+    ).flatMap(([label, tags]) =>
+      tags?.length
+        ? [
+            {
+              label,
+              value: (
+                <span className="inline-flex flex-wrap gap-1">
+                  {tags.map((t) => (
+                    <TagBadge key={t.id} tag={t} byRule />
+                  ))}
+                </span>
+              ),
+            },
+          ]
+        : []
+    ),
     {
       label: "Severity",
       value: <SeverityBadge severity={r.severity} />,

@@ -28,7 +28,7 @@ Reading needs *view* on compliance rules.
 - `evaluate/` can be narrowed with `severity`, `object_type`, `rule`, `object`, `site`, `tag`, `state` and `q`. The
   totals stay whole.
 - On a rule, `error` says why it is broken, and `not_checked` why there was nothing to judge.
-- `fail_tag_ids` are the tags that a device or virtual machine has while it fails the rule. It needs *change* on tags and on
+- `fail_tag_ids` and `pass_tag_ids` are the tags that a device or virtual machine has while it fails or passes the rule. They need *change* on tags and on
   those hosts.
 - `action` is `acknowledge`, `snooze` (needs `until`) or `clear`, for 1,000 items at most. All are done or none.
 

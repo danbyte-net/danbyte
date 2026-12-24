@@ -32,6 +32,12 @@ log = logging.getLogger("danbyte.compliance")
 #: The object types a rule can tag, with the column that points at one.
 HOSTS = {"device": "device_id", "virtualmachine": "virtual_machine_id"}
 JOB_TIMEOUT = 25 * 60
+#: Compliance rules that set tags.
+SETS_TAGS = Q(fail_tags__isnull=False) | Q(pass_tags__isnull=False)
+#: Checks that tell a host that passes from one nobody knows of. The others also pass a
+#: host without a platform, or one whose programs were never read.
+KNOWS_PASSED = frozenset({"expression", "required", "forbidden", "regex", "required_tag",
+                          "required_cf", "coverage", "uplinks", "power_feeds"})
 #: Hosts one job looks at before it hands over to the next.
 AT_ONCE = 2000
 NOBODY = "The person who saved this rule can't change these hosts any more. Save it again."
@@ -48,8 +54,10 @@ class Found:
     wanted: dict = field(default_factory=dict)
     #: Hosts it wants none of its tags on.
     without: set = field(default_factory=set)
-    #: Hosts it can't tell of: nothing changes there.
+    #: Hosts it can't tell of: nothing changes there, but for :attr:`claims`.
     unknown: set = field(default_factory=set)
+    #: Tags that say a host was checked: they go when that is no longer known.
+    claims: frozenset = frozenset()
     error: str = ""
 
 
@@ -76,6 +84,10 @@ def _model(object_type: str):
     from .engine import _models
 
     return _models()[object_type]
+
+
+def _sets(rule: ComplianceRule) -> set:
+    return {*rule.fail_tags.all(), *rule.pass_tags.all()}
 
 
 def tags_asked(rule) -> set[str]:
@@ -106,7 +118,7 @@ def chained(rule, tag_ids, asked=None) -> set[str]:
         return set()
     others = [r for m in (
         TagRule.objects.filter(tenant=rule.tenant_id),
-        ComplianceRule.objects.filter(tenant=rule.tenant_id, fail_tags__isnull=False).distinct(),
+        ComplianceRule.objects.filter(SETS_TAGS, tenant=rule.tenant_id).distinct(),
     ) for r in m if r.pk != rule.pk]
     out = sets & asked
     for other in others:
@@ -171,26 +183,55 @@ def judge(rule: TagRule, object_type: str, steps, hosts=None, user=None) -> Foun
     return out
 
 
-def judge_failing(rule: ComplianceRule, object_type: str, tags, hosts=None) -> Found:
-    """The same of a compliance rule: its tags go on what fails it."""
+def judge_compliance(rule: ComplianceRule, object_type: str, hosts=None) -> Found:
+    """The same of a compliance rule: tags for what fails it, and for what passes."""
     from .engine import Plan, _judge
 
+    fail = frozenset(t.pk for t in rule.fail_tags.all())
+    passed = frozenset(t.pk for t in rule.pass_tags.all())
     plan = Plan(rule.tenant, [rule])
     base = reach(rule.tenant, rule.fail_tags_by, object_type)
     if hosts is not None:
         base = base.filter(pk__in=hosts)
+    every = set(base.values_list("pk", flat=True))
     results, judged, unknown, errors = _judge(
         rule.tenant, plan, [rule], lambda t: base if t == object_type else
         _model(t).objects.none())
-    if errors[rule.id] or rule.id not in results:
-        return Found(error=errors[rule.id] or plan.not_checked(rule) or "")
-    every = set(base.values_list("pk", flat=True))
-    short = judged.get((rule.id, object_type))
+    if errors[rule.id]:
+        return Found(error=errors[rule.id])
+    if rule.id not in results:   # nothing to judge on: nobody knows of any host
+        return Found(unknown=every, claims=passed)
     failing = set(results[rule.id].get(object_type, ())) & every
     unsure = set(unknown.get((rule.id, object_type), ())) & every - failing
+    short = judged.get((rule.id, object_type))
     if short is not None:
         unsure |= every - set(short) - failing
-    return Found(dict.fromkeys(failing, frozenset(tags)), every - failing - unsure, unsure)
+    out = Found(unknown=unsure, claims=passed)
+    if fail:
+        out.wanted = dict.fromkeys(failing, fail)
+    rest = every - unsure - failing
+    if passed and rest:
+        inside = rest if rule.scope is None else rest & set(base.filter(
+            plan.both(rule.scope, object_type)[0]).values_list("pk", flat=True))
+        out.wanted |= dict.fromkeys(inside, passed)
+    out.without = every - unsure - set(out.wanted)
+    return out
+
+
+def tagged_hosts(request, rule) -> int:
+    """How many hosts have a tag of ``rule``, of those the reader may view."""
+    from auth_api import rbac
+
+    own = {"tag_rule": rule} if isinstance(rule, TagRule) else {"compliance_rule": rule}
+    n = 0
+    for object_type, column in HOSTS.items():
+        rows = AutomaticTag.objects.filter(**own, **{f"{column}__isnull": False})
+        if rbac.row_filter(request.user, rule.tenant, object_type, "view") is not True:
+            mine = rbac.restrict_queryset(_model(object_type).objects.filter(
+                tenant=rule.tenant), request.user, rule.tenant, object_type, "view")
+            rows = rows.filter(**{f"{column}__in": mine.order_by().values("pk")})
+        n += rows.order_by().values(column).distinct().count()
+    return n
 
 
 def exceptions(rule: TagRule, object_type: str) -> set:
@@ -262,6 +303,10 @@ def _apply(rule, object_type: str, found: Found, tags: set, changes: _Changes, n
     own = {"tag_rule": rule} if isinstance(rule, TagRule) else {"compliance_rule": rule}
     keep, take_over = getattr(rule, "keep", False), getattr(rule, "take_over", False)
     hosts = set(found.wanted) | found.without
+    if found.claims and found.unknown:
+        hosts |= set(AutomaticTag.objects.filter(
+            **own, tag__in=found.claims, **{f"{column}__in": found.unknown}).values_list(
+            column, flat=True))
     have = defaultdict(dict)
     for pk, host, tag in AutomaticTag.objects.filter(
             **own, **{f"{column}__in": hosts}).values_list("pk", column, "tag"):
@@ -278,6 +323,8 @@ def _apply(rule, object_type: str, found: Found, tags: set, changes: _Changes, n
                                         **own, **{column: host}))
                 touched.add((host, tag))
         for tag, pk in have[host].items():
+            if host in found.unknown and tag not in found.claims:
+                continue
             if tag not in wanted and (not keep or host in stays_out):
                 gone.append(pk)
                 touched.add((host, tag))
@@ -352,7 +399,7 @@ def trim(rule) -> None:
     """Take back what the rule set and no longer names: a tag, or an object type."""
     is_tag_rule = isinstance(rule, TagRule)
     tags = {t.pk for s in rule.steps.all() for t in s.tags.all()} if is_tag_rule \
-        else {t.pk for t in rule.fail_tags.all()}
+        else {t.pk for t in _sets(rule)}
     types = rule.object_types if is_tag_rule else rule.types
     out = ~Q(tag__in=tags)
     for object_type, column in HOSTS.items():
@@ -399,15 +446,15 @@ def rules_of(tenant_id):
         *TagRule.objects.filter(tenant=tenant_id, enabled=True).select_related(
             "tenant", "runs_as").prefetch_related("steps__tags"),
         *ComplianceRule.objects.filter(
-            tenant=tenant_id, enabled=True, fail_tags__isnull=False).distinct().select_related(
-            "tenant", "fail_tags_by").prefetch_related("fail_tags"),
+            SETS_TAGS, tenant=tenant_id, enabled=True).distinct().select_related(
+            "tenant", "fail_tags_by").prefetch_related("fail_tags", "pass_tags"),
     ]
 
 
 def has_rules(tenant_id) -> bool:
     return TagRule.objects.filter(tenant=tenant_id, enabled=True).exists() \
         or ComplianceRule.objects.filter(
-            tenant=tenant_id, enabled=True, fail_tags__isnull=False).exists()
+            SETS_TAGS, tenant=tenant_id, enabled=True).exists()
 
 
 def steps_of(rule: TagRule) -> list:
@@ -456,7 +503,7 @@ def _run_rule(rule, hosts) -> int:
     is_tag_rule = isinstance(rule, TagRule)
     user = rule.runs_as if is_tag_rule else rule.fail_tags_by
     tags = {t for s in rule.steps.all() for t in s.tags.all()} if is_tag_rule \
-        else set(rule.fail_tags.all())
+        else _sets(rule)
     if not _may_set_tags(rule.tenant, user):
         _say(rule, NOBODY)
         return 0
@@ -477,7 +524,7 @@ def _run_rule(rule, hosts) -> int:
             if object_type not in HOSTS or (hosts is not None and not among):
                 continue
             found = judge(rule, object_type, steps_of(rule), among, user) if is_tag_rule \
-                else judge_failing(rule, object_type, [t.pk for t in tags], among)
+                else judge_compliance(rule, object_type, among)
             if found.error:
                 error = found.error
                 continue

@@ -216,6 +216,8 @@ class ComplianceRule(TimestampedModel):
     #: Tags a device or VM carries while it fails the rule (#616), put there with
     #: what ``fail_tags_by`` may change.
     fail_tags = models.ManyToManyField("core.Tag", blank=True, related_name="failing_rules")
+    #: And while it passes: only where that was checked, never where nobody knows.
+    pass_tags = models.ManyToManyField("core.Tag", blank=True, related_name="passing_rules")
     fail_tags_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", editable=False)

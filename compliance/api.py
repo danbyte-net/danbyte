@@ -278,6 +278,14 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
     fail_tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="fail_tags", many=True, required=False, write_only=True,
         queryset=Tag.objects.all())
+    #: The same while it was checked and passes.
+    pass_tags = TagSerializer(many=True, read_only=True)
+    pass_tag_ids = TenantScopedPrimaryKeyRelatedField(
+        source="pass_tags", many=True, required=False, write_only=True,
+        queryset=Tag.objects.all())
+    tagged_hosts = serializers.SerializerMethodField(
+        help_text="How many hosts have a tag of this rule, of those you may view. null when "
+                  "it sets none.")
     made_from = serializers.SerializerMethodField(
         help_text="The tag rule it was made from with Also not allowed: ``{id, name}``.")
     pack = serializers.SerializerMethodField(
@@ -293,13 +301,22 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
             "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles",
-            "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids", "made_from",
+            "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
+            "pass_tags", "pass_tag_ids", "tagged_hosts", "made_from",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "checked_at"]
 
     def get_object_type_label(self, obj) -> str:
         return type_label(obj.types)
+
+    def get_tagged_hosts(self, obj) -> int | None:
+        from .auto_tags import tagged_hosts
+
+        request = self.context.get("request")
+        if request is None or not (obj.fail_tags.all() or obj.pass_tags.all()):
+            return None
+        return tagged_hosts(request, obj)
 
     def get_made_from(self, obj) -> dict | None:
         return {"id": str(obj.tag_rule_id), "name": obj.tag_rule.name} if obj.tag_rule_id \
@@ -434,7 +451,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             })
         self._validate_uplinks(attrs, ct)
         self._validate_expressions(attrs, types, ct)
-        self._check_fail_tags(attrs, types)
+        self._check_tags(attrs, types)
         return attrs
 
     def _validate_uplinks(self, attrs, ct):
@@ -525,20 +542,31 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
     #: What an edit may touch without changing which hosts get the tags.
     _WORDS = {"name", "description", "remediation", "severity", "blocks"}
 
-    def _check_fail_tags(self, attrs, types):
+    def _check_tags(self, attrs, types):
         """Tags while failing: what somebody may set by hand, on kinds of hosts they may
         change, and no tag that gives access."""
         from . import auto_tags
         from .tag_uses import doors_of, refused
 
         old = self.instance
-        tags = attrs.get("fail_tags", list(old.fail_tags.all()) if old else [])
+        picked = {k: attrs.get(k, list(getattr(old, k).all()) if old else [])
+                  for k in ("fail_tags", "pass_tags")}
+        tags = [*picked["fail_tags"], *picked["pass_tags"]]
         if not tags:
             return
-        if old and set(tags) == set(old.fail_tags.all()) and all(
-                k in self._WORDS or k == "fail_tags" or v == getattr(old, k)
+        if old and all(set(v) == set(getattr(old, k).all()) for k, v in picked.items()) and all(
+                k in self._WORDS or k in picked or v == getattr(old, k)
                 for k, v in attrs.items()):
             return
+        both = {t.name for t in picked["fail_tags"]} & {t.name for t in picked["pass_tags"]}
+        if both:
+            raise serializers.ValidationError({"pass_tag_ids": [
+                f"{', '.join(sorted(both))} can't say both that it fails and that it passes."]})
+        check = attrs.get("check_type", getattr(old, "check_type", ""))
+        if picked["pass_tags"] and check not in auto_tags.KNOWS_PASSED:
+            raise serializers.ValidationError({"pass_tag_ids": [
+                "This check also passes hosts it knows too little about, so a tag for "
+                "passing would say too much. Use conditions instead."]})
         request = self.context.get("request")
         tenant, user = _get_active_tenant(request), request.user
         hosts = [t for t in types if t in auto_tags.HOSTS]
@@ -561,23 +589,29 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             names = ", ".join(t.name for t in Tag.objects.filter(pk__in=chain).order_by("name"))
             problems.append(f"{names}: one rule would set it and another asks for it.")
         if problems:
-            raise serializers.ValidationError({"fail_tag_ids": problems})
+            raise serializers.ValidationError({
+                "fail_tag_ids" if picked["fail_tags"] else "pass_tag_ids": problems})
         attrs["fail_tags_by"] = user
 
-    def _settle_fail_tags(self, rule, names):
+    @staticmethod
+    def _tag_names(rule) -> dict:
+        return {k: sorted(getattr(rule, k).values_list("name", flat=True))
+                for k in ("fail_tags", "pass_tags")}
+
+    def _settle_tags(self, rule, before):
         from . import auto_tags
 
+        now = self._tag_names(rule)
         if rule.enabled:
             auto_tags.trim(rule)
-            if rule.fail_tags.exists():
+            if any(now.values()):
                 auto_tags.request_rule(rule)
         else:
             auto_tags.release(rule)
-        now = sorted(rule.fail_tags.values_list("name", flat=True))
-        if now != names:
-            from audit.bulk import log_field_change
+        from audit.bulk import log_field_change
 
-            log_field_change(rule, "fail_tags", names, now)
+        for name, tags in now.items():
+            log_field_change(rule, name, before.get(name, []), tags)
 
     def save(self, **kwargs):
         # The rule and its tags, or neither.
@@ -586,7 +620,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         rule = super().create(validated_data)
-        self._settle_fail_tags(rule, [])
+        self._settle_tags(rule, {})
         if rule.check_type in CONNECTION_CHECKS:
             request_run(rule.tenant_id)
         return rule
@@ -597,14 +631,14 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         from .models import ComplianceTriage
 
         before = set(instance.types)
-        names = sorted(instance.fail_tags.values_list("name", flat=True))
+        names = self._tag_names(instance)
         if instance.tag_rule_id and any(
                 k in validated_data and validated_data[k] != getattr(instance, k)
                 for k in ("scope", "condition", "object_types", "check_type")):
             # It looks for something else now: a rule of its own.
             instance.tag_rule = None
         rule = super().update(instance, validated_data)
-        self._settle_fail_tags(rule, names)
+        self._settle_tags(rule, names)
         if rule.check_type in CONNECTION_CHECKS:
             request_run(rule.tenant_id)
         removed = before - set(rule.types)
@@ -615,7 +649,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
 
 class ComplianceRuleViewSet(TenantScopedViewSet):
     queryset = ComplianceRule.objects.all().select_related("tag_rule").prefetch_related(
-        "fail_tags").order_by(
+        "fail_tags", "pass_tags").order_by(
         "object_type", "name")
     serializer_class = ComplianceRuleSerializer
     # The preview checks add-or-change itself: it saves nothing, so the gate
@@ -810,7 +844,7 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         ser = self.get_serializer(data=data)
         ser.is_valid(raise_exception=True)
         fields = {k: v for k, v in ser.validated_data.items()
-                  if k not in ("fail_tags", "fail_tags_by")}
+                  if k not in ("fail_tags", "pass_tags", "fail_tags_by")}
         rule = ComplianceRule(tenant=tenant, **fields)
 
         def universe(object_type, qs):

@@ -79,13 +79,25 @@ Two choices in the rule change this:
 - **Also remove the tag where it was set by hand** makes the rule decide alone. Without it, a tag that you set by hand stays.
   The preview lists the hosts that would lose it.
 
-## Tag what fails a compliance rule
+## Tags from a compliance rule
+
+A compliance rule can tag the hosts that fail it, and the hosts that pass.
 
 1. Open the rule under **Governance → Compliance** and press **Edit**.
-2. Under **While this fails, add tag**, choose the tag.
+2. Under **Tags**, choose a tag for **While this fails, add**, for **While this passes, add**, or two different ones for both.
 3. Press **Save rule**.
 
-The host has the tag until it passes the rule again.
+| The host | Tag for failing | Tag for passing |
+|---|---|---|
+| Fails, also when it is acknowledged or snoozed | Is added | Is removed |
+| Was checked and passes | Is removed | Is added |
+| Is no longer checked | Stays until the next check | Is removed |
+| Isn't one the rule is about | Is removed | Is removed |
+
+Only devices and virtual machines get tags. End-of-life, vulnerability and software target checks have no tag for passing,
+because they also pass hosts that Danbyte knows too little about.
+
+These rules are in the list under **Customize → Tags → Automatic** as well, as **Governance rule**.
 
 ## Also not allowed
 
@@ -97,7 +109,7 @@ A tag rule can make a compliance rule at the same time, so the host also counts 
 The new rule is called "… not allowed" and fails on the hosts that get the tag. It follows the tag rule until you change its
 conditions. If you delete the tag rule, it stays. You need *add* on compliance rules.
 
-Use this or **While this fails, add tag**, not both.
+Use this or a tag in the compliance rule, not both.
 
 ## Tags a rule can't use
 

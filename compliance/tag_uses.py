@@ -199,7 +199,7 @@ def automatic_ids(ids=None) -> set[int]:
 
     out: set = set()
     for rows in (TagRuleStep.tags.through.objects, ComplianceRule.fail_tags.through.objects,
-                 AutomaticTag.objects):
+                 ComplianceRule.pass_tags.through.objects, AutomaticTag.objects):
         qs = rows.all() if ids is None else rows.filter(tag__in=list(ids))
         out |= set(qs.order_by().values_list("tag", flat=True).distinct())
     return out
@@ -383,6 +383,7 @@ def connect() -> None:
             (MonitoringPolicy.profiles.through, _policy_checks),
             (MonitoringProfile.templates.through, _policy_checks),
             (TagRuleStep.tags.through, _rule_tags),
-            (ComplianceRule.fail_tags.through, _rule_tags)):
+            (ComplianceRule.fail_tags.through, _rule_tags),
+            (ComplianceRule.pass_tags.through, _rule_tags)):
         m2m_changed.connect(handler, sender=sender, weak=False,
                             dispatch_uid=f"tag-uses-{sender.__name__}")
