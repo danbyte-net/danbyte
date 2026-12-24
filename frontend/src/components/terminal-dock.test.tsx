@@ -20,6 +20,10 @@ vi.mock("@/components/host-terminal-dialog", () => ({
     <p>choose a login for {host.name}</p>
   ),
 }))
+const { me } = vi.hoisted(() => ({
+  me: { id: 7, ssh_terminal_enabled: true },
+}))
+vi.mock("@/lib/use-me", () => ({ useMe: () => ({ me }) }))
 vi.mock("@/lib/datetime", () => ({
   useDateFormat: () => ({ formatTime: () => "14:05" }),
 }))
@@ -78,6 +82,20 @@ afterEach(() => {
   cleanup()
   sessionStorage.clear()
   vi.unstubAllGlobals()
+})
+
+test("the top bar has none once the terminal is off", async () => {
+  me.ssh_terminal_enabled = false
+  try {
+    app()
+    const socket = await open("s1", "sw1")
+    fireEvent.click(screen.getByRole("button", { name: "Minimise" }))
+    expect(screen.getByRole("button", { name: "1 open terminal" })).toBeTruthy()
+    act(() => socket.hears({ t: "end", m: "Off", code: "off" }))
+    expect(screen.queryByRole("button", { name: /open terminal/ })).toBeNull()
+  } finally {
+    me.ssh_terminal_enabled = true
+  }
 })
 
 const app = () =>

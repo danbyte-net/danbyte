@@ -15,6 +15,7 @@ Danbyte. The modules are in `discovery/`, and what touches a host is in `danbyte
 | `danbyte_checks/service_scan.py`, `discovery/nmap.py` | Scanning ports |
 | `findings.py`, `inventory_findings.py`, `accepting.py`, `automatic.py`, `seen.py` | Findings |
 | `software.py`, `os_platform.py`, `os_windows.py`, `advisories.py`, `banner_builds.py` | What a reading feeds |
+| `readings.py`, `host_updates.py`, `windows_updates.py` | What each source read about a host, and its updates |
 
 ## A run {#run}
 
@@ -128,6 +129,22 @@ all.
 
 The registry of Windows 11 still says *Windows 10*. A client with build 22000 or higher is named Windows 11.
 
+### Which platform {#windows-platform}
+
+`os_windows.py` takes the release from the same table as the CVEs, so that the two never call a host two things. The editions of a client with longer support have a platform of their own, because a platform has one date for the end of support. Desktop and Server Core share one. A build that isn't in the table gets what the host itself says. If that contradicts the build, only *Windows 11* is left, or nothing.
+
+### Updates {#windows-updates}
+
+`HostUpdate` has a row for each. A read without an answer about them changes none: the account was refused, Windows gave an error, or the Outpost is too old. What was known stays, with its day. WMI writes the month first in every language, and some updates have a raw FILETIME. A day in the future is dropped.
+
+The build of a cumulative update gets its KB number only when Microsoft's document names one for it. A month with two of each says nothing about which is whose.
+
+## What sources read {#readings}
+
+`HostReading` has a row for each host, field and source, written when the source reads (`core.host_reads.report`), and whether it differed then. A list asks only for rows that differ or whose record has changed since, so opening a page compares nothing for the whole fleet.
+
+A name in a certificate is often another one than the host's, so it is only used for an empty field. Serial numbers that makers leave as a filler, such as *To be filled by O.E.M.*, are dropped.
+
 ## Service scan {#service-scan}
 
 An ordinary TCP connection from an ordinary process: no raw packets, no SYN scan and no root.
@@ -183,10 +200,6 @@ since.
 
 They are accepted in the order they need each other: the application before its install, the service before the software
 on it. Each is a small transaction, so that one that is refused doesn't hold up the others.
-
-For the fields of a host, `HostReading` keeps what each source last read, one row for each host, field and source, and
-if it differed from the record (`readings.py`). Pollers call `core.host_reads.report`. A list only reads the rows that
-differed, or whose record changed since, so no page compares every host.
 
 `AUTOMATIC` in `automatic.py` says for every kind if it may be accepted without a user, so that a new kind has to
 choose. What decides which login a host gets is never accepted by itself: a shared login can follow the platform. It

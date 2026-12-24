@@ -63,7 +63,8 @@ def _alert(**kw):
         template=None, opened_at=timezone.now() - timedelta(minutes=4), target_ip_id=EXAMPLE_ID,
         target_ip=_ip("203.0.113.10", "web01.example.net", "kbh-srv1"), detail={}, tenant_id=None)
     base.update(kw)
-    return SimpleNamespace(**base)
+    where = getattr(base["target_ip"], "ip_address", "")
+    return SimpleNamespace(**{"where": where, "address": where, **base})
 
 
 def _named(name) -> dict:

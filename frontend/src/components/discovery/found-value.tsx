@@ -188,7 +188,11 @@ export function FoundPlatformHint({
         <UseButton onClick={() => onUse(there.id)} />
       ) : canDo("platform", "add") ? (
         <UseButton
-          writes="POST /api/platforms/"
+          writes={
+            f.proposal.eol
+              ? "PUT /api/eol/platforms/{}/"
+              : "POST /api/platforms/"
+          }
           disabled={make.isPending}
           onClick={() => make.mutate(f)}
         >

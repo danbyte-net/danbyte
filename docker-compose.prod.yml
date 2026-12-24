@@ -18,6 +18,8 @@ x-app-env: &app-env
   CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
   DANBYTE_HTTPS: ${DANBYTE_HTTPS:-False}
   DANBYTE_TRUSTED_PROXY_DEPTH: ${DANBYTE_TRUSTED_PROXY_DEPTH:-1}
+  # "-" and not ":-": set but empty reaches Danbyte as it is, and forbids.
+  DANBYTE_TERMINAL_ALLOWED: ${DANBYTE_TERMINAL_ALLOWED-True}
   # Backup archives live on the backups volume, outside the code: a volume
   # mounted over /app/backups hid the backups app's own code behind the
   # copy Docker took when the volume was made (#332).

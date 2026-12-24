@@ -26,6 +26,7 @@ Design notes:
 """
 from __future__ import annotations
 
+import ipaddress
 import hashlib
 import uuid
 
@@ -577,7 +578,6 @@ class MonitoringDenySubnet(TimestampedModel):
         ]
 
     def clean(self):
-        import ipaddress
 
         ipaddress.ip_network(self.cidr, strict=False)
 
@@ -1903,8 +1903,15 @@ class Alert(TimestampedModel):
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="alerts"
     )
+    #: What it is about: an address, or an endpoint watched by its host name.
+    #: Always one of the two; :attr:`where` names either.
     target_ip = models.ForeignKey(
-        "api.IPAddress", on_delete=models.CASCADE, related_name="alerts"
+        "api.IPAddress", on_delete=models.CASCADE, related_name="alerts",
+        null=True, blank=True,
+    )
+    watched_endpoint = models.ForeignKey(
+        "WatchedEndpoint", on_delete=models.CASCADE, related_name="alerts",
+        null=True, blank=True,
     )
     template = models.ForeignKey(
         CheckTemplate,
@@ -2025,11 +2032,34 @@ class Alert(TimestampedModel):
                 fields=["tenant", "dedup_key"],
                 condition=models.Q(status="firing"),
                 name="uniq_firing_alert_per_key",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(target_ip__isnull=False)
+                | models.Q(watched_endpoint__isnull=False),
+                name="alert_is_about_something",
+            ),
         ]
 
     def __str__(self) -> str:
-        return f"{self.severity} {self.target_ip_id} {self.check_status} ({self.status})"
+        return f"{self.severity} {self.where} {self.check_status} ({self.status})"
+
+    @property
+    def where(self) -> str:
+        """The address, or the endpoint as ``host:port``: for people."""
+        if self.target_ip_id:
+            return self.target_ip.ip_address
+        return str(self.watched_endpoint) if self.watched_endpoint_id else ""
+
+    @property
+    def address(self) -> str:
+        """Its address, for what matches by address; "" for a host name."""
+        if self.target_ip_id:
+            return self.target_ip.ip_address
+        host = self.watched_endpoint.host if self.watched_endpoint_id else ""
+        try:
+            return str(ipaddress.ip_address(host))
+        except ValueError:
+            return ""
 
 
 class RootCauseIncident(TimestampedModel):
@@ -4324,6 +4354,8 @@ class WatchedEndpoint(TimestampedModel):
         "not-yet-valid still degrade.",
     )
     last_run_at = models.DateTimeField(null=True, blank=True)
+    #: The last run that got a certificate. ``last_certificate`` is from then.
+    last_read_at = models.DateTimeField(null=True, blank=True)
     last_status = models.CharField(max_length=12, blank=True, default="")
     last_detail = models.JSONField(default=dict, blank=True)
     last_certificate = models.ForeignKey(

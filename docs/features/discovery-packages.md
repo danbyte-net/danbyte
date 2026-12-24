@@ -58,15 +58,15 @@ hypervisor, and never one that you entered. See [Lifecycle](lifecycle.md#where-t
 
 ### The platform {#platform-proposals}
 
-The platform isn't changed. If it doesn't fit, a finding **Set platform** proposes one, also
-[beside the field](discovery-findings.md#values-found-for-a-field). It takes your own platform with
+The platform isn't changed. If it doesn't fit, Danbyte suggests one [beside the field](discovery-findings.md#found-values).
+For Windows, see [Platform](discovery-windows.md#platform). It takes your own platform with
 that name if there is one, else a new one such as *Debian 13*. With [end-of-life data](end-of-life-data.md) on, the
 platform gets its dates too.
 
 Name platforms by release, such as *Debian 13*. One platform *Debian* can't have the dates of two releases.
 
 !!! warning "A platform can bring a login"
-    If the new platform makes a shared login cover the host, the finding names that login first.
+    If the new platform makes a shared login cover the host, the suggestion names that login first.
 
 ### Applications {#applications-from-packages}
 

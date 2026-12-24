@@ -948,6 +948,13 @@ except ValueError:
     from django.core.exceptions import ImproperlyConfigured
 
     raise ImproperlyConfigured("DANBYTE_DISCOVERY_SCAN_MAX_RATE must be a number.") from None
+# The SSH terminal in the browser (monitoring.ssh_terminal_consumer). It is a
+# stored setting, off by default. False here forbids it for everybody, whatever
+# is stored; so does a value that is neither yes nor no (logged at start).
+from danbyte.env_switch import allowed as _allowed  # noqa: E402
+
+TERMINAL_ALLOWED, TERMINAL_ALLOWED_UNDERSTOOD = _allowed(
+    os.environ.get("DANBYTE_TERMINAL_ALLOWED"))
 # nmap for service scans (#451 B4): never installed or bundled by Danbyte.
 # NMAP_BINARY is the absolute path of one the admin installed; unset, `nmap`
 # is looked up on the service user's PATH. DANBYTE_DISCOVERY_NMAP_ALLOWED=

@@ -10433,6 +10433,12 @@ export interface MonitoringSettings {
   /** MAC tracking (#284): learned MACs listed per port before "+N more";
    * 0 = all (0-64). */
   mac_port_display_limit: number
+  /** Certificate alerts: on, days of the warning and of critical, and after
+   * how many days without seeing a certificate it counts as gone. */
+  cert_expiry_alerts_enabled: boolean
+  cert_expiry_warning_days: number
+  cert_expiry_critical_days: number
+  cert_binding_stale_days: number
   /** "Uplink above": more distinct learned MACs than this makes a port an
    * uplink; 0 turns the count rule off (0-4096). */
   mac_uplink_threshold: number
@@ -11545,7 +11551,11 @@ export type AlertLifecycle = "firing" | "resolved"
 
 export interface MonitoringAlert {
   id: string
-  target_ip: { id: string; ip_address: string }
+  /** Null for a watched endpoint, which has a host name and no address. */
+  target_ip: { id: string; ip_address: string } | null
+  watched_endpoint: string | null
+  /** The address, or the endpoint as host:port. */
+  where: string
   template: { id: string; name: string; kind: CheckKind } | null
   rule_name: string | null
   kind: CheckKind
@@ -12948,6 +12958,8 @@ export interface DeploymentSettings {
   /** What a scheduled drift check starts, in every tenant. */
   config_drift_targets: { id: string; name: string; tenant: string }[]
   ssh_terminal_enabled: boolean
+  /** `DANBYTE_TERMINAL_ALLOWED` on the server forbids it. */
+  ssh_terminal_locked: boolean
   tokens_may_read_secrets: boolean
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null

@@ -1306,8 +1306,25 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
             "spike_factor", "spike_floor_ms", "availability_frame",
             "mac_port_display_limit", "mac_uplink_threshold", "mac_uplink_lldp",
             "mac_retention_days", "snmp_poll_interval_minutes",
+            "cert_expiry_alerts_enabled", "cert_expiry_warning_days",
+            "cert_expiry_critical_days", "cert_binding_stale_days",
         ]
         read_only_fields = ["updated_at"]
+        extra_kwargs = {
+            "cert_expiry_warning_days": {"min_value": 1, "max_value": 730},
+            "cert_expiry_critical_days": {"min_value": 0, "max_value": 730},
+            "cert_binding_stale_days": {"min_value": 1, "max_value": 365},
+        }
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        now = {f: attrs.get(f, getattr(self.instance, f, None))
+               for f in ("cert_expiry_warning_days", "cert_expiry_critical_days")}
+        if attrs.keys() & now.keys() and None not in now.values() \
+                and now["cert_expiry_critical_days"] > now["cert_expiry_warning_days"]:
+            raise serializers.ValidationError(
+                {"cert_expiry_critical_days": "Must not be more than the warning."})
+        return attrs
 
     def get_outpost_repo_token_set(self, obj) -> bool:
         return bool((obj.outpost_repo_token or {}).get("token"))
@@ -1341,11 +1358,14 @@ class AlertSerializer(serializers.ModelSerializer):
     acknowledged_by_name = serializers.SerializerMethodField()
     silenced = serializers.SerializerMethodField()
     root_cause = serializers.SerializerMethodField()
+    #: Null for an alert on a watched endpoint, which has no address.
+    where = serializers.CharField(read_only=True)
+    watched_endpoint = serializers.PrimaryKeyRelatedField(read_only=True)
 
     class Meta:
         model = Alert
         fields = [
-            "id", "target_ip", "template", "rule_name", "kind", "severity",
+            "id", "target_ip", "watched_endpoint", "where", "template", "rule_name", "kind", "severity",
             "status", "check_status", "opened_at", "last_status_at",
             "resolved_at", "detail", "acknowledged", "acknowledged_at",
             "acknowledged_by_name", "ack_note", "silenced", "flapping",
@@ -1950,13 +1970,13 @@ class WatchedEndpointSerializer(serializers.ModelSerializer):
         fields = [
             "id", "host", "port", "server_name", "interval_seconds", "enabled",
             "allow_self_signed",
-            "last_run_at", "last_status", "last_detail",
+            "last_run_at", "last_read_at", "last_status", "last_detail",
             "last_certificate", "last_certificate_fingerprint",
             "last_certificate_subject_cn",
             "created_at", "updated_at",
         ]
         read_only_fields = [
-            "last_run_at", "last_status", "last_detail",
+            "last_run_at", "last_read_at", "last_status", "last_detail",
             "last_certificate", "last_certificate_fingerprint",
             "last_certificate_subject_cn",
             "created_at", "updated_at",
@@ -1972,3 +1992,12 @@ class WatchedEndpointSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Host is required.")
         return value
+
+    def update(self, instance, validated_data):
+        place = ("host", "port", "server_name")
+        if any(validated_data.get(f, getattr(instance, f)) != getattr(instance, f) for f in place):
+            # Another place: what was read at the old one says nothing about it.
+            for f in ("last_run_at", "last_read_at", "last_certificate"):
+                setattr(instance, f, None)
+            instance.last_status, instance.last_detail = "", {}
+        return super().update(instance, validated_data)

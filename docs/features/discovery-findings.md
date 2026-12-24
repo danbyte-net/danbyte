@@ -32,30 +32,7 @@ Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds)
 - When a port is closed later, its service stays and says *Not seen since*.
 - Software that answers on several ports isn't linked. Choose the service yourself.
 
-## Values found for a field {#values-found-for-a-field}
-
-A source can find a value for a field of the device or VM that is empty or says something else. The value stands beside
-that field on the **Overview**, with the source and the time. Press **Accept** to record it or **Ignore** to hide it.
-
-![The Overview of a device. The field Platform says Windows 11 26H2 found, with the buttons Accept and Ignore.](../assets/discovery/found-on-overview.png)
-
-The edit form shows the same value under the field. Press **Use** to fill the field, then **Save changes**. If you don't
-have the platform yet, press **Add and use**. The platform is added at once, the device changes when you save.
-
-![The edit form. Under Platform it says Found: Windows 11 26H2, with the button Add and use.](../assets/discovery/found-in-form.png)
-
-| Field | Read by | Shown when |
-|---|---|---|
-| **Platform** | [Reading packages](discovery-packages.md#platform-proposals) | the recorded platform doesn't fit the operating system |
-| **Software version** | Reading packages, SNMP, Oxidized, virtualization | somebody entered another version |
-| **Serial number** of a device | Zabbix, virtualization | the field is empty or has another number |
-| **DNS name** of the primary address | The certificate on one of its ports | the field is empty |
-
-- What you recorded stays until you press **Accept**. **Accept automatically** never changes it.
-- A software version you accept is updated by its source from then on.
-- An ignored value comes back when the source reads another value or the field changes.
-
-## How sure a finding is {#how-a-product-is-named}
+### How sure it is {#how-a-product-is-named}
 
 | Confidence | Means |
 |---|---|
@@ -87,6 +64,39 @@ accepts a host key, or adds a device or VM. What somebody ignored, took back or 
 
 The run says how many it accepted. The change log says *Accepted by discovery profile …, authorised by …*.
 
+### Map software to its product {#map-software}
+
+Software is only checked for [vulnerabilities](vulnerabilities/mappings.md) when its application is mapped to a product. **Map software to its product**, beside **Accept automatically**, does that too:
+
+| Choice | Maps |
+|---|---|
+| **Off** | Nothing |
+| **When the source names the product** | What the scan rule, or the application's own package URL or CPE, names. The default |
+| **Also by name, with one clear match** | Also by the name of the application, when nothing else comes near |
+
+It works only while findings are accepted automatically. A mapping it made says **Automatic**, and you can [take it back](#take-back-what-was-accepted). One that somebody made, turned off or ignored is never changed. Where the sources don't agree, it is left to you.
+
+The user who authorised the profile needs *change* on applications.
+
+## Values beside a field {#found-values}
+
+When a source reads another value than the one that is recorded, it stands beside the field on the **Overview**. Press **Accept** to record it, or **Ignore** to hide it until something changes.
+
+![Beside Platform it says that Windows 11 26H2 was found, with Accept and Ignore](../assets/discovery/platform-found.png){ width="560" }
+
+It is in the edit form too. **Use** fills in the field, and **Add and use** makes the platform first if you don't have it.
+
+![Under Platform in the form: Found Windows 11 26H2, Add and use](../assets/discovery/platform-found-form.png){ width="506" }
+
+| Field | Read by | Shown when |
+|---|---|---|
+| Platform | Package inventory | Yours doesn't fit the system |
+| Software version | Package inventory, SNMP, Oxidized, hypervisors | You typed another one |
+| Serial number of a device | Zabbix, hypervisors | It is empty or another one |
+| DNS name of the primary address | The certificate on one of its ports | It is empty |
+
+After you accept a software version, it follows its source by itself. These values are never accepted automatically.
+
 ## Take back {#take-back-what-was-accepted}
 
 **Accepted**, beside **To review**, lists all that was accepted, by users and by profiles. On the page of a run you find
@@ -110,10 +120,9 @@ certificate and the site filled in. The services then move to it. A scan never m
 
 | To | You need |
 |---|---|
-| See them | *view* on IP addresses. For those from packages and for a field, *view* on installed software |
-| Accept or ignore a platform, software version or serial number | *change* on the host |
-| Accept or ignore a DNS name | *change* on the IP address |
-| Add a platform from the edit form | *add* on platforms |
+| See them | *view* on IP addresses. For those from packages, *view* on installed software |
+| Accept a platform, software version or serial number | *change* on the host. *Add* on platforms to make one |
+| Accept a DNS name | *change* on the address |
 | Accept or ignore a service | *add* on services, for that host |
 | Accept or ignore software | *add* on installed software, and on applications if it is new |
 | Accept or ignore a link | *change* on installed software |

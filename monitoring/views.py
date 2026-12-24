@@ -56,6 +56,7 @@ from .models import (
     SnmpProfile,
     SnmpProfileBinding,
     StateTransition,
+    WatchedEndpoint,
 )
 from .neighbors import find_port
 from .resolver import resolve_effective_checks
@@ -308,9 +309,18 @@ def _at_working_site(request, qs, field="target_ip"):
 
 
 def _alert_base(request, tenant):
-    """Tenant alerts scoped to the IPs the caller may view (site-aware, via the
-    alert's target_ip). None grant → no alerts; unscoped grant → all."""
-    return _scope_ip_keyed(request, tenant, Alert.objects.filter(tenant=tenant))
+    """Tenant alerts on what the caller may view: the addresses (site-aware, via
+    the alert's target_ip), and the endpoints watched by a host name, which have
+    no site and go by the right to view watched endpoints."""
+    alerts = Alert.objects.filter(tenant=tenant)
+    on_ips = _scope_ip_keyed(request, tenant, alerts.filter(target_ip__isnull=False))
+    q = rbac.row_filter(request.user, tenant, "watchedendpoint", "view")
+    if q is None:
+        return on_ips
+    endpoints = WatchedEndpoint.objects.filter(tenant=tenant)
+    return alerts.filter(
+        Q(pk__in=on_ips.values("pk"))
+        | Q(watched_endpoint__in=endpoints if q is True else endpoints.filter(q)))
 
 
 def _can_discover_into_prefix(request, tenant, prefix) -> bool:
@@ -1841,7 +1851,8 @@ def alerts_view(request):
     counts["held"] = base.filter(status="firing", notify_state="held").count()
 
     qs = base.select_related(
-        "target_ip", "template", "acknowledged_by", "root_cause__device"
+        "target_ip", "template", "acknowledged_by", "root_cause__device",
+        "watched_endpoint",
     ).prefetch_related("target_ip__tags")
     explained = request.query_params.get("explained", "include")
     if explained == "exclude":
@@ -1870,6 +1881,7 @@ def alerts_view(request):
             Q(target_ip__ip_address__icontains=q)
             | Q(target_ip__description__icontains=q)
             | Q(template__name__icontains=q)
+            | Q(watched_endpoint__host__icontains=q)
         )
     site = request.query_params.get("site")
     if site:
@@ -2209,7 +2221,7 @@ def alert_ack_view(request, alert_id):
         return Response({"detail": "No active tenant."}, status=403)
     alert = (
         _alert_base(request, tenant)
-        .select_related("target_ip", "template")
+        .select_related("target_ip", "template", "watched_endpoint")
         .filter(id=alert_id)
         .first()
     )

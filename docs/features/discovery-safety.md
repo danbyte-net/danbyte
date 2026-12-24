@@ -44,7 +44,7 @@ These changes need it again:
 - the scope, or **Runs on**;
 - the ports or the engine of a scan, or more nmap probes or a faster timing;
 - turning on **Follow neighbours**;
-- letting **Accept automatically** accept more.
+- letting **Accept automatically** or **Map software to its product** do more.
 
 Tick **Authorise again with this statement** if the text still holds. To write one, you need *scan* on the profile.
 

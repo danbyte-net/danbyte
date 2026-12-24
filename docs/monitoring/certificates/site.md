@@ -57,7 +57,5 @@ If nginx uses files from certbot, Danbyte leaves them alone. Renew those with ce
 
 On the server, `manage.py site_certificate` does the same with `status`, `self-signed`, `upload` or `acme`.
 
-!!! note "Monitor … adds no alert"
-    The button **Monitor** with the name of your site adds it to the
-    [watched endpoints](../certificates.md#watched-endpoints). For an alert before it expires, add a TLS check to the IP
-    address of Danbyte.
+Press **Watch … for expiry** with the name of your site, and Danbyte alerts before its own certificate expires. It adds the name to the
+[watched endpoints](../certificates.md#watched-endpoints).
