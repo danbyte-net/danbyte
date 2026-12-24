@@ -1,5 +1,5 @@
 ---
-icon: lucide/map-pin
+icon: lucide/folder-tree
 ---
 
 # Regions and locations

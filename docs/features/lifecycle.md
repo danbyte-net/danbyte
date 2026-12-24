@@ -1,3 +1,7 @@
+---
+icon: lucide/calendar-x-2
+---
+
 # End dates and software versions
 
 Enter how long a device type or operating system is supported, and which version you want your devices to run.

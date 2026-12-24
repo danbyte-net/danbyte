@@ -1,3 +1,7 @@
+---
+icon: lucide/square-kanban
+---
+
 # Planning and change sets: how it works
 
 How [planned changes](../features/planning/changes.md) and [change sets](../features/change-sets.md) are built, with the numbers and the reasons. For developers of Danbyte. The app is `planning/`.

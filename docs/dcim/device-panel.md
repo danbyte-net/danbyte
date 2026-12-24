@@ -1,3 +1,7 @@
+---
+icon: lucide/rotate-3d
+---
+
 # Panel and 3D model of a device
 
 The **Panel** card on a device's **Overview** draws its front with the ports, so that you can see which are in use and work on them.

@@ -1,3 +1,7 @@
+---
+icon: lucide/file-text
+---
+
 # Reports: how it works
 
 How [PDF reports](../features/reports.md), spec sheets and labels are made. For developers of Danbyte.

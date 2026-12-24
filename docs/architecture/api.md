@@ -1,3 +1,7 @@
+---
+icon: lucide/plug
+---
+
 # API: how it works
 
 Behind the [REST API](../reference/api.md). The viewsets are in `api/viewsets.py` and beside each area, the paths in `api/api_urls.py`.

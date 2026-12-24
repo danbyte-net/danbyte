@@ -1,3 +1,7 @@
+---
+icon: lucide/split
+---
+
 # EVPN, VXLAN and MPLS
 
 A VXLAN fabric needs three things in Danbyte: an [L2VPN](../l2vpn.md) for each VNI, a **VTEP** on each leaf, and BGP with the family `l2vpn-evpn`.

@@ -1,3 +1,7 @@
+---
+icon: lucide/grid-2x2
+---
+
 # Site map: map tiles {#map-tiles-read-this-before-heavy-use}
 
 The map behind your sites is made of tiles from a tile server. The browser of each user gets them, never the Danbyte server. You change where they come from under **Settings → Devices & maps → Site map**.

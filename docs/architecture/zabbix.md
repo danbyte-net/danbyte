@@ -1,3 +1,7 @@
+---
+icon: lucide/monitor-check
+---
+
 # Zabbix: how it works
 
 How [Zabbix](../monitoring/zabbix.md) is built, and why. For developers of Danbyte. The modules are in `zabbix/`. What

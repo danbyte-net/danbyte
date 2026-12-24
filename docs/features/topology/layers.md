@@ -1,3 +1,7 @@
+---
+icon: lucide/layers
+---
+
 # Topology: circuits, neighbours and dependencies
 
 The map can show more than cables. Circuits are always on it. Unknown neighbours and dependencies are off until you turn

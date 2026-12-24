@@ -7,12 +7,15 @@ Build first (``make docs-build``), then run this from the repo root. It reads
 - an entry of ``docs/javascripts/moved.js`` whose new page or #anchor is missing,
   or whose old #anchor still exists on the old page (then it does nothing);
 - a docs link in the app (frontend and Python) whose page or #anchor is missing
-  and that ``moved.js`` does not send on.
+  and that ``moved.js`` does not send on;
+- a page in the menu without an icon, or with one that Zensical doesn't have.
 """
 from __future__ import annotations
 
 import re
 import sys
+import tomllib
+from importlib.util import find_spec
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,13 +40,37 @@ def missing(link: str) -> bool:
     return found is None or bool(anchor and anchor not in found)
 
 
+def menu(items) -> list[str]:
+    """The pages of the menu."""
+    out = []
+    for item in items:
+        for entry in [item] if isinstance(item, str) else item.values():
+            out += [entry] if isinstance(entry, str) else menu(entry)
+    return out
+
+
+def bad_icons() -> list[str]:
+    nav = tomllib.loads((ROOT / "zensical.toml").read_text())["project"]["nav"]
+    spec = find_spec("zensical_ui")
+    icons = Path(spec.submodule_search_locations[0]) / "templates/.icons" if spec else None
+    errors = []
+    for page in menu(nav):
+        head = re.match(r"---\n(.*?)\n---\n", (ROOT / "docs" / page).read_text(), re.S)
+        icon = head and re.search(r"^icon: *(\S+)", head[1], re.M)
+        if not icon:
+            errors.append(f"{page}: has no icon, every page in the menu needs one")
+        elif icons and not (icons / f"{icon[1]}.svg").exists():
+            errors.append(f"{page}: Zensical has no icon {icon[1]}")
+    return errors
+
+
 def main() -> int:
     text = (ROOT / "docs/javascripts/moved.js").read_text()
     moved = {
         page: dict(re.findall(r'"([^"]+)": "([^"]+)"', body))
         for page, body in re.findall(r'^  "([^"]+)": \{\n(.*?)^  \},', text, re.S | re.M)
     }
-    errors = []
+    errors = bad_icons()
     for page, sections in moved.items():
         here = ids(page) or set()
         for anchor, target in sections.items():

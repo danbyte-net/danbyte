@@ -1,3 +1,7 @@
+---
+icon: lucide/share-2
+---
+
 # Topology: how it works
 
 How the [topology map](../features/topology.md) is built, with the numbers and the reasons. For developers of Danbyte. Names in

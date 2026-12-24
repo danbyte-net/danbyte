@@ -1,3 +1,7 @@
+---
+icon: lucide/shield
+---
+
 # Users and permissions: how it works
 
 The code behind [permissions](../features/permissions.md), [sign-in](../features/sign-in.md), [single sign-on](../features/sso.md) and [site separation](../access/site-separation.md). Most of it is in `auth_api/`.

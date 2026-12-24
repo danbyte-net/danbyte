@@ -1,3 +1,7 @@
+---
+icon: lucide/server
+---
+
 # Run the server
 
 What to look at on the server, and what to change when it gets busy. The commands are for an [ordinary installation](installation.md). For containers, see

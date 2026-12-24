@@ -1,3 +1,7 @@
+---
+icon: lucide/circuit-board
+---
+
 # Stacks and stations API
 
 The endpoints behind [virtual chassis](../../dcim/virtual-chassis.md) and [stations](../../dcim/stations.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page

@@ -1,3 +1,7 @@
+---
+icon: lucide/fingerprint
+---
+
 # MAC addresses and search API
 
 The endpoints behind [MAC addresses](../../ipam/mac-addresses.md) and [search](../../features/search.md). Every field with its type is in the

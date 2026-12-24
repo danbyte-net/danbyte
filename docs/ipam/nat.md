@@ -1,5 +1,5 @@
 ---
-icon: lucide/shuffle
+icon: lucide/arrow-left-right
 ---
 
 # NAT, FHRP groups and services

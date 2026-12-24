@@ -1,3 +1,7 @@
+---
+icon: lucide/route
+---
+
 # Routing: how it works
 
 How [routing](../features/routing.md) is built, with the reasons. For developers of Danbyte. The app is `routing/`. Every field and constraint is in the [routing models](../models/routing.md).

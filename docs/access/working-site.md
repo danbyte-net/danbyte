@@ -1,3 +1,7 @@
+---
+icon: lucide/map-pin
+---
+
 # Working site
 
 Shows only one site in the lists. Pick it in the menu, under the tenant's name. You then see what belongs to that site and what belongs to none.

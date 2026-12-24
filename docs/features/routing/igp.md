@@ -1,3 +1,7 @@
+---
+icon: lucide/workflow
+---
+
 # OSPF, IS-IS and EIGRP
 
 Each of these has an **instance** on a device or VM, with the interfaces that take part. Add it on the **Routing** tab of the device.

@@ -1,3 +1,7 @@
+---
+icon: lucide/square-plus
+---
+
 # Floor plans: placing equipment
 
 Put racks, cabinets and devices on the plan and arrange them. Press **Edit** first. It needs

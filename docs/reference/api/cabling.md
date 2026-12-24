@@ -1,3 +1,7 @@
+---
+icon: lucide/cable
+---
+
 # Cables and interfaces API
 
 The endpoints behind [cables](../../dcim/cabling.md), [interfaces](../../dcim/interfaces.md) and [dependencies](../../dcim/dependencies.md). Every field with its type is in the

@@ -1,3 +1,7 @@
+---
+icon: lucide/file-signature
+---
+
 # Certificates: request one
 
 Danbyte can make the private key and the request (CSR) for a new certificate. Send the request to your CA yourself, or

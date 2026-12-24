@@ -1,3 +1,7 @@
+---
+icon: lucide/file-badge
+---
+
 # Certificates: how it works
 
 How [Certificates](../monitoring/certificates.md) is built, and why. For developers of Danbyte. The modules are in

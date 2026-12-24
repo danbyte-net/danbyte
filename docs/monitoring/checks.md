@@ -1,3 +1,7 @@
+---
+icon: lucide/circle-check
+---
+
 # Checks and policies
 
 A check asks one address one question, such as *does it answer on TCP 443*. You add it to an address or a prefix, or let a

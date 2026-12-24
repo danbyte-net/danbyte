@@ -1,3 +1,7 @@
+---
+icon: lucide/zap
+---
+
 # Power and cooling: how it works
 
 How [power](../features/power.md) and [cooling](../features/cooling.md) are built, with the reasons. For developers of Danbyte. Modules are in `api/`. How a rack's figures are worked out is on [Racks and cabinets](racks.md#capacity).

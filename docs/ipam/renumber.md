@@ -1,5 +1,5 @@
 ---
-icon: lucide/arrow-right-left
+icon: lucide/replace
 ---
 
 # Renumber a prefix

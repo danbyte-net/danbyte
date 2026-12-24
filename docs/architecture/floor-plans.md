@@ -1,3 +1,7 @@
+---
+icon: lucide/layout-grid
+---
+
 # Floor plans: how it works
 
 How [floor plans](../features/floor-plans.md) are built, with the numbers and the reasons. For developers of Danbyte. Names in

@@ -1,5 +1,5 @@
 ---
-icon: lucide/palette
+icon: lucide/swatch-book
 ---
 
 # Design tokens and icons

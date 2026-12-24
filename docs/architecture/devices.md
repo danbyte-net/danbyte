@@ -1,3 +1,7 @@
+---
+icon: lucide/server
+---
+
 # Devices: how it works
 
 How the [device](../dcim/devices.md) pages are built, with the numbers and the reasons. For developers of Danbyte.

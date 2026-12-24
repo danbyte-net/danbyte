@@ -1,3 +1,7 @@
+---
+icon: lucide/blocks
+---
+
 # Automation: how it works
 
 The code behind [automation](../automation/index.md) is in `integrations/` and `scripting/`. The templates are in `api/export_templates.py`.

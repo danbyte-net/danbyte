@@ -1,3 +1,7 @@
+---
+icon: lucide/activity
+---
+
 # Monitoring: how it works
 
 How [monitoring](../features/monitoring.md) is built, with the numbers and the reasons. For developers of Danbyte. The modules are in

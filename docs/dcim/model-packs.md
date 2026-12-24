@@ -1,5 +1,5 @@
 ---
-icon: lucide/package
+icon: lucide/library
 ---
 
 # Device library and model packs

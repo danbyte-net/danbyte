@@ -1,3 +1,7 @@
+---
+icon: lucide/code
+---
+
 # Install from source
 
 Installs Danbyte from the source code on a new Ubuntu or Debian server. Most people should use the [installer](installation.md) instead.

@@ -1,3 +1,7 @@
+---
+icon: lucide/circle-check
+---
+
 # Service monitoring
 
 How a documented **Service** (a name + protocol + ports exposed by a device or

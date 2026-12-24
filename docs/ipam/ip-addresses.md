@@ -1,5 +1,5 @@
 ---
-icon: lucide/circle
+icon: lucide/locate
 ---
 
 # IP addresses

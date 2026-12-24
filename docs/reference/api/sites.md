@@ -1,3 +1,7 @@
+---
+icon: lucide/building-2
+---
+
 # Sites and places API
 
 The endpoints behind [sites](../../models/site.md), [regions and locations](../../features/regions-locations.md), [rooms](../../dcim/rooms.md), [deliveries](../../features/deliveries.md),

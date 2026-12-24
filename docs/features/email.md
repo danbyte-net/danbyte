@@ -1,3 +1,7 @@
+---
+icon: lucide/mail
+---
+
 # Email and the address of Danbyte
 
 Danbyte sends mail for alerts, invitations, sign-in codes and summaries. It needs a mail server, and an address to put in the links.

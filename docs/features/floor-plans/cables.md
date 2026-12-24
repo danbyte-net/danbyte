@@ -1,3 +1,7 @@
+---
+icon: lucide/cable
+---
+
 # Floor plans: cables and trays
 
 Draw the trays on a floor and see how each cable runs through them. Danbyte works out the route

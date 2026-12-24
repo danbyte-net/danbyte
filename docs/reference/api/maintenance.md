@@ -1,3 +1,7 @@
+---
+icon: lucide/wrench
+---
+
 # Maintenance API
 
 The endpoints behind [maintenance and outages](../../features/maintenance.md), under `/api/monitoring/`. Every field with its type is in the

@@ -1,3 +1,7 @@
+---
+icon: lucide/drafting-compass
+---
+
 # Blueprints: how it works
 
 How [blueprints](../features/blueprints.md) are built, with the reasons. For developers of Danbyte. Modules are in `blueprints/`.

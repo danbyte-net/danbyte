@@ -1,3 +1,7 @@
+---
+icon: lucide/text-cursor-input
+---
+
 # ServiceNow: custom fields, tags and stock
 
 Choices in the [import setup](../servicenow.md#importing-devices-and-sites) that not everybody needs.

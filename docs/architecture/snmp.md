@@ -1,3 +1,7 @@
+---
+icon: lucide/radar
+---
+
 # SNMP: how it works
 
 How [SNMP](../features/snmp-discovery.md) is built, with the numbers and the reasons. For developers of Danbyte. The

@@ -1,5 +1,5 @@
 ---
-icon: lucide/ethernet-port
+icon: lucide/workflow
 ---
 
 # Interfaces

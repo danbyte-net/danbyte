@@ -1,3 +1,7 @@
+---
+icon: lucide/calendar-clock
+---
+
 # Lifecycle API
 
 The endpoints behind [Lifecycle](../../features/lifecycle-overview.md),

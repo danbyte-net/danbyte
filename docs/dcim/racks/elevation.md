@@ -1,3 +1,7 @@
+---
+icon: lucide/rotate-3d
+---
+
 # Racks: elevation and 3D {#rack-elevations}
 
 The rack's **Overview** draws the front and the rear beside each other. Point at a port to see its cable, and drag a device to move it to another unit.

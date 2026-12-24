@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-alert
+---
+
 # Vulnerabilities API
 
 The endpoints behind [Known vulnerabilities](../../features/vulnerabilities.md). Every field with its type is in the

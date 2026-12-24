@@ -1,3 +1,7 @@
+---
+icon: lucide/tags
+---
+
 # Tags and custom fields API
 
 The endpoints behind [tags and custom fields](../../features/tags-and-custom-fields.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte.

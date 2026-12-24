@@ -1,3 +1,7 @@
+---
+icon: lucide/import
+---
+
 # Device catalog: import and share
 
 Most hardware is already described by others. Get it from the library, and share your own with a bundle.

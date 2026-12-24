@@ -1,3 +1,7 @@
+---
+icon: lucide/share
+---
+
 # Floor plans: snapshots, copies and export
 
 ## Take a snapshot of a part {#snapshots}

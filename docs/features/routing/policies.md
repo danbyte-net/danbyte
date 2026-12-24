@@ -1,3 +1,7 @@
+---
+icon: lucide/funnel
+---
+
 # Policies, keychains and BFD
 
 These have a name and are used on many routers: in BGP sessions, in redistribution and on interfaces. They are under **Routing → Policy** and

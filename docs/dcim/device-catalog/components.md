@@ -1,3 +1,7 @@
+---
+icon: lucide/component
+---
+
 # Device catalog: ports and parts of a type {#component-templates}
 
 A device type lists the ports and parts that the model has. Every new device of the type gets them, so you never type 48 interfaces by hand.

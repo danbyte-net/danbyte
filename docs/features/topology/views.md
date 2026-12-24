@@ -1,3 +1,7 @@
+---
+icon: lucide/bookmark
+---
+
 # Topology: saved views {#saved-views}
 
 A saved view keeps a map by name for everyone in the tenant: its filters or its devices, where each card stands, what is under

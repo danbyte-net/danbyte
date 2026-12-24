@@ -1,3 +1,7 @@
+---
+icon: lucide/link
+---
+
 # Vulnerabilities: map your products
 
 A mapping says which public product one of your platforms, applications or device types is. *Our "IOS-XE 17" is

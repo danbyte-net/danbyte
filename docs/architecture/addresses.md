@@ -1,3 +1,7 @@
+---
+icon: lucide/network
+---
+
 # Prefixes and addresses: how it works
 
 How [prefixes](../features/prefix-crud.md), [addresses](../ipam/ip-addresses.md), VLANs and VRFs are built, with the numbers and the reasons. For developers of Danbyte.

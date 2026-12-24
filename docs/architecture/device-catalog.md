@@ -1,3 +1,7 @@
+---
+icon: lucide/box
+---
+
 # Device catalog: how it works
 
 How the [device catalog](../dcim/device-catalog.md) is built, with the numbers and the reasons. For developers of Danbyte. Modules are in `api/` unless another

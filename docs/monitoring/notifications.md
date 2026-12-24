@@ -1,3 +1,7 @@
+---
+icon: lucide/send
+---
+
 # Notifications
 
 A channel sends alerts to mail, chat, PagerDuty or your own system.

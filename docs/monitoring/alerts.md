@@ -1,3 +1,7 @@
+---
+icon: lucide/bell-ring
+---
+
 # Alerts
 
 An alert opens when a check goes down, stale or degraded, and closes when it is up again. You find them under

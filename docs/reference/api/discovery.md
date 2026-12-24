@@ -1,3 +1,7 @@
+---
+icon: lucide/scan-search
+---
+
 # Discovery API
 
 The endpoints behind [Discovery](../../features/discovery.md), under `/api/discovery/`. Every field with its type is in

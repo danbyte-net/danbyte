@@ -1,3 +1,7 @@
+---
+icon: lucide/bell-ring
+---
+
 # PRTG: alerts and maintenance
 
 Use PRTG's status in Danbyte's [alerts](../../monitoring/alerts.md) and [SLAs](../sla.md), and share acknowledgements

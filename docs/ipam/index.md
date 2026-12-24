@@ -1,3 +1,7 @@
+---
+icon: lucide/network
+---
+
 # IPAM
 
 IPAM is where your address space is: networks, addresses, and the VLANs and VRFs they are in.

@@ -1,3 +1,7 @@
+---
+icon: lucide/file-badge
+---
+
 # Certificates API
 
 The endpoints behind [Certificates](../../monitoring/certificates.md), under `/api/monitoring/`. Every field with its

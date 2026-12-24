@@ -1,3 +1,7 @@
+---
+icon: lucide/users-round
+---
+
 # Local IT per site
 
 When each site has its own IT staff, Danbyte can make a group for every site at once. Its members can change everything at their site. You then add the people.

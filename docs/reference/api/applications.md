@@ -1,3 +1,7 @@
+---
+icon: lucide/app-window
+---
+
 # Applications API
 
 The endpoints behind [Applications](../../features/applications.md) and

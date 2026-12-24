@@ -1,5 +1,5 @@
 ---
-icon: lucide/move-horizontal
+icon: lucide/rows-3
 ---
 
 # IP ranges, aggregates and ASNs

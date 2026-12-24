@@ -1,3 +1,7 @@
+---
+icon: lucide/library
+---
+
 # Model packs: how it works
 
 How [model packs](../dcim/model-packs.md) and 3D models are built, with the numbers and the reasons. For developers of Danbyte. Names in parentheses are modules, in `api/` unless another place is given.

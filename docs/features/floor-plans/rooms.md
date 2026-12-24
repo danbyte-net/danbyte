@@ -1,3 +1,7 @@
+---
+icon: lucide/door-closed
+---
+
 # Floor plans: rooms, areas, walls and doors
 
 Draw the rooms on a floor, mark other areas such as parking or a cage, and add walls, doors

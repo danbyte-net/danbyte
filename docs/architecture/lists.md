@@ -1,3 +1,7 @@
+---
+icon: lucide/table
+---
+
 # Lists: how it works
 
 How [lists and columns](../features/table-preferences.md) and [saved views](../features/saved-views.md) are built. For developers of Danbyte.

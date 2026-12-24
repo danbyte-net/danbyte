@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-down-up
+---
+
 # Import and export API
 
 The endpoints behind [Import & export](../../features/import-export.md), for all types that have it. `GET /api/io/types/` lists them.

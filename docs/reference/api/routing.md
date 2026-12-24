@@ -1,3 +1,7 @@
+---
+icon: lucide/route
+---
+
 # Routing API
 
 The endpoints behind [routing](../../features/routing.md), all under `/api/routing/`. Every field with its type is in the

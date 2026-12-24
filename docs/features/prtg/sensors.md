@@ -1,3 +1,7 @@
+---
+icon: lucide/activity
+---
+
 # PRTG: sensors
 
 A device or VM has a **Sensors** tab while [PRTG](../prtg.md) is on. It has a card for each sensor, the worst first,

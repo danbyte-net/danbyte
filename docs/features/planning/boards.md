@@ -1,3 +1,7 @@
+---
+icon: lucide/list-todo
+---
+
 # Boards and tasks
 
 A board has columns, and tasks that move through them. A task can point to any object in Danbyte, so the work and the device are together.

@@ -1,5 +1,5 @@
 ---
-icon: lucide/list-checks
+icon: lucide/tag
 ---
 
 # Statuses and roles

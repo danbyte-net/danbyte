@@ -1,3 +1,7 @@
+---
+icon: lucide/monitor-smartphone
+---
+
 # Virtual machines: how it works
 
 What a sync may change on a [virtual machine](../features/virtual-machines.md), and why. For developers of Danbyte. The connectors are in `integrations/virt/`; the common rules are on [How syncs work](../features/external-sync.md).

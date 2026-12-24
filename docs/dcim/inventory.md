@@ -1,5 +1,5 @@
 ---
-icon: lucide/package
+icon: lucide/cable
 ---
 
 # Transceivers {#transceivers}

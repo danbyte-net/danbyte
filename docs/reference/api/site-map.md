@@ -1,3 +1,7 @@
+---
+icon: lucide/map
+---
+
 # Site map API
 
 The endpoints behind the [site map](../../features/site-map.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules that one can't say.

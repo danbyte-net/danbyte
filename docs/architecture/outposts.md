@@ -1,3 +1,7 @@
+---
+icon: lucide/radio
+---
+
 # Outposts: how it works
 
 How [Outposts](../monitoring/outposts.md) work with the core, and what must stay compatible. For developers of Danbyte.

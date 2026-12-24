@@ -1,3 +1,7 @@
+---
+icon: lucide/cable
+---
+
 # Cabling: how it works
 
 How [cables](../dcim/cabling.md) and [dependencies](../dcim/dependencies.md) are built, with the reasons. For developers of Danbyte. Modules are in `api/`.

@@ -1,3 +1,7 @@
+---
+icon: lucide/file-stack
+---
+
 # Change sets API
 
 The endpoints behind [change sets](../../features/change-sets.md), under `/api/change-sets/`. Every field with its type is in the

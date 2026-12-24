@@ -1,3 +1,7 @@
+---
+icon: lucide/radar
+---
+
 # SNMP API
 
 The endpoints behind [SNMP](../../features/snmp-discovery.md). Every field with its type is in the

@@ -1,3 +1,7 @@
+---
+icon: lucide/key-round
+---
+
 # SSH host keys
 
 Each SSH server has a host key that proves which one it is. Danbyte keeps the key you accepted for each device and VM.

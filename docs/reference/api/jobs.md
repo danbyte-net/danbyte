@@ -1,3 +1,7 @@
+---
+icon: lucide/list-checks
+---
+
 # Jobs API
 
 The endpoints behind [Jobs](../../features/jobs.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte.

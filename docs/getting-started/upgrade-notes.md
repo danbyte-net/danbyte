@@ -1,3 +1,7 @@
+---
+icon: lucide/notebook-text
+---
+
 # Notes for some releases
 
 What to do or know when you upgrade past one of these releases. Everything new is in the [release notes](https://github.com/danbyte-net/danbyte/releases).

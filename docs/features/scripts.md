@@ -1,5 +1,5 @@
 ---
-icon: lucide/file-code
+icon: lucide/scroll-text
 ---
 
 # Scripts

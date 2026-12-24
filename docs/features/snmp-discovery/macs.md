@@ -1,3 +1,7 @@
+---
+icon: lucide/fingerprint
+---
+
 # SNMP: MAC tables
 
 A switch knows which MAC addresses are behind each port. Danbyte reads that table with every poll, and keeps when each

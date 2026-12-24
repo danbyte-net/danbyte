@@ -1,5 +1,5 @@
 ---
-icon: lucide/server-cog
+icon: lucide/monitor-smartphone
 ---
 
 # Virtual machines

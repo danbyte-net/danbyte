@@ -1,3 +1,7 @@
+---
+icon: lucide/target
+---
+
 # SLAs: how it works
 
 How [SLAs](../features/sla.md) are worked out, with the numbers and the reasons. For developers of Danbyte. The modules

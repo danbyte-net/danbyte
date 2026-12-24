@@ -1,3 +1,7 @@
+---
+icon: lucide/target
+---
+
 # SLA API
 
 The endpoints behind [SLAs](../../features/sla.md), under `/api/monitoring/`. Every field with its type is in the

@@ -1,3 +1,7 @@
+---
+icon: lucide/list-tree
+---
+
 # Interface and cable types: how the list is made
 
 Why the [types](../dcim/type-taxonomy.md) are the ones they are. For developers of Danbyte. The lists are in `api/dcim_choices.py`.

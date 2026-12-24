@@ -1,3 +1,7 @@
+---
+icon: lucide/chart-network
+---
+
 # Topology: the diagram {#diagram-view}
 
 The **Diagram** tab draws the map as you would draw it for a change ticket. You choose what each card says, how the lines run

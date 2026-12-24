@@ -1,5 +1,5 @@
 ---
-icon: lucide/workflow
+icon: lucide/move-right
 ---
 
 # Application flows

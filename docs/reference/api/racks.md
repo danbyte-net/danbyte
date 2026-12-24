@@ -1,3 +1,7 @@
+---
+icon: lucide/container
+---
+
 # Racks and cabinets API
 
 The endpoints behind [racks](../../dcim/racks.md) and [cabinets](../../dcim/cabinets.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules

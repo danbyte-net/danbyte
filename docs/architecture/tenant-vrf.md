@@ -1,5 +1,5 @@
 ---
-icon: lucide/shield-check
+icon: lucide/users
 ---
 
 # Tenants and VRFs: how it works

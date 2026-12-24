@@ -1,3 +1,7 @@
+---
+icon: lucide/cable
+---
+
 # Racks: cables in the rack
 
 Danbyte can keep which cable manager and which opening in the roof or floor each cable uses. Then you can see how full a cable manager is, follow a cable in 3D

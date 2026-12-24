@@ -1,3 +1,7 @@
+---
+icon: lucide/scan-search
+---
+
 # Discovery: how it works
 
 How [Discovery](../features/discovery.md) reads hosts and ports, with the numbers and the reasons. For developers of

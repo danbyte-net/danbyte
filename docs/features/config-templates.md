@@ -1,5 +1,5 @@
 ---
-icon: lucide/file-cog
+icon: lucide/file-code
 ---
 
 # Config templates

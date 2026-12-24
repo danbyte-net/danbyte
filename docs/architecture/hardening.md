@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-plus
+---
+
 # Hardening: how it works
 
 What [protects the server](../getting-started/hardening.md), and why it is made so. For developers of Danbyte.

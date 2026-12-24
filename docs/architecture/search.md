@@ -1,3 +1,7 @@
+---
+icon: lucide/search
+---
+
 # Search and MAC addresses: how it works
 
 How [search](../features/search.md) and the list of [MAC addresses](../ipam/mac-addresses.md) are built, with the numbers and the reasons. For developers of Danbyte.

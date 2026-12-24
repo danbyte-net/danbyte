@@ -1,3 +1,7 @@
+---
+icon: lucide/library
+---
+
 # Device library API
 
 The endpoints behind the [device library and model packs](../../dcim/model-packs.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules that one can't

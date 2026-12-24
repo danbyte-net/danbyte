@@ -1,3 +1,7 @@
+---
+icon: lucide/monitor-dot
+---
+
 # PRTG: how it works
 
 How [PRTG](../features/prtg.md) is built, with the numbers and the reasons. For developers of Danbyte. The modules are

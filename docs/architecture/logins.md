@@ -1,3 +1,7 @@
+---
+icon: lucide/key-round
+---
+
 # Logins and terminal: how it works
 
 How [logins](../features/device-access.md) are kept, chosen and sent, and why. For developers of Danbyte. The modules
