@@ -278,7 +278,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "refs", "check_type",
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
-            "vuln_fail_on", "cvss_min", "min_count", "uplink_roles", "count_members",
+            "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles", "count_members",
             "blocks", "pack", "checked_at",
             "created_at", "updated_at",
         ]
@@ -401,6 +401,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
                     )
             else:
                 attrs["cvss_min"] = None
+        elif get("vuln_version_only"):
+            attrs["vuln_version_only"] = False
         if ct == "software_target":
             if not set(types) <= set(SOFTWARE_TARGET_OBJECT_TYPES):
                 raise serializers.ValidationError({
@@ -984,6 +986,7 @@ def _check_fields(rule, refs: dict) -> dict:
         "fail_on_unknown": rule.fail_on_unknown,
         "vuln_fail_on": rule.vuln_fail_on,
         "cvss_min": rule.cvss_min,
+        "vuln_version_only": rule.vuln_version_only,
         "min_count": rule.min_count,
         "uplink_roles": rule.uplink_roles,
         "count_members": rule.count_members,
@@ -1265,7 +1268,7 @@ def compliance_summary(request):
                 **row, "check_type": "", "field": "", "pattern": "", "tag": "",
                 "cf_key": "", "eol_fail_on": "", "coverage_fail_on": "",
                 "fail_on_unknown": False, "vuln_fail_on": "", "cvss_min": None,
-                "min_count": None, "uplink_roles": [], "count_members": False,
+                "vuln_version_only": False, "min_count": None, "uplink_roles": [], "count_members": False,
                 "scope": None, "condition": None, "refs": {},
             })
     # Worst first: open failures by severity, then by how many, then name.

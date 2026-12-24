@@ -74,7 +74,7 @@ export const CONFIDENCE_LABELS: Record<VulnConfidence, string> = {
   exact: "Exact",
   range: "Range",
   partial: "Partial",
-  banner: "Banner",
+  banner: "Version only",
 }
 
 /** A badge's own name ahead of its level, where nothing else names it
@@ -124,7 +124,37 @@ export function SeverityBadge({
 
 /** "N open · M fix first · K KEV" - the host badge's hover. */
 export function hostVulnSummaryText(s: HostVulnerabilitySummary): string {
-  return `${s.open} open · ${s.fix_first} fix first · ${s.kev} KEV`
+  const more = s.version_only ? ` · ${versionOnlyText(s.version_only)}` : ""
+  return `${s.open} open · ${s.fix_first} fix first · ${s.kev} KEV${more}`
+}
+
+/** What a banner's version alone suggests is not known: it stands beside the
+ * open ones, never in them. */
+export const versionOnlyText = (n: number) =>
+  `${n.toLocaleString()} by version only`
+
+/** The same as a link to the host's tab with only those. */
+export function VersionOnlyLink({
+  n,
+  kind,
+  id,
+}: {
+  n: number | undefined
+  kind: "device" | "virtual_machine"
+  id: string
+}) {
+  if (!n) return null
+  const props = {
+    params: { id },
+    search: { tab: "vulnerabilities", vstatus: "version" } as const,
+    className: "link num text-xs whitespace-nowrap text-muted-foreground",
+    children: versionOnlyText(n),
+  }
+  return kind === "device" ? (
+    <Link to="/devices/$id" {...props} />
+  ) : (
+    <Link to="/virtual-machines/$id" {...props} />
+  )
 }
 
 /** "Critical 9.8" - the worst open severity and the top score. */
@@ -136,8 +166,9 @@ export function hostVulnLabel(s: HostVulnerabilitySummary): string {
 
 /**
  * A host's open vulnerabilities as one severity badge with the top score,
- * linked to its Vulnerabilities tab; the counts on hover. Nothing while the
- * summary is null (the feature is off) or nothing is open.
+ * linked to its Vulnerabilities tab; the counts on hover. What a banner's
+ * version alone suggests stands beside it. Nothing while the summary is null
+ * (the feature is off) or nothing was found.
  */
 export function HostVulnBadge({
   summary,
@@ -151,7 +182,11 @@ export function HostVulnBadge({
   /** The score alone ("9.8"), for a column whose header names it. */
   compact?: boolean
 }) {
-  if (!summary || summary.open === 0) return null
+  if (!summary) return null
+  const byVersion = (
+    <VersionOnlyLink n={summary.version_only} kind={kind} id={id} />
+  )
+  if (summary.open === 0) return summary.version_only ? byVersion : null
   const variant = summary.worst_severity
     ? SEVERITY_VARIANT[summary.worst_severity]
     : "outline"
@@ -159,7 +194,7 @@ export function HostVulnBadge({
   const label =
     compact && top !== null ? top.toFixed(1) : hostVulnLabel(summary)
   const search = { tab: "vulnerabilities" as const }
-  return (
+  const badge = (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant={variant} className="num" asChild>
@@ -178,6 +213,14 @@ export function HostVulnBadge({
         {hostVulnSummaryText(summary)}
       </TooltipContent>
     </Tooltip>
+  )
+  // In a column the hover says it: the score alone fits.
+  if (compact) return badge
+  return (
+    <>
+      {badge}
+      {byVersion}
+    </>
   )
 }
 

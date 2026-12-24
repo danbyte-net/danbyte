@@ -100,6 +100,7 @@ def record_dict(row) -> dict:
         "installs": row.installs,
         "matches": row.matches,
         "excepted": row.excepted,
+        "version_only": row.version_only,
         "first_seen_at": row.first_seen_at,
     }
 
@@ -141,7 +142,7 @@ def facets(request, tenant, facet_defs: dict, *, records: bool) -> dict:
 def summary(tenant) -> dict:
     from api.models import Device, VirtualMachine
 
-    from .models import VulnerabilityMatch, VulnerabilityRecordStat
+    from .models import VERSION_ONLY, VulnerabilityMatch, VulnerabilityRecordStat
 
     rows = VulnerabilityRecordStat.objects.filter(tenant=tenant)
     live = rows.filter(matches__gt=0)
@@ -156,17 +157,21 @@ def summary(tenant) -> dict:
     )
     totals["matches"] = totals.pop("matches_n")
     ex = rows.aggregate(n=Coalesce(Sum("excepted"), 0),
-                        records=Count("id", filter=Q(excepted__gt=0)))
+                        records=Count("id", filter=Q(excepted__gt=0)),
+                        by_version=Coalesce(Sum("version_only"), 0),
+                        version_only_records=Count("id", filter=Q(version_only__gt=0)))
 
     def hosts(model, field):
         # A probe per host through the match's host index.
         has = VulnerabilityMatch.objects.filter(
             tenant=tenant, resolved_at__isnull=True, excepted__isnull=True,
-            **{field: OuterRef("pk")})
+            **{field: OuterRef("pk")}).exclude(VERSION_ONLY)
         return model.objects.filter(tenant=tenant).filter(Exists(has)).count()
 
     return {**totals,
             "devices": hosts(Device, "device"),
             "virtual_machines": hosts(VirtualMachine, "virtual_machine"),
             "excepted": ex["n"], "excepted_records": ex["records"],
+            "version_only": ex["by_version"],
+            "version_only_records": ex["version_only_records"],
             "by_priority": {k: by_priority.get(k, 0) for k in prio.LEVELS}}

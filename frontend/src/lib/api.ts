@@ -11883,6 +11883,8 @@ export interface ComplianceRule {
   vuln_fail_on?: VulnFailOn
   /** vulnerabilities checks failing on cvss: the score, 0.1 - 10. */
   cvss_min?: DecimalValue | null
+  /** vulnerabilities checks: also on a match by a banner's version alone. */
+  vuln_version_only?: boolean
   /** uplinks checks: how many devices, of which roles. */
   min_count?: number | null
   uplink_roles?: string[]
@@ -12114,6 +12116,7 @@ export interface DeviceComplianceViolation {
   detail?: string
   vuln_fail_on?: string
   cvss_min?: DecimalValue | null
+  vuln_version_only?: boolean
   /** Where the fix is looked up, an SPA path (vulnerabilities checks). */
   link?: string
 }
@@ -22064,6 +22067,8 @@ export interface HostVulnerabilities {
   /** The worst priority among them; "" when none is open. */
   priority: VulnPriority | ""
   kev: boolean
+  /** Records by a banner's version alone, in none of the others. */
+  version_only?: number
 }
 
 /** `vulnerability_summary` on device and VM table rows and detail reads
@@ -22077,6 +22082,8 @@ export interface HostVulnerabilitySummary {
   max_cvss: number | null
   fix_first: number
   kev: number
+  /** Matches by a banner's version alone, in none of the others. */
+  version_only?: number
 }
 
 /** GET /api/vulnerabilities/ - one row per record matched in the tenant. */
@@ -22090,6 +22097,8 @@ export interface VulnRecordRow extends VulnRecordBrief {
   matches: number
   /** Its matches an exception covers (not in the other counts). */
   excepted: number
+  /** Its matches by a banner's version alone (not in the other counts). */
+  version_only?: number
   first_seen_at: string
 }
 
@@ -22124,6 +22133,8 @@ export interface VulnRecordDetail extends VulnRecordBrief {
   priority: VulnPriority
   affected_count: number
   excepted_count: number
+  /** By a banner's version alone, not in `affected_count`. */
+  version_only_count?: number
   affected: VulnMatch[]
 }
 
@@ -22138,6 +22149,9 @@ export interface VulnSummary {
   new_this_week: number
   excepted: number
   excepted_records: number
+  /** Matches and records by a banner's version alone, in no other count. */
+  version_only?: number
+  version_only_records?: number
   by_priority: Record<VulnPriority, number>
 }
 

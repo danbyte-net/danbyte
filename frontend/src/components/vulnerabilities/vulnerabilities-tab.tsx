@@ -13,6 +13,7 @@ import {
   ExceptionDialog,
   useExceptionPerms,
 } from "@/components/vulnerabilities/exception-dialog"
+import { versionOnlyText } from "@/components/vulnerabilities/badges"
 import { EmptyState } from "@/components/empty-state"
 import { FacetGroup } from "@/components/filter-rail"
 import { Loading } from "@/components/loading"
@@ -38,11 +39,14 @@ const PATH: Record<Exclude<VulnSubject, "record">, string> = {
   application: "applications",
 }
 
+/** Named, or the server leaves out those by a banner's version alone. */
+const EVERY = "exact,range,partial,banner"
+
 /** Every match row of the object, open and resolved. */
 export function matchesUrl(kind: VulnSubject, id: string): string {
   if (kind === "record")
-    return `/api/vulnerabilities/matches/?cve=${encodeURIComponent(id)}&status=all&excepted=all&page_size=1000`
-  return `/api/${PATH[kind]}/${id}/vulnerabilities/?status=all&excepted=all&page_size=500`
+    return `/api/vulnerabilities/matches/?cve=${encodeURIComponent(id)}&status=all&excepted=all&confidence=${EVERY}&page_size=1000`
+  return `/api/${PATH[kind]}/${id}/vulnerabilities/?status=all&excepted=all&confidence=${EVERY}&page_size=500`
 }
 
 const OMIT: Record<VulnSubject, VulnMatchColumnId[]> = {
@@ -87,13 +91,22 @@ export function vulnTabSearch(
   return out
 }
 
-const STATUS_LABELS = { open: "Open", resolved: "Resolved" } as const
+const STATUS_LABELS = {
+  open: "Open",
+  version: "By version only",
+  resolved: "Resolved",
+} as const
 type MatchStatus = keyof typeof STATUS_LABELS
+
+/** Where a match stands: one by a banner's version alone is not known to be
+ * open, so it has a place of its own. */
+export const statusOf = (r: VulnMatch): MatchStatus =>
+  r.resolved_at ? "resolved" : r.confidence === "banner" ? "version" : "open"
 
 /** Nothing ticked reads as Open: history is one tick away. */
 export function effectiveStatus(param: Set<string>): Set<MatchStatus> {
   const s = new Set(
-    [...param].filter((v): v is MatchStatus => v === "open" || v === "resolved")
+    [...param].filter((v): v is MatchStatus => Object.hasOwn(STATUS_LABELS, v))
   )
   return s.size ? s : new Set<MatchStatus>(["open"])
 }
@@ -117,7 +130,7 @@ export function VulnerabilitiesTab({
     () =>
       (all ?? []).filter(
         (r) =>
-          status.has(r.resolved_at ? "resolved" : "open") &&
+          status.has(statusOf(r)) &&
           (pkgParam.size === 0 ||
             (!!r.host_package && pkgParam.has(r.host_package.id)))
       ),
@@ -158,8 +171,8 @@ export function VulnerabilitiesTab({
   )
   const openSelected = selected.filter((r) => !r.resolved_at)
   const counts = useMemo(() => {
-    const c = { open: 0, resolved: 0 }
-    for (const r of all ?? []) c[r.resolved_at ? "resolved" : "open"]++
+    const c = { open: 0, version: 0, resolved: 0 }
+    for (const r of all ?? []) c[statusOf(r)]++
     return c
   }, [all])
 
@@ -254,6 +267,18 @@ export function VulnerabilitiesTab({
       <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
         {rail}
         <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {counts.version > 0 && !status.has("version") && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="num">{versionOnlyText(counts.version)}</span>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => setStatusParam(new Set(["version"]))}
+              >
+                Show
+              </Button>
+            </div>
+          )}
           {canAdd && openSelected.length > 0 && (
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">

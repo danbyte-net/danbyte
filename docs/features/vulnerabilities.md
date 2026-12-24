@@ -795,7 +795,7 @@ object's matches, worst priority first:
 | Host | The device or VM (platform and application tabs). |
 | Application, Version | The install that matched, and the version tested. |
 | Via | Platform, application, package or OS build ([discovery](discovery.md)) - device and VM tabs. |
-| Confidence | *Exact*, *Range*, *Partial* - the record also names hardware or an OS that is not mapped - or *Banner* - the version is what the program says on its port, and [may be patched](service-discovery.md#what-a-banner-says-about-vulnerabilities). |
+| Confidence | *Exact*, *Range*, *Partial* - the record also names hardware or an OS that is not mapped - or *Version only* - the version is what the program says on its port, and [may be patched](service-discovery.md#what-a-banner-says-about-vulnerabilities). |
 | Product, Summary, First seen | The mapping, the record's description, when the match appeared. |
 
 The rail filters by **Status** (open by default; tick *Resolved* for the
@@ -1098,7 +1098,7 @@ and `host`. When every match is at one site, the site's mail settings apply.
 
 Each match is told about once: replaying a sync, a second recompute or a
 resync says nothing more. Matches an exception covers are never named.
-A match with the confidence *Banner* is never sent.
+A match by version only is never sent.
 
 `notify_enabled: false` in the policy sends nothing; matches found while it
 was off are told about in the next message after it is turned on.
@@ -1143,6 +1143,11 @@ Every match carries `exception` (`id`, `numid`, `status`, `scope`,
 matches an exception covers); a record's page lists every open match by
 default (`excepted=all`) with `excepted_count`; the summary adds `excepted`
 and `excepted_records`.
+
+Matches [by version only](service-discovery.md#what-a-banner-says-about-vulnerabilities)
+are left out of every list and count unless `confidence` is given (`confidence=banner`,
+or the facet `f_confidence`). The record list, the summary and the host fields count
+them apart as `version_only`, a record's detail as `version_only_count`.
 
 The two lists also take what the page sends: `search` (as `q`),
 `ordering=<column>` or `-<column>` (`record`, `priority`, `severity`,

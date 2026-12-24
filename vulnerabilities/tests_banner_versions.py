@@ -6,14 +6,19 @@ from __future__ import annotations
 from importlib import import_module
 
 from django.apps import apps
+from django.contrib.auth.models import User
 from django.test import SimpleTestCase, override_settings
+from rest_framework.test import APIClient
 
 from api.models import Application, Device, InstalledSoftware
+from auth_api.models import ObjectPermission, UserProfile
+from compliance.models import ComplianceRule
+from compliance.vuln_rule import VulnIndex
 from discovery.banner_builds import package_url
 from discovery.models import HostPackage
 
-from . import evaluate, fetch, matching, notifications, products, versions
-from .models import ProductMapping, VulnerabilityPolicy
+from . import evaluate, fetch, matching, notifications, products, versions, vex
+from .models import ProductMapping, VulnerabilityHostStat, VulnerabilityMatch, VulnerabilityPolicy
 from .tests_matching import make_cve
 from .tests_package_matching import Base as PackageBase
 from .tests_package_matching import pkg
@@ -66,7 +71,7 @@ class PatchLevelTests(SimpleTestCase):
 
 
 @override_settings(DISCOVERY_ENABLED=True)
-class BannerMatchTests(PackageBase):
+class BannerBase(PackageBase):
     def setUp(self):
         super().setUp()
         self.app = Application.objects.create(tenant=self.tenant, name="OpenSSH", slug="openssh")
@@ -85,6 +90,8 @@ class BannerMatchTests(PackageBase):
         matching.recompute(self.tenant)
         return {m.cve.vuln_id: m.confidence for m in self.open().filter(device=self.host)}
 
+
+class BannerMatchTests(BannerBase):
     def test_it_says_that_the_version_is_from_a_banner(self):
         inst = self.install()
         self.assertEqual(self.found(), {"CVE-2023-0001": "banner"})
@@ -162,3 +169,99 @@ class BannerMatchTests(PackageBase):
         for inst, source in ((old, "banner"), (kept, ""), (mine, "")):
             inst.refresh_from_db()
             self.assertEqual(inst.version_source, source)
+
+
+@override_settings(DISCOVERY_ENABLED=True)
+class VersionOnlyCountTests(BannerBase):
+    """They stand beside the counts, never in them: for a reader of
+    everything (the stored counts) and for one bound to a site (the matches)."""
+
+    def readers(self):
+        su = User.objects.create_superuser("root", password="x")
+        ed = User.objects.create_user("ed", password="x")
+        UserProfile.objects.create(user=ed, role="custom").tenants.add(self.tenant)
+        for slug in ("device", "installedsoftware"):
+            perm = ObjectPermission.objects.create(name=slug, object_types=[slug],
+                                                   actions=["view"])
+            perm.users.add(ed)
+            perm.tenants.add(self.tenant)
+            perm.sites.add(self.site)
+        for user in (su, ed):
+            c = APIClient()
+            c.force_login(user)
+            s = c.session
+            s["current_tenant_id"] = str(self.tenant.pk)
+            s.save()
+            yield user.username, c
+
+    def row(self, client, url, pk):
+        return next(r for r in client.get(url).data["results"] if r["id"] == str(pk))
+
+    def test_only_by_version(self):
+        self.install()
+        matching.recompute(self.tenant)
+        VulnerabilityMatch.objects.exclude(device=self.host).delete()
+        matching.record_stats.refresh(self.tenant.pk)
+        self.assertEqual(
+            VulnerabilityHostStat.objects.values_list("rank", "open_records", "version_only",
+                                                      "kev", "max_cvss").get(device=self.host),
+            (4, 0, 1, False, None))
+        for who, c in self.readers():
+            with self.subTest(who):
+                row = self.row(c, "/api/devices/?view=table", self.host.pk)
+                self.assertEqual(row["vulnerabilities"], {
+                    "open": 0, "priority": "", "kev": False, "version_only": 1})
+                s = c.get(f"/api/devices/{self.host.pk}/").data["vulnerability_summary"]
+                self.assertEqual((s["open"], s["worst_severity"], s["max_cvss"], s["kev"],
+                                  s["version_only"]), (0, "", None, 0, 1))
+                ids = {r["id"] for r in c.get("/api/devices/?vuln_kev=true").data["results"]}
+                self.assertNotIn(str(self.host.pk), ids)
+                # The lists: left out, counted in the rail, there when asked for.
+                for url in ("/api/vulnerabilities/", "/api/vulnerabilities/matches/"):
+                    self.assertEqual(c.get(url).data["count"], 0, url)
+                    facets = c.get(f"{url}facets/").data["facets"]
+                    self.assertEqual([(f["value"], f["count"]) for f in facets["confidence"]],
+                                     [("banner", 1)], url)
+                    self.assertEqual(facets["priority"], [], url)
+                    self.assertEqual(c.get(f"{url}?f_confidence=banner").data["count"], 1, url)
+                own = f"/api/devices/{self.host.pk}/vulnerabilities/"
+                self.assertEqual(c.get(own).data["count"], 0)
+                self.assertEqual(c.get(f"{own}?confidence=banner").data["count"], 1)
+                s = c.get("/api/vulnerabilities/summary/").data
+                self.assertEqual((s["records"], s["devices"], s["kev"], s["version_only"],
+                                  s["version_only_records"]), (0, 0, 0, 1, 1))
+                r = c.get("/api/vulnerabilities/CVE-2023-0001/").data
+                self.assertEqual((r["affected_count"], r["version_only_count"]), (0, 1))
+
+    def test_beside_known_ones(self):
+        self.install()
+        app = Application.objects.create(tenant=self.tenant, name="Other", slug="other")
+        ProductMapping.objects.create(tenant=self.tenant, application=app, part="a",
+                                      vendor="openbsd", product="openssh")
+        InstalledSoftware.objects.create(tenant=self.tenant, application=app, device=self.host,
+                                         version="9.1p1")
+        make_cve("CVE-2023-0009", ssh("9.0"), score="10.0")
+        matching.recompute(self.tenant)
+        for who, c in self.readers():
+            with self.subTest(who):
+                s = c.get(f"/api/devices/{self.host.pk}/").data["vulnerability_summary"]
+                # The 10.0 is by version only: not the score that is shown.
+                self.assertEqual((s["open"], s["max_cvss"], s["version_only"]), (1, 9.8, 2))
+                [row] = [r for r in c.get("/api/vulnerabilities/").data["results"]
+                         if r["vuln_id"] == "CVE-2023-0001"]
+                self.assertEqual((row["matches"], row["version_only"]), (1, 1))
+
+    def test_a_governance_rule_has_to_ask_for_them(self):
+        self.install()
+        matching.recompute(self.tenant)
+        rule = ComplianceRule(tenant=self.tenant, name="k", object_type="device",
+                              check_type="vulnerabilities", vuln_fail_on="kev")
+        self.assertFalse(VulnIndex(self.tenant).fails(rule, self.host))
+        rule.vuln_version_only = True
+        self.assertTrue(VulnIndex(self.tenant).fails(rule, self.host))
+
+    def test_a_report_does_not_call_them_exploitable(self):
+        self.install()
+        matching.recompute(self.tenant)
+        m = VulnerabilityMatch.objects.get(device=self.host)
+        self.assertEqual(vex.default_analysis(m)["state"], "in_triage")

@@ -313,7 +313,10 @@ MATCH_VIAS = [("platform", "Platform"), ("application", "Application"),
 CONFIDENCES = [("exact", "Exact"), ("range", "Range"), ("partial", "Partial"),
                # The version is what the program says on its port: the build
                # may hold the fix already.
-               ("banner", "Banner")]
+               ("banner", "Version only")]
+#: Matches by the version of a banner alone. Known to nobody: they stand beside
+#: the open ones, out of every count, priority and score.
+VERSION_ONLY = models.Q(confidence="banner")
 PRIORITIES = [
     ("fix_first", "Fix first"),
     ("high", "High"),
@@ -730,6 +733,8 @@ class VulnerabilityRecordStat(models.Model):
     matches = models.PositiveIntegerField()
     #: Open matches an exception covers.
     excepted = models.PositiveIntegerField()
+    #: Live matches by a banner's version alone, in none of the counts above.
+    version_only = models.PositiveIntegerField(default=0, db_default=0)
     #: The first and the latest ``first_seen_at`` of the live matches.
     first_seen_at = models.DateTimeField(null=True, blank=True)
     last_first_seen_at = models.DateTimeField(null=True, blank=True)
@@ -791,10 +796,13 @@ class VulnerabilityHostStat(models.Model):
     virtual_machine = models.OneToOneField(
         "api.VirtualMachine", null=True, blank=True, on_delete=models.CASCADE,
         related_name="vulnerability_stat")
-    #: The worst priority rank among the live matches (0 = fix first).
+    #: The worst priority rank among the live matches (0 = fix first; one past
+    #: the last when it only has matches by version).
     rank = models.PositiveSmallIntegerField()
     #: Records with a live match on the host.
     open_records = models.PositiveIntegerField()
+    #: Records found by a banner's version alone, in none of the others.
+    version_only = models.PositiveIntegerField(default=0, db_default=0)
     #: One of them is in CISA KEV.
     kev = models.BooleanField()
     #: The top CVSS score among them.

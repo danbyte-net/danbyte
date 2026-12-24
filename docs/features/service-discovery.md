@@ -168,19 +168,22 @@ look vulnerable. Danbyte therefore treats such a version differently:
 |---|---|
 | The banner names the package, as SSH on Debian and Ubuntu does (`Debian-5+deb11u7`) | The distribution's own advisories decide for every record they name. |
 | A package inventory read the package on the host | The package decides. |
-| Only the version | The match has the confidence **Banner**: *By version from a banner, may be patched*. |
+| Only the version | The match has the confidence **Version only**: *By version from a banner, may be patched*. |
 
-- Matches with the confidence **Banner** are in the lists, with their own filter value.
-  They never send a notification.
-- `OpenSSH_for_Windows` is Microsoft's own build. Its matches are **Banner** as well.
+- Matches by **version only** stand beside the open ones: *2 by version only*, with a
+  link to them. They are in no count, priority or score. A device with nothing else has
+  no coloured badge.
+- They never send a notification. A governance rule leaves them out unless **Also by
+  version only** is ticked in the rule. An SBOM report calls them *in triage*.
+- `OpenSSH_for_Windows` is Microsoft's own build. Its matches are by version only too.
 - When someone changes the version of the software, it is theirs and matched like any
   other.
 - For certainty, run a [package inventory](discovery-packages.md) on the host.
 
 As an example, with NVD's data of December 2026 a Debian 11 host with `OpenSSH_8.4p1
 Debian-5+deb11u7` fits 37 records by its version alone. Debian's advisories name 35 of
-them, and none says that this package on Debian 11 is affected. Two are left, marked
-**Banner**.
+them, and none says that this package on Debian 11 is affected. Two are left, by version
+only.
 
 ### The Recog data
 

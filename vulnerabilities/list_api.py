@@ -25,7 +25,9 @@ caller may see.
 
 Matches an exception covers are left out unless the ``excepted`` facet
 asks for them (``yes``: only those, ``yes,no``: both), or the plain
-``excepted=true|all`` parameter does. A record row counts its live matches
+``excepted=true|all`` parameter does. Matches by a banner's version alone are
+left out in the same way unless ``confidence`` (the facet or the parameter)
+is chosen. A record row counts its live matches
 and says how many are excepted (``excepted``).
 """
 from __future__ import annotations
@@ -191,16 +193,25 @@ RECORD_FACETS: dict[str, MatchFacet] = {
                            uuid=True),
     "application": MatchFacet(group="installed_software__application_id",
                               labels=_names("api.Application"), uuid=True),
+    "confidence": MatchFacet(values=lambda: {v: Q(confidence=v)
+                                             for v in ("exact", "range", "partial", "banner")},
+                             labels={"exact": "Exact", "range": "Range", "partial": "Partial",
+                                     "banner": "Version only"}),
 }
 
 MATCH_FACETS: dict[str, MatchFacet] = {
     **RECORD_FACETS,
-    "confidence": MatchFacet(values=lambda: {v: Q(confidence=v)
-                                             for v in ("exact", "range", "partial", "banner")}),
     "via": MatchFacet(values=lambda: {v: Q(via=v)
                                       for v in ("platform", "application", "package",
                                                 "os_build")}),
 }
+
+
+def confidence_picked(request) -> bool:
+    """A choice of confidence was made: it decides on the matches by a
+    banner's version alone, which every list leaves out else."""
+    return bool(decode_list(request.query_params.get("f_confidence"))
+                or (request.query_params.get("confidence") or "").strip())
 
 
 def _excepted_picked(request) -> bool:
@@ -212,12 +223,18 @@ def live_q(request) -> Q | None:
     ``excepted`` parameter's) choice, else the matches no exception
     covers."""
     from .match_api import excepted_mode, excepted_q
+    from .models import VERSION_ONLY
 
+    known = None if confidence_picked(request) else ~VERSION_ONLY
     if _excepted_picked(request):
-        return None
+        return known
     if "excepted" in request.query_params:
-        return excepted_q(excepted_mode(request))
-    return Q(excepted__isnull=True)
+        live = excepted_q(excepted_mode(request))
+    else:
+        live = Q(excepted__isnull=True)
+    if live is None or known is None:
+        return live if known is None else known
+    return live & known
 
 
 def apply_facets(request, qs, facets: dict[str, MatchFacet], *, skip: str | None = None,
@@ -230,6 +247,11 @@ def apply_facets(request, qs, facets: dict[str, MatchFacet], *, skip: str | None
     if (exclude_excepted and skip != "excepted" and "excepted" in facets
             and not _excepted_picked(request) and "excepted" not in params):
         qs = qs.filter(excepted__isnull=True)
+    if (exclude_excepted and skip != "confidence" and "confidence" in facets
+            and not confidence_picked(request)):
+        from .models import VERSION_ONLY
+
+        qs = qs.exclude(VERSION_ONLY)
     for key in list(params.keys()):
         if not key.startswith("f_"):
             continue
@@ -313,6 +335,7 @@ def group_facets(request, groups, facets, *, records: bool, tenant) -> dict:
 
     params = request.query_params
     default_live = not _excepted_picked(request) and "excepted" not in params
+    default_known = "confidence" in facets and not confidence_picked(request)
     cves = {c["id"]: c for c in Cve.objects.filter(
         pk__in={g["cve_id"] for g in groups}).values("id", "cvss_severity", "kev_added",
                                                        "epss")} if groups else {}
@@ -323,6 +346,7 @@ def group_facets(request, groups, facets, *, records: bool, tenant) -> dict:
         keep = [g for g in groups
                 if (fid == "excepted" or not default_live or "excepted" not in facets
                     or not g["_exc"])
+                and (fid == "confidence" or not default_known or g["confidence"] != "banner")
                 and all(t(g, cves[g["cve_id"]]) for k, t in tests.items()
                         if k != fid and t is not None)]
         out[fid] = _count_groups(fid, facet, keep, cves, records, tenant)
