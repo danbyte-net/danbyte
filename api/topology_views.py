@@ -579,8 +579,8 @@ def _links_around(tenant, devices, through_panels=True):
     outward from the devices can cross. Same hop tuples and the same cable
     order as the whole-tenant load, so a walk that takes the first hop on a
     port picks the same one (#417)."""
-    return _links_from_cables(_cables_qs(tenant).filter(
-        id__in=_reached(tenant, devices, through_panels)))
+    reached = _reached(tenant, devices, through_panels)
+    return _links_from_cables(_cables_qs(tenant).filter(id__in=reached)) if reached else []
 
 
 def _links_of(tenant, cable_ids, through_panels=False):

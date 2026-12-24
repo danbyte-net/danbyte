@@ -45,6 +45,10 @@ def drawn_cables(user, tenant, devices, sites, between=None) -> tuple[list, list
     """``(cable ids to draw one by one, bundles)``. ``devices`` are the ones the
     caller may view, ``sites`` the ids of the placed sites they may view.
     ``between``: every cable of that one pair of sites, and no bundle."""
+    sites = list(sites)
+    if not sites and not devices.filter(
+            latitude__isnull=False, longitude__isnull=False).exists():
+        return [], []
     ends = CableTermination.objects.filter(
         cable__in=restrict_cables(Cable.objects.filter(tenant=tenant), user, tenant, "view"),
     ).annotate(
@@ -84,7 +88,7 @@ def drawn_cables(user, tenant, devices, sites, between=None) -> tuple[list, list
                    CASE WHEN NOT alike OR count(*) <= %s THEN array_agg(cable) END
             FROM cables {"WHERE alike AND a = %s AND z = %s" if between else ""}
             GROUP BY 1, 2, 3
-        """, [*ends_params, *devices_params, list(sites),
+        """, [*ends_params, *devices_params, sites,
               2_000_000_000 if between else EACH_UP_TO,
               *(sorted(map(str, between)) if between else ())])
         rows = cursor.fetchall()

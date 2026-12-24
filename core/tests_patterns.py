@@ -34,6 +34,7 @@ KNOWN = {
     # pattern it finds too large it refuses (core.expressions.regex_error).
     "api/list_table.py:_cmp": "PostgreSQL",
     "audit/api.py:get_queryset": "PostgreSQL, escaped names",
+    "compliance/interfaces.py:_is_speed": "PostgreSQL, two numbers",
     "blueprints/includes.py:used_by": "PostgreSQL, an escaped slug",
 }
 
