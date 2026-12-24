@@ -1790,6 +1790,7 @@ class MonitoringGapSerializer(serializers.ModelSerializer):
         return obj.created_by.get_username() if obj.created_by else None
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)
         from django.conf import settings
 
         now = timezone.now()
