@@ -596,6 +596,8 @@ class RackPortStateTests(_PortFixture):
         )
         for entry in listed:
             row = rows[entry["id"]]
+            for tag in row["tags"]:  # no rule tags an interface
+                self.assertIsNone(tag.pop("automatic"))
             for key in same:
                 self.assertEqual(entry[key], row[key], f"{entry['name']}.{key}")
             self.assertEqual(entry["cable_state"], _expected_cable_state(row), entry["name"])
