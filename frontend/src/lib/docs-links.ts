@@ -141,7 +141,8 @@ export const DOCS_LINKS: Record<string, string> = {
   "/isis-instances": "features/routing/igp/#is-is",
   "/eigrp-instances": "features/routing/igp/#eigrp",
   "/vteps": "features/routing/overlay/",
-  "/ethernet-segments": "features/routing/overlay/#multihoming-ethernet-segments",
+  "/ethernet-segments":
+    "features/routing/overlay/#multihoming-ethernet-segments",
   "/monitoring": "features/monitoring/#the-monitoring-dashboard",
   "/monitoring/checks": "features/monitoring/#the-monitoring-dashboard",
   "/monitoring/performance": "features/monitoring/#the-monitoring-dashboard",
