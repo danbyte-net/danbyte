@@ -20,7 +20,7 @@ After an upgrade from the application, run the [steps that need root](upgrading.
 
 ## Limits on signing in {#edge-rate-limits}
 
-nginx lets one address try to sign in once a second, with five at once. The rest get a 429. Single sign-on and signed-in users aren't limited. Danbyte itself also counts failed tries for each account.
+One address can try to sign in once a second, with five at once. More get a 429.
 
 !!! warning "Behind another proxy"
     nginx then sees only the proxy, and all people share one limit. Say which proxy to trust, in a file of its own. Only name proxies that you run:
@@ -38,7 +38,7 @@ The Docker image has no such limits. Put them on the proxy in front.
 
 ## A page stops working {#content-security-policy}
 
-Pages only run scripts that Danbyte itself put there. If a page stops working and the browser's console says *Refused to execute … Content Security Policy*:
+If a page stops working and the browser's console says *Refused to execute … Content Security Policy*:
 
 1. Put `DANBYTE_CSP_MODE=report` in `.env` and restart `danbyte-frontend-prod`. The page then works, and the fault is still written to the log.
 2. Report the line from the console and this one:
@@ -52,7 +52,7 @@ Pages only run scripts that Danbyte itself put there. If a page stops working an
 
 ## A password for Redis {#redis-authentication}
 
-Redis answers every account on the server, without a password. On a server where others work too, give it one.
+Give Redis a password when others can log in to the server too. Without one, every account there can use it.
 
 **New installation:** use [`--redis-password`](../reference/installer.md).
 
@@ -81,7 +81,7 @@ REDIS_URL=unix:///run/redis/redis-server.sock?db=0
 
 ## What the services may do {#systemd-sandboxing}
 
-Each service is held to what it needs: some directories, some kinds of connection. When you see *Read-only file system*, for example for a backup directory outside the usual one, allow it:
+When you see *Read-only file system*, for example for a backup directory outside the usual one, allow it:
 
 ```bash
 echo 'DANBYTE_UNIT_WRITABLE_PATHS=/srv/danbyte-backups /mnt/nas' >> ~/danbyte/.env

@@ -823,6 +823,7 @@ Reads packages and open ports of devices and VMs. Changes on this card are saved
 | **SSH password login** |  | On |
 | **WinRM over HTTPS** |  | Off |
 | **nmap** | Uses nmap to recognize services better. It must be installed on the server first. | Off |
+| **Accept findings automatically** | For discovery profiles without a setting of their own. | Off |
 | **Never scan these prefixes** | One prefix per line, in any VRF. | Empty |
 
 More: [Switches in Danbyte](../features/discovery-settings.md#switches-in-danbyte).
@@ -1180,7 +1181,7 @@ The plugins installed on this server, with a switch for this tenant.
 | **On** | Whether the plugin works in this tenant. | As the plugin says, usually on |
 | **Upload plugin** | Only superusers. The plugin runs its own code on the server. | - |
 
-More: [Installing a plugin](../architecture/plugins.md#installing-a-plugin).
+More: [Installing a plugin](../getting-started/plugins.md).
 
 ## Network {#network}
 
@@ -1238,7 +1239,7 @@ Danbyte blocks connections to internal addresses that users enter, for example f
 |---|---|---|
 | **Allowed addresses** | One IP address or prefix per line. Addresses in `DANBYTE_SSRF_ALLOWLIST` on the server are allowed too. | Empty |
 
-More: [Outbound requests (SSRF guard)](settings.md#outbound-requests-ssrf-guard).
+More: [Internal addresses](settings.md#outbound-requests-ssrf-guard).
 
 ## Updates {#updates}
 

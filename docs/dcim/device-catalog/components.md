@@ -33,7 +33,7 @@ places on the panel follow the new name. Rename and clone take at most 1,000 row
 To give a device the ports you added to its type:
 
 1. Open the device and choose **More → Sync from type**.
-2. Look at the list. **Add** has what the device is missing. **Not in type** has what the type doesn't know.
+2. Look at the list. It has what the device is missing, and what is *not in type*: ports that the type doesn't have.
 3. Confirm.
 
 Ports that are not in the type are kept, unless you tick **Also remove**.

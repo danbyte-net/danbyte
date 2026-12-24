@@ -74,7 +74,7 @@ Mark a VM [**Intended**](virtual-machines.md#intended-vms) if Danbyte says how i
 - Differences are only shown, never taken by themselves.
 - The VM, its interfaces and its disks are never deleted. If it is gone, its page says **Not on any hypervisor**.
 
-To build it, a script or runner reads `GET /api/virtual-machines/<id>/`, or gets it from [Provision](iac-runner.md#provisioning-an-intended-vm).
+To build it, a script or runner reads `GET /api/virtual-machines/<id>/`, or gets it from [Provision](automation-targets.md#provisioning-an-intended-vm).
 { #the-rebuild-flow }
 
 How it works inside: [Integrations: how it works](../architecture/integrations.md#hypervisors).

@@ -13,7 +13,7 @@ Which one to choose? OIDC, when the provider has both.
 The names are those of Microsoft Entra ID.
 
 1. In Danbyte, open [**Settings → Sign-in → Single sign-on → Identity providers**](../reference/app-settings.md#sign-in-providers) and press **Add provider**. Write a name and a **slug**, such as `entra`. The slug is part of an address and shouldn't be changed later.
-2. In Entra, open **App registrations → New registration**. Choose accounts in your organisation only. As redirect address for **Web**, use the one Danbyte shows:
+2. In Entra, open **App registrations → New registration**. Choose accounts in your organization only. As redirect address for **Web**, use the one Danbyte shows:
 
     `https://<danbyte>/api/auth/sso/<slug>/callback/`
 

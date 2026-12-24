@@ -42,7 +42,7 @@ replaces the tabs, with the roof at the top.
 
 ### Heights
 
-Leave **Elevation** blank to have it worked out: the ground floor is 0 m,
+Leave **Elevation** empty to have it worked out: the ground floor is 0 m,
 and each floor above adds the ceiling of the floor below and its own slab (300 mm unless
 you change it). Fill in **Elevation** to set it yourself.
 
@@ -80,7 +80,7 @@ A **riser** is where cables leave a floor: a shaft, or a sleeve through the slab
    the same riser there.
 3. On other floors, choose the riser it **Pairs with**. It can be on any floor at the same
    site, and a riser pairs with one other.
-4. Leave **Height (mm)** blank to use the height between the two floors.
+4. Leave **Height (mm)** empty to use the height between the two floors.
 
 A cable with one end on each floor then goes through the riser, and its length includes the
 climb. With several pairs the shortest way wins. Moving a riser makes the routes through it

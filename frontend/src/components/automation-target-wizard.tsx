@@ -301,7 +301,7 @@ export function AutomationTargetWizard() {
             at Danbyte's inventory on a schedule. See{" "}
             <a
               href={docsUrl(
-                "features/iac-runner/#how-the-runner-actually-runs"
+                "features/automation-targets/#how-the-runner-actually-runs"
               )}
               target="_blank"
               rel="noreferrer"

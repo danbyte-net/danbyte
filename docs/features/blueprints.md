@@ -20,6 +20,8 @@ A blueprint describes a set of racks, devices, cables, VLANs, prefixes and addre
 4. Look at the review. Nothing has been made yet.
 5. Press **Apply**. All is made, or nothing.
 
+![The review of a small office. One cable has a problem, because the switch has no port with that name](../assets/maps/blueprint-review.png)
+
 | Mark in the review | Means |
 |---|---|
 | **New** | It will be made |

@@ -93,70 +93,17 @@ agent guide for the complete seed classification rules.
 PostgreSQL is required. Domain objects use UUID primary keys, and migrations
 are forward-only because public-preview installations already hold real data.
 
-## The scheduler and who watches it {#scheduler-watch}
+## What it is built with {#stack}
 
-`run_scheduler` (`core/beat.py`) starts the jobs of `core/schedule.py`. It can't
-report its own end, so others look (`core/scheduler_watch.py`).
-
-| Who looks | When | Why it |
-|---|---|---|
-| Worker pool, its parent process | Every minute | Runs on every installation |
-| Fast lane, in a thread of its own | Every minute | Still there when the workers are not |
-| Web server | On `/api/health/`, `/api/me/` and an Outpost's hello, at most once a minute per process, in a thread | These requests come by themselves |
-
-The WebSocket service does not look: it does nothing while no page is open. There
-is no extra service for this either, as that could stop just the same.
-
-What is kept, and where:
-
-| Key or column | Holds |
+| Part | |
 |---|---|
-| Redis `danbyte:schedule:alive` | What the scheduler says of itself, written every 15 seconds, gone after 60 |
-| Redis `danbyte:schedule:last` | When it last wrote that. Stays |
-| Redis `danbyte:schedule:watched` | Taken by the first who looks in a minute |
-| Redis `danbyte:schedule:missing` | Since when the watchers see no scheduler. Gone after five minutes without a look |
-| `DeploymentSettings.scheduler_down_since` | Set while the administrators know of the stop |
+| Python 3.13, Django 5.2 LTS, Django REST Framework | The API and all rules |
+| PostgreSQL 15 or later | The only database. `nulls_distinct=False` is needed for [unique prefixes](tenant-vrf.md#the-uniqueness-trick) |
+| Redis with RQ | Cache, queues and WebSockets |
+| React 19, TypeScript, TanStack, Tailwind 4, shadcn | The app in `frontend/` |
+| Zensical | These pages |
 
-- The stop must be seen for ten minutes, not only be old. A server that was off all
-  night has an old last run and a scheduler that is just starting.
-- An upgrade or a restore sets the count back. A restore also empties
-  `scheduler_down_since`, which is from the day of the backup.
-- The stop is in the database because Redis can be emptied, and because one
-  conditional `UPDATE` lets exactly one of several web servers tell it.
-- The email goes out from the process that looked, not through a queue.
-- Without Redis nothing is told. The page and `/api/health/` say `unknown`.
-- `run_scheduler --once` from cron is never there for long, so a last run of less
-  than ten minutes ago counts as running.
-
-While Redis is away the scheduler keeps the slots in memory and takes no locks. It
-looks for Redis every 30 seconds and when a job is due, and then hands both over
-(`Beat._hand_over`), so nothing runs twice after a restart.
-
-`ScheduledTask.is_late` decides about one job. It gets the later of the job's last
-start and the scheduler's own start (`since` in the alive key).
-
-## Repository layout
-
-```text
-danbyte/
-  danbyte/                 # Django settings, URLs, WSGI, ASGI
-  api/                     # IPAM/DCIM/connectivity API and models
-  auth_api/                # authentication and RBAC
-  core/                    # tenant settings and shared platform behavior
-  monitoring/              # monitoring, alerts, engines, and SNMP
-    external/              # shared layer every external monitor plugs into
-  zabbix/                  # Zabbix as a monitoring source and target
-  integrations/            # external systems and automation
-  audit/                   # change history and journal
-  frontend/                # active React/TanStack application
-  services/                # systemd user units and timers
-  deploy/                  # production nginx and deployment templates
-  docs/                    # documentation source
-  reference/               # archived mockups and historical reference material
-```
-
-`frontend/src/routeTree.gen.ts` and build output are generated. Archived static
-mockups under `reference/` are not runtime sources of truth.
+The versions are in `requirements.lock` and `frontend/package-lock.json`. Before adding a package, read [Dependencies](../getting-started/dependencies.md).
 
 ## Route-file conventions
 

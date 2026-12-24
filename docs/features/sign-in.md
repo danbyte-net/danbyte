@@ -60,4 +60,4 @@ At each sign-in a person's groups are set from the directory. Only mapped groups
 
 ## Pictures {#avatars}
 
-Everybody has a colour and can upload a picture under **Preferences → Profile → Picture**: PNG, JPEG, GIF or WebP up to 5 MB. It is made square and smaller, and where it was taken is removed. Only people who are signed in can see it. An administrator can remove one.
+Everybody can choose a color and upload a picture under **Preferences → Profile → Picture**: PNG, JPEG, GIF or WebP up to 5 MB. An administrator can remove one.

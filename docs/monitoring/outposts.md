@@ -49,8 +49,8 @@ Open the engine and fill in **Host**, **Port**, **User** and **Private key** und
 user, nothing needs root. Danbyte then installs and runs it.
 
 !!! warning "Enter the host key"
-    Paste the output of `ssh-keyscan -t ed25519 <host>` under **Host key**, and compare it with the host.
-    Without it, Danbyte trusts whatever answers the first time.
+    Paste the output of `ssh-keyscan -t ed25519 <host>` under **Host key**, and compare it with the host. Without it,
+    Danbyte trusts whatever answers the first time.
 
 This kind can't run Discovery.
 
@@ -121,10 +121,15 @@ Leave **Nameservers** empty to use the DNS of its host.
 
 | You see | Do this |
 |---|---|
-| **engine unreachable** on the monitoring pages | The Outpost hasn't answered. Look at the host and its connection to Danbyte. Its checks keep their last status until then |
+| **engine unreachable** on the monitoring pages | The Outpost hasn't answered. Look at the host and its connection to Danbyte |
 | Ping is *Unknown* on all addresses | `net.ipv4.ping_group_range` on the host must include the group of `danbyte-outpost`. `0 2147483647` allows all |
 | A check says *Unknown* on one Outpost only | Its version doesn't know this type of check. Update it |
 | It gets a 401 | The token was replaced with **Rotate**, or the tenant was deactivated |
+
+While an Outpost is away, its checks keep the status of their last answer. The time counts as
+[not measured](../features/monitoring.md#not-measured) until it is back. An Outpost that runs but is cut off from its
+own site reports everything as down. Danbyte can't see the difference, so mark that time with **Not measured** on the
+engine, with a reason.
 
 The alarm comes when an Outpost has been silent for three times its interval, at least three minutes. Change that with
 **Outpost offline after** under

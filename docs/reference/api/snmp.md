@@ -45,3 +45,17 @@ there was nothing to do here, for example when Outposts read them all. A 503 mea
 
 `GET /api/monitoring/snmp-sensors/export/` gives a pack, and `POST /api/monitoring/snmp-sensors/import/?replace=0` reads
 one. With `replace=1`, sensors with the same slug are overwritten.
+
+## Neighbours {#neighbours}
+
+| Call | What it does |
+|---|---|
+| `GET /api/monitoring/neighbors/` | The list. `state` (`unknown`, `known`, `ignored`, `gone`, `all`), `kind` (`switch`, `ap`, `phone`, `other`), `q`, `site`, `device`, `page_size` up to 500 |
+| `GET /api/monitoring/neighbors/<id>/` | One, with `prefill` for a new device |
+| `POST /api/monitoring/neighbors/ignore/` | `ids`, at most 1,000, and `ignored` |
+| `POST /api/monitoring/neighbors/<id>/match/` | `device`, or `null` to let Danbyte decide again |
+| `POST /api/monitoring/neighbors/<id>/add/` | A new device, with `connection`: `address`, `port`, `cable`, `cable_type` |
+| `GET /api/discovery/follow/` | The profiles you can follow with, and why the others can't be used |
+| `POST /api/discovery/follow/` | `profile`, with `devices` or `prefix`, `steps` and `limit`. 409 when it can't start |
+| `POST /api/discovery/runs/<id>/cancel/` | Stops it |
+| `GET /api/monitoring/topology/unknown-neighbors/` | Cards and lines for the topology map |

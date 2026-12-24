@@ -4,7 +4,7 @@ icon: lucide/shield
 
 # Permissions
 
-Permissions decide who can see and change what. Everything is given and nothing is forbidden: a person can do what is given to them or to one of their groups, and nothing else.
+Permissions decide who can see and change what. A person can do what you give to them or to one of their groups, and nothing else.
 
 | To | See |
 |---|---|
@@ -59,10 +59,12 @@ To see what somebody can do, open the user. A line at the top says it in words.
 | **deploy** | Blueprints | [Deploy one](blueprints.md#permissions) |
 | **subscribe** | Notification channels | Join and leave channels |
 | **set default** | Topology views | Choose the view everybody opens |
-| **view credits**, **view cost** | SLAs, support contracts | See the money. Administrators have both |
+| **view credits**, **view cost** | SLAs, support contracts | See the money |
+| **merge** | Change sets | [Put the changes live](change-sets.md#permissions) |
+| **approve**, **approve business** | Change sets | [Approve](change-sets/approval.md#permissions) them |
 | **grant superuser** | Users | Make somebody a superuser, or take it away. Only without a limit to tenants |
 
-They are never part of *change*. Only administrators have any from the start, and only the last two of the ones about money.
+*Change* never includes them, so give each one yourself. Administrators have **deploy**, the money and those on change sets from the start. Operators have **merge**.
 
 **Compliance triage** is a kind of its own. Changing a rule and [accepting a violation](compliance.md#triage-acknowledge-and-snooze) can be given to different people.
 
@@ -96,13 +98,12 @@ A cable belongs to a site when both its ends do.
 
 Tick rows in a list. Users can be activated, deactivated and deleted, permissions enabled, disabled and deleted, and groups deleted. Danbyte first shows what will happen.
 
-Some never go, so that you can't lock yourself out: your own account, the last superuser, the three groups, and the permission that makes you an administrator.
+Some can't be deleted: your own account, the last superuser, the three groups, and the permission that makes you an administrator.
 
 When a site or tenant is deleted, a permission that was only for it is deleted too. It never becomes one for everything.
 
 ## Good to know
 
-- Buttons and menu items that somebody can't use are hidden. The server checks each time anyway.
 - All changes to users, groups and permissions are in the [change log](change-log.md#access).
 - A group can have a **Starting dashboard**, which its members open first. It gives them no rights. See [what opens first](dashboard.md#what-opens-first).
 

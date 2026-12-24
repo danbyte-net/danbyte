@@ -83,3 +83,34 @@ An upgrade keeps a copy of the old rules, and a rollback puts them back.
 ## Redis
 
 The installer doesn't set a password by itself, because the distribution's Redis may be used by other software. Scripts in the sandbox reach neither its port nor a socket.
+
+## Going out {#outbound}
+
+What a user types as an address is checked in `core/ssrf.py`, or a tenant could read internal services through a webhook.
+
+- The name is looked up, and all its addresses must be public. Refused are private, shared (`100.64.0.0/10`), link-local with the metadata of clouds, documentation, test and multicast ranges, and every IPv6 form with one of them inside: mapped, translated, NAT64, 6to4 and Teredo.
+- The connection goes to the address that was checked. A second lookup could give another one (DNS rebinding). The name is kept for TLS and `Host`.
+- Redirects aren't followed.
+- What an administrator of the installation sets is trusted: mail, LDAP, sign-in, and certificate authorities. A sign-in provider at an internal address is written to the log.
+- Allowing `64:ff9b::/96` doesn't allow the internal IPv4 addresses inside it.
+
+Checks are the exception, since watching internal hosts is what they are for. The metadata address `169.254.0.0/16` is refused everywhere. `DANBYTE_CHECK_BLOCK_INTERNAL` closes the rest for the server, and an Outpost stays open.
+
+## Stored passwords {#stored-secrets}
+
+`EncryptedJSONField` encrypts with the first key of `MONITORING_SECRET_KEY` and tries all when reading. It is a key of its own, so that a leaked `DJANGO_SECRET_KEY` opens nothing and changing one doesn't touch the other. It covers the logins of every connection, tokens of engines, notification channels, single sign-on, mail, LDAP, the local secret store and backups.
+
+When the address, the port or the check of the certificate of a connection changes, its secret must be typed again. Whoever may edit a connection could otherwise have it sent to their own server. Secrets that only sign aren't sent, so they stay.
+
+## The converter for DWG {#cad}
+
+It reads files that many can upload. So it runs in bubblewrap, as `nobody`, without network, capabilities or unix sockets, and sees only itself, the drawing and one folder to write in. There are limits for 5 minutes, memory and 256 MB of output. An own converter also sees the system's folders and its own, read-only. If it is in Danbyte's folder, it is refused. The path comes only from the environment. The reader of DXF is Python in a process of its own.
+
+## Headers {#headers}
+
+nginx sends them, so that they are on every answer, also when Django is down. Django sends its own for paths without nginx in front, and nginx takes those away, or a browser gets two.
+
+- Other sites can't frame Danbyte. The report of a topology draws maps in a hidden frame of its own origin, so `DENY` would stop it.
+- There is no `preload` for HSTS. That is for the owner of the domain to decide, and hard to undo.
+- Answers of `/api/` for a signed-in user have `no-store`, so nothing stays on a shared computer or in a proxy.
+- `/api/csp-report/` needs no sign-in, because the browser sends no cookie with it. It only writes to the log.

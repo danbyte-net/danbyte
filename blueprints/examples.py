@@ -1,7 +1,7 @@
 """Worked blueprint examples, shared by the docs and the assistant's guide.
 
-Each body is also in docs/features/blueprints.md under "Examples", word for
-word; ``blueprints.tests`` holds the two together, and every one passes the
+Each body is also in docs/features/blueprints/write.md, word for word;
+``blueprints.tests`` holds the two together, and every one passes the
 check (the include example once ``wiring-closet`` is saved).
 """
 from __future__ import annotations

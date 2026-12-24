@@ -4,67 +4,60 @@ icon: lucide/wrench
 
 # Dev workflow
 
-Everyday commands. All driven by the project `Makefile`; under the hood they call `systemctl --user` on services symlinked from `services/`.
+Everyday commands for work on Danbyte. To set up a checkout, see [From source](from-source.md).
 
-## Services
-
-| Service | Port | Notes |
+| Service | Port | |
 |---|---|---|
-| `danbyte-backend` | `:8000` | Django dev server; waits up to 2 minutes for Postgres first (`manage.py wait_for_db`), so it comes up after a reboot |
-| `danbyte-workers` | - | RQ worker (default + high + low queues) |
-| `danbyte-fastlane` | - | The fast lane - sub-minute checks (`make fastlane-logs`) |
-| `danbyte-mockups` | `:8080` | Static design mockup server (`design/`) |
-| `danbyte-docs` | `:8001` | This documentation site (Zensical) |
-| `danbyte-infra` | `:5432`/`:6379` | Postgres + Redis via `docker compose` (no-op if Docker isn't installed) |
+| `make frontend-dev` | 3000 | Open this one in the browser |
+| `danbyte-backend` | 8000 | Django. Loads changes by itself |
+| `danbyte-workers`, `danbyte-fastlane`, `danbyte-scheduler` | | Background work. Restart them after a change |
+| `danbyte-docs` | 8001 | These pages |
+| `danbyte-infra` | 5432, 6379 | PostgreSQL and Redis in Docker |
 
-## The most common loop
-
-```bash
-# Restart after a code change (Django dev server auto-reloads, so this is rarely needed)
-make backend-restart
-
-# Re-seed demo data after a model change
-.venv/bin/python manage.py seed_demo --wipe
-
-# Build the DC-TEST hall for exercising the 3D room view: ten rows of ten
-# cabinets in hot/cold pairs, A/B vertical PDUs stamped from a rack type,
-# photo-faceplate gear, ~1100 cables, power feeds and overhead tray.
-.venv/bin/python manage.py seed_dc_test --wipe
-
-# Tail backend logs
-make backend-logs
-
-# Status of all services
-make status
-```
-
-## Reseeding from scratch
-
-When the model changes in a way that's incompatible with the existing DB rows
-(e.g. new non-null FK), wipe and start over:
+## The loop {#the-most-common-loop}
 
 ```bash
-sudo -u postgres psql -c "DROP DATABASE danbyte;" \
-  && sudo -u postgres psql -c "CREATE DATABASE danbyte OWNER danbyte;"
-
-rm -f api/migrations/0001_initial.py api/migrations/0002_initial.py core/migrations/0001_initial.py
-DB_HOST=127.0.0.1 DB_USER=danbyte DB_PASSWORD=danbyte DB_NAME=danbyte \
-  .venv/bin/python manage.py makemigrations core api
-DB_HOST=127.0.0.1 DB_USER=danbyte DB_PASSWORD=danbyte DB_NAME=danbyte \
-  .venv/bin/python manage.py migrate
-DB_HOST=127.0.0.1 DB_USER=danbyte DB_PASSWORD=danbyte DB_NAME=danbyte \
-  .venv/bin/python manage.py seed_demo
-make backend-restart
+make up                                         # all but the frontend
+make frontend-dev                               # in a second terminal
+make workers-restart scheduler-restart          # after a change in background work
+make backend-logs                               # what Django says
+make migrate                                    # after pulling
 ```
 
-## Docs while you work
+Before you hand something in:
 
 ```bash
-make docs-up           # serves at http://localhost:8001
-make docs-logs         # tail
-make docs-restart      # if you edited zensical.toml
+.venv/bin/python manage.py test <app>.<module>  # the tests of what you touched
+.venv/bin/python manage.py makemigrations --check
+.venv/bin/ruff check <files>
+cd frontend && npm run build && npm run typecheck && npm test
 ```
 
-The docs hot-reload Markdown changes on save.
+Build before `typecheck`: it writes `routeTree.gen.ts` again.
 
-To cut a release, see [Releases](../architecture/releases.md).
+## Demo data {#demo}
+
+```bash
+make seed-demo                                       # prefixes, devices, monitoring
+.venv/bin/python manage.py seed_demo --wipe          # again from the beginning
+.venv/bin/python manage.py seed_dc_test --wipe       # a hall with 100 racks and 1,100 cables, for the 3D view
+```
+
+## Begin with an empty database {#reseeding-from-scratch}
+
+!!! danger "This deletes everything in it"
+    Only on your own machine. Never delete migrations that are committed: installations in use have run them.
+
+```bash
+make down
+sudo -u postgres psql -c "DROP DATABASE danbyte;"
+sudo -u postgres psql -c "CREATE DATABASE danbyte OWNER danbyte;"
+make migrate bootstrap seed-demo
+make up
+```
+
+## Docs {#docs-while-you-work}
+
+`make docs-up` shows them at `http://localhost:8001` and follows your changes. After a change in `zensical.toml`, run `make docs-restart`. How to write them is in [Visual language](../design/visual-language.md#docs).
+
+To make a release, see [Releases](../architecture/releases.md).

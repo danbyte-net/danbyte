@@ -9,6 +9,8 @@ rack. Find stacks under **DCIM → Devices → Virtual chassis**.
 
 A group of hosts for virtual machines is a [cluster](../features/clusters.md), not a virtual chassis.
 
+![A stack of three switches with the ports of each member](../assets/racks/stack.png)
+
 ## Create a stack
 
 1. Press **Add** and give the stack a **Name**.
@@ -34,7 +36,7 @@ GigabitEthernet{position}/0/[1-24]
 - When a device joins or leaves a stack or gets another position, its ports are renamed. Cables and addresses stay.
 - If a name is already used on the device, that port keeps its old name.
 
-Types from a [model pack](model-packs/update.md#stack-members) have this already. When you import from the library, tick **Used in stacks** or **Stackable**.
+Types from a [model pack](model-packs/update.md#stack-members) have this already. When you import from the library, tick **Used in stacks**, or **Can be stacked** for a file.
 
 ## The stack's page {#the-stack-page}
 

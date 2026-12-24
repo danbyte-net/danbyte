@@ -1691,7 +1691,7 @@
       ],
       "scopes": ["tenant"],
       "tab": "plugins",
-      "docs": "architecture/plugins/#installing-a-plugin"
+      "docs": "getting-started/plugins/"
     },
     {
       "key": "integrations.proxmox",

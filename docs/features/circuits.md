@@ -79,7 +79,7 @@ See [Link speed on the site map](../reference/api/site-map.md#link-speed) for ca
 
 ## Follow the availability {#circuit-slas}
 
-A circuit can be in an [SLA](sla.md#members). It is measured on the addresses of the interfaces at its ends, or on an address you pick, such as the
+A circuit can be in an [SLA](sla/rules.md#check-groups). It is measured on the addresses of the interfaces at its ends, or on an address you pick, such as the
 provider's gateway. Maintenance of the provider can be left out.
 
 The **SLA** and **Availability** columns are in the list, and on a provider's **Circuits** tab. **Add to SLA** is on the circuit's **Overview**.

@@ -13,7 +13,7 @@ and you decide what it prints. This page has two complete templates to start fro
 2. Pick the platform or role it is for.
 3. Open a device and choose **Render config**.
 
-How templates work in general is on [Export templates](export-templates.md#rendering-one-device).
+How templates work in general is on [Export templates](../reference/template-variables.md#device).
 
 ## Try it with demo data {#the-demo-fabric}
 

@@ -31,8 +31,8 @@ From a terminal, `danbyte upgrade online` does the same.
 Turn them on on the same page, with days and times. The times are in UTC, and without any an update begins as soon as a release is out.
 
 - *Stable* takes finished releases. *Any* also takes test releases.
-- When nothing was stopped yet, a failed update is tried again after 1, 4 and 12 hours. A release that was rolled back isn't tried again by itself.
-- You get a mail about each one, at the addresses of the [summary email](../features/email.md#email-digest).
+- A release that was rolled back isn't tried again by itself. Install it with the button when you have solved the problem.
+- You get a mail about each update, at the addresses of the [summary email](../features/email.md#email-digest).
 
 ## With a bundle {#with-a-bundle}
 
@@ -70,9 +70,9 @@ systemctl --user restart danbyte-web danbyte-ws danbyte-workers danbyte-fastlane
 
 ## After an upgrade {#after-an-upgrade}
 
-Some releases need a step that Danbyte can't do itself, mostly because it needs root. An amber badge, **After upgrade**, then shows at the top and leads to the list. A step goes away when it is done.
+When an amber badge **After upgrade** shows at the top, click it and do the steps in the list. Each goes away when it is done.
 
-The steps that need root are done with one command, from the bundle of the release that runs now:
+For the steps that need root, run this from the bundle of the release that runs now:
 
 ```bash
 sudo ./install.sh --host-only
@@ -89,21 +89,20 @@ sudo make -C /root/danbyte-vX.Y.Z host-sync APP=/opt/danbyte/danbyte
 
 ## When something goes wrong {#when-something-goes-wrong}
 
-| You see | What it means | Do this |
-|---|---|---|
-| *nothing was changed* | It stopped before anything was touched | Read the reason, fix it and try again |
-| *rolled back* | The old release runs again with its data | The same |
-| *Danbyte is stopped* | The database couldn't be put back | `sudo danbyte upgrade recover` {: #when-the-restore-fails } |
-| *An upgrade is already running* | An earlier one was cut off | It is finished or rolled back by itself within five minutes. If not, press **Clear interrupted upgrade** |
-| *running code is behind the database* | Something wasn't restarted | Restart every service |
-| *the database is behind the running code* | The migration didn't run | `manage.py migrate`, then restart |
-| *not enough free space* | See [Room for upgrades](run-the-server.md#disk-space-for-upgrades) | |
-| A list of prefixes | They aren't valid addresses, see [below](#prefixes-the-upgrade-cant-repair) | |
-| Django's admin pages have no style | nginx can't read the files | `danbyte maintenance collectstatic` |
+| You see | Do this |
+|---|---|
+| *nothing was changed*, *rolled back* | Danbyte runs as before. Read the reason, fix it and try again |
+| *Danbyte is stopped* | `sudo danbyte upgrade recover` {: #when-the-restore-fails } |
+| *An upgrade is already running* | Wait five minutes: one that was cut off is finished or rolled back by itself. If not, press **Clear interrupted upgrade** |
+| *running code is behind the database* | Restart every service |
+| *the database is behind the running code* | `manage.py migrate`, then restart |
+| *not enough free space* | See [Room for upgrades](run-the-server.md#disk-space-for-upgrades) |
+| A list of prefixes | [Correct them](#prefixes-the-upgrade-cant-repair) |
+| Django's admin pages have no style | `danbyte maintenance collectstatic` |
 
 ### When Danbyte stays stopped {#by-hand}
 
-Do these in order, and stop when it runs again. Log in as the service user first, so that the commands go to its services. This works wherever Danbyte is installed:
+Do these in order, and stop when it runs again. Begin as the service user:
 
 ```bash
 sudo -iu danbyte
@@ -130,11 +129,12 @@ ps -eo pid,cmd | grep -E "danbyte-upgrade|upgrade-bundle|upgrade/stage" | grep -
 rm -f ~/danbyte/.upgrade.lock ~/danbyte/.upgrade.lock.guard ~/danbyte/.upgrade-status.json ~/danbyte/.upgrade-bundle.tar.gz
 ```
 
-Don't check out an older release by hand. Its code doesn't fit the database that the new one changed, and only the restore puts both back.
+!!! warning "Don't check out an older release by hand"
+    It doesn't work with the changed database. Use the restore, which puts both back.
 
 ### Prefixes the upgrade can't repair {#prefixes-the-upgrade-cant-repair}
 
-Old installations can have a prefix whose address isn't one, such as `10.0.0.0/33`. The upgrade then stops before it changes anything and lists them.
+When the upgrade lists prefixes with an address that isn't valid, such as `10.0.0.0/33`, correct them first.
 
 - **Danbyte is running:** open `/prefixes/<id>` for each and correct or delete it. Then upgrade again.
 - **With Docker:**
@@ -147,14 +147,11 @@ Old installations can have a prefix whose address isn't one, such as `10.0.0.0/3
 
 - **By hand:** `manage.py prefix_cidrs --set <id> <cidr>` for each, then `migrate`.
 
-It writes `10.0.20.0/255.255.255.0` and addresses with spaces correctly by itself.
-
 ## Good to know
 
 - An older release can't be installed over a newer one.
 - The backup taken before the upgrade is under [**Settings → Backups & retention**](../reference/app-settings.md#backups). The newest three are kept.
-- `GET /api/health/` answers without signing in, with the release and whether the database can be reached. Use it for your own monitoring.
-- An open browser tab says **Danbyte was updated** and offers to reload.
-- Where Danbyte is installed doesn't matter. To move an old installation from `/srv` to `/opt`, run `sudo ./scripts/danbyte-relocate.sh` from the bundle. The database isn't touched.
+- `GET /api/health/` has the release that runs. See [Watch it from your own monitoring](run-the-server.md#watch-the-scheduler).
+- To move an old installation from `/srv` to `/opt`, run `sudo ./scripts/danbyte-relocate.sh` from the bundle. You don't have to.
 
 How it works inside: [Upgrades: how it works](../architecture/upgrades.md).

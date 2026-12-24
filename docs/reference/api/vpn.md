@@ -36,4 +36,4 @@ A termination has `listen_port`, `endpoint_port`, `public_key`, `private_key_ref
 tunnels. Read alone, it also has `peers`: the other ends with `endpoint` (`host:port`), `public_key` and `allowed_ips`.
 
 A CSV import takes `allowed_ips` as a JSON list, or as `0.0.0.0/0, ::/0`. Templates have the same in the
-[`tunnels` block](../../features/export-templates.md#tunnels).
+[`tunnels` block](../template-variables.md#tunnels).

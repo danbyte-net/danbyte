@@ -20,6 +20,17 @@ remove the old entries of syncs, see [Change log](../features/change-log.md#sync
 **API tokens and passwords.** Every token could read what its owner may see. Now a token has to be [allowed to](../access/prove-its-you.md#api-tokens). The upgrade allows those that may have done so in the last 90 days, which can be too many. **After an upgrade** names them: turn it off where it isn't needed. A program that is refused gets a 403 with `token_no_secrets`.
 { #api-tokens-022 }
 
+**Availability is lower for some hosts**, also for the past. It was too high before.
+{ #availability-022 }
+
+- A host that was down for long, which is *stale*, was left out as not measured on some pages. Now it counts as down everywhere. One that was down for 10 of the last 30 days goes from 99.9 % to 66.7 %.
+- **SLAs** change with their next period. Closed periods stay. **After an upgrade** lists the SLAs that get another figure. See [Counting rules](../features/sla/rules.md).
+- Time when [nobody could look](../features/monitoring.md#not-measured), such as when an Outpost was away, isn't counted any more. That begins with the upgrade.
+- A check every five minutes really ran every six. Now it runs every five, so there are up to 20 % more results.
+
+**Vulnerabilities of Debian, Ubuntu and Alpine** move to their CVE, with their matches and exceptions. This runs in the background after the upgrade, and nobody gets a message about it twice. **Jobs → Scheduled → Vulnerability records by CVE** says how many are left.
+{ #records-by-cve }
+
 **Permissions that are turned off** still opened their tenants, if somebody else had one there that was on. That has stopped. **After an upgrade** names the people it concerns. Danbyte removes no tenant from anybody, since it can't tell which were added by hand. Look at each person.
 { #switched-off-permissions-022 }
 

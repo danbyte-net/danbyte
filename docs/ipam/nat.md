@@ -55,7 +55,7 @@ Pick an **Auth type**, then type the **Auth key**.
 - On a group that has a key, leave the field empty to keep it. **None** as auth type deletes it.
 - The eye shows the key. You need *reveal* on FHRP groups, and must [confirm it's you](../access/prove-its-you.md). It is written to the change
   log.
-- Exports and imports never have the key. In a config template it is a [placeholder](../features/export-templates.md#secrets-in-a-render).
+- Exports and imports never have the key. In a config template it is a [placeholder](../features/config-templates.md#secrets-in-a-render).
 - The [import from NetBox](../features/netbox-import.md) takes keys along when there is a secret store.
 
 ## Service templates {#service-templates}

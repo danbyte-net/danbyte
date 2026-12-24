@@ -54,4 +54,4 @@ tags in (core, edge) and name not matches "^lab-"
 - Put a value with spaces in quotes.
 - The builder can have groups in three levels.
 
-[Compliance rules](compliance.md#scope-and-conditions) use the same.
+[Compliance rules](compliance/checks.md#scope-and-conditions) use the same.

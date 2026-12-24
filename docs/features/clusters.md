@@ -57,5 +57,5 @@ A VM that you put in a group yourself stays there. To stop importing groups, tur
 
 ## Files for a cluster {#rendering-a-clusters-files}
 
-An [export template](export-templates.md#rendering-one-object-of-any-type) for *cluster* can make a file from its hosts, VMs and groups, such as the
+An [export template](../reference/template-variables.md#object) for *cluster* can make a file from its hosts, VMs and groups, such as the
 `multinode` inventory of Kolla.
