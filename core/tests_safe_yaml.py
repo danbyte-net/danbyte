@@ -7,6 +7,7 @@ import io
 import time
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import yaml
 from django.conf import settings
@@ -120,6 +121,20 @@ class UploadTests(APITestCase):
         self.assertEqual(r.content.decode().count("merge keys (<<) are not allowed"), 3,
                          r.content)
         self.assertLess(time.monotonic() - started, 3)
+
+    def test_many_large_files_share_one_limit(self):
+        large = "x: [" + "1," * 4_000 + "1]"
+        with mock.patch.object(safe_yaml, "MAX_TOGETHER", 10_000):
+            r = self.client.post("/api/device-types/import-yaml/",
+                                 {"items": [large] * 6 + ["model: small"]}, format="json")
+        said = [x["error"] for x in r.json()["results"]]
+        self.assertNotIn("too large together", said[0])
+        self.assertTrue(all("too large together" in x for x in said[3:]), said)
+        # The next request starts anew, and outside of one there is no such limit.
+        r = self.client.post("/api/device-types/import-yaml/", {"items": [large]}, format="json")
+        self.assertNotIn("too large together", r.json()["results"][0]["error"])
+        for _ in range(4):
+            self.assertEqual(len(safe_yaml.load(large)["x"]), 4_001)
 
     def test_a_zip_for_the_library(self):
         buf = io.BytesIO()
