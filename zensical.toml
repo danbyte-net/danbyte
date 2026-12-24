@@ -199,7 +199,10 @@ nav = [
       { "Webhooks" = "features/webhooks.md" },
       { "Agent access" = "features/agent-access.md" },
       { "Assistant" = "features/assistant.md" },
-      { "Zabbix" = "monitoring/zabbix.md" },
+      { "Zabbix" = [
+        { "Overview" = "monitoring/zabbix.md" },
+        { "Write hosts to Zabbix" = "monitoring/zabbix/provisioning.md" },
+      ] },
       { "PRTG" = [
         { "Overview" = "features/prtg.md" },
         { "Match and adopt devices" = "features/prtg/matching.md" },
@@ -277,12 +280,14 @@ nav = [
       { "Monitoring" = "architecture/monitoring.md" },
       { "Monitoring a service" = "architecture/service-monitoring.md" },
       { "External monitors" = "architecture/external-monitors.md" },
+      { "Outposts" = "architecture/outposts.md" },
       { "PRTG" = "architecture/prtg.md" },
       { "SNMP" = "architecture/snmp.md" },
       { "Vulnerabilities" = "architecture/vulnerabilities.md" },
       { "Synced objects" = "architecture/synced-objects.md" },
       { "Tenants and VRFs" = "architecture/tenant-vrf.md" },
       { "Tenant settings" = "architecture/tenant-settings.md" },
+      { "Zabbix" = "architecture/zabbix.md" },
     ] },
     { "Data model" = [
       { "Data model" = "architecture/data-model.md" },
