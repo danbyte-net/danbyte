@@ -1179,6 +1179,10 @@ class InstalledSoftwareIOHandler(ModelIOHandler):
     def apply(self, existing, row, tenant, user=None, request=None):
         if existing is None and not str(row.get("source") or "").strip():
             row = {**row, "source": "import"}
+        if str(row.get("services") or "").strip() and "service" in row \
+                and not str(row.get("service") or "").strip():
+            # Only the list was filled in.
+            row = {k: v for k, v in row.items() if k != "service"}
         return super().apply(existing, row, tenant, user, request)
 
 
@@ -1335,6 +1339,8 @@ def register_builtins() -> None:
         natural_key=["application", "device", "virtual_machine", "version"],
         fk_keys={"application": "slug", "device": "name", "virtual_machine": "name",
                  "service": "name", "group": "slug"},
+        fk_scopes={"services": {"device": "device", "virtual_machine": "virtual_machine"}},
+        list_columns=("services",),
     ))
     # Application groups (#436): a group by its slug. Assignments export
     # only: assigning records installs, which only the API does.

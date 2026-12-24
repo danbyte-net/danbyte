@@ -103,7 +103,7 @@ describe("InstalledSoftwareDialog", () => {
       device_id: "d1",
       version: "16.4",
       cycle: "",
-      service_id: null,
+      service_ids: [],
     })
   })
 
@@ -115,6 +115,7 @@ describe("InstalledSoftwareDialog", () => {
       cycle: "15",
       cycle_manual: false,
       service: null,
+      services: [],
       release_date: null,
       end_of_support: null,
       description: "",

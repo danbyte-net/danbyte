@@ -190,7 +190,8 @@ def _expand_hosts(req, side: str, application) -> Side:
     family = req.family or "any"
     installs = list(
         InstalledSoftware.objects.filter(tenant_id=req.tenant_id, application_id=application.pk)
-        .select_related("device", "virtual_machine", "service")
+        .select_related("device", "virtual_machine")
+        .prefetch_related("services")
         .order_by("created_at", "pk")
     )
     if not installs:
@@ -205,27 +206,28 @@ def _expand_hosts(req, side: str, application) -> Side:
     extra = []
     for _h, inst in first.values():
         extra.append(_host_primary(inst))
-        if inst.service_id and inst.service.ip_address_id:
-            extra.append(str(inst.service.ip_address_id))
+        extra += [str(s.ip_address_id) for s in inst.services.all() if s.ip_address_id]
     by_host, by_id = _host_addresses(req.tenant_id, hosts, extra)
     out.hosts = sorted(hosts, key=lambda h: (h.name.lower(), h.id))
     for h in out.hosts:
         inst = first[h.key][1]
         assigned = by_host.get(h.key, [])
         picked: list[tuple[str, str]] = []
-        service_id = None
         reason = ""
-        if mode in ("primary", "service"):
-            pid = None
-            if mode == "service" and inst.service_id:
-                service_id = str(inst.service_id)
-                sip = inst.service.ip_address_id
-                if sip and str(sip) in by_id:
-                    pid = str(sip)
-            if pid is None:
-                pid = _host_primary(inst)
-                if pid is not None and pid not in by_id:
-                    pid = None
+        # Which service answers at an address: the one with the ports asked for.
+        serves: dict = {}
+        own = ""
+        if mode == "service":
+            for svc in _best_first(inst.services.all(), req.ports):
+                own = own or str(svc.pk)
+                if svc.ip_address_id and str(svc.ip_address_id) in by_id:
+                    serves.setdefault(str(svc.ip_address_id), str(svc.pk))
+        if serves:
+            picked = [(i, by_id[i][0]) for i in sorted(serves, key=lambda i: by_id[i][0])]
+        elif mode in ("primary", "service"):
+            pid = _host_primary(inst)
+            if pid is not None and pid not in by_id:
+                pid = None
             if pid is None and len(assigned) == 1:
                 pid = assigned[0][0]
             if pid is not None:
@@ -251,9 +253,19 @@ def _expand_hosts(req, side: str, application) -> Side:
         for ip_id, addr in picked:
             out.ends.append(End(
                 token=f"{h.key}:{ip_id}", label=h.name, host=h, install_id=str(inst.pk),
-                ip_id=ip_id, address=addr, service_id=service_id,
+                ip_id=ip_id, address=addr, service_id=serves.get(ip_id) or own or None,
             ))
     return out
+
+
+def _best_first(services, ports: str) -> list:
+    """The services with a port of ``ports`` first, then by name."""
+    want = {int(p) for p in str(ports or "").replace(" ", "").split(",") if p.isdigit()}
+
+    def has(svc) -> bool:
+        return bool(want & {int(p) for ps in svc.port_map().values() for p in ps})
+
+    return sorted(services, key=lambda s: (not has(s), s.name.lower(), str(s.pk)))
 
 
 def _range_label(r) -> str:
@@ -1019,7 +1031,7 @@ def _service_post_save(sender, instance, created, raw=False, **kwargs):
     from .models import InstalledSoftware
 
     hosts = set()
-    for d, v in InstalledSoftware.objects.filter(service=instance).values_list(
+    for d, v in InstalledSoftware.objects.filter(services=instance).values_list(
             "device_id", "virtual_machine_id"):
         hosts.add(f"d:{d}" if d else f"v:{v}")
     if hosts:
@@ -1036,8 +1048,18 @@ def _service_post_delete(sender, instance, **kwargs):
         mark(instance.tenant_id, hosts=[host], reason=f"service {instance.name} deleted")
 
 
+def _install_services_changed(sender, instance, action, reverse, pk_set, **kwargs):
+    """Another service brings another address."""
+    if action not in ("post_add", "post_remove", "post_clear") \
+            or not _tenant_has_requirements(instance.tenant_id):
+        return
+    host = f"d:{instance.device_id}" if instance.device_id else f"v:{instance.virtual_machine_id}"
+    if instance.device_id or instance.virtual_machine_id:
+        mark(instance.tenant_id, hosts=[host], reason="services of its software changed")
+
+
 def connect_signals() -> None:
-    from django.db.models.signals import post_delete, post_save, pre_save
+    from django.db.models.signals import m2m_changed, post_delete, post_save, pre_save
 
     from .models import Device, InstalledSoftware, IPAddress, Service, VirtualMachine
 
@@ -1051,6 +1073,8 @@ def connect_signals() -> None:
         pre_save.connect(pre, sender=model, dispatch_uid=f"flowreq_{uid}_pre")
         post_save.connect(post, sender=model, dispatch_uid=f"flowreq_{uid}_post")
         post_delete.connect(delete, sender=model, dispatch_uid=f"flowreq_{uid}_delete")
+    m2m_changed.connect(_install_services_changed, sender=InstalledSoftware.services.through,
+                        dispatch_uid="flowreq_install_services")
     for model in (Device, VirtualMachine):
         uid = model._meta.model_name
         pre_save.connect(_host_pre_save, sender=model, dispatch_uid=f"flowreq_{uid}_pre")

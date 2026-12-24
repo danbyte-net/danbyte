@@ -180,7 +180,8 @@ def log_tag_change(instance, added=(), removed=()) -> None:
 
 
 def log_field_change(instance, name: str, old, new) -> None:
-    """Record a change to something that is no column of the row: its tags by step."""
+    """Record a change to something that is no column of the row, such as a list of
+    related objects by name."""
     if old != new:
         _entry(instance, ChangeAction.UPDATE, {name: {"old": old or None, "new": new or None}},
                current_user(), current_request_id()).save()
