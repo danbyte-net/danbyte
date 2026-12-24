@@ -12,9 +12,9 @@ address) may propose, for a person to accept or ignore:
               one). The version comes from the banner; an existing install
               is never touched;
 ``join``      the host has that install and a service on that port, and the
-              install names no service: link them (needs *change* on
-              installed software). Only when it is clear: the product answers
-              on this one port of the host, one service is on it and one
+              two are not linked: link them (needs *change* on installed
+              software). A program can answer on several ports, one link for
+              each. Only when it is clear: one service is on the port and one
               install of the application is there;
 ``cpe``       the product has a CPE guess and the tenant's application of
               that name is not mapped: map it, through the vulnerability
@@ -93,6 +93,13 @@ def service_name(o) -> str:
     return (o.service_name or o.product or f"tcp-{o.port}")[:128]
 
 
+def ports_of(tenant, o) -> set:
+    """The ports of its host on which the product of ``o`` answers."""
+    on = product_ports(tenant, [o.device_id] if o.device_id else [],
+                       [o.virtual_machine_id] if o.virtual_machine_id else [])
+    return on.get((o.device_id, o.virtual_machine_id, o.product.lower()), set())
+
+
 def product_ports(tenant, dev_ids, vm_ids) -> dict:
     """``{(device id, VM id, product): {(protocol, port)}}`` of the ports open at
     the last scan: a product on one port is the program behind it."""
@@ -107,23 +114,24 @@ def product_ports(tenant, dev_ids, vm_ids) -> dict:
     return out
 
 
-def one_port(on_ports, o) -> bool:
-    return len(on_ports.get((o.device_id, o.virtual_machine_id, o.product.lower()), ())) == 1
-
-
-def _alone_on_port(tenant, o) -> bool:
-    ids = ([o.device_id] if o.device_id else [],
-           [o.virtual_machine_id] if o.virtual_machine_id else [])
-    return bool(o.product) and one_port(product_ports(tenant, *ids), o)
-
-
-def _on_port(tenant, o, kind, host):
-    """The services of ``host`` on the port of ``o``."""
+def _on_port(tenant, kind, host, protocol, port):
+    """The services of ``host`` on a port."""
     from api.models import Service
 
     return Service.objects.filter(tenant=tenant, **{kind: host}).filter(
-        Q(ports__contains=[o.port], protocol=o.protocol)
-        | Q(**{f"protocol_ports__{o.protocol}__contains": [o.port]}))
+        Q(ports__contains=[port], protocol=protocol)
+        | Q(**{f"protocol_ports__{protocol}__contains": [port]}))
+
+
+def _services_of(tenant, o, kind, host) -> list:
+    """The services the product of ``o`` answers on: of each of its ports the
+    one service there, when it is one."""
+    out = {}
+    for protocol, port in sorted(ports_of(tenant, o)):
+        there = list(_on_port(tenant, kind, host, protocol, port)[:2])
+        if len(there) == 1:
+            out.setdefault(there[0].pk, there[0])
+    return list(out.values())
 
 
 def _application(tenant, product):
@@ -172,9 +180,9 @@ def build(tenant, observations, *, vulnerabilities_on: bool, include_ignored=Fal
     installs: dict = {}
     for i in InstalledSoftware.objects.filter(tenant=tenant).filter(
             Q(device_id__in=dev_ids) | Q(virtual_machine_id__in=vm_ids)).only(
-            "application_id", "device_id", "virtual_machine_id", "version", "service_id"):
+            "application_id", "device_id", "virtual_machine_id", "version").prefetch_related(
+            "services"):
         installs.setdefault((i.application_id, i.device_id, i.virtual_machine_id), []).append(i)
-    on_ports = product_ports(tenant, dev_ids, vm_ids)
     mapped: set = set()
     if vulnerabilities_on:
         from vulnerabilities.models import ProductMapping
@@ -209,18 +217,13 @@ def build(tenant, observations, *, vulnerabilities_on: bool, include_ignored=Fal
                             "title": f"Add installed software {label}",
                             "proposal": {"application": _ref(app),
                                          "application_name": o.product[:128],
-                                         "version": o.version[:64],
-                                         # On more than one the software is
-                                         # linked to none: which is it?
-                                         "on_ports": len(on_ports.get((
-                                             o.device_id, o.virtual_machine_id,
-                                             o.product.lower()), ()))},
+                                         "version": o.version[:64]},
                             "confidence": o.confidence, "ignored": ign, "evidence": [ev]})
         else:
             here = installs[(app.pk, o.device_id, o.virtual_machine_id)]
             svcs = have_ports.get((o.device_id, o.virtual_machine_id, o.protocol, o.port), [])
-            if len(here) == 1 and here[0].service_id is None and len(svcs) == 1 \
-                    and one_port(on_ports, o):
+            if len(here) == 1 and len(svcs) == 1 and svcs[0][0] not in {
+                    x.pk for x in here[0].services.all()}:
                 ign = is_ignored(o, "join")
                 if include_ignored or not ign:
                     label = f"{app.name} {here[0].version}".strip()
@@ -288,7 +291,7 @@ def accept_service(request, tenant, o) -> dict:
     from api.models import Service
 
     kind, host = _host(o)
-    if _on_port(tenant, o, kind, host).exists():
+    if _on_port(tenant, kind, host, o.protocol, o.port).exists():
         raise Already("There already is a service on this port.")
     svc = Service(tenant=tenant, name=service_name(o), protocol=o.protocol, ports=[o.port],
                   **{"ip_address": o.ip_address, kind: host})
@@ -296,28 +299,25 @@ def accept_service(request, tenant, o) -> dict:
     _check_created(request.user, tenant, "service", svc, "services")
     linked = None if _loose(o) else _join(request.user, tenant, o, kind, host, svc)
     return {"kind": "service", "id": str(svc.pk), "name": str(svc), "made": [svc],
-            "was": {"linked": True} if linked is not None else {}}
+            "was": {"services": [str(svc.pk)]} if linked is not None else {}}
 
 
 def _join(user, tenant, o, kind, host, svc):
-    """Name ``svc`` as the service of the software seen on its port, when that
-    is clear and nobody named another. The install, or None."""
+    """Link ``svc`` to the software seen on its port, when that is clear. The
+    install, or None. The links it has stay."""
     from api.models import InstalledSoftware
     from auth_api import rbac
 
     from .accepting import restamp
 
-    if not _alone_on_port(tenant, o):
-        return None
-    app = _application(tenant, o.product)
+    app = _application(tenant, o.product) if o.product else None
     here = [] if app is None else list(InstalledSoftware.objects.filter(
         tenant=tenant, application=app, **{kind: host})[:2])
-    if len(here) != 1 or here[0].service_id is not None or not (
+    if len(here) != 1 or here[0].services.filter(pk=svc.pk).exists() or not (
             user.is_superuser or rbac.can_act_on(user, tenant, "installedsoftware", "change",
                                                  here[0])):
         return None
-    here[0].service = svc
-    here[0].save()
+    here[0].add_service(svc)
     restamp(tenant, here[0])
     return here[0]
 
@@ -325,14 +325,15 @@ def _join(user, tenant, o, kind, host, svc):
 def accept_join(request, tenant, o) -> dict:
     """Link the install and the service that are both on the port of ``o``."""
     kind, host = _host(o)
-    svcs = [] if _loose(o) else list(_on_port(tenant, o, kind, host)[:2])
+    svcs = [] if _loose(o) else list(
+        _on_port(tenant, kind, host, o.protocol, o.port)[:2])
     if len(svcs) != 1:
         raise Refused("There is no longer exactly one service on this port.")
     inst = _join(request.user, tenant, o, kind, host, svcs[0])
     if inst is None:
-        raise Refused("You may not change this software, or it has a service by now.")
+        raise Refused("You may not change this software, or it is linked by now.")
     return {"kind": "join", "id": str(inst.pk), "name": str(inst), "made": [inst],
-            "was": {"service": str(svcs[0].pk)}}
+            "was": {"services": [str(svcs[0].pk)]}}
 
 
 def accept_software(request, tenant, o) -> dict:
@@ -362,17 +363,18 @@ def accept_software(request, tenant, o) -> dict:
         created_app = app
     if InstalledSoftware.objects.filter(tenant=tenant, application=app, **{kind: host}).exists():
         raise Already("The host already has this application.")
-    svcs = list(_on_port(tenant, o, kind, host)[:2]) if _alone_on_port(tenant, o) else []
+    svcs = _services_of(tenant, o, kind, host)
     inst = InstalledSoftware(tenant=tenant, application=app, version=o.version[:64],
                              version_source="banner" if o.version else "",
                              purl=package_url(o.banner)[:255],
-                             source="discovery", last_seen=o.last_seen,
-                             service=svcs[0] if len(svcs) == 1 else None, **{kind: host})
+                             source="discovery", last_seen=o.last_seen, **{kind: host})
     inst.save()
+    if svcs:
+        inst.set_services(svcs)
     _check_created(user, tenant, "installedsoftware", inst, "software")
     out = {"kind": "software", "id": str(inst.pk), "name": f"{app.name} {inst.version}".strip(),
            "made": [created_app, inst] if created_app is not None else [inst],
-           "was": {"linked": True} if inst.service_id else {}}
+           "was": {"services": [str(x.pk) for x in svcs]} if svcs else {}}
     if created_app is not None:
         out["application"] = {"id": str(created_app.pk), "name": created_app.name}
     return out

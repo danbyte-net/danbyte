@@ -171,9 +171,21 @@ class DecisionTests(AutomaticBase):
 
     def test_an_unlinked_service_of_an_accepted_software_stays_unlinked(self):
         self.post(ACCEPT, [f"service:{self.ssh.pk}", f"software:{self.ssh.pk}"])
-        InstalledSoftware.objects.update(service=None)
+        InstalledSoftware.objects.get(application__name="OpenSSH").services.clear()
         automatic.accept_run(self.scan("all").pk)
         self.assertIsNone(InstalledSoftware.objects.get(application__name="OpenSSH").service)
+
+    def test_a_link_somebody_took_away_does_not_come_back(self):
+        """Also of a program on several ports, where another finding made it."""
+        for port, name in ((8080, "http"), (8443, "https")):
+            self.port(self.b, port, name, "caddy", "2.8")
+        run = self.scan("all")
+        automatic.accept_run(run.pk)
+        inst = InstalledSoftware.objects.get(application__name="caddy")
+        self.assertEqual(inst.services.count(), 2)
+        inst.services.remove(inst.services.get(name="https"))
+        automatic.accept_run(self.again(run.profile).pk)
+        self.assertEqual([s.name for s in inst.services.all()], ["http"])
 
     def test_nothing_that_decides_a_login(self):
         """Whatever the setting, and whatever is found."""

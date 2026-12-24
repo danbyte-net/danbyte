@@ -295,7 +295,9 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
         <span>
           {AUTO_ACCEPT_LABELS[p.accepts]}
           {p.accept_note && (
-            <span className="text-warning block text-xs">{p.accept_note}</span>
+            <span className="block text-xs text-amber-600 dark:text-amber-400">
+              {p.accept_note}
+            </span>
           )}
         </span>
       ),

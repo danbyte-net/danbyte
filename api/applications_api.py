@@ -442,8 +442,14 @@ class InstalledSoftwareSerializer(
         source="virtual_machine", queryset=VirtualMachine.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+    services = serializers.SerializerMethodField()
+    service_ids = TenantScopedPrimaryKeyRelatedField(
+        source="services", queryset=Service.objects.all(),
+        write_only=True, required=False, many=True,
+    )
+    # The first of them, from before there could be several: reading gives that
+    # one, writing sets exactly that one.
     service = serializers.SerializerMethodField()
-    on_ports = serializers.SerializerMethodField()
     service_id = TenantScopedPrimaryKeyRelatedField(
         source="service", queryset=Service.objects.all(),
         write_only=True, required=False, allow_null=True,
@@ -470,7 +476,8 @@ class InstalledSoftwareSerializer(
         model = InstalledSoftware
         fields = ["id", "application", "application_id", "device", "device_id",
                   "virtual_machine", "virtual_machine_id", "version", "cycle",
-                  "cycle_manual", "service", "service_id", "on_ports", "release_date",
+                  "cycle_manual", "services", "service_ids", "service", "service_id",
+                  "release_date",
                   "end_of_support", "eol", "effective_release", "effective_end",
                   "effective_source", "license", "effective_license", "purl", "cpe",
                   "effective_purl", "effective_cpe",
@@ -495,25 +502,18 @@ class InstalledSoftwareSerializer(
     def get_virtual_machine(self, obj):
         return _ref(obj.virtual_machine)
 
+    @staticmethod
+    def _service(svc) -> dict:
+        return {**_ref(svc), "protocol": svc.protocol, "ports": svc.ports or [],
+                "protocol_ports": svc.port_map()}
+
     @extend_schema_field(OpenApiTypes.OBJECT)
-    def get_on_ports(self, obj) -> int:
-        """The open ports a scan sees it on, when that is why it has no
-        service: more than one (``discovery.seen``)."""
-        known = self.context.get("_on_ports")
-        if known is None:
-            from discovery.seen import ports_of
+    def get_services(self, obj) -> list:
+        return [self._service(s) for s in obj.services.all()]
 
-            page = self.parent.instance if self.parent is not None else None
-            page = page if isinstance(page, list) and obj in page else [obj]
-            known = ports_of(obj.tenant, page)
-            if len(page) > 1:
-                self.context["_on_ports"] = known
-        return known.get(obj.pk, 0)
-
+    @extend_schema_field(OpenApiTypes.OBJECT)
     def get_service(self, obj):
-        svc = obj.service
-        return None if svc is None else {
-            **_ref(svc), "protocol": svc.protocol, "ports": svc.ports or []}
+        return None if obj.service is None else self._service(obj.service)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_group(self, obj):
@@ -572,14 +572,7 @@ class InstalledSoftwareSerializer(
             raise serializers.ValidationError(
                 {"device_id": "Install on exactly one device or virtual machine."}
             )
-        svc = get("service")
-        if svc is not None and (
-            svc.device_id != getattr(device, "pk", None)
-            or svc.virtual_machine_id != getattr(vm, "pk", None)
-        ):
-            raise serializers.ValidationError(
-                {"service_id": "The service must be on the same device or virtual machine."}
-            )
+        self._check_services(attrs, device, vm)
         version = get("version") or ""
         clash = InstalledSoftware.objects.filter(
             application=app, device=device, virtual_machine=vm, version=version,
@@ -594,6 +587,48 @@ class InstalledSoftwareSerializer(
             # A cycle given by hand sticks; a blank one is derived again.
             attrs["cycle_manual"] = bool(attrs["cycle"])
         return attrs
+
+
+    def _check_services(self, attrs, device, vm) -> None:
+        """Each on the install's own device or VM. Leaves the whole list in
+        ``attrs["services"]`` when either field was sent."""
+        one = "service" in attrs
+        key = "service_ids" if "services" in attrs else "service_id"
+        if one:
+            svc = attrs.pop("service")
+            only = [svc] if svc is not None else []
+            if "services" not in attrs:
+                attrs["services"] = only
+            elif bool(only) != bool(attrs["services"]) or (
+                    only and svc not in attrs["services"]):
+                raise serializers.ValidationError({
+                    "service_id": "Not among service_ids. Send one of the two."})
+        services = attrs["services"] if "services" in attrs else (
+            list(self.instance.services.all()) if self.instance is not None else [])
+        wrong = [s.name for s in services
+                 if s.device_id != getattr(device, "pk", None)
+                 or s.virtual_machine_id != getattr(vm, "pk", None)]
+        if wrong:
+            raise serializers.ValidationError({key: (
+                "The service must be on the same device or virtual machine."
+                if len(services) == 1 else
+                f"Not on the same device or virtual machine: {', '.join(wrong)}.")})
+
+    def create(self, validated_data):
+        services = validated_data.pop("services", None)
+        install = super().create(validated_data)
+        if services:
+            install.set_services(services)
+        return install
+
+    def update(self, instance, validated_data):
+        services = validated_data.pop("services", None)
+        install = super().update(instance, validated_data)
+        if services is not None:
+            install.set_services(services)
+            # The list and the first of it as they are now.
+            install = InstalledSoftware.objects.get(pk=install.pk)
+        return install
 
 
 # ─── viewsets ────────────────────────────────────────────────────────────────
@@ -818,7 +853,7 @@ class InstalledSoftwareViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         InstalledSoftware.objects.select_related(
             "application", "device", "virtual_machine", "service", "eol_mapping", "group",
         )
-        .prefetch_related(TAGS)
+        .prefetch_related(TAGS, "services")
         .order_by(natural("application__name"), "version")
     )
     serializer_class = InstalledSoftwareSerializer
@@ -842,7 +877,7 @@ class InstalledSoftwareViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
             return qs
         params = self.request.query_params
         for key, field in (("device", "device_id"), ("virtual_machine", "virtual_machine_id"),
-                           ("application", "application_id"), ("service", "service_id"),
+                           ("application", "application_id"), ("service", "services"),
                            ("group", "group_id")):
             v = _uuid_param(params, key)
             if v:

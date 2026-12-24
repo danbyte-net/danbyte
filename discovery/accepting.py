@@ -396,11 +396,15 @@ def _undo_cpe(user, tenant, rec) -> None:
 
 def _undo_join(user, tenant, rec) -> None:
     install = _made(tenant, rec.made[0])
-    if install is None or str(install.service_id or "") != rec.was["service"]:
+    # Records from before a program could have several name the one.
+    made = set(rec.was.get("services") or [rec.was.get("service")])
+    left = None if install is None else [
+        s for s in install.services.all() if str(s.pk) not in made]
+    if left is None or len(left) == install.services.count():
         return
     _may(user, tenant, "installedsoftware", "change", install, f"change {install}")
-    install.service = None
-    install.save()
+    # Only the link this made.
+    install.set_services(left)
     restamp(tenant, install)
 
 

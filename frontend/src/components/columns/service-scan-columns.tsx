@@ -132,9 +132,6 @@ function HostLink({ host }: { host: NonNullable<DiscoveryFinding["host"]> }) {
   )
 }
 
-/** Why software has no service: a scan sees it on several. */
-export const severalPorts = (n: number) => `On ${n} ports: choose the service`
-
 const confidenceFacet = <
   T extends { confidence: ServiceConfidence | "" },
 >() => ({
@@ -436,8 +433,6 @@ export function buildAcceptedColumns(): ColumnDef<AcceptedFinding, unknown>[] {
 
 /** What to know before accepting. */
 function findingNote(f: DiscoveryFinding): string {
-  if (f.kind === "software" && (f.proposal.on_ports ?? 0) > 1)
-    return severalPorts(f.proposal.on_ports ?? 0)
   return loginNote(f)
 }
 
@@ -570,7 +565,7 @@ export function buildFindingColumns(
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
             {findingNote(f) && (
-              <span className="text-warning text-xs whitespace-normal">
+              <span className="text-xs whitespace-normal text-amber-600 dark:text-amber-400">
                 {findingNote(f)}
               </span>
             )}

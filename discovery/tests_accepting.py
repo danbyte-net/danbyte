@@ -162,17 +162,32 @@ class LinkTests(AcceptBase):
         two = self.service("ssh again")
         self.assertNotIn(f"join:{self.ssh.pk}", self.found())
         two.delete()
-        # The same program on a second port: which one is the install's?
-        other = self.port(self.a, 2222, "ssh", "OpenSSH", "9.6p1")
-        self.assertNotIn(f"join:{self.ssh.pk}", self.found())
-        other.delete()
         self.assertIn(f"join:{self.ssh.pk}", self.found())
-        # Never over a link somebody made.
+
+    def test_a_program_on_two_ports_has_both(self):
+        """nginx on 80 and 443."""
+        http = self.port(self.a, 80, "http", "nginx", "1.28")
+        https = self.port(self.a, 443, "https", "nginx", "1.28")
+        self.post(ACCEPT, [f"{k}:{o.pk}" for o in (http, https) for k in ("service", "software")])
+        inst = InstalledSoftware.objects.get(application__name="nginx")
+        self.assertEqual(sorted(s.name for s in inst.services.all()), ["http", "https"])
+        # The missing one is offered beside the one that is there.
+        web = inst.services.get(name="https")
+        inst.services.remove(web)
+        found = {i: r for i, r in self.found(kind="join").items()}
+        self.assertEqual(list(found), [f"join:{https.pk}"])
+        out = self.post(ACCEPT, list(found))
+        self.assertEqual(inst.services.count(), 2)
+        # Taking it back takes that link only.
+        self.post(BACK, [out["created"][0]["accepted"]])
+        self.assertEqual([s.name for s in inst.services.all()], ["http"])
+
+    def test_the_links_somebody_made_stay(self):
+        inst, svc = self.install(), self.service()
         web = Service.objects.create(tenant=self.tenant, name="web", ports=[80], device=self.a)
-        InstalledSoftware.objects.update(service=web)
-        self.assertNotIn(f"join:{self.ssh.pk}", self.found())
+        inst.services.add(web)
         self.post(ACCEPT, [f"join:{self.ssh.pk}"])
-        self.assertEqual(InstalledSoftware.objects.get().service_id, web.pk)
+        self.assertEqual(set(inst.services.all()), {web, svc})
 
     def test_the_two_show_each_other(self):
         self.post(ACCEPT, list(self.found()))
@@ -206,18 +221,6 @@ class HostPageTests(AcceptBase):
         self.member("look", {"ipaddress": ["view"], "installedsoftware": ["view"]})
         self.assertEqual(len(self.found(device=self.a.pk)), 2)
         self.assertEqual(self.found(device=self.a.pk, acceptable="true"), {})
-
-    def test_two_ports_say_choose(self):
-        self.port(self.a, 2222, "ssh", "OpenSSH", "9.6p1")
-        rows = self.found(kind="software")
-        self.assertEqual({f["proposal"]["on_ports"] for f in rows.values()}, {2})
-        self.post(ACCEPT, list(self.found()))
-        [inst] = self.client.get(f"/api/installed-software/?device={self.a.pk}").data["results"]
-        self.assertEqual((inst["service"], inst["on_ports"]), (None, 2))
-        # Chosen: nothing left to say.
-        InstalledSoftware.objects.update(service=Service.objects.filter(ports=[22]).first())
-        [inst] = self.client.get(f"/api/installed-software/?device={self.a.pk}").data["results"]
-        self.assertEqual(inst["on_ports"], 0)
 
     def test_a_platform_that_brings_a_login_says_so(self):
         debian = Platform.objects.create(tenant=self.tenant, name="Debian 13", slug="debian-13")
