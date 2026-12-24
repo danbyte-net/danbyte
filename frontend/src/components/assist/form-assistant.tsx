@@ -135,7 +135,7 @@ function Asking({
       data-testid="form-assistant"
       className={cn(
         "transition-[width] duration-200 ease-out motion-reduce:transition-none",
-        open ? "w-[min(30rem,45vw)]" : "w-8"
+        open ? "w-[min(30rem,55cqw)]" : "w-8"
       )}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !open) return

@@ -9,7 +9,7 @@ import type { ChatConversation, ChatConversationDetail } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useChatSocket } from "@/lib/use-chat-socket"
 import { usePageContext } from "@/lib/use-page-context"
-import type { ChatTurn } from "@/lib/use-chat-socket"
+import type { ChatToolCall, ChatTurn } from "@/lib/use-chat-socket"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -358,6 +358,7 @@ function toTurns(detail: ChatConversationDetail): ChatTurn[] {
         args: (m.tool.arguments ?? {}) as Record<string, unknown>,
         rows: Number(m.tool.rows ?? 0),
         error: String(m.tool.error ?? ""),
+        card: (m.tool.card ?? undefined) as ChatToolCall["card"],
       }
       if (last?.role === "assistant") last.tools.push(call)
       else

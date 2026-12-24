@@ -113,7 +113,7 @@ export function EditPageShell({
             className
           )}
         >
-          <div className="mb-5 flex items-start gap-4">
+          <div className="@container mb-5 flex items-start gap-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <h1 className="text-2xl font-semibold tracking-tight">
