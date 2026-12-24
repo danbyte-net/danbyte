@@ -58,7 +58,6 @@ It has the map as it is drawn, and tables of the devices, addresses and cables o
 
 For several saved maps, choose **One PDF** with a chapter for each, or a **ZIP of PDFs**. A PDF with chapters begins with a list of contents.
 
-
 ## Sensitivity labels {#sensitivity-label}
 
 A label such as *Internal* says who may read the report. It stands at the top and bottom of every page and on the cover. Danbyte comes with *Public*, *Internal*, *Confidential* and

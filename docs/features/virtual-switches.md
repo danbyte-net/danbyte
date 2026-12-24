@@ -51,6 +51,8 @@ To set it for several switches, tick them and press **Edit**. You need *change* 
 **Maps → Virtual topology** draws all of it: the host ports, the switches, the networks as colored lines, and the VMs on them. A VM is drawn once, with a line
 to each of its networks.
 
+![Three networks on two bridges, with the VMs on each. db-01 is on two of them](../assets/virtual/topology.png)
+
 - The color of a line is that of the [VLAN](../ipam/vlans.md), or of its zone.
 - Pick a source at the top to see one cluster. The address of the page then keeps it.
 - Click anything to open it. **Export** saves it as PNG, SVG, PDF or draw.io.

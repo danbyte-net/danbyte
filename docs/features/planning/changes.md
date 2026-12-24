@@ -47,9 +47,9 @@ It does what saving the form does. The change log and the journal of the object 
 
 With permissions for your own site only, you can't add a cable that ends at another one. You propose it, and the other site accepts.
 
-1. Press **Propose link** on the **Cables** list, or **Connect cable** on a port.
-2. Pick the ports at both sites and press **Propose link**.
-3. The local IT of the other site is told, and presses **Accept**, or **Reject** with a reason.
+1. Press **Add cable** on the **Cables** list, or **Connect cable** on a port. If you may not add cables at all, the list has **Propose link**.
+2. Pick the ports. When one is at a site you can't change, the button at the bottom becomes **Propose link**. Press it.
+3. The local IT of the other site is told, and finds it under **Organization → Planning**. They press **Accept**, or **Reject** with a reason.
 
 You can **Withdraw** it as long as it waits. Nobody can accept their own proposal, unless they can change both sites.
 
