@@ -197,13 +197,14 @@ configured. There is no separate certificate-notification path to set up.
 
 | State | Severity | When |
 |---|---|---|
-| **Expiring (warning)** | warning | Within `cert_expiry_warning_days` (default **30**). |
-| **Expiring (critical)** | critical | Within `cert_expiry_critical_days` (default **7**). |
+| **Expiring (warning)** | warning | 30 days before the end. |
+| **Expiring (critical)** | critical | 7 days before the end. |
 | **Expired** | critical | Past `not_after`. Its own state, not merely "very urgent" - anything validating this certificate is *already* failing, so it is recorded with the `down` check status while an approaching expiry is `degraded`. |
+| **Can't be read** | warning | Only for a [watched endpoint](#watched-endpoints): 7 days without a certificate, or three times its interval if that is longer. |
 
-Thresholds are set per tenant, only through the API
-(`/api/monitoring/settings/`). A tenant with no
-settings row still alerts, on the defaults above.
+Change the days under **Settings → Monitoring → Alerts →
+Certificates**. New days count from the next check of an endpoint, and for all from the
+next morning.
 
 Only **leaf** certificates raise alerts. An expiring intermediate or root in a
 presented chain is the CA's renewal to do and would double every alert.
@@ -224,6 +225,25 @@ renewal that is the new certificate, which is healthy, which **resolves the same
 alert row** that was firing for the old one. One endpoint, one alert, across any
 number of renewals.
 
+### Watched endpoints {#watched-endpoints}
+
+A **watched endpoint** is a host name and a port, without an address in Danbyte. It
+alerts like any other certificate, also the one that **Watch <host> for expiry** makes
+for Danbyte's own website:
+
+- The alert is on the endpoint, such as `shop.example.com:443`, and resolves when a new
+  certificate is read there.
+- When a check on an address reads the same certificate at the same port and name, only
+  that check alerts.
+- A failed read keeps the last certificate, so an expiry is not missed. After the days
+  above without one, the endpoint has an alert that it can't be read.
+- You see it when you may view *watched endpoints*. It has no site.
+- A silence or a channel for one address, device, tag or prefix does not cover it. A
+  silence for the check kind *TLS certificate*, or for everything, does. In a webhook
+  `ip` is null and `target` names it.
+
+What opens in one pass goes out as one message, for example right after an upgrade.
+
 ### Declared certificates alert too, even if never observed
 
 The endpoint path above only sees certificates a scan actually observed on the
@@ -239,9 +259,9 @@ for what it happened to catch on the wire.
   assigned IP if it has no primary); an IP assignment is its own IP. An uploaded
   certificate with no way to resolve an IP stays list- and dashboard-only rather
   than raising an alert with nowhere to point.
-- Only certificates that are **not currently observed** take this path. Once a
-  declared certificate is also seen being served, the endpoint path owns it - so
-  a cert never double-alerts.
+- Only certificates that nothing sees **now** take this path. While an address or a
+  watched endpoint serves it, the alert is there, so a certificate never alerts
+  twice. When it was not seen for the days above, this path takes over again.
 - It resolves the same way: renew (the assignment now points at a healthy cert),
   unassign, or observe it, and the alert clears. It runs both reactively (on
   assign/unassign) and in the same nightly sweep as the endpoint path.
@@ -253,7 +273,7 @@ for what it happened to catch on the wire.
   unreachable already raises its *own* check alert, which is the honest place
   for "we cannot reach this"; a certificate inventory that also pages about
   decommissioned endpoints becomes noise and gets ignored.
-- **Anything, if `cert_expiry_alerts_enabled` is off** - and switching it off
+- **Anything, while *Alert before a certificate expires* is off** - and switching it off
   resolves the alerts it was maintaining, rather than leaving strays nothing can
   clear.
 
@@ -273,7 +293,7 @@ Two paths, both needed:
 - **Daily, on a schedule** (the scheduler's `certificate-expiry` job →
   `manage.py certificate_expiry`). A certificate crosses the 30-day line whether
   or not anything scanned it that day, so time passing has to be enough on its
-  own. The same sweep covers declared (uploaded, assigned) certificates, so an
+  own. The same sweep covers watched endpoints and declared (uploaded, assigned) certificates, so an
   uploaded cert that nothing serves still warns on time. It appears in
   **Jobs → Scheduled tasks** like every other timer.
 

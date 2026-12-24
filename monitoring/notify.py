@@ -925,6 +925,7 @@ _RICH_DETAIL_KEYS = (
     "subject_cn", "issuer_cn", "fingerprint_sha256", "not_after",
     "days_until_expiry", "cert_state", "certificate_id", "endpoint",
     "drift", "key_type", "served", "expected", "object_type", "object_id",
+    "watched_endpoint_id", "last_read_at",
 )
 
 
@@ -943,6 +944,9 @@ def _cert_summary(detail: dict) -> str | None:
     if state in ("expiring_critical", "expiring_warning"):
         left = f"{round(days)}d" if isinstance(days, (int, float)) else "soon"
         return f'TLS cert "{cn}" expires in {left}{date}{tail}'
+    if state == "unread":
+        last = (detail.get("last_read_at") or "")[:10]
+        return f"certificate could not be read since {last}" if last else "no certificate could be read"
     if detail.get("drift") == "cert_mismatch":
         return f'TLS cert served differs from the declared one ("{cn}"){tail}'
     return None
@@ -1004,7 +1008,9 @@ def _alert_payload(alert, event: str, ip: str) -> dict:
         "severity": alert.severity,
         "status": alert.check_status,
         "kind": alert.kind,
-        "ip": ip,
+        # Null for an endpoint watched by its host name; "target" is always there.
+        "ip": alert.address or None,
+        "target": ip,
         "template": alert.template.name if alert.template_id else None,
         "opened_at": alert.opened_at.isoformat() if alert.opened_at else None,
     }
@@ -1166,8 +1172,11 @@ def alert_about(alert, event: str, ip: str) -> About:
         title=("Closed" if _closed_by(alert, event) else _TITLE_VERB.get(
             event, alert.severity.capitalize())) + f": {ip}" + (f", {at}" if at else ""),
         lead=_alert_lead(alert, event), facts=_alert_facts(alert, ip),
-        path=f"/ips/{pk}?tab=monitoring" if pk else "/alerts",
-        action="Open its monitoring" if pk else "Open the alerts", kicker="Monitoring alert")
+        path=f"/ips/{pk}?tab=monitoring" if pk else (
+            "/watched-endpoints" if getattr(alert, "watched_endpoint_id", None) else "/alerts"),
+        action="Open its monitoring" if pk else (
+            "Open the watched endpoints" if getattr(alert, "watched_endpoint_id", None)
+            else "Open the alerts"), kicker="Monitoring alert")
 
 
 def alert_group_about(alerts: list, event: str) -> About:
@@ -1176,7 +1185,7 @@ def alert_group_about(alerts: list, event: str) -> About:
     worst = max((a.severity for a in alerts), key=lambda s: _SEV_RANK.get(s, 0))
     verb = {"resolved": "resolved", "reminder": "still firing",
             "escalated": "escalated"}.get(event, "firing")
-    rows = [[a.target_ip.ip_address, _at(a.target_ip),
+    rows = [[a.where, _at(a.target_ip),
              (a.severity, _severity_kind(a.severity)),
              _alert_specific(a) or f"{a.kind} {a.check_status}"] for a in alerts]
     named = any(r[1] for r in rows)
@@ -1274,7 +1283,21 @@ def silence_covers(silence, alert) -> bool:
         return False
     if s.match_statuses and alert.check_status not in s.match_statuses:
         return False
+    if alert.target_ip_id is None:
+        # Watched by its host name: only what names no address, device or tag
+        # covers it, or a prefix around a host that is an address.
+        if s.match_ip_id or s.match_tag_slugs or s.match_devices.all():
+            return False
+        return not s.match_prefix_id or _in_prefix(s.match_prefix, alert.address)
     return silence_covers_ip(s, alert.target_ip, alert.target_ip_id)
+
+
+def _in_prefix(prefix, address: str) -> bool:
+    net = prefix.network
+    try:
+        return net is not None and ipaddress.ip_address(address) in net
+    except ValueError:
+        return False
 
 
 def silence_covers_ip(silence, ip, ip_id=None) -> bool:
@@ -1322,7 +1345,7 @@ def notify_alert(alert, event: str) -> None:
         log.info("alert %s suppressed by active silence", alert.dedup_key)
         return
 
-    ip = alert.target_ip.ip_address
+    ip = alert.where
     channels = NotificationChannel.objects.filter(
         tenant_id=alert.tenant_id, enabled=True
     ).select_related("match_prefix", "match_ip")
@@ -1331,7 +1354,7 @@ def notify_alert(alert, event: str) -> None:
             continue
         if ch.on_statuses and alert.check_status not in ch.on_statuses:
             continue
-        if not _scope_allows(ch, ip, alert.target_ip_id):
+        if not _scope_allows(ch, alert.address, alert.target_ip_id):
             continue
         try:
             _dispatch_to_channel(ch, alert, event, ip)
@@ -1342,7 +1365,7 @@ def notify_alert(alert, event: str) -> None:
 def _group_summary(alerts: list, event: str) -> str:
     verb = _EVENT_VERB.get(event, "FIRING")
     worst = max((a.severity for a in alerts), key=lambda s: _SEV_RANK.get(s, 0))
-    ips = [a.target_ip.ip_address for a in alerts]
+    ips = [a.where for a in alerts]
     head = ", ".join(ips[:5])
     more = f" +{len(ips) - 5} more" if len(ips) > 5 else ""
     return f"[{verb}] {worst.upper()}: {len(alerts)} alerts - {head}{more}"
@@ -1383,7 +1406,7 @@ def _send_each_with_retry(channel, alerts: list, event: str) -> None:
         failed: list[tuple] = []
         for a in pending:
             try:
-                _dispatch_to_channel(channel, a, event, a.target_ip.ip_address)
+                _dispatch_to_channel(channel, a, event, a.where)
             except Exception as exc:  # noqa: BLE001 - collected, the rest still go
                 failed.append((a, exc))
         if not failed:
@@ -1459,7 +1482,7 @@ def _dispatch_group_to_channel(channel, alerts: list, event: str, dep) -> None:
                     "event": event,
                     "count": len(alerts),
                     "alerts": [
-                        _alert_payload(a, event, a.target_ip.ip_address) for a in alerts
+                        _alert_payload(a, event, a.where) for a in alerts
                     ],
                 },
                 timeout=timeout,
@@ -1485,7 +1508,7 @@ def notify_alert_group(tenant_id, alerts: list, event: str) -> None:
             for a in live
             if _SEV_RANK.get(a.severity, 0) >= _SEV_RANK.get(ch.min_severity, 0)
             and (not ch.on_statuses or a.check_status in ch.on_statuses)
-            and _scope_allows(ch, a.target_ip.ip_address, a.target_ip_id)
+            and _scope_allows(ch, a.address, a.target_ip_id)
         ]
         if not matched:
             continue
@@ -1791,6 +1814,7 @@ def send_test(channel) -> None:
         opened_at = None
         detail = {}
         target_ip_id = None
+        where = address = "203.0.113.1 (test)"
 
     if channel.kind == "email":
         from core.effective_settings import effective_email
