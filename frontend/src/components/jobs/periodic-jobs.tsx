@@ -313,7 +313,7 @@ function SchedulerDown({
             ? `The scheduler hasn't run for ${howLong(lastRun)}.`
             : "The scheduler is not running."}
         </span>{" "}
-        Jobs do not start until it runs again. Start it on the server with{" "}
+        Start it on the server with{" "}
         <code className="font-mono">
           {bareMetal
             ? "systemctl --user restart danbyte-scheduler"
