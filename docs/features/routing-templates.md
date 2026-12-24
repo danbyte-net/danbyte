@@ -4,6 +4,8 @@ icon: lucide/file-code
 
 # Routing templates
 
+This page is a reference for users who write templates. To enter routes and sessions, see [Routing](routing.md).
+
 A template turns the [routing](routing.md) you entered into the configuration of a device. Danbyte gives your template a block called `routing`,
 and you decide what it prints. This page has two complete templates to start from, and everything in the block.
 
