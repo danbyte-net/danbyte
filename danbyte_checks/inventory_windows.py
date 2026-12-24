@@ -75,7 +75,8 @@ SCRIPT = (
     "{'|PermissionDenied'}else{'ok'});"
     # The class exists on Windows Server only.
     "$fe=@();if([string]$cv.InstallationType -ne 'Client'){$fe=@(W features {"
-    "Get-CimInstance Win32_ServerFeature|ForEach-Object{[string]$_.Name}})};"
+    "Get-CimInstance Win32_ServerFeature|ForEach-Object{"
+    "[pscustomobject]@{id=$_.ID;name=[string]$_.Name}}})};"
     "[pscustomobject]@{schema=2;product_name=[string]$cv.ProductName;"
     "edition_id=[string]$cv.EditionID;display_version=[string]$cv.DisplayVersion;"
     "release_id=[string]$cv.ReleaseId;current_build=[string]$cv.CurrentBuildNumber;"
@@ -161,6 +162,9 @@ class WindowsFacts:
     architecture: str = ""
     hotfixes: list[dict] = field(default_factory=list)
     features: list[str] = field(default_factory=list)
+    #: The numbers of ``features``, in the same order: the names are in the language of
+    #: the host. None when they were not read, or by a script from before.
+    feature_ids: list[int] | None = None
     programs: list[Program] = field(default_factory=list)
     #: ``windows_facts.Facts.antivirus``.
     antivirus: list[dict] = field(default_factory=list)
@@ -325,6 +329,29 @@ def product_label(name: str, *, build: str = "", edition: str = "", display_vers
     return " ".join(f"Windows {11 if int(build) >= 22000 else 10} {words}".split())[:128]
 
 
+def _features(facts: WindowsFacts, rows: list) -> None:
+    """The roles and features, with their numbers when every one has one."""
+    found: dict[int, str] = {}
+    names = set()
+    for row in rows:
+        number = row.get("id") if isinstance(row, dict) else None
+        name = _text(row.get("name") if isinstance(row, dict) else row, 64)
+        if is_feature_id(number):
+            found.setdefault(number, name or f"#{number}")
+        elif name:
+            names.add(name)
+    if names or facts.parts.get("features", {}).get("state") != READ:
+        facts.features = sorted(names | set(found.values()))
+        return
+    order = sorted(found.items(), key=lambda kv: (kv[1], kv[0]))
+    facts.features = [name for _number, name in order]
+    facts.feature_ids = [number for number, _name in order]
+
+
+def is_feature_id(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value < 2**31
+
+
 def parse_inventory(text: str) -> WindowsFacts:
     """The script's JSON document. Raises :class:`WindowsParseError` when
     it is not one (wrong schema, no build)."""
@@ -375,8 +402,7 @@ def parse_inventory(text: str) -> WindowsFacts:
         facts.hotfixes.append(
             {"id": key, "description": "", "installed_on": when} if m[1] else
             {"id": "", "build": key, "description": "Cumulative update", "installed_on": when})
-    facts.features = sorted({f for f in (_text(x, 64) for x in _list(doc.get("features"))
-                                         [:MAX_FEATURES]) if f})
+    _features(facts, _list(doc.get("features"))[:MAX_FEATURES])
     programs: dict[tuple, Program] = {}
     for p in _list(doc.get("programs")):
         if not isinstance(p, dict):
@@ -425,7 +451,8 @@ def os_facts(facts: WindowsFacts) -> dict:
             "display_version": facts.display_version, "build": facts.build,
             "ubr": facts.ubr, "installation_type": facts.installation_type,
             "architecture": facts.architecture, "hotfixes": facts.hotfixes,
-            "features": facts.features, "parts": facts.parts,
+            "features": facts.features, "feature_ids": facts.feature_ids,
+            "parts": facts.parts,
             "antivirus": facts.antivirus,
         },
     }

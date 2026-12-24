@@ -18,6 +18,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from itertools import zip_longest
 
 from django.db.models import (
     BooleanField,
@@ -35,7 +36,7 @@ from django.db.models import (
 )
 from django.utils import timezone
 
-from . import version_match
+from . import version_match, windows_roles
 
 #: A read or a scan older than this no longer says what a host has - or older than
 #: twice the interval of the profile that made it, when that is longer.
@@ -576,11 +577,10 @@ def _known_ports(tenant, object_type, match, now):
 # ─── Windows roles and features ──────────────────────────────────────────────
 
 _ROLES = "windows_parts__features__state"
-#: Windows gives the names of roles in its own language. Every English Windows Server
-#: has the first one; without it a list says nothing about the English names of rules.
-_ENGLISH = "File and Storage Services"
-WINDOWS_ROLES = ("Web Server (IIS)", "DNS Server", "DHCP Server", "Hyper-V",
-                 "Active Directory Domain Services")
+#: Windows gives the names of roles in its own language, so they are matched by number
+#: (``windows_roles``). A name without one is compared with the names on the host: a
+#: list that is not in English then says nothing about it.
+_ENGLISH = windows_roles.STORAGE
 
 
 class _AnyOf(Func):
@@ -591,22 +591,40 @@ class _AnyOf(Func):
     output_field = BooleanField()
 
 
-def _role_q(names) -> _AnyOf:
-    pattern = "^(" + "|".join(".*".join(map(re.escape, re.split(r"\*+", n))) for n in names) + ")$"
-    return _AnyOf(F("features"),
-                  Value(f'$[*] ? (@ like_regex {json.dumps(pattern)} flag "i")'))
+def _numbers(names) -> tuple[set[int], list[str]]:
+    """The numbers of the roles, and the names to compare as text: those without a
+    number, and patterns, which can fit a role the table doesn't have."""
+    found, text = set(), []
+    for name in names:
+        ids = windows_roles.numbers(name)
+        found |= ids
+        if not ids or "*" in name:
+            text.append(name)
+    return found, text
+
+
+def _role_q(names) -> Q:
+    ids, text = _numbers(names)
+    q = Q(pk__in=[])
+    if ids:
+        q |= Q(_AnyOf(F("feature_ids"), Value(
+            "$[*] ? (" + " || ".join(f"@ == {n}" for n in sorted(ids)) + ")")))
+    if text:
+        pattern = "^(" + "|".join(windows_roles.pattern(n).pattern for n in text) + ")$"
+        q |= Q(_AnyOf(F("features"),
+                      Value(f'$[*] ? (@ like_regex {json.dumps(pattern)} flag "i")')))
+    return q
 
 
 def _role_facts(tenant, object_type, names, now):
     """The hosts of which it is known whether they have a role: read lately, and no
-    Windows, a Windows for PCs, or a server that answered. An older read without roles
-    says nothing."""
-    read = _read(tenant, object_type, now).filter(
-        ~Q(os_id="windows") | Q(**{f"{_ROLES}__in": ["read", "not_applicable"]})
-        | Q(**{f"{_ROLES}__isnull": True}) & ~Q(features=[]))
-    if {n.lower() for n in names} & {n.lower() for n in WINDOWS_ROLES}:
-        read = read.filter(Q(features=[]) | Q(features__contains=[_ENGLISH]))
-    return read
+    Windows, a Windows for PCs, or a server that gave the numbers of its roles. For a
+    name without a number, a server in English."""
+    there = Q(feature_ids__isnull=False)
+    if any(not windows_roles.numbers(n) for n in names):
+        there &= Q(features__contains=[_ENGLISH])
+    return _read(tenant, object_type, now).filter(
+        ~Q(os_id="windows") | Q(**{_ROLES: "not_applicable"}) | there)
 
 
 def _asked_ports(tenant, object_type, match, now):
@@ -653,23 +671,25 @@ def _facts(tenant, object_type, hosts, *fields) -> dict:
 
 
 def _role_says(tenant, object_type, match, hosts, now) -> dict:
-    facts = _facts(tenant, object_type, hosts, "features", "os_id")
+    facts = _facts(tenant, object_type, hosts, "features", "feature_ids")
+    ids, text = _numbers(match["names"])
     have = {row["host"] for row in _with_role(tenant, object_type, match, now).filter(
         pk__in=list(hosts)).values("host")}
-    fits = [re.compile(".*".join(map(re.escape, re.split(r"\*+", n))), re.I)
-            for n in match["names"]]
+    fits = [windows_roles.pattern(n) for n in text]
     ports = ", ".join(map(str, match.get("else_ports") or ()))
     out = {}
     for pk in hosts:
-        roles = [f for f in (facts.get(pk) or {}).get("features") or []
-                 if any(p.fullmatch(f) for p in fits)]
+        row = facts.get(pk) or {}
+        names = row.get("features") or []
+        roles = [name for name, number in zip_longest(names, row.get("feature_ids") or ())
+                 if number in ids or any(p.fullmatch(name) for p in fits)]
         out[pk] = f"No {' or '.join(match['names'])}" if pk not in have else \
             ", ".join(roles[:SHOWN]) or f"Ports {ports} are open"
     return out
 
 
 def _role_why(tenant, object_type, match, hosts, now) -> dict:
-    facts = _facts(tenant, object_type, hosts, "collected_at", _ROLES, "features")
+    facts = _facts(tenant, object_type, hosts, "collected_at", _ROLES, "feature_ids")
     fresh = _ids(_read(tenant, object_type, now).values(_HOST[object_type]), hosts)
     out = {}
     for pk in hosts:
@@ -678,10 +698,14 @@ def _role_why(tenant, object_type, match, hosts, now) -> dict:
             out[pk] = "Never read"
         elif pk not in fresh:
             out[pk] = f"Last read {_ago(row['collected_at'], now)}"
-        elif row["features"]:
-            out[pk] = "Its Windows is not in English, so its roles have other names"
-        else:
+        elif row["feature_ids"] is not None:
+            out[pk] = "Its Windows is not in English, and Danbyte only knows this role by name"
+        elif row[_ROLES] == "refused":
             out[pk] = "The login can't read the roles"
+        elif row[_ROLES] == "failed":
+            out[pk] = "Could not read the roles"
+        else:
+            out[pk] = "The last read didn't get the numbers of the roles"
     return out
 
 
@@ -982,16 +1006,20 @@ def there(tenant, hosts: dict, field: str, match: dict, search: str | None = Non
 
 
 def _roles_there(tenant, hosts, search, now) -> list[dict]:
-    """The roles the hosts have. There are few different lists of them."""
+    """The roles the hosts have, in English where the number says which one it is.
+    There are few different lists of them."""
     counts: Counter = Counter()
     for t, visible in hosts.items():
         column = _HOST[t]
-        for features, n in _read(tenant, t, now).filter(
+        for features, ids, n in _read(tenant, t, now).filter(
                 **{f"{column}__in": visible.order_by().values("pk")}).order_by().values_list(
-                "features").annotate(n=Count(column)):
-            for name in features or ():
-                if search.lower() in name.lower():
-                    counts[name] += n
+                "features", "feature_ids").annotate(n=Count(column)):
+            found = {}
+            for name, number in zip_longest(features or (), ids or ()):
+                english = windows_roles.ROLES.get(number, name)
+                if search.lower() in name.lower() or search.lower() in english.lower():
+                    found[english] = n
+            counts.update(found)
     return [{"value": v, "hosts": n} for v, n in sorted(
         counts.items(), key=lambda kv: (-kv[1], kv[0]))[:OFFERED]]
 

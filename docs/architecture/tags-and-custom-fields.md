@@ -32,8 +32,11 @@ compliance rule with a tag for failing, because end-of-life is a check and not a
 - **.NET Framework** 3.5 stays beside a newer one and is still supported. So the rule asks for "no Framework of this version or newer",
   while for .NET one old runtime is enough. It is a rule of its own because nobody reads .NET on Linux, and those hosts would be
   "not checked" in the rule on programs.
-- **Windows roles** come from `Win32_ServerFeature`, which only gives the name in the language of Windows. A host whose list lacks
-  "File and Storage Services" is not in English, so the English names answer "not checked" and not "no".
+- **Windows roles** are matched by the number in `Win32_ServerFeature.ID`, because their names are in the language of Windows.
+  `compliance/windows_roles.py` has the English name of each, from
+  [Microsoft's list](https://learn.microsoft.com/windows/win32/wmisdk/win32-serverfeature). A name that isn't in it is compared with
+  the names on the host. A host whose list lacks "File and Storage Services" is not in English, so it then answers "not checked" and
+  not "no". So does a server that was read before its numbers were.
 - **Ports instead of a role** only count where the roles were not read. A role that was read as missing wins over open ports.
 
 ## Custom fields
