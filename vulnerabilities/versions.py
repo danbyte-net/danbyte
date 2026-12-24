@@ -185,6 +185,8 @@ def _eos(text: str) -> Key | None:
 _SEMVER = re.compile(r"^v?(\d{1,9}(?:\.\d{1,9}){0,6})(.*)$", re.I)
 _PRE_WORD = re.compile(r"^[.-]?(alpha|beta|preview|pre|rc|dev|a|b)[.-]?(\d*)$", re.I)
 _POST_LETTER = re.compile(r"^([a-z])$", re.I)
+#: A patch level: OpenSSH 9.3p2, sudo 1.9.5p2, ntp 4.2.8p15.
+_PATCH_LEVEL = re.compile(r"^p(\d{1,3})$", re.I)
 _IDENT = re.compile(r"^[0-9a-z-]+$", re.I)
 
 
@@ -216,6 +218,8 @@ def _semver(text: str) -> Key | None:
         pass
     elif _POST_LETTER.match(rest):
         letter = rest.lower()
+    elif (p := _PATCH_LEVEL.match(rest)) is not None:
+        letter = f"p{int(p[1]):03d}"
     elif (w := _PRE_WORD.match(rest)) is not None:
         pre = (w[1].lower() + ("." + w[2] if w[2] else ""))
     elif rest.startswith("-") and len(rest) > 1:
@@ -225,7 +229,7 @@ def _semver(text: str) -> Key | None:
     else:
         return None
     pre_key = () if pre is None else tuple(_ident_tokens(p) for p in pre.split("."))
-    norm = m[1] + letter + (f"-{pre.lower()}" if pre is not None else "")
+    norm = m[1] + (rest.lower() if letter else "") + (f"-{pre.lower()}" if pre is not None else "")
     return Key("semver", "", (_trim(nums), letter, 1 if pre is None else 0, pre_key), norm)
 
 

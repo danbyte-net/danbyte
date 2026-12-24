@@ -1,8 +1,9 @@
 """Vulnerability columns and filters on the Devices and VMs lists (#451).
 
 Each row of the slim table (``view=table``) carries ``vulnerabilities``:
-``{open, priority, kev}`` - the open records on the host, the worst
-priority among them and whether one is in CISA KEV. For a caller who sees
+``{open, priority, kev, version_only}`` - the open records on the host, the
+worst priority among them, whether one is in CISA KEV, and how many more a
+banner's version alone suggests (in none of the others). For a caller who sees
 every match of the tenant they come from the host's stored summary
 (``host_stats``, one join, #526); for anyone else from three correlated
 subqueries over the matches they may see. The rail's ``vulnerabilities`` facet buckets hosts by that worst
@@ -10,7 +11,7 @@ priority (``none`` for a clean host) and ``vuln_kev`` by the KEV flag; the
 column sorts worst first.
 
 The table row and the detail read also carry ``vulnerability_summary``:
-``{open, worst_severity, max_cvss, fix_first, kev}`` - the open matches
+``{open, worst_severity, max_cvss, fix_first, kev, version_only}`` - the open matches
 (the host's Vulnerabilities tab by default), the worst CVSS severity and top
 score among them, and how many are fix first or in KEV - from one
 correlated subquery that builds the object. ``ordering=vuln_score`` sorts by
@@ -93,14 +94,16 @@ def stored(request) -> bool:
     return cached
 
 
-def _open_matches(request, kind: str, hosts=None):
+def _open_matches(request, kind: str, hosts=None, *, version_only: bool | None = False):
     """The open matches of the outer host row the caller may see - or, with
-    ``hosts`` (a host queryset), of those hosts, uncorrelated."""
+    ``hosts`` (a host queryset), of those hosts, uncorrelated. ``version_only``:
+    without the matches by a banner's version alone (default), only those
+    (``True``), or both (``None``)."""
     from api.models import InstalledSoftware
     from api.views import _get_active_tenant
     from auth_api import rbac
 
-    from .models import VulnerabilityMatch
+    from .models import VERSION_ONLY, VulnerabilityMatch
 
     if hosts is None:
         m = VulnerabilityMatch.objects.filter(
@@ -122,7 +125,10 @@ def _open_matches(request, kind: str, hosts=None):
             # installed-software view, as in ``match_api.visible_matches``.
             m = m.filter(host_package__isnull=True).exclude(via="os_build")
     # A match an exception covers is not open work.
-    return m.filter(excepted__isnull=True)
+    m = m.filter(excepted__isnull=True)
+    if version_only is None:
+        return m
+    return m.filter(VERSION_ONLY if version_only else ~VERSION_ONLY)
 
 
 def annotate(qs, request, kind: str):
@@ -143,17 +149,22 @@ def annotate(qs, request, kind: str):
                                output_field=IntegerField()),
             vuln_kev=Coalesce(F("vulnerability_stat__kev"), Value(False),
                               output_field=BooleanField()),
+            vuln_version_only=Coalesce(F("vulnerability_stat__version_only"), Value(0),
+                                       output_field=IntegerField()),
         )
     m = _open_matches(request, kind)
     # The stored rank (#520), not a CASE over the priority sorted per row:
     # a plain MIN over the host's matches.
     rank = m.order_by().values(kind).annotate(_r=Min("rank")).values("_r")[:1]
-    count = (m.order_by().values(kind).annotate(n=Count("cve_id", distinct=True))
-             .values("n")[:1])
+    count, version_only = (
+        (rows.order_by().values(kind).annotate(n=Count("cve_id", distinct=True)).values("n")[:1])
+        for rows in (m, _open_matches(request, kind, version_only=True)))
     return qs.annotate(
         vuln_rank=Coalesce(Subquery(rank, output_field=IntegerField()), Value(NONE_RANK)),
         vuln_open=Coalesce(Subquery(count, output_field=IntegerField()), Value(0)),
         vuln_kev=Exists(m.filter(cve__kev_added__isnull=False)),
+        vuln_version_only=Coalesce(Subquery(version_only, output_field=IntegerField()),
+                                   Value(0)),
     )
 
 
@@ -167,6 +178,7 @@ def payload(obj) -> dict | None:
         "open": obj.vuln_open,
         "priority": prio.LEVELS[rank] if rank is not None and rank < NONE_RANK else "",
         "kev": bool(obj.vuln_kev),
+        "version_only": obj.vuln_version_only,
     }
 
 
@@ -180,12 +192,17 @@ def annotate_summary(qs, request, kind: str):
     summary as a JSON object. Off: nothing, so the field reads null."""
     if "vuln_summary" in qs.query.annotations or not enabled(request):
         return qs
-    agg = (_open_matches(request, kind).order_by().values(kind).annotate(j=JSONObject(
-        open=Count("id"),
-        fix_first=Count("id", filter=Q(priority="fix_first")),
-        kev=Count("id", filter=Q(cve__kev_added__isnull=False)),
-        sev=Min(_SEV_RANK),
-        max_cvss=Max("cve__cvss_score"),
+    from .models import VERSION_ONLY
+
+    known = ~VERSION_ONLY
+    agg = (_open_matches(request, kind, version_only=None).order_by().values(kind).annotate(
+        j=JSONObject(
+        open=Count("id", filter=known),
+        fix_first=Count("id", filter=known & Q(priority="fix_first")),
+        kev=Count("id", filter=known & Q(cve__kev_added__isnull=False)),
+        sev=Min(_SEV_RANK, filter=known),
+        max_cvss=Max("cve__cvss_score", filter=known),
+        version_only=Count("id", filter=VERSION_ONLY),
     )).values("j")[:1])
     return qs.annotate(vuln_summary=Subquery(agg, output_field=JSONField()))
 
@@ -205,6 +222,7 @@ def summary_payload(obj) -> dict | None:
         "max_cvss": round(float(score), 1) if score is not None else None,
         "fix_first": j.get("fix_first") or 0,
         "kev": j.get("kev") or 0,
+        "version_only": j.get("version_only") or 0,
     }
 
 

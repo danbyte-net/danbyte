@@ -41,7 +41,7 @@ from django.db.models.functions import Coalesce
 from . import priority as prio
 
 _FIELDS = ("priority", "rank", "devices", "virtual_machines", "installs", "matches",
-           "excepted", "first_seen_at", "last_first_seen_at")
+           "excepted", "version_only", "first_seen_at", "last_first_seen_at")
 _GROUP_KEY = ("cve_id", "priority", "site_id", "platform_id", "application_id", "via",
               "confidence", "first_seen_at", "excepted")
 
@@ -50,13 +50,13 @@ def compute(tenant_id, cve_ids: Iterable | None = None, *, match_model=None):
     """``({cve id: {field: value}}, {group key: matches})`` - the ground
     truth from the open matches (of ``cve_ids`` only, when given). Two
     grouped queries."""
-    from .models import VulnerabilityMatch
+    from .models import VERSION_ONLY, VulnerabilityMatch
 
     base = (match_model or VulnerabilityMatch).objects.filter(
         tenant_id=tenant_id, resolved_at__isnull=True)
     if cve_ids is not None:
         base = base.filter(cve_id__in=list(cve_ids))
-    live = Q(excepted__isnull=True)
+    live = Q(excepted__isnull=True) & ~VERSION_ONLY
     stats: dict = {}
     for row in base.order_by().values("cve_id").annotate(
             rank_=Min("rank"),
@@ -65,6 +65,7 @@ def compute(tenant_id, cve_ids: Iterable | None = None, *, match_model=None):
             installs=Count("installed_software_id", distinct=True, filter=live),
             matches=Count("id", filter=live),
             excepted_=Count("id", filter=Q(excepted__isnull=False)),
+            version_only=Count("id", filter=Q(excepted__isnull=True) & VERSION_ONLY),
             first_=Min("first_seen_at", filter=live),
             last_=Max("first_seen_at", filter=live)):
         rank = min(row.pop("rank_"), len(prio.LEVELS) - 1)

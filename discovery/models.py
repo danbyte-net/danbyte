@@ -96,6 +96,10 @@ PACKAGE_TYPES = [("deb", "deb"), ("rpm", "rpm"), ("apk", "apk"), ("generic", "ge
 MATCHED_TYPES = ("deb", "rpm", "apk")
 
 
+AUTO_ACCEPT = [("off", "Off"), ("high", "High"), ("medium", "High and medium"),
+               ("all", "All")]
+
+
 class DiscoverySettings(SettingsRow):
     """A tenant's discovery settings beyond the on/off switch, which is the
     Discovery integration toggle (``IntegrationSettings.discovery_enabled``).
@@ -119,6 +123,10 @@ class DiscoverySettings(SettingsRow):
     #: binary and the deployment allows it (``discovery.nmap``). Off by
     #: default.
     nmap_enabled = models.BooleanField(default=False, db_default=False)
+    #: Which findings profiles accept by themselves (``discovery.automatic``),
+    #: for profiles without a setting of their own.
+    auto_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, default="off",
+                                   db_default="off")
 
     class Meta:
         verbose_name = "discovery settings"
@@ -221,6 +229,15 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
     #: (``discovery.follow``). Part of what the authorisation covers:
     #: switching it on asks for a new one.
     follow_neighbours = models.BooleanField(default=False, db_default=False)
+    #: Which findings it accepts by itself; blank = the tenant's setting.
+    auto_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, blank=True, default="",
+                                   db_default="")
+    #: What the authorisation covers: a wider setting waits for a new one.
+    authorised_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, default="off",
+                                         db_default="off", editable=False)
+    #: Why the last run could not accept, by UPDATE (out of the change log).
+    accept_problem = models.CharField(max_length=300, blank=True, default="", db_default="",
+                                      editable=False)
     #: Bookkeeping, by UPDATE (out of the change log).
     last_run_at = models.DateTimeField(null=True, blank=True, editable=False)
 
@@ -685,6 +702,14 @@ class AcceptedFinding(models.Model):
     accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                     null=True, blank=True, related_name="+")
     accepted_by_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+    #: Accepted without a person, by this profile's run; ``accepted_by`` is
+    #: then the user who authorised it.
+    automatic = models.BooleanField(default=False, db_default=False)
+    profile = models.ForeignKey(InventoryProfile, on_delete=models.SET_NULL, null=True,
+                                blank=True, related_name="+")
+    profile_name = models.CharField(max_length=120, blank=True, default="", db_default="")
+    run = models.ForeignKey(InventoryRun, on_delete=models.SET_NULL, null=True, blank=True,
+                            related_name="+")
     accepted_at = models.DateTimeField()
     undone_at = models.DateTimeField(null=True, blank=True)
     undone_by_name = models.CharField(max_length=150, blank=True, default="", db_default="")

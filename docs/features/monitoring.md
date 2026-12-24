@@ -92,8 +92,7 @@ You see the pages your permissions allow. **Settings** and **Engines** need an a
 Availability is the time up divided by the time up and down. Degraded counts as up. Time that wasn't measured, such as
 unknown or skipped, is left out and shown as **coverage**, so a check that didn't run never reads as 100 %.
 
-Stale counts as down on the address's own **Monitoring** tab. In **Checks** and **Performance** it counts as not measured, so
-the figure there can be higher. An [SLA](sla.md#counting-rules) has its own setting for it.
+Stale counts as down on every page, however long it lasts. An [SLA](sla.md#counting-rules) has its own setting for it.
 
 | Data | Kept for |
 |---|---|
@@ -107,6 +106,21 @@ An administrator of the server can change the first three. See
 stored, `manage.py rollup_checks --backfill 90` builds the figures for the last 90 days.
 
 A **spike** is an answer more than three times slower than usual for that check.
+
+### Time when nobody could look {#not-measured}
+
+Sometimes a check can't run: the Outpost lost its connection, Zabbix or PRTG can't be reached, or the scheduler on
+the Danbyte server was stopped. That time is **not measured**, on every page and in SLAs. In the history it is grey, and
+pointing at it says why, for example *Edge was not connected*.
+
+A check only loses the time in which it should have run at least twice. A daily check loses nothing when an Outpost is
+away for an evening. A few minutes, such as an upgrade, aren't counted either for a check every five minutes.
+
+An Outpost can also run but be cut off from its own network. It then reports every host as down. Danbyte can't tell
+the difference, so mark that time yourself: **Monitoring → Engines → Not measured**, with a reason. This is possible for
+the time results are kept, and for the built-in engine too.
+
+Danbyte notices this from 0.22 on. Time before that isn't changed.
 
 ## Stop checking an address, or start over {#excluding-an-address}
 

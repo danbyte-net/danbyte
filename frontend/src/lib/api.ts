@@ -3288,6 +3288,9 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The version discovery's package inventory reads (#451); "" when no
    * linked package is there. Differs from `version` on a person's row. */
   observed_version?: string
+  /** `banner`: read from an open port, so a distribution's fixes do not show
+   * in the version. */
+  version_source?: "" | "banner"
   /** The application group that made the install, while it is its. */
   group: { id: string; name: string; slug: string } | null
   /** This install's own SPDX licence expression; "" = the application's. */
@@ -10552,6 +10555,18 @@ export interface MonitoringDenySubnet {
 
 /** A monitoring engine - the built-in `local` (core workers) or a remote
  * **Outpost** installed at a site. GET /api/monitoring/engines/. */
+/** Time in which an engine could not look. */
+export interface MonitoringGap {
+  id: string
+  starts_at: string
+  /** Null while it lasts. */
+  ends_at: string | null
+  by_hand: boolean
+  reason: string
+  why: string
+  created_by_name: string | null
+}
+
 export interface MonitoringEngine {
   id: string
   name: string
@@ -11030,9 +11045,10 @@ export interface StatusSegment {
   start: string
   end: string
   status: CheckStatus
-  /** Why it is not counted: before an availability reset, or while the
-   * address was excluded from monitoring. */
-  note?: "not_counted" | "excluded"
+  /** Why it is not counted: before an availability reset, while the address
+   * was excluded from monitoring, or when nobody could look (`why`). */
+  note?: "not_counted" | "excluded" | "away"
+  why?: string
 }
 
 export interface TransitionRow {
@@ -11880,6 +11896,8 @@ export interface ComplianceRule {
   vuln_fail_on?: VulnFailOn
   /** vulnerabilities checks failing on cvss: the score, 0.1 - 10. */
   cvss_min?: DecimalValue | null
+  /** vulnerabilities checks: also on a match by a banner's version alone. */
+  vuln_version_only?: boolean
   /** uplinks checks: how many devices, of which roles. */
   min_count?: number | null
   uplink_roles?: string[]
@@ -12111,6 +12129,7 @@ export interface DeviceComplianceViolation {
   detail?: string
   vuln_fail_on?: string
   cvss_min?: DecimalValue | null
+  vuln_version_only?: boolean
   /** Where the fix is looked up, an SPA path (vulnerabilities checks). */
   link?: string
 }
@@ -15978,6 +15997,7 @@ export interface ScheduledTask {
   cadence: string
   last_run: ScheduledRunBrief | null
   recent: ScheduledRunBrief[]
+  late?: boolean
 }
 
 export interface EngineHeartbeat {
@@ -19237,6 +19257,16 @@ export interface SlaAgreement {
   holiday_calendar_detail: { id: string; name: string } | null
   count_degraded_as: "up" | "down"
   count_stale_as: "unmeasured" | "down"
+  /** From before 0.22: stale counts as down from here on. Null: nothing waits. */
+  stale_down_from: string | null
+  /** The same with both figures, null for a reader who sees a part. `done`: a
+   * rolling agreement that changed already. */
+  stale_change: {
+    from: string
+    now: number | null
+    then: number | null
+    done: boolean
+  } | null
   count_unknown_as: "unmeasured" | "down"
   exclude_maintenance: boolean
   min_outage_seconds: number
@@ -21860,7 +21890,7 @@ export type VulnUpdateSource = "upload" | "server" | "browser"
 export type VulnImportKind = "nvd" | "osv" | "msrc" | "kev" | "epss"
 export type VulnPriority = "fix_first" | "high" | "medium" | "low"
 export type VulnSeverity = "critical" | "high" | "medium" | "low" | "none" | ""
-export type VulnConfidence = "exact" | "range" | "partial"
+export type VulnConfidence = "exact" | "range" | "partial" | "banner"
 export type VulnRunStatus = "running" | "ok" | "failed" | "abandoned"
 /** DRF sends decimals as strings. */
 export type DecimalValue = string | number
@@ -22076,6 +22106,8 @@ export interface HostVulnerabilities {
   /** The worst priority among them; "" when none is open. */
   priority: VulnPriority | ""
   kev: boolean
+  /** Records by a banner's version alone, in none of the others. */
+  version_only?: number
 }
 
 /** `vulnerability_summary` on device and VM table rows and detail reads
@@ -22089,6 +22121,8 @@ export interface HostVulnerabilitySummary {
   max_cvss: number | null
   fix_first: number
   kev: number
+  /** Matches by a banner's version alone, in none of the others. */
+  version_only?: number
 }
 
 /** GET /api/vulnerabilities/ - one row per record matched in the tenant. */
@@ -22102,6 +22136,8 @@ export interface VulnRecordRow extends VulnRecordBrief {
   matches: number
   /** Its matches an exception covers (not in the other counts). */
   excepted: number
+  /** Its matches by a banner's version alone (not in the other counts). */
+  version_only?: number
   first_seen_at: string
 }
 
@@ -22136,6 +22172,8 @@ export interface VulnRecordDetail extends VulnRecordBrief {
   priority: VulnPriority
   affected_count: number
   excepted_count: number
+  /** By a banner's version alone, not in `affected_count`. */
+  version_only_count?: number
   affected: VulnMatch[]
 }
 
@@ -22150,6 +22188,9 @@ export interface VulnSummary {
   new_this_week: number
   excepted: number
   excepted_records: number
+  /** Matches and records by a banner's version alone, in no other count. */
+  version_only?: number
+  version_only_records?: number
   by_priority: Record<VulnPriority, number>
 }
 
@@ -22279,7 +22320,12 @@ export interface DiscoveryStatus {
   first_use_keys_allowed: boolean
 }
 
+/** Which findings are accepted without a person, by their confidence. */
+export type AutoAccept = "off" | "high" | "medium" | "all"
+
 export interface DiscoverySettings {
+  /** For profiles without a setting of their own. */
+  auto_accept: AutoAccept
   deny_subnets: string[]
   /** The transports discovery may log in with, tried in this order. */
   transports: { ssh_key: boolean; ssh_password: boolean; winrm: boolean }
@@ -22404,6 +22450,12 @@ export interface InventoryProfile {
   /** Neighbours may be followed into its ranges (#581); switching it on
    * clears the authorisation unless a new statement comes with it. */
   follow_neighbours: boolean
+  /** Its own setting; "" = the tenant's. */
+  auto_accept: AutoAccept | ""
+  /** What the next run accepts: never more than was authorised. */
+  accepts: AutoAccept
+  /** What stands in the way of accepting; "" when nothing does. */
+  accept_note: string
   outpost_id: string | null
   outpost: DiscoveryOutpost | null
   site_ids: string[]
@@ -22711,6 +22763,20 @@ export interface FindingsPage extends Paginated<DiscoveryFinding> {
   totals: Record<FindingKind, number>
   /** Open ports on addresses that no device or VM has. */
   without_host: { ports: number; addresses: number }
+}
+
+/** A finding that was accepted and not taken back. */
+export interface AcceptedFinding {
+  id: string
+  kind: FindingKind
+  title: string
+  confidence: ServiceConfidence | ""
+  host: DiscoveryFinding["host"]
+  /** By a profile, without a person; `accepted_by` authorised it. */
+  automatic: boolean
+  profile: string
+  accepted_by: string
+  accepted_at: string
 }
 
 /** What a new device or VM for an address starts from. */

@@ -26,7 +26,7 @@ from django.conf import settings
 from django.db.models import F
 from django.utils import timezone
 
-from .models import CheckResult, SnmpInterfaceSample, StateTransition
+from .models import CheckResult, MonitoringGap, SnmpInterfaceSample, StateTransition
 
 _BATCH = 5000
 
@@ -127,6 +127,7 @@ def prune(now=None) -> dict:
     samples_deleted = _prune_older_than(
         SnmpInterfaceSample, "sampled_at", now - timedelta(days=sample_days)
     )
+    _prune_older_than(MonitoringGap, "ends_at", now - timedelta(days=transition_days))
     from .rollups import prune as prune_rollups
 
     rollups_deleted = prune_rollups(now)

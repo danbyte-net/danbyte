@@ -224,10 +224,12 @@ ACCEPT = {"service": findings.accept_service, "software": findings.accept_softwa
           "join": findings.accept_join}
 
 
-def accept(request, tenant, ids, *, services=True, inventory_q=None) -> dict:
+def accept(request, tenant, ids, *, services=True, inventory_q=None, why="Accepted from Discovery",
+           run=None) -> dict:
     """Accept the findings ``ids`` as ``request.user``. ``services``: the user
     may see service-scan findings; ``inventory_q``: the hosts whose inventory
-    findings they may see, ``None`` for none.
+    findings they may see, ``None`` for none. ``run``: accepted by itself, by
+    the profile of that run (``discovery.automatic``).
 
     Answers ``created`` (``{finding, kind, id, name, accepted}``), ``already``
     (ids whose object was there: nothing was left to do) and ``refused``
@@ -247,9 +249,9 @@ def accept(request, tenant, ids, *, services=True, inventory_q=None) -> dict:
                 out["refused"].append({"id": fid, "title": "", "reason": NOT_THERE})
             continue
         try:
-            with transaction.atomic(), cause("Accepted from Discovery"):
+            with transaction.atomic(), cause(why):
                 made = _accept_one(request, tenant, row, obs)
-                record = _write_down(request, tenant, row, made)
+                record = _write_down(request, tenant, row, made, run)
         except Already:
             out["already"].append(fid)
             continue
@@ -262,7 +264,7 @@ def accept(request, tenant, ids, *, services=True, inventory_q=None) -> dict:
     return out
 
 
-def _write_down(request, tenant, row, made):
+def _write_down(request, tenant, row, made, run=None):
     from .models import AcceptedFinding
 
     host = row["host"] or {}
@@ -274,7 +276,9 @@ def _write_down(request, tenant, row, made):
         ip_address_id=host["id"] if host.get("kind") == "ip_address" else None,
         made=[_stamp(obj) for obj in made["made"]], was=made.get("was") or {},
         accepted_by=request.user, accepted_by_name=request.user.get_username()[:150],
-        accepted_at=timezone.now())
+        accepted_at=timezone.now(),
+        **({"automatic": True, "run": run, "profile": run.profile,
+            "profile_name": run.profile.name} if run is not None else {}))
 
 
 def restamp(tenant, obj) -> None:

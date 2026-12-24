@@ -1335,6 +1335,12 @@ def component_popover_effective(request):
             "status": serializers.CharField(),
             "database": serializers.BooleanField(),
             "maintenance": serializers.BooleanField(),
+            "scheduler": inline_serializer(name="SchedulerHealth", fields={
+                "state": serializers.ChoiceField(choices=["running", "stopped", "unknown"]),
+                "age_seconds": serializers.IntegerField(allow_null=True),
+                "last_run": serializers.DateTimeField(
+                    required=False, allow_null=True, help_text="Only when signed in."),
+            }),
             "version": serializers.CharField(),
         },
     ),
@@ -1375,9 +1381,26 @@ def health(request):
          # A restore or an upgrade holds the site: everything but this probe
          # and the status endpoints answers 503 (core.middleware).
          "maintenance": active() is not None,
+         # Never changes the status, nor `status`: without the scheduler the
+         # site still answers, and taking it away helps nobody (#620).
+         "scheduler": _scheduler_health(request),
          "version": system_version()["version"]},
         status=200 if db_ok else 503,
     )
+
+
+def _scheduler_health(request) -> dict:
+    """Whether the scheduler runs and how long ago it last did. An outsider gets
+    no more than that."""
+    from . import scheduler_watch
+
+    scheduler_watch.glance()
+    try:
+        now = scheduler_watch.state()
+    except Exception:  # noqa: BLE001 - the run log is in the database
+        now = scheduler_watch.State(scheduler_watch.UNKNOWN)
+    said = {"state": now.state, "age_seconds": now.age()}
+    return {**said, "last_run": now.last} if request.user.is_authenticated else said
 
 
 @extend_schema(

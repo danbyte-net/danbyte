@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input"
 import { FromTo } from "@/components/ui/from-to"
 import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
+import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
 import { PERIOD_LABEL } from "./sla-figure"
 import { BurnRulesEditor, DEFAULT_BURN_RULES } from "./sla-burn-rules"
@@ -98,6 +99,7 @@ export function SlaAgreementForm({
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
 
+  const { formatDate } = useDateFormat()
   const [name, setName] = useState(a?.name ?? "")
   const [description, setDescription] = useState(a?.description ?? "")
   const [providedFor, setProvidedFor] = useState(a?.provided_for ?? "tenant")
@@ -118,7 +120,12 @@ export function SlaAgreementForm({
     a?.holiday_calendar ?? null
   )
   const [degraded, setDegraded] = useState(a?.count_degraded_as ?? "up")
-  const [stale, setStale] = useState(a?.count_stale_as ?? "unmeasured")
+  // Until it changes by itself the form shows what it will be; only a choice
+  // made here is sent.
+  const waits = agreement?.stale_down_from ?? null
+  const [stale, setStale] = useState(
+    waits ? "down" : (a?.count_stale_as ?? "down")
+  )
   const [unknown, setUnknown] = useState(a?.count_unknown_as ?? "unmeasured")
   const [maint, setMaint] = useState(a?.exclude_maintenance ?? true)
   const [grace, setGrace] = useState(String(a?.min_outage_seconds ?? 0))
@@ -230,7 +237,11 @@ export function SlaAgreementForm({
         service_hours,
         holiday_calendar: calendar,
         count_degraded_as: degraded,
-        count_stale_as: stale,
+        ...(!waits
+          ? { count_stale_as: stale }
+          : stale === "unmeasured"
+            ? { count_stale_as: stale, stale_down_from: null }
+            : {}),
         count_unknown_as: unknown,
         exclude_maintenance: maint,
         min_outage_seconds: Number(grace) || 0,
@@ -544,14 +555,21 @@ export function SlaAgreementForm({
                 ]}
               />
               <FormSelect
-                label="Stale counts as"
+                label="Down for long counts as"
                 value={stale}
                 onChange={(v) => setStale(v as typeof stale)}
                 options={[
-                  { value: "unmeasured", label: "Not measured" },
                   { value: "down", label: "Down" },
+                  { value: "unmeasured", label: "Not measured" },
                 ]}
-                info="Stale means the probe could not see the target - usually the probe's fault, not the service's."
+                hint={
+                  stale === "unmeasured"
+                    ? "A host that is down for long stops counting."
+                    : waits
+                      ? `From ${formatDate(waits)}. Not measured until then.`
+                      : undefined
+                }
+                info="Down for long is the status Stale: a host that failed its checks many times in a row."
               />
               <FormSelect
                 label="Unknown counts as"

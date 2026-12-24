@@ -60,6 +60,7 @@ KEPT = {
     "monitoring/external/hooks.py": WIRED, "monitoring/observations.py": WIRED,
     "monitoring/secret_store.py": WIRED, "monitoring/secret_store_azure.py":
         "a sign-in at the secret store, which is not asked while looking",
+    "core/scheduler_watch.py": "when this process next looks after the scheduler",
     "monitoring/secrets.py": "the server's settings",
     "monitoring/terminal_list.py": "whether the list was written the last time",
     "planning/approval_rules.py": CODE, "planning/change_set_writes.py": CODE, "planning/change_sets.py": CODE,

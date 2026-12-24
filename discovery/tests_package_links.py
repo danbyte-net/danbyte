@@ -691,6 +691,22 @@ class DedupeTests(Base):
             device=other, via="application", resolved_at__isnull=True).exists())
 
 
+    def test_also_when_the_advisory_is_filed_under_its_own_id(self):
+        """OSV names Debian's record DEBIAN-CVE-…, beside the CVE."""
+        from vulnerabilities import matching
+        from vulnerabilities.tests_matching import make_cve
+
+        cve = Cve.objects.get(vuln_id="CVE-2024-5535")
+        make_cve("DEBIAN-CVE-2024-5535", osv=cve.osv)
+        Cve.objects.filter(pk=cve.pk).update(osv={})
+        CveProduct.objects.filter(cve=cve, kind="purl").delete()
+        matching.recompute(self.tenant)
+        self.assertEqual(self.open(), {"package", "application"})
+        Application.objects.filter(pk=self.app.pk).update(package_names=["deb:libssl3"])
+        matching.recompute(self.tenant)
+        self.assertEqual(self.open(), {"package"})
+
+
 class InventoryFindingsUnitTests(TestCase):
     def test_known_prefilter_covers_every_glob(self):
         exact, prefixes = inventory_findings._known_names()

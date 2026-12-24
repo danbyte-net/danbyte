@@ -396,6 +396,7 @@ nav = [
       { "Search and MAC addresses" = "architecture/search.md" },
       { "Server" = "architecture/server.md" },
       { "Site map" = "architecture/site-map.md" },
+      { "Sizing" = "architecture/sizing.md" },
       { "SNMP" = "architecture/snmp.md" },
       { "Stacks and stations" = "architecture/stacks-and-stations.md" },
       { "Synced objects" = "architecture/synced-objects.md" },

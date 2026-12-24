@@ -36,6 +36,7 @@ from .models import (
     CheckState,
     MonitoringSettings,
 )
+from .gaps import AWAY
 from .timeline import segments_for_pairs
 
 _HIST_FIELDS = tuple(f"lat_le_{e}" for e in LATENCY_EDGES)
@@ -68,15 +69,13 @@ _DOWN_CLASS = {"down", "stale"}
 class CountingRules:
     """What each status counts as, for availability.
 
-    The defaults are today's history strip: degraded counts as up. Stale -
-    the probe went blind - is *unmeasured*, not down: a contract should not
-    charge the customer for our Outpost losing its network. (The live
-    history strip still draws stale as down; that is a picture of now, this
-    is an account.)
+    The same as the history strip: degraded counts as up, and stale - down
+    for long (:mod:`monitoring.state`) - as down. Time in which nobody could
+    look is neither; it is ``unknown_s`` (:mod:`monitoring.gaps`).
     """
 
-    degraded: str = "up"      # "up" | "down"
-    stale: str = "unmeasured"  # "down" | "unmeasured"
+    degraded: str = "up"  # "up" | "down"
+    stale: str = "down"   # "down" | "unmeasured"
 
 
 def classify(row, rules: CountingRules = CountingRules()) -> dict:
@@ -158,14 +157,15 @@ def _samples_expr():
 
 
 def roll(tenant_id, size: timedelta, start: datetime, end: datetime,
-         *, now: datetime | None = None) -> int:
+         *, now: datetime | None = None, only=None) -> int:
     """Compute every ``size`` bucket in ``[start, end)`` for one tenant and
     upsert it. Returns the rows written. Buckets that have not ended by
-    ``now`` are written open, and rewritten on the next run."""
+    ``now`` are written open, and rewritten on the next run. ``only``: a
+    queryset of the checks to write."""
     now = now or timezone.now()
     model = CheckRollupDaily if size == DAY else CheckRollupHourly
     states = list(
-        CheckState.objects.filter(tenant_id=tenant_id)
+        (CheckState.objects if only is None else only).filter(tenant_id=tenant_id)
         .values_list("target_ip_id", "template_id", "kind")
     )
     if not states:
@@ -227,6 +227,8 @@ def roll(tenant_id, size: timedelta, start: datetime, end: datetime,
                 length = (seg["end"] - max(seg["start"], bucket)).total_seconds()
                 if length > 0:
                     secs[_SECONDS_FIELD.get(seg["status"], "unknown_s")] += length
+                if seg.get("note") == AWAY:
+                    continue  # down before and after it is one incident
                 if prev is not None:
                     if seg["status"] == "down" and prev != "down":
                         incidents += 1
@@ -333,6 +335,9 @@ def refresh(now: datetime | None = None) -> dict:
                 out["daily"] += roll(t, DAY, day, day + DAY, now=now)
             day += DAY
         out["histogram_days"] = out.get("histogram_days", 0) + _fill_histograms(t, now)
+    from .gaps import rewrite
+
+    out["gaps"] = rewrite(now)
     return out
 
 

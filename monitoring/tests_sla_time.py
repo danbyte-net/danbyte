@@ -99,7 +99,10 @@ class TimelineTests(SimpleTestCase):
     def test_counting_rules(self):
         segs = [seg(0, 1, "up"), seg(1, 2, "degraded"), seg(2, 3, "stale"), seg(3, 4, "down")]
         self.assertEqual(
-            [c for *_, c in classify(segs)], [UP, UNMEASURED, DOWN]
+            [c for *_, c in classify(segs)], [UP, DOWN]
+        )
+        self.assertEqual(
+            [c for *_, c in classify(segs, Rules(stale=UNMEASURED))], [UP, UNMEASURED, DOWN]
         )
         strict = classify(segs, Rules(degraded=DOWN, stale=DOWN))
         self.assertEqual(strict, [(at(0), at(1), UP), (at(1), at(4), DOWN)])

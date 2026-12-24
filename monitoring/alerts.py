@@ -17,6 +17,7 @@ import logging
 from core.tags import TAGS, tags_of
 
 from .models import Alert, AlertRule, AlertSeverity, AlertStatus
+from .state import goes_on
 
 log = logging.getLogger("monitoring.alerts")
 
@@ -125,7 +126,8 @@ def process_transitions(transitions, now) -> dict:
     # Newly-opened alerts are grouped per tenant (a burst → one digest);
     # updates + resolves stay individual.
     opened_by_tenant: dict = {}
-    individual: list[tuple] = []  # (alert, "firing" | "resolved")
+    # (alert, "firing" | "resolved", what it was when it goes on as stale)
+    individual: list[tuple] = []
     for tr in bad:
         rules = rules_by_tenant.get(tr.tenant_id, [])
         ip = ip_map.get(tr.target_ip_id)
@@ -175,11 +177,15 @@ def process_transitions(transitions, now) -> dict:
             if not _quiet(tr) and sent:
                 opened_by_tenant.setdefault(tr.tenant_id, []).append(alert)
         elif alert.check_status != tr.to_status or alert.severity != severity:
+            # Down that goes on as stale is the same outage: only a channel that
+            # asked for stale and not for down hears of it, for the first time.
+            was = ((alert.check_status, alert.severity)
+                   if goes_on(alert.check_status, tr.to_status) else None)
             alert.check_status = tr.to_status
             alert.severity = severity
             alert.rule_id = rule_id
             alert.last_status_at = now
-            if sent:
+            if sent and was is None:
                 alert.last_notified_at = now
                 alert.notify_count = (alert.notify_count or 0) + 1
             alert.save(
@@ -194,7 +200,7 @@ def process_transitions(transitions, now) -> dict:
             )
             updated += 1
             if not _quiet(tr) and sent:
-                individual.append((alert, "firing"))
+                individual.append((alert, "firing", was))
 
     for tr in clears:
         key = _dedup_key(tr.target_ip_id, tr.template_id)
@@ -218,7 +224,7 @@ def process_transitions(transitions, now) -> dict:
             alert.save(update_fields=fields)
             resolved += 1
             if not _quiet(tr) and was == SENT:
-                individual.append((alert, "resolved"))
+                individual.append((alert, "resolved", None))
 
     _dispatch_notifications(opened_by_tenant, individual)
     # Held alerts that are due, incident messages and recoveries.
@@ -299,10 +305,10 @@ def _dispatch_notifications(opened_by_tenant: dict, individual: list) -> None:
             except Exception:  # noqa: BLE001
                 log.exception("grouped notify failed for tenant %s", tid)
         else:
-            individual = [(a, "firing") for a in alerts] + individual
+            individual = [(a, "firing", None) for a in alerts] + individual
 
-    for alert, event in individual:
+    for alert, event, was in individual:
         try:
-            notify_alert(alert, event)
+            notify_alert(alert, event, was)
         except Exception:  # noqa: BLE001 - notification must not break the engine
             log.exception("notify_alert failed for %s", alert.dedup_key)

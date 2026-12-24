@@ -79,6 +79,20 @@ def burn_over(agreement, minutes: int, now: datetime, rules: dict) -> float | No
     return round((100 - av) / allowed, 2)
 
 
+def still_down(agreement, minutes: int, now, rules: dict) -> bool:
+    """Whether a member is down over the short window, however long already, or
+    nobody could look: neither is a recovery."""
+    from . import sla
+    from .sla_stale import new_rules
+
+    data = sla.compute(agreement, now - timedelta(minutes=minutes), now,
+                       rules=new_rules(rules), now=now)
+    availability = data["figures"].get("availability")
+    if availability is None:
+        return data["away"]
+    return data["stale"] and availability < 100
+
+
 def _fmt_burn(b) -> str:
     return "-" if b is None else "∞" if b >= 1e9 else f"{b:g}x"
 
@@ -122,6 +136,10 @@ def evaluate(agreement, now: datetime | None = None, *, send: bool = True) -> di
         hot = (long_b is not None and short_b is not None
                and long_b >= rule["burn"] and short_b >= rule["burn"])
         prev = before.get(name) or {}
+        if not hot and prev.get("firing") and still_down(agreement, rule["short_min"], now, rules):
+            # A rule that leaves out what is down for long, or an Outpost that is
+            # away, must not call the end while a member may still be down.
+            hot = True
         entry = {
             "long": _json_burn(long_b), "short": _json_burn(short_b), "at": now.isoformat(),
             "long_min": rule["long_min"], "short_min": rule["short_min"],

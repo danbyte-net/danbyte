@@ -447,6 +447,11 @@ def _resolve_labels(model, ids, scope=None) -> dict:
     out: dict = dict.fromkeys(ids)
     if not parsed:
         return out
+    if hasattr(model, "now_at"):
+        # Rows that went into another one keep their name.
+        there = set(model.objects.filter(pk__in=parsed.values()).values_list("pk", flat=True))
+        moved = model.now_at(pk for pk in parsed.values() if pk not in there)
+        parsed = {raw: moved.get(str(pk), pk) for raw, pk in parsed.items()}
     shown = set(parsed.values())
     if scope is not None:
         try:

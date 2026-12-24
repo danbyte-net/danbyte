@@ -361,7 +361,7 @@ if [ "$KIND" = git ]; then
   fi
 else
   run 600 "$APP/vendor/python/bin/python3" -m venv "$APP/.venv" || warn "venv refresh: $(tail_out)"
-  run 1800 "$PY" -m pip install -q --no-index --find-links "$APP/vendor/wheels" -r "$APP/requirements.txt" \
+  run 900 "$PY" -m pip install -q --no-index --find-links "$APP/vendor/wheels" -r "$APP/requirements.txt" \
     || fail "offline dependency install failed: $(tail_out)"
 fi
 fault deps && fail "fault injected: deps"
@@ -555,7 +555,8 @@ trap '' INT TERM HUP
 if unit_loaded danbyte-search-reindex.service; then
   sc start --no-block danbyte-search-reindex.service
 elif [ "$(sc is-active danbyte-scheduler.service 2>/dev/null)" = active ]; then
-  run 120 "$PY" manage.py run_scheduler --request search-reindex || warn "the search index was not rebuilt: $(tail_out)"
+  run 120 "$PY" manage.py run_scheduler --request search-reindex ||
+    run 1800 "$PY" manage.py run_scheduler --run search-reindex || warn "the search index was not rebuilt: $(tail_out)"
 fi
 run 900 "$PY" manage.py housekeeping || warn "housekeeping: $(tail_out)"
 run 120 "$PY" manage.py upgrade_notes || :

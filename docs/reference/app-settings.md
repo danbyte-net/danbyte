@@ -823,6 +823,7 @@ Reads packages and open ports of devices and VMs. Changes on this card are saved
 | **SSH password login** |  | On |
 | **WinRM over HTTPS** |  | Off |
 | **nmap** | Uses nmap to recognize services better. It must be installed on the server first. | Off |
+| **Accept findings automatically** | For discovery profiles without a setting of their own. | Off |
 | **Never scan these prefixes** | One prefix per line, in any VRF. | Empty |
 
 More: [Switches in Danbyte](../features/discovery-settings.md#switches-in-danbyte).

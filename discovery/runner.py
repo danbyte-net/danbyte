@@ -367,6 +367,8 @@ def summary(counts: dict) -> str:
         parts.append(f"{counts['keys_accepted']} keys accepted on first use")
     if counts.get("versions"):
         parts.append(f"{counts['versions']} OS versions set")
+    if counts.get("accepted"):
+        parts.append(f"{counts['accepted']} accepted automatically")
     if counts.get("installs"):
         parts.append(f"{counts['installs']} installs updated")
     return ", ".join(parts)
@@ -491,10 +493,10 @@ def after_run(run_id) -> None:
     """What follows once every host of a run is stored, on the server or by
     Outposts. The run is over: a failure here is logged and changes nothing
     about it."""
-    from . import seen
+    from . import automatic, seen
     from .models import InventoryRun
 
-    run = InventoryRun.objects.select_related("tenant").filter(pk=run_id).first()
+    run = InventoryRun.objects.select_related("profile__tenant", "tenant").filter(pk=run_id).first()
     if run is None:
         return
     try:
@@ -502,6 +504,10 @@ def after_run(run_id) -> None:
             seen.touch_installs(run.tenant, run, run.finished_at or timezone.now())
     except Exception:  # noqa: BLE001
         log.exception("discovery: keeping what run %s saw current failed", run_id)
+    try:
+        automatic.enqueue(run)
+    except Exception:  # noqa: BLE001
+        log.exception("discovery: accepting what run %s found failed", run_id)
 
 
 def host_timeout(profile) -> float:

@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 log = logging.getLogger(__name__)
@@ -30,6 +32,8 @@ log = logging.getLogger(__name__)
 EVENT = "vulnerabilities_matched"
 PAYLOAD_MAX = 200
 LINES_MAX = 20
+#: How far behind a KEV date may come in and still be news.
+LATE = timedelta(days=30)
 _LABEL = {"fix_first": "fix first", "high": "high", "medium": "medium", "low": "low"}
 
 
@@ -80,13 +84,18 @@ def claim(tenant) -> list[dict]:
         return []
     due = Q(notified_at__isnull=True)
     if "kev" in notify_on:
-        due |= Q(notified_at__isnull=False, notified_kev=False, cve__kev_added__isnull=False)
+        # It joined the list since it was told. A date long before that is old
+        # news that came in late: a record filed under its CVE by now.
+        due |= Q(notified_at__isnull=False, notified_kev=False,
+                 cve__kev_added__gte=TruncDate(F("notified_at") - LATE))
     now = timezone.now()
     with transaction.atomic():
         rows = list(
             VulnerabilityMatch.objects.select_for_update(skip_locked=True, of=("self",))
             .filter(eligible, due, tenant=tenant, resolved_at__isnull=True,
                     excepted__isnull=True)
+            # Seen on a port only: listed, but nobody is called out for it.
+            .exclude(confidence="banner")
             .select_related("cve", "device", "virtual_machine")
             .order_by("cve__vuln_id", "id"))
         if not rows:

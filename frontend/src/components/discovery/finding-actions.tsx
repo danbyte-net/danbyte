@@ -29,19 +29,10 @@ import {
 
 const count = (n: number) => n.toLocaleString()
 
-export function useFindingActions({
-  onAccepted,
-}: {
-  /** The findings that were refused, once an accept is through. */
-  onAccepted?: (refused: ReadonlySet<string>) => void
-} = {}) {
+/** Refresh what findings add to: services, software and platforms as well. */
+function useRefresh() {
   const qc = useQueryClient()
-  const [reasons, setReasons] = useState<ReadonlyMap<string, string>>(new Map())
-  const [runId, setRunId] = useState("")
-  const run = useBackgroundRun(runId)
-
-  const refresh = useCallback(() => {
-    // Services, software and platforms come from findings as well.
+  return useCallback(() => {
     for (const key of [
       "discovery",
       "services",
@@ -53,21 +44,55 @@ export function useFindingActions({
     ])
       void qc.invalidateQueries({ queryKey: [key] })
   }, [qc])
+}
 
-  const undo = useMutation({
-    mutationFn: (ids: string[]) =>
-      api<{ done: string[]; refused: { id: string; reason: string }[] }>(
-        "/api/discovery/findings/take-back/",
-        { method: "POST", body: JSON.stringify({ ids, ignore: false }) }
-      ),
+/** At most this many in one request. */
+const AT_ONCE = 500
+
+/** Take accepted findings back. `ignore`: they stay ignored; Undo right after
+ * an accept leaves them open. */
+export function useTakeBack({
+  ignore = true,
+  onDone,
+}: { ignore?: boolean; onDone?: () => void } = {}) {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      const all: { done: string[]; refused: { id: string; reason: string }[] } =
+        { done: [], refused: [] }
+      for (let i = 0; i < ids.length; i += AT_ONCE) {
+        const r = await api<typeof all>("/api/discovery/findings/take-back/", {
+          method: "POST",
+          body: JSON.stringify({ ids: ids.slice(i, i + AT_ONCE), ignore }),
+        })
+        all.done.push(...r.done)
+        all.refused.push(...r.refused)
+      }
+      return all
+    },
     onSuccess: (r) => {
       if (r.done.length) toast.success(`${count(r.done.length)} taken back`)
       if (r.refused.length)
         toast.warning(`${count(r.refused.length)} kept: ${r.refused[0].reason}`)
+      onDone?.()
     },
     onError: (e) => apiErrorToast(e),
     onSettled: refresh,
   })
+}
+
+export function useFindingActions({
+  onAccepted,
+}: {
+  /** The findings that were refused, once an accept is through. */
+  onAccepted?: (refused: ReadonlySet<string>) => void
+} = {}) {
+  const refresh = useRefresh()
+  const [reasons, setReasons] = useState<ReadonlyMap<string, string>>(new Map())
+  const [runId, setRunId] = useState("")
+  const run = useBackgroundRun(runId)
+
+  const undo = useTakeBack({ ignore: false })
 
   const accept = useMutation({
     mutationFn: (rows: DiscoveryFinding[]) =>
@@ -244,7 +269,7 @@ export function FindingRowActions({
   if (!f.can_accept && !address) return null
   return (
     <span className="flex justify-end gap-0.5">
-      {address && !f.ignored && <AddHostMenu ipId={address} />}
+      {address && !f.ignored && <AddHostMenu ipId={address} icon />}
       {f.can_accept && !f.ignored && (
         <RowAction
           writes="POST /api/discovery/findings/accept/"

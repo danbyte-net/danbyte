@@ -725,10 +725,31 @@ class EditVersionMixin:
 
     def get_object(self):
         obj = super().get_object()
-        if getattr(self, "action", None) in ("update", "partial_update", "destroy"):
+        action = getattr(self, "action", None)
+        if action in ("update", "partial_update"):
+            obj = self._hold(obj)
+        if action in ("update", "partial_update", "destroy"):
             obj = self._check_version(obj)
         self._version_obj = obj
         return obj
+
+    def _hold(self, obj):
+        """``obj`` as it is once nobody else can write it (#617). A save writes
+        every field back, so one that was read a moment too early would undo what
+        somebody else saved in between, or a renumbering its new address."""
+        if not isinstance(obj, models.Model) or not connection.in_atomic_block:
+            return obj
+        # no_key: a check result naming this row may still be written.
+        row = (type(obj)._base_manager.filter(pk=obj.pk)
+               .select_for_update(no_key=True, of=("self",)).first())
+        read = obj.__dict__
+        if row is not None and all(
+            read[f.attname] == getattr(row, f.attname)
+            for f in obj._meta.concrete_fields if f.attname in read
+        ):
+            return obj
+        # Changed, moved or gone since: through the view's own rules again.
+        return super().get_object()
 
     def _check_version(self, obj):
         wanted = if_match(self.request)
@@ -753,8 +774,7 @@ class EditVersionMixin:
         ).body())
 
     def update(self, request, *args, **kwargs):
-        if if_match(request) is None:
-            return super().update(request, *args, **kwargs)
+        # Always: see _hold.
         with transaction.atomic():
             return super().update(request, *args, **kwargs)
 

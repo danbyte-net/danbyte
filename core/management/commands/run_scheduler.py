@@ -31,14 +31,17 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
 from django.utils import timezone
 
-from core.beat import REQUESTS_KEY, Beat, run_commands
-from core.job_switch import job_states, switched_off
+from core.beat import REQUESTS_KEY, TICK, Beat, run_commands
+from core.job_switch import job_states, patient_redis, switched_off
 from core.schedule import SCHEDULE, find, scheduler_tasks
 
 log = logging.getLogger("danbyte.scheduler")
 
 #: How often the beat looks for due work.
-TICK_SECONDS = 1
+TICK_SECONDS = TICK
+#: How long ``--request`` waits for a scheduler to take it. One that has just
+#: started, at the end of an upgrade, loads Django first.
+ANSWER_SECONDS = 15
 #: How often it looks for finished runs while some are running, so the
 #: durations it logs are close to the truth.
 REAP_SECONDS = 0.1
@@ -166,7 +169,16 @@ class Command(BaseCommand):
         if redis is None:
             raise CommandError(f"no Redis to reach the scheduler; run it here with --run {name}")
         redis.sadd(REQUESTS_KEY, task.name)
-        self.stdout.write(f"asked the scheduler to run {task.name}")
+        until = time.monotonic() + ANSWER_SECONDS
+        while redis.sismember(REQUESTS_KEY, task.name):
+            if time.monotonic() < until:
+                time.sleep(0.25)
+            # Taken back, unless it was taken just now.
+            elif redis.srem(REQUESTS_KEY, task.name):
+                raise CommandError(
+                    f"no scheduler answers, so {task.name} was not started; look at "
+                    f"danbyte-scheduler, or run it here with --run {name}")
+        self.stdout.write(f"the scheduler starts {task.name}")
 
 
 def _switched_off():
@@ -192,10 +204,10 @@ def _preload(tasks) -> None:
 
 
 def _redis_or_none():
+    """Redis, or None when it doesn't answer. Never waits long: the beat asks
+    between two passes."""
     try:
-        import django_rq
-
-        connection = django_rq.get_connection()
+        connection = patient_redis(1, 5)
         connection.ping()
         return connection
     except Exception:  # noqa: BLE001

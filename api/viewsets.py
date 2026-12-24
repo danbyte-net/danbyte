@@ -3831,6 +3831,12 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
         device-types dir, capped for this synchronous path). Returns one report
         per file; content problems never abort the batch.
         """
+        from core import safe_yaml
+
+        with safe_yaml.together():
+            return self._import_yaml(request)
+
+    def _import_yaml(self, request):
         from core.ssrf import SSRFError, safe_get
 
         from .devicetype_import import (

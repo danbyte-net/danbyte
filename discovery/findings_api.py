@@ -30,6 +30,7 @@ from rest_framework.response import Response
 
 from api.models import IPAddress
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 
 from . import accepting, address_host, findings, findings_runs, gate, inventory_findings
 from .api import _paginate, _ref, _visible_hosts_q, _visible_profiles
@@ -342,7 +343,42 @@ def accepted_rows(request, tenant):
         ips = rbac.restrict_queryset(IPAddress.objects.filter(tenant=tenant), request.user,
                                      tenant, "ipaddress", "view")
         qs = qs.filter(Q(ip_address__isnull=True) | Q(ip_address__in=ips.values("pk")))
-    return qs.select_related("device", "virtual_machine")
+    return qs.select_related("device", "virtual_machine", "ip_address")
+
+
+@extend_schema(summary="Accepted findings", tags=["discovery"],
+               responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def discovery_findings_accepted(request):
+    """What was accepted and not taken back, newest first, on hosts the caller
+    may view. Filters: ``run``, ``profile`` (those that accepted by
+    themselves), ``automatic`` (``true`` or ``false``), ``device``,
+    ``virtual_machine``, ``ip_address``."""
+    tenant = gate.require(request)
+    qs = accepted_rows(request, tenant).filter(undone_at__isnull=True)
+    for field in ("run", "profile", "device", "virtual_machine", "ip_address"):
+        value = _uuid_param(request, field)
+        if value is not None:
+            qs = qs.filter(**{f"{field}_id": value})
+    if request.query_params.get("automatic"):
+        qs = qs.filter(automatic=_wants(request, "automatic"))
+    return _paginate(request, qs.order_by("-accepted_at", "pk"),
+                     lambda page: [accepted_dict(r) for r in page])
+
+
+def accepted_dict(r) -> dict:
+    host = r.device or r.virtual_machine
+    return {
+        "id": str(r.pk), "kind": r.kind, "title": r.title, "confidence": r.confidence,
+        "host": {"kind": "device" if r.device_id else "virtual_machine", **_ref(host)}
+        if host is not None else
+        {"kind": "ip_address", **_ref(r.ip_address, "ip_address")}
+        if r.ip_address_id else None,
+        "automatic": r.automatic, "profile": r.profile_name,
+        "accepted_by": people_now().stored(r.accepted_by_name, r.accepted_by_id),
+        "accepted_at": r.accepted_at,
+    }
 
 
 @extend_schema(summary="Take accepted findings back", tags=["discovery"],

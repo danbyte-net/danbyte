@@ -687,6 +687,12 @@ def _named(pairs) -> list[dict]:
     return links(pairs)
 
 
+def _agreements_that_change() -> list:
+    from monitoring.sla_stale import differing
+
+    return differing()
+
+
 def _reading_tokens():
     from auth_api.models import ApiToken
 
@@ -823,6 +829,22 @@ NOTES: tuple[UpgradeNote, ...] = (
         docs="features/permissions/#which-tenants",
         check=lambda: not _kept_a_tenant(),
         links=lambda: _named(_kept_a_tenant()),
+    ),
+    UpgradeNote(
+        id="0.22.0-down-for-long",
+        version="0.22.0",
+        title="Check the SLAs with hosts that were down for long",
+        body=(
+            "A host that is down for long now counts as down in every SLA. Before, it "
+            "counted as not measured after 10 failed checks, so the SLA looked better "
+            "than it was. Each SLA changes with its next period, and a rolling one has "
+            "changed already. Closed periods stay as they are. These SLAs get another "
+            "figure. To keep the old rule for a contract that says so, edit the SLA and "
+            "set Down for long counts as to Not measured."
+        ),
+        docs="features/sla/#counting-rules",
+        check=lambda: not _agreements_that_change(),
+        links=_agreements_that_change,
     ),
     UpgradeNote(
         id="0.22.0-own-timezone",

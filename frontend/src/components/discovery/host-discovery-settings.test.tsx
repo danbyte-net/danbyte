@@ -55,6 +55,7 @@ function status(
 
 const SETTINGS: DiscoverySettings = {
   deny_subnets: [],
+  auto_accept: "off",
   transports: { ssh_key: true, ssh_password: true, winrm: false },
   winrm: { available: true, label: "", reason: "" },
   nmap: {
