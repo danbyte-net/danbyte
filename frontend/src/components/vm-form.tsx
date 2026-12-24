@@ -1,3 +1,8 @@
+import {
+  FoundHint,
+  FoundPlatformHint,
+} from "@/components/discovery/found-value"
+import { useHostFindings } from "@/components/discovery/host-findings"
 import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -210,6 +215,10 @@ export function VmForm({ vm, onSaved, onCancel, address }: VmFormProps) {
     queryFn: () => apiAll<DeviceRoleOption>("/api/device-roles/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // What was read from the host and is not recorded (#451).
+  const { overview: found } = useHostFindings(
+    vm ? { kind: "virtual_machine", id: vm.id } : null
+  )
   const platforms = useQuery({
     queryKey: ["platforms-picker"],
     queryFn: () => apiAll<PlatformOption>("/api/platforms/?picker=1"),
@@ -457,36 +466,48 @@ export function VmForm({ vm, onSaved, onCancel, address }: VmFormProps) {
                 }
               />
 
-              <FormCombobox
-                label="Platform"
-                hint="optional"
-                value={platformId}
-                onChange={setPlatformId}
-                options={scopedOptions(
-                  platforms.data?.results ?? [],
-                  siteId,
-                  siteSeparation,
-                  undefined,
-                  platformId
-                )}
-                noneLabel="No platform"
-                placeholder="Select a platform…"
-                searchPlaceholder="Search platforms…"
-                emptyText="No platforms."
-                error={platformConflict ?? fieldErrors.platform_id}
-                quickAdd={
-                  <QuickAddDialog
-                    title="New platform"
-                    endpoint="/api/platforms/"
-                    fixed={quickAddScope(siteId, siteSeparation, editableSites)}
-                    fields={[{ name: "name", label: "Name", required: true }]}
-                    onCreated={(p) => {
-                      qc.invalidateQueries({ queryKey: ["platforms-picker"] })
-                      setPlatformId(p.id)
-                    }}
-                  />
-                }
-              />
+              <div className="grid content-start gap-1.5">
+                <FormCombobox
+                  label="Platform"
+                  hint="optional"
+                  value={platformId}
+                  onChange={setPlatformId}
+                  options={scopedOptions(
+                    platforms.data?.results ?? [],
+                    siteId,
+                    siteSeparation,
+                    undefined,
+                    platformId
+                  )}
+                  noneLabel="No platform"
+                  placeholder="Select a platform…"
+                  searchPlaceholder="Search platforms…"
+                  emptyText="No platforms."
+                  error={platformConflict ?? fieldErrors.platform_id}
+                  quickAdd={
+                    <QuickAddDialog
+                      title="New platform"
+                      endpoint="/api/platforms/"
+                      fixed={quickAddScope(
+                        siteId,
+                        siteSeparation,
+                        editableSites
+                      )}
+                      fields={[{ name: "name", label: "Name", required: true }]}
+                      onCreated={(p) => {
+                        qc.invalidateQueries({ queryKey: ["platforms-picker"] })
+                        setPlatformId(p.id)
+                      }}
+                    />
+                  }
+                />
+                <FoundPlatformHint
+                  findings={found}
+                  value={platformId}
+                  scope={quickAddScope(siteId, siteSeparation, editableSites)}
+                  onUse={setPlatformId}
+                />
+              </div>
             </div>
             <FormText
               label="Software version"
@@ -495,6 +516,12 @@ export function VmForm({ vm, onSaved, onCancel, address }: VmFormProps) {
               mono
               placeholder="17.9.4a"
               error={fieldErrors.software_version}
+            />
+            <FoundHint
+              findings={found}
+              place="software_version"
+              value={softwareVersion}
+              onUse={setSoftwareVersion}
             />
           </FormSection>
 

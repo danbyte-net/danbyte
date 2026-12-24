@@ -1,3 +1,5 @@
+import { FoundHint } from "@/components/discovery/found-value"
+import { useHostFindings } from "@/components/discovery/host-findings"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -133,6 +135,9 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
   // address in the subnet" stays the default.
   const [rangeId, setRangeId] = useState<string | null>(null)
   useEffect(() => setRangeId(null), [prefixId])
+  const { overview: found } = useHostFindings(
+    ip ? { kind: "ip_address", id: ip.id } : null
+  )
   const rangesQuery = useQuery({
     queryKey: ["ip-ranges-in-prefix", prefixId ?? ""],
     queryFn: () =>
@@ -866,14 +871,22 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                 placeholder="00:1b:44:11:3a:b7"
                 error={fieldErrors.mac_address}
               />
-              <FormText
-                label="DNS name"
-                value={dnsName}
-                onChange={setDnsName}
-                mono
-                placeholder="host.example.com"
-                error={fieldErrors.dns_name}
-              />
+              <div className="grid content-start gap-1.5">
+                <FormText
+                  label="DNS name"
+                  value={dnsName}
+                  onChange={setDnsName}
+                  mono
+                  placeholder="host.example.com"
+                  error={fieldErrors.dns_name}
+                />
+                <FoundHint
+                  findings={found}
+                  place="dns_name"
+                  value={dnsName}
+                  onUse={setDnsName}
+                />
+              </div>
             </div>
 
             {canDhcp && (

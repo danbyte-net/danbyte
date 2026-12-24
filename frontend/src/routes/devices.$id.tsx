@@ -2,6 +2,7 @@ import { useDerivedStackLinks } from "@/components/stack-link-row"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import { EAR_POSITION_LABELS } from "@/lib/rack-mount"
 import { ExpectedOn } from "@/components/cells/expected-on"
+import { WithFound } from "@/components/discovery/found-value"
 import { PlatformCell } from "@/components/cells/platform-cell"
 import {
   SoftwareVersionSourceText,
@@ -1162,6 +1163,7 @@ function DeviceOverview({
   onTab: (tab: "ips" | "components" | "routing") => void
 }) {
   const { humanIds, canDo } = useMe()
+  const { overview: found } = useHostFindings({ kind: "device", id: d.id })
   const nav = useNavigate({ from: "/devices/$id" })
   const ioMemberships = useQuery({
     queryKey: ["io-devices", "device", d.id],
@@ -1227,43 +1229,60 @@ function DeviceOverview({
     },
     {
       label: "Platform",
-      value: d.platform ? (
-        <span className="inline-flex items-center gap-2">
-          <PlatformCell platform={d.platform} />
-          <LifecycleFlag state={d.platform.lifecycle_state} />
-          <SoftwareVersionText
-            version={d.software_version}
-            target={d.platform.target_version}
-          />
-          <SoftwareVersionSourceText
-            source={d.software_version_source}
-            seenAt={d.software_version_seen_at}
-          />
-        </span>
-      ) : d.effective_platform ? (
-        // No platform of its own - inherited from the device type.
-        <span className="inline-flex items-center gap-2">
-          {d.effective_platform.name}
-          <span className="text-[11px] text-muted-foreground">(from type)</span>
-          <SoftwareVersionText
-            version={d.software_version}
-            target={d.effective_platform.target_version}
-          />
-          <SoftwareVersionSourceText
-            source={d.software_version_source}
-            seenAt={d.software_version_seen_at}
-          />
-        </span>
-      ) : d.software_version ? (
-        <span className="inline-flex items-center gap-2">
-          <SoftwareVersionText version={d.software_version} />
-          <SoftwareVersionSourceText
-            source={d.software_version_source}
-            seenAt={d.software_version_seen_at}
-          />
-        </span>
-      ) : (
-        dash
+      value: (
+        <WithFound
+          findings={found}
+          place="platform"
+          empty={
+            !d.platform &&
+            !d.effective_platform &&
+            !d.software_version &&
+            !found.some((f) => f.place === "software_version")
+          }
+        >
+          <WithFound findings={found} place="software_version">
+            {d.platform ? (
+              <span className="inline-flex items-center gap-2">
+                <PlatformCell platform={d.platform} />
+                <LifecycleFlag state={d.platform.lifecycle_state} />
+                <SoftwareVersionText
+                  version={d.software_version}
+                  target={d.platform.target_version}
+                />
+                <SoftwareVersionSourceText
+                  source={d.software_version_source}
+                  seenAt={d.software_version_seen_at}
+                />
+              </span>
+            ) : d.effective_platform ? (
+              // No platform of its own - inherited from the device type.
+              <span className="inline-flex items-center gap-2">
+                {d.effective_platform.name}
+                <span className="text-[11px] text-muted-foreground">
+                  (from type)
+                </span>
+                <SoftwareVersionText
+                  version={d.software_version}
+                  target={d.effective_platform.target_version}
+                />
+                <SoftwareVersionSourceText
+                  source={d.software_version_source}
+                  seenAt={d.software_version_seen_at}
+                />
+              </span>
+            ) : d.software_version ? (
+              <span className="inline-flex items-center gap-2">
+                <SoftwareVersionText version={d.software_version} />
+                <SoftwareVersionSourceText
+                  source={d.software_version_source}
+                  seenAt={d.software_version_seen_at}
+                />
+              </span>
+            ) : (
+              dash
+            )}
+          </WithFound>
+        </WithFound>
       ),
     },
     // Its effective dates: entered, else the end-of-life mapping (#436).
@@ -1356,7 +1375,15 @@ function DeviceOverview({
     },
     {
       label: "Serial number",
-      value: mono(d.serial_number),
+      value: (
+        <WithFound
+          findings={found}
+          place="serial_number"
+          empty={!d.serial_number}
+        >
+          {mono(d.serial_number)}
+        </WithFound>
+      ),
       copy: d.serial_number || undefined,
     },
     {
@@ -1679,7 +1706,11 @@ function DeviceOverview({
     },
     {
       label: "DNS name",
-      value: <DnsNameLink name={d.primary_ip?.dns_name} />,
+      value: (
+        <WithFound findings={found} place="dns_name" empty>
+          <DnsNameLink name={d.primary_ip?.dns_name} />
+        </WithFound>
+      ),
       copy: d.primary_ip?.dns_name || undefined,
     },
     {
