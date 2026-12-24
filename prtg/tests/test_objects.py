@@ -1,7 +1,7 @@
 """What a PRTG sensor watches: the address, interface and service links.
 
-db-dev01's sensors are the ones recorded from the lab PRTG 26.3
-(``table_sensors_db_dev01.json``: Ping v2, HTTP v2, HTTPS v2, SSL Security
+web-01's sensors are the ones recorded from the lab PRTG 26.3
+(``table_sensors_web_01.json``: Ping v2, HTTP v2, HTTPS v2, SSL Security
 Check (Port 443), SSL Certificate Sensor (Port 443)); the SNMP traffic
 sensors are made up in PRTG's naming, because the lab has none.
 """
@@ -20,7 +20,7 @@ from .test_sensors import _Lab
 DEV01 = 2081
 
 
-def traffic(objid, name, parent=DEV01, device="db-dev01"):
+def traffic(objid, name, parent=DEV01, device="web-01"):
     row = sensor_row(objid, name, device=device, parent=parent, value="12 kbit/s")
     row.update(type="SNMP Traffic", type_raw="snmptraffic")
     return row
@@ -49,7 +49,7 @@ class _Objects(_Lab):
         super().setUp()
         rows = [r for r in self.fake.tables["sensors"] if r.get("parentid") != DEV01]
         self.fake.tables["sensors"] = rows + load_fixture(
-            "table_sensors_db_dev01.json")["sensors"]
+            "table_sensors_web_01.json")["sensors"]
 
     def add(self, *rows):
         self.fake.tables["sensors"].extend(rows)
@@ -69,41 +69,41 @@ class _Objects(_Lab):
 
 class AddressTests(_Objects):
     def test_every_sensor_gets_the_host_address(self):
-        dev = self.device("db-dev01", "10.0.0.41", "10.0.0.141")
+        dev = self.device("web-01", "10.0.0.61", "10.0.0.141")
         self.read()
-        ip = IPAddress.objects.get(ip_address="10.0.0.41")
+        ip = IPAddress.objects.get(ip_address="10.0.0.61")
         for objid in (2089, 2090, 2091, 2093, 2094):
             self.assertEqual(self.sensor(objid).ip_address_id, ip.id, objid)
         self.assertEqual(PrtgSensor.objects.filter(device=dev).count(), 5)
 
     def test_dns_name_host(self):
-        self.fake.device(DEV01).update(host="db-dev01.danbyte.lan", host_raw="db-dev01.danbyte.lan")
-        self.device("db-dev01", "10.0.0.41")
-        IPAddress.objects.filter(ip_address="10.0.0.41").update(dns_name="DB-dev01.danbyte.lan.")
+        self.fake.device(DEV01).update(host="web-01.example.lan", host_raw="web-01.example.lan")
+        self.device("web-01", "10.0.0.61")
+        IPAddress.objects.filter(ip_address="10.0.0.61").update(dns_name="WEB-01.example.lan.")
         self.read()
-        self.assertEqual(str(self.sensor(2089).ip_address.ip_address), "10.0.0.41")
+        self.assertEqual(str(self.sensor(2089).ip_address.ip_address), "10.0.0.61")
 
     def test_two_addresses_with_the_name_is_none(self):
-        self.fake.device(DEV01).update(host="db-dev01.danbyte.lan", host_raw="db-dev01.danbyte.lan")
-        self.device("db-dev01", "10.0.0.41", "10.0.0.42")
-        IPAddress.objects.update(dns_name="db-dev01.danbyte.lan")
+        self.fake.device(DEV01).update(host="web-01.example.lan", host_raw="web-01.example.lan")
+        self.device("web-01", "10.0.0.61", "10.0.0.62")
+        IPAddress.objects.update(dns_name="web-01.example.lan")
         self.read()
         self.assertIsNone(self.sensor(2089).ip_address_id)
 
     def test_another_tenants_address_is_not_used(self):
-        dev = self.device("db-dev01")
+        dev = self.device("web-01")
         from api.models import Prefix
 
         prefix = Prefix.objects.create(tenant=self.other, cidr="10.0.0.0/24")
         IPAddress.objects.create(
-            tenant=self.other, ip_address="10.0.0.41/24", prefix=prefix, assigned_device=dev,
+            tenant=self.other, ip_address="10.0.0.61/24", prefix=prefix, assigned_device=dev,
         )
         self.read()
         self.assertTrue(PrtgSensor.objects.filter(device=dev).exists())
         self.assertFalse(PrtgSensor.objects.filter(ip_address__isnull=False).exists())
 
     def test_a_moved_address_follows(self):
-        self.device("db-dev01", "10.0.0.41")
+        self.device("web-01", "10.0.0.61")
         self.read()
         IPAddress.objects.all().delete()
         self.read()
@@ -112,7 +112,7 @@ class AddressTests(_Objects):
 
 class ServiceTests(_Objects):
     def test_http_https_and_ssl_find_their_services(self):
-        dev = self.device("db-dev01", "10.0.0.41")
+        dev = self.device("web-01", "10.0.0.61")
         web = self.service(dev, "HTTP", 80)
         tls = self.service(dev, "HTTPS", 443)
         self.read()
@@ -123,15 +123,15 @@ class ServiceTests(_Objects):
         self.assertIsNone(self.sensor(2089).service_id)          # Ping v2
 
     def test_two_services_on_the_port_is_none(self):
-        dev = self.device("db-dev01", "10.0.0.41")
+        dev = self.device("web-01", "10.0.0.61")
         self.service(dev, "HTTPS", 443)
         self.service(dev, "Admin", 443)
         self.read()
         self.assertIsNone(self.sensor(2094).service_id)
 
     def test_the_address_decides_between_two(self):
-        dev = self.device("db-dev01", "10.0.0.41", "10.0.0.141")
-        ip = IPAddress.objects.get(ip_address="10.0.0.41")
+        dev = self.device("web-01", "10.0.0.61", "10.0.0.141")
+        ip = IPAddress.objects.get(ip_address="10.0.0.61")
         other = IPAddress.objects.get(ip_address="10.0.0.141")
         mine = self.service(dev, "HTTPS", 443, ip=ip)
         self.service(dev, "Admin", 443, ip=other)
@@ -139,7 +139,7 @@ class ServiceTests(_Objects):
         self.assertEqual(self.sensor(2094).service_id, mine.id)
 
     def test_another_tenants_service_is_not_used(self):
-        dev = self.device("db-dev01", "10.0.0.41")
+        dev = self.device("web-01", "10.0.0.61")
         self.service(dev, "HTTPS", 443, tenant=self.other)
         self.read()
         self.assertIsNone(self.sensor(2094).service_id)
@@ -148,7 +148,7 @@ class ServiceTests(_Objects):
 class InterfaceTests(_Objects):
     def setUp(self):
         super().setUp()
-        self.dev = self.device("db-dev01", "10.0.0.41")
+        self.dev = self.device("web-01", "10.0.0.61")
         self.gi1 = Interface.objects.create(device=self.dev, name="GigabitEthernet1/0/1")
         self.gi2 = Interface.objects.create(device=self.dev, name="GigabitEthernet1/0/2")
         DeviceSnmp.objects.create(tenant=self.tenant, device=self.dev, interfaces=[
@@ -180,18 +180,18 @@ class InterfaceTests(_Objects):
         self.assertIsNone(self.sensor(3005).interface_id)
 
     def test_only_traffic_sensors(self):
-        row = sensor_row(3006, "Gi1/0/1", device="db-dev01", parent=DEV01)
+        row = sensor_row(3006, "Gi1/0/1", device="web-01", parent=DEV01)
         self.add(row)
         self.read()
         self.assertIsNone(self.sensor(3006).interface_id)
 
     def test_vm_interface(self):
-        vm = self.vm("db-zabbix", "10.0.0.53")
+        vm = self.vm("zabbix-01", "10.0.0.73")
         eth0 = VMInterface.objects.create(vm=vm, name="ens18")
         DeviceSnmp.objects.create(tenant=self.tenant, vm=vm, interfaces=[
             {"if_index": "2", "name": "ens18", "descr": "ens18"},
         ])
-        self.add(traffic(3007, "(002) ens18 Traffic", parent=2082, device="db-zabbix"))
+        self.add(traffic(3007, "(002) ens18 Traffic", parent=2082, device="zabbix-01"))
         self.read()
         s = self.sensor(3007)
         self.assertEqual((s.vm_interface_id, s.interface_id), (eth0.id, None))
@@ -200,8 +200,8 @@ class InterfaceTests(_Objects):
 class FilterTests(_Objects):
     def setUp(self):
         super().setUp()
-        self.dev = self.device("db-dev01", "10.0.0.41")
-        self.ip = IPAddress.objects.get(ip_address="10.0.0.41")
+        self.dev = self.device("web-01", "10.0.0.61")
+        self.ip = IPAddress.objects.get(ip_address="10.0.0.61")
         self.gi1 = Interface.objects.create(device=self.dev, name="GigabitEthernet1/0/1")
         self.tls = self.service(self.dev, "HTTPS", 443)
         self.add(traffic(3001, "GigabitEthernet1/0/1 Traffic"))
@@ -224,7 +224,7 @@ class FilterTests(_Objects):
             "id": str(self.gi1.id), "name": "GigabitEthernet1/0/1", "kind": "interface",
             "parent": str(self.dev.id),
         })
-        self.assertEqual(rows[0]["ip_address"]["address"], "10.0.0.41")
+        self.assertEqual(rows[0]["ip_address"]["address"], "10.0.0.61")
         rows = self._list(f"service={self.tls.id}")
         self.assertEqual({r["objid"] for r in rows}, {"2090", "2091", "2094"})
         self.assertEqual(rows[0]["service"], {

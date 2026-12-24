@@ -257,7 +257,8 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "whats_new_enabled",
             "updated_at",
         ]
-        read_only_fields = ["updated_at", "config_drift_last_run", "favicon_url",
+        read_only_fields = ["updated_at", "config_drift_last_run", "config_drift_targets",
+                        "favicon_url",
                         "links_to", "address_proposed",
                         "login_logo_url", "upgrade_notes_done", "ssh_terminal_locked"]
 

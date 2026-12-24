@@ -41,7 +41,7 @@ _NO_ANSWER = object()
 
 
 def split_resolver(entry: str) -> tuple[str, int]:
-    """``10.0.0.45`` or ``10.0.0.45:5353`` -> ``(host, port)``.
+    """``10.0.0.65`` or ``10.0.0.65:5353`` -> ``(host, port)``.
 
     IPv6 needs brackets to be unambiguous, since a bare address is all colons.
     """

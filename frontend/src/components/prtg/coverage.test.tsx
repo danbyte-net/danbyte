@@ -45,7 +45,7 @@ function wanted(
 function entry(coverage: PrtgCoverage): PrtgPlanEntry {
   return {
     connection: { id: "c1", name: "lab" },
-    linked: { objid: "2081", name: "db-dev01", group: "Lab", url: "" },
+    linked: { objid: "2081", name: "web-01", group: "Lab", url: "" },
     registration: { mode: "policies", policies: [POLICY], group: null },
     coverage,
   } as unknown as PrtgPlanEntry
@@ -104,10 +104,10 @@ describe("PrtgCoverageStrips", () => {
         wanted("Traffic", {
           status: "waiting",
           change_id: "ch3",
-          reason: "No SNMP profile applies to db-dev01.",
+          reason: "No SNMP profile applies to web-01.",
           issue: {
             code: "no_snmp",
-            text: "No SNMP profile applies to db-dev01.",
+            text: "No SNMP profile applies to web-01.",
             object: { kind: "device", id: "d1" },
           },
         }),

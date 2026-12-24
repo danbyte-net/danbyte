@@ -105,6 +105,7 @@ describe("app sidebar sections", () => {
         [
           "/interfaces",
           "/cables",
+          "/fiber-cables",
           "/device-dependencies",
           "/port-reservations",
           "/port-utilization",

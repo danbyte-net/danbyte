@@ -87,16 +87,16 @@ const APPS = NAMES.map((n) => app(n.toLowerCase(), n))
 const by = (n: string) => APPS.find((a) => a.name === n)!
 const INSTALLS = [
   ...["Python", "Danbyte", "Postgres", "nginx", "Redis"].map((n, i) =>
-    install(`d1-${i}`, by(n), "db-dev01", `${i + 1}.0`)
+    install(`d1-${i}`, by(n), "srv-dev", `${i + 1}.0`)
   ),
   ...["Python", "Danbyte", "Postgres", "nginx", "Redis"].map((n, i) =>
-    install(`d2-${i}`, by(n), "db-ipam", `${i + 2}.1`)
+    install(`d2-${i}`, by(n), "srv-ipam", `${i + 2}.1`)
   ),
   ...["Python", "Terraform", "Ansible"].map((n, i) =>
-    install(`tf-${i}`, by(n), "tf-01", `${i + 3}.2`)
+    install(`tf-${i}`, by(n), "tools-01", `${i + 3}.2`)
   ),
-  install("v1", by("Vault"), "db-vault", "1.17"),
-  install("g1", by("Grafana"), "db-mon", "11.2"),
+  install("v1", by("Vault"), "srv-vault", "1.17"),
+  install("g1", by("Grafana"), "srv-mon", "11.2"),
 ]
 
 const inside = (p: Pt, r: Rect, pad = 0) =>
@@ -166,7 +166,7 @@ describe("Tree host lines", () => {
   })
 
   it("meets a host at a point of each application's own", () => {
-    for (const host of ["db-dev01", "db-ipam", "tf-01"]) {
+    for (const host of ["srv-dev", "srv-ipam", "tools-01"]) {
       const id = `host:device:${host}`
       const ends = installs
         .filter((e) => e.target === id)
@@ -192,10 +192,10 @@ describe("Tree host lines", () => {
   })
 
   it("puts a host of one application right under it, the rest by their mean", () => {
-    expect(node("host:device:db-vault").position.x).toBe(
+    expect(node("host:device:srv-vault").position.x).toBe(
       node("app:vault").position.x
     )
-    expect(node("host:device:db-mon").position.x).toBe(
+    expect(node("host:device:srv-mon").position.x).toBe(
       node("app:grafana").position.x
     )
     const mean = (host: string) => {
@@ -204,7 +204,7 @@ describe("Tree host lines", () => {
         .map((e) => node(e.source).position.x)
       return xs.reduce((s, x) => s + x, 0) / xs.length
     }
-    const hosts = ["db-dev01", "db-ipam", "tf-01", "db-vault", "db-mon"]
+    const hosts = ["srv-dev", "srv-ipam", "tools-01", "srv-vault", "srv-mon"]
     const byMean = [...hosts].sort((a, b) => mean(a) - mean(b))
     const byX = [...hosts].sort(
       (a, b) =>
@@ -231,7 +231,7 @@ describe("Tree host lines", () => {
 
   it("names the application and version on a line's hover", () => {
     const e = installs.find(
-      (x) => x.id === "install:redis:host:device:db-ipam"
+      (x) => x.id === "install:redis:host:device:srv-ipam"
     )!
     expect(e.data!.tip).toBe("Redis · 6.1")
   })
@@ -239,7 +239,7 @@ describe("Tree host lines", () => {
   it("crosses no card it does not join", () => {
     expect(collisions(g)).toEqual([])
     // Nor once a card is dragged into the lines' way.
-    const db = node("host:device:db-dev01")
+    const db = node("host:device:srv-dev")
     const moved = withPositions(g, {
       "app:terraform": [db.position.x, (g.hostGap!.top + db.position.y) / 2],
     })
@@ -254,17 +254,17 @@ describe("Hosts under applications", () => {
   it("draws a copy of a host under each application it runs", () => {
     const python = leaves.filter((n) => n.id.startsWith("leaf:python:"))
     expect(python.map((n) => n.data.name).sort()).toEqual([
-      "db-dev01",
-      "db-ipam",
-      "tf-01",
+      "srv-dev",
+      "srv-ipam",
+      "tools-01",
     ])
     // A host with five applications appears five times.
-    expect(leaves.filter((n) => n.data.name === "db-dev01")).toHaveLength(5)
+    expect(leaves.filter((n) => n.data.name === "srv-dev")).toHaveLength(5)
     expect(g.nodes.some((n) => n.id.startsWith("host:"))).toBe(false)
   })
 
   it("shows the version installed on each copy", () => {
-    const leaf = leaves.find((n) => n.id === "leaf:redis:device:db-ipam")!
+    const leaf = leaves.find((n) => n.id === "leaf:redis:device:srv-ipam")!
     expect(leaf.data.input.lines.map((l) => l.text)).toEqual(["6.1"])
     const ref = leaf.data.ref
     expect(ref.kind === "host" && ref.app).toBe("redis")
@@ -303,9 +303,9 @@ describe("focus on hover and selection", () => {
     expect([...f.nodes].sort()).toEqual(
       [
         "app:python",
-        "host:device:db-dev01",
-        "host:device:db-ipam",
-        "host:device:tf-01",
+        "host:device:srv-dev",
+        "host:device:srv-ipam",
+        "host:device:tools-01",
       ].sort()
     )
     expect([...f.edges].every((id) => id.startsWith("install:python:"))).toBe(
@@ -315,9 +315,14 @@ describe("focus on hover and selection", () => {
   })
 
   it("brings a host forward with its applications", () => {
-    const f = focusSet(g, "host:device:tf-01")!
+    const f = focusSet(g, "host:device:tools-01")!
     expect([...f.nodes].sort()).toEqual(
-      ["app:ansible", "app:python", "app:terraform", "host:device:tf-01"].sort()
+      [
+        "app:ansible",
+        "app:python",
+        "app:terraform",
+        "host:device:tools-01",
+      ].sort()
     )
     expect(focusSet(g, null)).toBeNull()
     expect(focusSet(g, "nope")).toBeNull()
@@ -381,15 +386,15 @@ describe("focus on hover and selection", () => {
       (drawn.nodes.find((n) => n.id === id)!.data as { dimmed?: boolean })
         .dimmed
     expect(dimmed("app:vault")).toBe(false)
-    expect(dimmed("host:device:db-vault")).toBe(false)
+    expect(dimmed("host:device:srv-vault")).toBe(false)
     expect(dimmed("app:python")).toBe(true)
     const lit = drawn.edges.find(
-      (e) => e.id === "install:vault:host:device:db-vault"
+      (e) => e.id === "install:vault:host:device:srv-vault"
     )!
     expect(lit.className).toBe("topo-hot")
     expect(lit.style?.opacity).toBeUndefined()
     const other = drawn.edges.find(
-      (e) => e.id === "install:python:host:device:tf-01"
+      (e) => e.id === "install:python:host:device:tools-01"
     )!
     expect(other.style?.opacity).toBeLessThan(0.5)
     // No focus: nothing fades.
@@ -458,30 +463,30 @@ function flow(
 }
 
 // The Danbyte application's Diagram tab: kbh-srv1 out to Any, the /16,
-// aalborg-core1, db-dc, db-ipam and kbh-srv2 - and on from db-ipam, so a
+// aalborg-core1, srv-dc, srv-ipam and kbh-srv2 - and on from srv-ipam, so a
 // line spans a column.
-const SRV1 = ip("10.0.0.41", "kbh-srv1")
+const SRV1 = ip("10.0.0.61", "kbh-srv1")
 const FLOWS = [
   flow("snmp", SRV1, ANY, "udp", "161"),
   flow("icmp", SRV1, NET, "icmp", ""),
   flow("ssh", SRV1, ip("10.0.0.1", "aalborg-core1"), "tcp", "22"),
-  flow("ldap", SRV1, ip("10.0.0.10", "db-dc"), "tcp", "389"),
-  flow("https", SRV1, ip("10.0.0.42", "db-ipam"), "tcp", "443"),
-  flow("vault", SRV1, ip("10.0.0.48", "kbh-srv2"), "tcp", "8200"),
+  flow("ldap", SRV1, ip("10.0.0.10", "srv-dc"), "tcp", "389"),
+  flow("https", SRV1, ip("10.0.0.62", "srv-ipam"), "tcp", "443"),
+  flow("vault", SRV1, ip("10.0.0.68", "kbh-srv2"), "tcp", "8200"),
   flow("dns", SRV1, ANY, "udp", "53"),
   flow(
     "sync",
-    ip("10.0.0.42", "db-ipam"),
-    ip("10.0.0.49", "kbh-srv3"),
+    ip("10.0.0.62", "srv-ipam"),
+    ip("10.0.0.69", "kbh-srv3"),
     "tcp",
     "8443"
   ),
-  flow("back", ip("10.0.0.49", "kbh-srv3"), SRV1, "tcp", "9100"),
-  flow("ntp", ip("10.0.0.10", "db-dc"), NET, "udp", "123"),
+  flow("back", ip("10.0.0.69", "kbh-srv3"), SRV1, "tcp", "9100"),
+  flow("ntp", ip("10.0.0.10", "srv-dc"), NET, "udp", "123"),
   flow(
     "peer",
-    ip("10.0.0.10", "db-dc"),
-    ip("10.0.0.42", "db-ipam"),
+    ip("10.0.0.10", "srv-dc"),
+    ip("10.0.0.62", "srv-ipam"),
     "tcp",
     "636"
   ),
@@ -546,7 +551,7 @@ describe("Flows lines", () => {
   it("leaves a fan-out through channels of its own", () => {
     const fan = g.edges.filter(
       (e) =>
-        e.source === "danbyte:ip:ip-10.0.0.41" &&
+        e.source === "danbyte:ip:ip-10.0.0.61" &&
         e.data!.plan![0].line === "bendy"
     )
     const xs = fan.map((e) => e.data!.plan![0].pts[1].x)
@@ -554,7 +559,7 @@ describe("Flows lines", () => {
   })
 
   it("routes round a card dragged into the way", () => {
-    const ipam = g.nodes.find((n) => n.data.name === "db-ipam")!
+    const ipam = g.nodes.find((n) => n.data.name === "srv-ipam")!
     const srv1 = g.nodes.find((n) => n.data.name === "kbh-srv1")!
     const moved = withPositions(g, {
       [ipam.id]: [(srv1.position.x + ipam.position.x) / 2, srv1.position.y],

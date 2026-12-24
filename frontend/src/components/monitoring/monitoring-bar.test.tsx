@@ -40,7 +40,7 @@ const CHECKS: BulkStatusEntry = {
       name: "https",
       kind: "http",
       ip_id: "ip1",
-      address: "10.0.0.41",
+      address: "10.0.0.61",
       status: "degraded",
       since: "2026-10-26T08:00:00Z",
       error: "connect timeout",
@@ -50,7 +50,7 @@ const CHECKS: BulkStatusEntry = {
       name: "ping",
       kind: "icmp",
       ip_id: "ip1",
-      address: "10.0.0.41",
+      address: "10.0.0.61",
       status: "up",
       since: null,
     },
@@ -59,7 +59,7 @@ const CHECKS: BulkStatusEntry = {
       name: "ping",
       kind: "icmp",
       ip_id: "ip2",
-      address: "10.0.0.42",
+      address: "10.0.0.62",
       status: "up",
       since: null,
     },
@@ -73,7 +73,7 @@ const ZABBIX: ZabbixHostStatus = {
     url: "https://zabbix.example.com",
     read_host_status: true,
   },
-  host: { hostid: "10501", name: "db-dev01" },
+  host: { hostid: "10501", name: "web-01" },
   link: { matched_by: "address", created_here: false },
   status: {
     problems: [
@@ -97,11 +97,11 @@ const ZABBIX: ZabbixHostStatus = {
 const LINK = {
   id: "l1",
   connection: "c1",
-  device: { id: "d1", name: "db-dev01" },
+  device: { id: "d1", name: "web-01" },
   virtual_machine: null,
   objid: "2081",
-  name: "db-dev01",
-  host: "10.0.0.41",
+  name: "web-01",
+  host: "10.0.0.61",
   probe_name: "Local Probe",
   group_path: "Lab",
   matched_by: "address",
@@ -223,14 +223,14 @@ describe("MonitoringBar", () => {
     expect(cpu.dataset.source).toBe("zabbix")
     expect(cpu.dataset.state).toBe("down")
     // A trigger reads as the host, with the trigger as its message.
-    expect(cpu.textContent).toContain("db-dev01")
+    expect(cpu.textContent).toContain("web-01")
     expect(cpu.textContent).toContain("High CPU utilization")
     expect(cpu.textContent).toContain("Zabbix")
     expect(snmp.textContent).toContain("SNMP unreachable")
     expect(snmp.textContent).toContain("Timeout on 1.3.6.1")
     expect(https.dataset.source).toBe("checks")
     expect(https.textContent).toContain("Degraded")
-    expect(https.textContent).toContain("10.0.0.41")
+    expect(https.textContent).toContain("10.0.0.61")
     expect(https.textContent).toContain("Danbyte check")
     expect(https.textContent).toMatch(/\d+[smhd]/)
     expect(https.textContent).toContain("connect timeout")

@@ -19,10 +19,10 @@ const STATES: Record<string, PrtgDeviceState> = {
     state: "degraded",
     down: 2,
     warning: 1,
-    name: "db-dev01",
+    name: "web-01",
     url: "https://prtg.example.com/device.htm?id=2081",
   },
-  d2: { state: "up", down: 0, warning: 0, name: "db-zabbix", url: "u" },
+  d2: { state: "up", down: 0, warning: 0, name: "zabbix-01", url: "u" },
 }
 
 function cell(id: string) {

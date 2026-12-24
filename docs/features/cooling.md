@@ -51,10 +51,10 @@ What the rack can take away is its own capacity, or else what its primary coolin
 | Field of a feed | |
 |---|---|
 | **Type** | **Primary** counts for the rack. **Redundant** must be able to carry the rack alone, and isn't added |
-| **Max utilisation (%)** | How much of the feed the rack may use, 80 % at first |
+| **Max utilization (%)** | How much of the feed the rack may use, 80 % at first |
 | **Flow**, **Supply**, **Return** | Litres each minute, and temperatures in °C |
 
-What a feed delivers is its capacity times **Max utilisation**.
+What a feed delivers is its capacity times **Max utilization**.
 { #capacity }
 
 **Affected** on a source or a feed lists the racks and devices behind it, as for [power](power.md#affected).

@@ -49,7 +49,7 @@ class _Base(APITestCase):
             tenant=self.tenant, name="Aarhus", slug="aarhus", kind="remote"
         )
         self.zabbix = MonitoringEngine.objects.create(
-            tenant=self.tenant, name="db-zabbix", slug="zbx", kind="zabbix"
+            tenant=self.tenant, name="zabbix-01", slug="zbx", kind="zabbix"
         )
 
     def state(self, template, engine=None, status="up"):
@@ -166,7 +166,7 @@ class ApiTests(_Base):
         by_kind = {row["kind"]: row for row in body["results"]}
         self.assertEqual(by_kind["icmp"]["source"], "local")
         self.assertEqual(by_kind["zabbix"]["source"], "zabbix")
-        self.assertEqual(by_kind["zabbix"]["engine"]["name"], "db-zabbix")
+        self.assertEqual(by_kind["zabbix"]["engine"]["name"], "zabbix-01")
         r = self.client.get("/api/monitoring/checks/?source=zabbix")
         self.assertEqual([row["kind"] for row in r.json()["results"]], ["zabbix"])
         r = self.client.get(f"/api/monitoring/checks/?engine={self.zabbix.id}&source=local")

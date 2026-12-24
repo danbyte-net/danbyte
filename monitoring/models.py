@@ -4203,7 +4203,7 @@ class Issuer(TimestampedModel):
 
     directory_url = models.URLField(
         help_text="ACME directory URL, e.g. https://acme-v02.api.letsencrypt.org/"
-        "directory or https://stepca.danbyte.lan/acme/acme/directory.",
+        "directory or https://stepca.example.lan/acme/acme/directory.",
     )
     contact_email = models.CharField(max_length=255, blank=True, default="")
     # External Account Binding key id (public); the HMAC lives in ``secrets``.

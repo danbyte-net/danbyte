@@ -8,12 +8,12 @@ A fibre cable has several strands. Danbyte keeps their number, gives each its co
 
 ## Say how much you need {#how-much-you-model-the-modelling-setting}
 
-Under **Customize → Fibre colours**, choose **Fibre modelling** for the tenant:
+Under **Customize → Fibre colors**, choose **Fibre modelling** for the tenant:
 
 | Choice | |
 |---|---|
 | **Off** | A cable is only a cable |
-| **Count + colours** | The number of strands, their colors and labels. This is the default |
+| **Count + colors** | The number of strands, their colors and labels. This is the default |
 | **Strand-accurate** | Also how many fibres each connector has, such as 2 for LC duplex or 12 for MPO |
 
 Changing this needs *change* on cables at all sites.
@@ -24,7 +24,7 @@ Changing this needs *change* on cables at all sites.
 2. Under **Fibres** on the **Overview**, set the number of strands.
 3. Click a strand and give it a **Label** and a status: in use, spare, reserved, dark or damaged.
 
-**DCIM → Connections → Cables** has all cables, and the page **Fibre cables** has only those with fibre, with their first strands.
+**DCIM → Connections → Fibre cables** lists the cables with fibre, with their first strands.
 { #finding-fibre-cables }
 
 ## Follow one strand {#tracing-a-strand-end-to-end}
@@ -43,7 +43,7 @@ Crossed fibres can't be recorded: a strand comes out at the same place at the ot
 
 The colors follow TIA-598-C: blue, orange, green, brown, slate, white, red, black, yellow, violet, rose, aqua. After 12 they start again with a stripe, and after 24 with two.
 
-Under **Customize → Fibre colours** you can change the order and the colors, and go back with **Reset to TIA-598-C**.
+Under **Customize → Fibre colors** you can change the order and the colors, and go back with **Reset to TIA-598-C**.
 { #customising-the-palette-fibre-colours-settings }
 
 ## Splices {#splice-closures}
