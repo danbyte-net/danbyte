@@ -337,7 +337,7 @@ does not install one into nginx; that is still `tls install`.
 The web UI has its own path to the same result: [**Settings → Network → Site certificate**](app-settings.md#network-certificate) gets one from Let's Encrypt or regenerates a self-signed pair
 and drops it in `deploy/nginx/certs/` for the root `danbyte-tls.path` unit
 to apply (see [the site's own
-certificate](../monitoring/certificates.md#the-sites-own-certificate)).
+certificate](../monitoring/certificates/site.md)).
 `danbyte tls install deploy/nginx/certs/` installs such a drop by hand on a
 host without the unit.
 

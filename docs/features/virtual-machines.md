@@ -32,7 +32,7 @@ You need *add* on virtual machines.
 | **Primary IP** | Monitoring and logins use it |
 | **Memory**, **Disk** | In MB and GB |
 | **Local context data** | JSON for templates, for this VM only. See [Config contexts](config-contexts.md#local-context-data) |
-| **PRTG** | While PRTG is on: follow the policies, always monitor, or never. See [PRTG](prtg.md#registering-devices-and-vms) |
+| **PRTG** | While PRTG is on: follow the policies, always monitor, or never. See [PRTG](prtg/register.md#registering-devices-and-vms) |
 
 ## The VM's page {#the-detail-page}
 
@@ -111,6 +111,6 @@ Tick VMs in the list. **Edit** can set the status, role, platform, cluster, grou
 
 A VM that moves to another cluster leaves its group.
 
-**Delete** first shows what goes. With PRTG on, it can [remove the VM there too](prtg.md#deleting-and-retiring).
+**Delete** first shows what goes. With PRTG on, it can [remove the VM there too](prtg/retire.md).
 
 How it works inside: [Virtual machines: how it works](../architecture/virtual-machines.md).

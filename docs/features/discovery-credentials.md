@@ -30,7 +30,7 @@ and **WinRM certificate**. Each can be held two ways:
   **Sites** and **Tags**. A host matches when it has one of the picked
   values in every list that is filled in; with every list empty it matches
   nothing unless **All hosts** is on. The fields and their permissions are
-  on [Device access: shared logins](device-access.md#shared-credentials).
+  on [Device access: shared logins](device-access/logins.md#shared-credentials).
 
 **Username** is required for an SSH key or SSH password (a WinRM
 certificate names none: the host maps the certificate to its account).
@@ -53,7 +53,7 @@ tried:
    [prove it's you](../access/prove-its-you.md). Profiles from before 0.22 go on
    as they were until one of the two is changed;
 3. every enabled shared login whose scope matches the host, or that was
-   [given to it](device-access.md#machines-given-one-by-one): lowest
+   [given to it](device-access/logins.md#machines-given-one-by-one): lowest
    **Weight** first (default 100); on a tie the scope that names more
    dimensions, then the name.
 
@@ -93,7 +93,7 @@ answered. Never the secret.
 
 A login's secret is held in the configured secret store (the local
 encrypted store or Vault), managed or external, exactly as for other device
-logins ([Device access](device-access.md#device-credentials)). It is
+logins ([Device access](device-access/logins.md#device-credentials)). It is
 write-only: the API never returns it, and **reveal** needs its own
 permission.
 

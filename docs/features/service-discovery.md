@@ -210,7 +210,7 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
 | **Add service** | nothing records a service on that port, and the scan recognised the service or the product | a service on the device or VM, on that address and port; on the address alone when it has [no device or VM](#an-address-without-a-device-or-vm) | *add* on services, on that host or address |
 | **Add software** | a fingerprint named a product and the host has no install of an application of that name | an [installed software](applications.md) row, source *Discovery*, at the banner's version - and the application when the tenant has none of that name | *add* on installed software; *add* on applications, not limited to sites, for a new one |
 | **Link to service** | the host has that software and a service on that port, and the software names no service | the link between the two | *change* on installed software |
-| **Map to CPE** | vulnerability data is on, the product has a CPE guess, and the tenant's application of that name has no product mapping and no CPE or package URL template | a [product mapping](vulnerabilities.md#map-your-products) | *change* on the application |
+| **Map to CPE** | vulnerability data is on, the product has a CPE guess, and the tenant's application of that name has no product mapping and no CPE or package URL template | a [product mapping](vulnerabilities/mappings.md) | *change* on the application |
 
 - Everything accepted is an ordinary object, in the change log as you.
   Permissions are checked on what is created, site scope included; a row you

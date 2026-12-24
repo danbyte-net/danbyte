@@ -268,7 +268,7 @@ The facets per list:
   `utilization` (the default, fullest first), `used`, `reserved`, `free`.
   The rows are the roll-up's (`/api/devices/port-utilization/`, unchanged).
 - **Lifecycle** (`/api/lifecycle/`): see
-  [Lifecycle overview](../features/lifecycle-overview.md#api).
+  [Lifecycle overview](api/lifecycle.md#lifecycle).
 - **MAC list**: `vendor` (by name), `location` (the learned site by name,
   `__nosite__`, `__none__`), `interfaces`, `ips`, `description` (each `yes` /
   `no`: carried by an interface, an IP, a MAC object), `tags`.

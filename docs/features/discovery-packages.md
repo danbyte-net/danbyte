@@ -249,7 +249,7 @@ A package some application already names raises no row.
 
 Inventoried packages are matched against OSV advisories with no product
 mapping needed, and show as **Via: Package**. The rules are on [Known
-vulnerabilities: distro packages](vulnerabilities.md#distro-packages); in short:
+vulnerabilities: distro packages](vulnerabilities/mappings.md#distro-packages); in short:
 
 - each package is tested under the name its distribution's advisories use:
   the source package for Debian and Ubuntu (`libssl3` is advised as
@@ -259,7 +259,7 @@ vulnerabilities: distro packages](vulnerabilities.md#distro-packages); in short:
 - when an application names the host's package and is also mapped to a CPE,
   the package decides: an application match the distribution's advisory
   covers is not made ([a package and its application report a record
-  once](vulnerabilities.md#distro-packages));
+  once](vulnerabilities/mappings.md#distro-packages));
 - exceptions, priorities, the compliance rule and notifications work as for
   any match; an exception for a package match is per host or tenant-wide;
 - matches read with *view* on installed software as well as on the host;

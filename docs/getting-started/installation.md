@@ -67,7 +67,7 @@ local mirror or install them first.
 ## Get a real certificate
 
 Open [**Settings → Network → Site certificate**](../reference/app-settings.md#network-certificate). Get one from Let's Encrypt, or upload your own. See
-[The site's own certificate](../monitoring/certificates.md#the-sites-own-certificate).
+[The site's own certificate](../monitoring/certificates/site.md).
 
 ## Check it {#security-checklist}
 

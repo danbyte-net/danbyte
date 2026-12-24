@@ -36,7 +36,7 @@ You need *add* on devices at that site.
 | **Width**, **Height**, **Depth (mm)** | Only when it differs from the type. Used on floor plans and in 3D {: #size } |
 | **Icon**, **Topology card** | How it looks on [floor plans](../features/floor-plans/equipment.md#icon-tiles) and the [topology map](../features/topology.md#card-lines) |
 | **Local context data** | JSON for templates, for this device only. It wins over every [config context](../features/config-contexts.md#local-context-data) and isn't copied with a clone {: #local-context-data } |
-| **PRTG** | While PRTG is on: follow the policies, always monitor, or never. See [PRTG](../features/prtg.md#registering-devices-and-vms) |
+| **PRTG** | While PRTG is on: follow the policies, always monitor, or never. See [PRTG](../features/prtg/register.md#registering-devices-and-vms) |
 
 ### Many devices at once {#adding-many-devices-at-once}
 
@@ -121,6 +121,6 @@ Press **Delete** on its page, or tick several in the list. A list first shows wh
     The device's interfaces are deleted with it, and its addresses are no longer assigned to anything.
 
 With PRTG on, you can also remove it there. See
-[Deleting and retiring](../features/prtg.md#deleting-and-retiring).
+[Deleting and retiring](../features/prtg/retire.md).
 
 How it works inside: [Devices: how it works](../architecture/devices.md).

@@ -12,7 +12,7 @@ Danbyte shows where each MAC address is recorded, and on which switch port it is
 | **Learned** | MAC addresses your switches have seen, with port, VLAN, IP address and name |
 
 You need *view* on MAC addresses. You then see only the interfaces, addresses and devices you can view. The learned ones come from
-[SNMP](../features/snmp-discovery.md#mac-tables).
+[SNMP](../features/snmp-discovery/macs.md).
 
 ## Find where a MAC is connected {#where-is-this-mac}
 
@@ -29,9 +29,9 @@ You need *view* on MAC addresses. You then see only the interfaces, addresses an
 reports it any more.
 
 The **Observed** tab lists every port that has seen it. A host that moved has two rows. Old rows are kept for 30 days, unless
-**Delete MACs not seen for** is changed in the [SNMP settings](../features/snmp-discovery.md#mac-tables).
+**Delete MACs not seen for** is changed in the [SNMP settings](../features/snmp-discovery/macs.md).
 
-What counts as an uplink is on [SNMP](../features/snmp-discovery.md#uplinks).
+What counts as an uplink is on [SNMP](../features/snmp-discovery/macs.md#uplinks).
 
 ## Vendors {#vendors}
 

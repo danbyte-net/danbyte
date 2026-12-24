@@ -74,7 +74,7 @@ depends on its neighbours one hop closer to the core.
 - **Two neighbours at the same distance** from the core are ordered by
   their ports: when the link's port is an **uplink** on one side only - the
   interface's *Uplink: Always*, or the
-  [MAC tracking uplink](../features/snmp-discovery.md#uplinks) rules (an LLDP neighbour that
+  [MAC tracking uplink](../features/snmp-discovery/macs.md#uplinks) rules (an LLDP neighbour that
   is a switch, a LAG, more learned MACs than *Uplink if more than*; *Never* wins) -
   that side depends on the other. Neither or both: no proposal.
 - **Medium**: Fibre when a cable on the link is a fibre or AOC type,

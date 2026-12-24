@@ -123,7 +123,7 @@ rest checkboxes:
 | **Stack port** | The switch stack runs over this data port (VSF, IRF and the like): the 3D views draw it as a [stack port](virtual-chassis.md#in-3d), its media type unchanged. Dedicated stacking ports need no mark - their type says so. Copied from the interface template; in bulk edit too. |
 | **Mark connected** | A cable is physically in the port, just not documented yet - counts as connected in [port utilization](devices.md#the-device-page) and clears itself when a real cable is attached. |
 | **Reserved** | A [port reservation](cabling.md#port-reservations) - hold the port before the far end is known. Released automatically when a cable lands. |
-| **Uplink** | **Automatic** (default), **Always** or **Never**. Automatic leaves it to the [uplink rules](../features/snmp-discovery.md#uplinks) - an LLDP switch neighbour, a LAG, more learned MACs than *Uplink if more than*. **Always** marks the port as facing other network gear: discovery never suggests hosts on it, a MAC is located on it only as *behind uplink* when no access port reports it, and topology treats it as an infrastructure link. **Never** keeps a port an access port whatever the rules say - a server bond, a desk with a phone, PC and printer - so the MACs it learns are located there. |
+| **Uplink** | **Automatic** (default), **Always** or **Never**. Automatic leaves it to the [uplink rules](../features/snmp-discovery/macs.md#uplinks) - an LLDP switch neighbour, a LAG, more learned MACs than *Uplink if more than*. **Always** marks the port as facing other network gear: discovery never suggests hosts on it, a MAC is located on it only as *behind uplink* when no access port reports it, and topology treats it as an infrastructure link. **Never** keeps a port an access port whatever the rules say - a server bond, a desk with a phone, PC and printer - so the MACs it learns are located there. |
 
 Bulk add is the one to use for a whole
 switch face: it does the work server-side, keeps zero-padding, and skips
@@ -176,9 +176,9 @@ Click an interface name to open its page. It shows the device, type, speed, MTU,
 VLAN, MAC, description, any parent/LAG/bridge relationships, the IPs assigned to
 it, and a cable trace. A port a PRTG traffic sensor measures gets a
 **Sensors** tab - see
-[Where sensors show up](../features/prtg.md#where-sensors-show-up). Its
+[Where sensors show up](../features/prtg/sensors.md#where-sensors-show-up). Its
 sensors and channels can be pinned to the interface's Overview
-([Pinned sensors](../features/prtg.md#pinned-sensors)).
+([Pinned sensors](../features/prtg/sensors.md#pinned-sensors)).
 
 On a port of a pluggable type (SFP, SFP+, QSFP28…), the **Interface** card
 has a **Transceiver** row: the part ID, serial and standard of the optic in
@@ -200,12 +200,12 @@ as a real cable. On the device's Interfaces tab its cable cell says
 
 On the Overview, the **Switching** card has an **Uplink** row: the
 interface's setting and, for Automatic, what the
-[uplink rules](../features/snmp-discovery.md#uplinks) decided -
+[uplink rules](../features/snmp-discovery/macs.md#uplinks) decided -
 `Automatic · yes, LLDP sw-core-01`, `Automatic · no`, `Always` or `Never`.
 
 ### The MACs tab {#macs-tab}
 
-On a port of a device that reads a [MAC table](../features/snmp-discovery.md#mac-tables),
+On a port of a device that reads a [MAC table](../features/snmp-discovery/macs.md),
 the **MACs** tab (its count is the MACs there now) lists what the switch learned
 on the port: MAC, Vendor, VLAN, IP, Name, First seen, Last seen and State
 (**Present** or **Gone**; a present MAC whose switch has not finished a read

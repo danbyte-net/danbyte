@@ -315,6 +315,6 @@ credentials never leave the deployment, and Discovery itself contacts no
 third party. In upload mode nothing leaves at all. Accepting a *Map to CPE*
 finding creates a product mapping, which the vulnerability data then fetches
 from NVD by product name like any mapping ([what is
-contacted](vulnerabilities.md#what-is-contacted)). The VEX in the
+contacted](vulnerabilities/data.md#what-is-contacted)). The VEX in the
 [SBOM](sbom.md) leaves package and OS-build matches out: the SBOM does not
 list those packages, and its operating system is the documented platform.

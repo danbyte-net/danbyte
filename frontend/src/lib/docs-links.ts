@@ -190,7 +190,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/device-access": "features/device-access/",
   "/scripts": "features/scripts/",
   "/agent-access": "features/agent-access/",
-  "/settings/vulnerabilities/sync": "features/vulnerabilities/#browser-mode",
+  "/settings/vulnerabilities/sync": "features/vulnerabilities/data/#browser-mode",
   "/settings": "reference/app-settings/",
   // Every page of Settings, and Preferences: its section in the list of all
   // settings. Its cards link to more (`CardDocs`).

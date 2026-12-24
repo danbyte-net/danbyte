@@ -371,7 +371,7 @@ band's colour and width:
   then. Interfaces you may not view count as no data.
 
 Keeping the figures current needs polling: turn on **Poll devices every**
-under [MAC tracking](snmp-discovery.md#mac-tables), or poll by hand.
+under [MAC tracking](snmp-discovery/macs.md), or poll by hand.
 
 !!! note "Changed in 0.17"
     A cable with no color of its own was drawn in the circuits' sky blue

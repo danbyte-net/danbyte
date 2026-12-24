@@ -114,7 +114,7 @@ the faceplate and rack port labels, export templates and the device report.
   when no access port reports it, and topology treats it as an infrastructure
   link.
 - `never_uplink` (Never) - never an uplink, whatever the automatic
-  [uplink rules](../features/snmp-discovery.md#uplinks) say (an LLDP switch
+  [uplink rules](../features/snmp-discovery/macs.md#uplinks) say (an LLDP switch
   neighbour, a LAG, more learned MACs than *Uplink if more than*).
 
 Both off is Automatic. Both on is refused (400).

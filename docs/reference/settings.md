@@ -357,7 +357,7 @@ ALLOWED_HOSTS=localhost,127.0.0.1,<your-vpn-fqdn>,<your-vpn-ip>
 One path is answered for any host: `/.well-known/acme-challenge/<token>`,
 so a CA can validate a name for the site certificate before that name is
 added here. Everything else under an unlisted host is a `400`. See
-[HTTP-01 and host names](../monitoring/certificates.md#http-01-and-host-names).
+[HTTP-01 and host names](../monitoring/certificates/site.md#http-01-and-host-names).
 
 ## Backups (`DANBYTE_BACKUP_DIR`, `DANBYTE_SKIP_BACKUP`)
 
@@ -456,7 +456,7 @@ and the installation, then are deleted; the folder is not served under `/media/`
 ## Vulnerability data uploads (`DANBYTE_VULN_IMPORT_MAX_BYTES`)
 
 `DANBYTE_VULN_IMPORT_MAX_BYTES` is the largest file an administrator may
-upload as [vulnerability data](../features/vulnerabilities.md#upload-airgapped-installs)
+upload as [vulnerability data](../features/vulnerabilities/data.md#upload-airgapped-installs)
 (NVD feeds, OSV archives, Microsoft's monthly CVRF documents, KEV, EPSS), in bytes. The default is `536870912`
 (512 MB), which is also the shipped nginx `client_max_body_size`; raise both
 together. The unpacked-content, record and archive limits are fixed and listed
@@ -467,7 +467,7 @@ job has parsed them, then are deleted; the folder is not served under
 ## Microsoft data window (`DANBYTE_VULN_MSRC_MONTHS`)
 
 `DANBYTE_VULN_MSRC_MONTHS` is how many months of Microsoft's monthly
-security update documents the [server fetch](../features/vulnerabilities.md#windows-hosts-microsoft-data)
+security update documents the [server fetch](../features/vulnerabilities/mappings.md#windows-hosts-microsoft-data)
 reads, counting the current month. The default is `12`; values are held to
 `1`-`36`, and a value that is not a number stops the server at start. Each
 month is 4 to 30 MB and Microsoft revises old months often, so most of the
@@ -609,7 +609,7 @@ User-configured outbound URLs - webhooks, notification channels, automation
 targets, device-type import URLs, virtualization sources (Proxmox, vCenter,
 Cloud Director), Windows server connections, ServiceNow and Catalyst Center connections, a public assistant provider, the
 [end-of-life data](../features/end-of-life-data.md) source, the
-[vulnerability data](../features/vulnerabilities.md#server-mode) services and
+[vulnerability data](../features/vulnerabilities/data.md#server-mode) services and
 mirrors (NVD, OSV, Microsoft's MSRC CVRF API, CISA KEV, FIRST EPSS), and
 **per-tenant** SMTP/LDAP hosts - are
 validated before each request: the host is resolved and rejected unless every
@@ -658,7 +658,7 @@ Tailscale or NetBird network that must reach a peer lists that peer (or
 ACME issuers are not behind this guard: an internal CA on a private address
 is what an issuer is for, and only a user with the issuer `add`/`change`
 grant can set its directory URL
-(see [Certificates](../monitoring/certificates.md#when-the-ca-cannot-be-reached-or-trusted)).
+(see [Certificates](../monitoring/certificates/request.md#when-the-ca-cannot-be-reached-or-trusted)).
 
 ### CA trust for ACME issuers (`REQUESTS_CA_BUNDLE`)
 
@@ -673,7 +673,7 @@ root added with `update-ca-certificates` was ignored and
 workaround. That line still works - it replaces the system store as the
 base, and an issuer's CA certificate is still added on top - but it is no
 longer needed. Details:
-[Private CAs and trust](../monitoring/certificates.md#private-cas-and-trust).
+[Private CAs and trust](../monitoring/certificates/request.md#private-cas-and-trust).
 
 ```text
 REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt   # optional now
@@ -850,7 +850,7 @@ Fernet-encrypted at rest. See
 [**Settings → Security → Secret store**](app-settings.md#security-secrets) (`secrets_provider` on
 `DeploymentSettings`) picks where Danbyte files the secrets it manages -
 credentials, PSKs and keys, CSR and ACME keys - see
-[The secret store](../monitoring/certificates.md#the-secret-store-for-issuance-keys).
+[The secret store](../access/secret-store.md).
 Blank disables every feature that needs one. The Key Vault URL and sign-in
 endpoint must be `https://`. A Vault address must be `https://` too, unless
 **Allow plain HTTP** is on: then `http://` is accepted, and the token and
@@ -860,9 +860,9 @@ The store also refuses to connect when the saved address no longer passes
 this check. Switching stores moves nothing: each secret is read from the store
 it was written to while that stays configured, and the card asks before a
 switch that leaves secrets behind. `manage.py migrate_secret_store --from X
---to Y [--apply]` moves them ([details](../monitoring/certificates.md#switching-stores));
+--to Y [--apply]` moves them ([details](../access/secret-store.md#switching-stores));
 `manage.py cleanup_secret_store` lists and removes secrets whose record is
-gone ([details](../monitoring/certificates.md#removing-orphaned-secrets)).
+gone ([details](../access/secret-store.md#removing-orphaned-secrets)).
 
 ### What the monitoring key protects
 
@@ -879,7 +879,7 @@ credential Danbyte keeps in its own database:
   credentials;
 - Zabbix, PRTG and Oxidized connection credentials, and PRTG credentials;
 - backup-target credentials;
-- the NVD API key for [vulnerability data](../features/vulnerabilities.md#rate-limits-and-retries);
+- the NVD API key for [vulnerability data](../features/vulnerabilities/data.md#server-mode);
 - SSO and LDAP secrets (identity providers, user profiles), and the SMTP and
   LDAP passwords in deployment, tenant and site settings.
 

@@ -1,121 +1,58 @@
 # SSH host keys
 
-Danbyte records a device's expected SSH **host key** and compares it to the key
-actually presented on port 22. A device serving a key you didn't record is
-drift - key rotation, a reinstall, or a man-in-the-middle. This is the same
-observe → source-of-truth → drift model as the [certificate inventory](certificates.md),
-scoped to a device.
+Each SSH server has a host key that proves which one it is. Danbyte keeps the key you accepted for each device and VM.
+It sends a saved password only to a host that shows that key, and warns you when a device shows another.
 
-!!! danger "Public keys only"
-    A private key is never stored, requested, or accepted. There is no field for
-    one, and the model refuses to persist anything that looks like key material.
-    Upload only the **public** host key.
+Only public keys are stored. A private key is refused.
 
-## Virtual machines and discovery
+## Accept a key {#in-the-ui}
 
-A VM keeps host keys too (`"virtual_machine": "<vm-id>"` in place of
-`device`, `?virtual_machine=` on the list; the panel is on the VM's
-**Certificates** tab). Drift alerts attach to a device's address, so a VM's
-keys raise none. They pin the VM's [in-browser SSH
-terminal](../features/device-access.md#the-in-browser-ssh-terminal) the same
-way a device's keys pin its own: only an **accepted** key is trusted
-([which machine a login goes to](../features/device-access.md#which-machine-a-login-goes-to)).
+1. Open the device's **Access → Certificates & keys** tab, or **Certificates** on a VM or an IP address.
+2. Under **SSH host keys**, look at the key that was seen.
+3. Compare its fingerprint with the one on the device itself. On Linux,
+    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints it.
+4. Press **Accept**.
 
-<span id="accepting-many-at-once-and-on-first-use"></span>
-[Discovery](../features/discovery-credentials.md#host-keys) logs in only to
-a host that presents an **accepted** key - uploaded, or observed and then
-accepted - and records the key a refused host presents as observed. Its
-bulk review (**Accept N keys** on a profile's or run's **Host keys** tab)
-and the not-advised **Accept new host keys** on **Run now** are described
-there: [reviewing host keys](../features/discovery-credentials.md#reviewing-host-keys),
-[accept on first use](../features/discovery-credentials.md#accept-new-host-keys-on-first-use).
+A key shows up there when an SSH check, Discovery or the terminal has seen it. To add one before that, press
+**Add host key** and paste the public key, a line such as `ssh-ed25519 AAAA… host`.
 
-## Accepted for an address {#accepted-for-an-address}
+For many hosts at once, see [Discovery](../features/discovery-credentials.md#reviewing-host-keys).
 
-An accepted key counts at the **address and port** it was accepted for: the
-machine's primary address (else a device's out-of-band one), on port 22 and the
-ports its SSH logins use, and where an SSH check signs in to it. A kept login goes
-nowhere else: not from the terminal, not from Discovery, not from a check. When
-the machine gets another address, the key is listed as **Not where it is now**
-until somebody accepts it again. Drift is still measured by the key alone.
+## Where an accepted key counts {#accepted-for-an-address}
 
-| To | Needs |
+For one address and port: the primary address (else the OOB address of a device), on port 22 and the ports of its SSH
+logins. When the host gets another address, the key says **Not where it is now**. Accept it again there.
+
+Until then no saved login goes to it: not from the terminal, from Discovery or from an SSH check.
+
+## When the key changes {#observation-and-drift}
+
+If a device shows a key that nobody accepted, you get an [alert](alerts.md), and the tab says **Host key drift**. The
+device may have been reinstalled. Or another computer answers in its place.
+
+Find out which before you press **Accept**. Then the alert closes. VMs raise no such alert.
+
+### SSH checks that wait {#ssh-checks}
+
+An SSH check with a login signs in only where the key is accepted. Elsewhere it is *Degraded* and says why. A check
+without a login needs no key.
+
+An [Outpost](outposts.md) must run version 0.22 or later to compare the key itself. An older one signs in to whatever
+answers at an address where a key was accepted.
+
+## Permissions
+
+| To | You need |
 |---|---|
-| Add the first key of a machine nothing signs in to | *add* on SSH host keys |
-| Add any other key, accept an observed one, or accept a key again for another address | *change* on SSH host keys |
+| Add the first key of a host that nothing signs in to | *add* on SSH host keys |
+| Add another key, accept one that was seen, or accept one for a new address | *change* on SSH host keys |
 
-Something could sign in to a machine when it has an SSH login of its own, or when the
-tenant shares any SSH login or has any SSH check with a login. A person is then asked
-to [prove it's them](../access/prove-its-you.md), once per half hour of accepting
-keys. A key that is accepted already asks nothing. An API token
-always has to be allowed to read stored secrets, also to delete a key.
+If a saved login could go to the host, Danbyte also asks you to [prove it's you](../access/prove-its-you.md). For the
+next 30 minutes you can then accept other keys without being asked. An API token must be allowed to read stored secrets,
+also to delete a key.
 
-!!! warning "As strong as reading the logins"
-    Whoever may change both addresses and host keys, and proves who they are, can
-    have the logins kept for a machine sent to a machine of their own. Give *change*
-    on SSH host keys only to people who may know those logins. Each acceptance is in
-    the change log.
+!!! warning "This is as strong as reading the passwords"
+    Whoever may change both addresses and host keys can send the logins kept for a host to a computer of their own. Only
+    give *change* on SSH host keys to users who may know those logins. Each accepted key is in the change log.
 
-An address that belongs to no device or virtual machine can hold a key too, for the
-SSH checks on it: it is on the address's **Certificates** tab, and in the API
-`"ip_address": "<ip-id>"`. The same rules apply. The key of a machine goes on the
-machine.
-
-The API answers `accepted_here` and `accepted_for`, the places.
-
-## Recording an expected key
-
-`POST /api/monitoring/ssh-host-keys/` with a device and a pasted OpenSSH
-public-key line:
-
-```json
-{"device": "<device-id>", "public_key_line": "ssh-ed25519 AAAAC3Nza… host"}
-```
-
-The type, blob, comment and `SHA256:…` fingerprint are parsed from the line -
-never trusted from the payload. Returns **201** for a new key, or **200** if the
-fingerprint already exists (e.g. it was already observed): the same key seen on
-the wire and declared by hand is one row, marked both `observed` and `uploaded`.
-
-A private key, a PEM certificate, or anything that isn't a public SSH key is a
-clean **400** (a pasted certificate is pointed at the [certificate](certificates.md)
-page instead).
-
-The device must be in the active tenant - any other id is a **400** on
-`device` (`Not found in this tenant.`) - and, for a site-scoped user, in one of
-their sites (otherwise **403**).
-
-A key belongs to the device it was recorded on, so there is no edit: `PUT` and
-`PATCH` answer **405**. To move a key, delete it and upload it on the other
-device.
-
-## Observation and drift
-
-An SSH check with a password or key signs in only where the key is accepted.
-Elsewhere it sends nothing, is **degraded**, and says why; the key it saw is
-listed here to be accepted. A check without credentials needs no accepted key.
-The upgrade to 0.22 keeps checks signing in wherever Danbyte had noted the key.
-The **After an upgrade** card counts the others and lists them
-(`GET /api/monitoring/checks/?sign_in=waiting`).
-An Outpost has to run 0.22 to compare the key itself; an older one gets no
-password for an address nobody accepted, but signs in to whatever answers at an
-accepted one.
-
-The SSH check captures the host key the device presents and records it as an
-`observed` key. When a device presents a key that no **uploaded** (expected) key
-of the same type matches, `ssh_host_key_mismatch` fires through the normal alert
-engine - ack, silence, renotify and every channel apply. It resolves when the
-presented key matches an expected one, or once you **accept** the served key
-(`POST /api/monitoring/ssh-host-keys/{id}/accept-observed/`), which declares that
-observed key as expected. Observation never changes intent on its own.
-
-Filters on the list: `?device=<id>`, `?origin=observed|uploaded|both`,
-`?key_type=ssh-ed25519`.
-
-## In the UI
-
-A device's **Certificates & keys** tab has an **SSH host keys** section: the
-expected and observed keys with their type, fingerprint and origin, a drift
-banner when they disagree, the addresses each was accepted for, an **Add host
-key** paste dialog, and an **Accept** action on an observed key, or on one that
-isn't accepted where the machine is now.
+Use the API: [Logins and terminal API](../reference/api/logins.md#ssh-host-keys).

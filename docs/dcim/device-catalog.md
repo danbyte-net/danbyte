@@ -660,7 +660,7 @@ downloads everything that makes the model work:
 - the faceplate layout and the photo-port markers
 - the front and rear photos, when you tick **Include photos**
 - inventory-item templates (the disk bays a chassis ships with)
-- the [custom SNMP sensors](../features/snmp-discovery.md#sensors) bound to it
+- the [custom SNMP sensors](../features/snmp-discovery/hardware.md#sensors) bound to it
 
 **Import bundle** on the device-type list reads one back. It **previews first** -
 importing a file from elsewhere should never be blind - showing what would be
