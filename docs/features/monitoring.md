@@ -92,7 +92,7 @@ Availability is the time up divided by the time up and down. Degraded counts as 
 unknown or skipped, is left out and shown as **coverage**, so a check that didn't run never reads as 100 %.
 
 Stale counts as down on the address's own **Monitoring** tab. In **Checks** and **Performance** it counts as not measured, so
-the figure there can be higher. An [SLA](sla.md#counting-rules) has its own setting for it.
+the figure there can be higher. An [SLA](sla/rules.md#counting-rules) has its own setting for it.
 
 | Data | Kept for |
 |---|---|

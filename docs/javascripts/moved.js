@@ -456,6 +456,28 @@ const MOVED = {
     "many-links-at-once": "features/oxidized/#proposed-links",
     "api": "reference/api/configs/#oxidized",
   },
+  "features/sla/": {
+    "an-example": "features/sla/#the-figure",
+    "the-parts-of-an-agreement": "features/sla/rules/",
+    "periods": "features/sla/rules/#periods",
+    "service-hours-and-holidays": "features/sla/rules/#service-hours-and-holidays",
+    "counting-rules": "features/sla/rules/#counting-rules",
+    "check-groups": "features/sla/rules/#check-groups",
+    "members": "features/sla/rules/#check-groups",
+    "members-with-no-address": "features/sla/rules/#check-groups",
+    "switch-stacks": "features/sla/rules/#switch-stacks",
+    "resetting-an-address": "features/sla/rules/#resetting-an-address",
+    "latency-objectives": "features/sla/rules/#latency-objectives",
+    "analysis": "features/sla/reports/#analysis",
+    "incident-follow-up": "features/sla/reports/#incident-follow-up",
+    "exclusions": "features/sla/rules/#exclusions",
+    "service-credits": "features/sla/rules/#service-credits",
+    "reports": "features/sla/reports/#reports",
+    "scheduled-reports": "features/sla/reports/#reports",
+    "metrics-export": "features/sla/reports/#reports",
+    "templates": "features/sla/rules/#templates",
+    "api": "reference/api/sla/",
+  },
 }
 
 function followMoved() {
