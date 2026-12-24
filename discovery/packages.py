@@ -28,7 +28,7 @@ from vulnerabilities.identifiers import (
 )
 from vulnerabilities.msrc_products import normalise_arch, resolve_fact
 
-from . import host_updates
+from . import host_updates, package_names
 from .models import HostOsFact, HostPackage
 
 CHUNK = 2000
@@ -229,6 +229,8 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
         # Everything still there was seen now.
         HostPackage.objects.filter(**on_host, removed_at__isnull=True).update(
             last_seen=now, run=run)
+    if new or back:
+        package_names.add(tenant, wanted)
     updated = len(changed) - back
     windows = resolve_fact(fact).keys if fact.os_id == "windows" else ()
     from .models import MATCHED_TYPES

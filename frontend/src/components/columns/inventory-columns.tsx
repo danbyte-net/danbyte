@@ -8,11 +8,13 @@ import type {
   InventoryRun,
   InventoryScopeHost,
   PendingHostKey,
+  ProgramHost,
 } from "@/lib/api"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 import { dash } from "@/components/cells/dash"
+import { siteColumn } from "@/components/cells/site-cell"
 import { TimeCell, timeAgoColumn } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -1012,3 +1014,87 @@ export function buildHostPackageColumns(
     },
   ]
 }
+
+/** The hosts that have one program or package (/api/program-hosts/). */
+export function buildProgramHostColumns(): ColumnDef<ProgramHost, unknown>[] {
+  return [
+    {
+      id: "name",
+      accessorFn: (r) => r.host.name,
+      header: ({ column }) => <SortHeader column={column} label="Host" />,
+      cell: ({ row }) => {
+        const { host } = row.original
+        return (
+          <Link
+            to={
+              host.kind === "device" ? "/devices/$id" : "/virtual-machines/$id"
+            }
+            params={{ id: host.id }}
+            search={{ tab: "packages" } as never}
+            className="link font-mono font-medium"
+          >
+            {host.name}
+          </Link>
+        )
+      },
+      meta: { label: "Host" },
+    },
+    {
+      id: "version",
+      accessorFn: (r) => r.version,
+      header: ({ column }) => <SortHeader column={column} label="Version" />,
+      cell: ({ row }) =>
+        row.original.version ? (
+          <span className="font-mono text-xs">{row.original.version}</span>
+        ) : (
+          dash
+        ),
+      meta: {
+        label: "Version",
+        facet: {
+          kind: "enum",
+          label: "Version",
+          get: (r: ProgramHost) => r.version || "__none__",
+          formatValue: (v) => ({ label: v === "__none__" ? "Not known" : v }),
+        },
+      },
+    },
+    {
+      id: "arch",
+      accessorFn: (r) => r.arch,
+      header: ({ column }) => (
+        <SortHeader column={column} label="Architecture" />
+      ),
+      cell: ({ row }) => row.original.arch || dash,
+      meta: { label: "Architecture" },
+    },
+    {
+      id: "kind",
+      accessorFn: (r) => HOST_KIND_LABELS[r.host.kind],
+      header: ({ column }) => <SortHeader column={column} label="Type" />,
+      cell: ({ row }) => HOST_KIND_LABELS[row.original.host.kind],
+      meta: {
+        label: "Type",
+        facet: {
+          kind: "enum",
+          label: "Type",
+          get: (r: ProgramHost) => r.host.kind,
+          formatValue: (v) => ({ label: labelOf(HOST_KIND_LABELS, v) }),
+        },
+      },
+    },
+    siteColumn<ProgramHost>({ get: (r) => r.site }),
+    timeAgoColumn<ProgramHost>({
+      id: "first_seen",
+      header: "First seen",
+      get: (r) => r.first_seen,
+    }),
+    timeAgoColumn<ProgramHost>({
+      id: "last_seen",
+      header: "Last seen",
+      get: (r) => r.last_seen,
+    }),
+  ]
+}
+
+const HOST_KIND_LABELS = { device: "Device", virtual_machine: "VM" }

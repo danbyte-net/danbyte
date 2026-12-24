@@ -190,6 +190,7 @@ const ROWS: Row[] = [
   ["lifecycle-versions", "Lifecycle · Versions", "Software & lifecycle", null],
   ["windows-updates", "Windows updates", "Software & lifecycle", null],
   ["windows-update-hosts", "Windows update · Hosts", "Software & lifecycle", null, sub],
+  ["program-hosts", "Program · Hosts", "Software & lifecycle", null, sub],
   ["eol-products", "End-of-life products", "Software & lifecycle", "/api/eol/custom-products/", { ioType: "eolproduct" }],
   ["eol-product-cycles", "End-of-life product · Cycles", "Software & lifecycle", null, sub],
   ["eol-product-applications", "End-of-life product · Applications", "Software & lifecycle", "/api/applications/", sub],

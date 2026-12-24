@@ -42,6 +42,23 @@ The likeness of the name (0 to 1), half the likeness of the text, and a tenth of
 
 Every result is checked against the user's permissions for its type. A hit is also refused when it was found only through a related object that the user can't view. Otherwise the search would tell the name of a hidden device.
 
+## Programs, packages and Windows updates {#programs}
+
+A read brings thousands of packages for each host, so they aren't in the index. `discovery/search.py` answers for them with
+one hit for each name, and hosts are counted only for the hits on the page.
+
+- The names come from `PackageName`, the different names of a tenant. With a million packages and 17,000 names a search took
+  5 to 45 ms in all. Looking in the packages themselves took up to a second for `microsoft`.
+- The list only says where to look. A name is a hit when a host that the user can view has it now. A name that is left over
+  is never shown.
+- A read that finds a new package on a host adds the names of that host. Removed packages, the clean-up after 30 days and deleted hosts don't change the list. Deleting a
+  tenant deletes its names.
+- `rebuild_search_index` compares the list with the packages: every night, after an upgrade and after a restore. It adds what
+  is missing and removes names that no host has.
+- They get the same points as objects, without the points for the type. At the same match an object comes first.
+- There is no near match for them: `sw-office` would find Microsoft Office.
+- With a token such as `site:` they are left out, except with `type:`.
+
 ## The list of MAC addresses {#mac-list}
 
 A MAC address can be in four tables: interfaces, VM interfaces, IP addresses and MAC objects. The list reads `MacSummary`, one row for each address, so that pages, filters and sorting run in SQL (#527). Before, each visit gathered all of them in Python: 90 MB at 200,000 addresses.

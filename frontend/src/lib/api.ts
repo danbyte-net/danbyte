@@ -23274,6 +23274,18 @@ export interface WindowsUpdateHost {
   updates_read_at: string | null
 }
 
+/** One row of /api/program-hosts/?name=: a host that has the program now. */
+export interface ProgramHost {
+  id: string
+  host: { kind: "device" | "virtual_machine"; id: string; name: string }
+  site: { id: string; name: string } | null
+  version: string
+  arch: string
+  publisher: string
+  first_seen: string
+  last_seen: string
+}
+
 export interface HostPackagePage extends Paginated<HostPackage> {
   os: HostOsFact | null
   /** Windows: the Microsoft product it matches as (blank with a `flag`
