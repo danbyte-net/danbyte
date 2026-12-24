@@ -580,7 +580,13 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         hosts = [t for t in types if t in auto_tags.HOSTS]
         problems = []
         if old and old.tag_rule_id:
-            problems.append(f"The tag rule {old.tag_rule.name} already sets a tag for it.")
+            # It sets the tag of the hosts that fail. Those that pass may have another.
+            name = old.tag_rule.name
+            theirs = {t for s in old.tag_rule.steps.all() for t in s.tags.all()}
+            if picked["fail_tags"]:
+                problems.append(f"The tag rule {name} already sets a tag for it.")
+            elif same := ", ".join(sorted(t.name for t in theirs & {*picked["pass_tags"]})):
+                problems.append(f"The tag rule {name} sets {same} on the hosts that fail.")
         if not hosts:
             problems.append("Only devices and virtual machines get tags.")
         for slug in ("tag", *hosts):

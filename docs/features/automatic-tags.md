@@ -110,7 +110,7 @@ A tag rule can make a compliance rule at the same time, so the host also counts 
 The new rule is called "… not allowed" and fails on the hosts that get the tag. It follows the tag rule until you change its
 conditions. If you delete the tag rule, it stays. You need *add* on compliance rules.
 
-Use this or a tag in the compliance rule, not both.
+The tag rule sets the tag of the hosts that fail. For those that pass, edit the new rule and choose one under **While this passes, add**.
 
 ## Tags a rule can't use
 

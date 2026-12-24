@@ -534,6 +534,28 @@ class NotAllowedTests(Base):
         self.assertIsNone(made.tag_rule)
         self.assertIsNone(self.client.get(url).json()["not_allowed"])
 
+    def test_it_may_have_a_tag_for_passing(self):
+        self.read(self.srv, ("Chrome", "1"))
+        rule = self.make(not_allowed_severity="info")
+        made = ComplianceRule.objects.get()
+        mine = f"/api/compliance-rules/{made.pk}/"
+        # As the form sends it.
+        now = self.client.get(mine).json()
+        r = self.client.patch(mine, {"pass_tag_ids": [self.red.pk]}, format="json")
+        self.assertIn("sets Red on the hosts that fail", str(r.json()["pass_tag_ids"]))
+        r = self.client.patch(mine, {
+            "condition": now["condition"], "scope": now["scope"], "object_types": ["device"],
+            "fail_tag_ids": [], "pass_tag_ids": [self.blue.pk]}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        auto_tags.run(self.tenant.pk)
+        tags = self.tagged()
+        self.assertEqual((tags["pc"], tags["srv"]), (["Red*"], ["Blue*"]))
+        # Saving the tag rule again takes neither the tag nor the link.
+        self.client.patch(f"{self.URL}{rule.pk}/", {"condition": self.has(names=["Chrome"])},
+                          format="json")
+        made.refresh_from_db()
+        self.assertEqual((made.tag_rule, list(made.pass_tags.all())), (rule, [self.blue]))
+
     def test_taken_off_and_gone(self):
         rule = self.make(not_allowed_severity="info")
         url = f"{self.URL}{rule.pk}/"
