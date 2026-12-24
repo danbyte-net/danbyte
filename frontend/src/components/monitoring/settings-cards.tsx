@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react"
 import type { ReactNode } from "react"
+import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -930,7 +931,16 @@ export function HostDiscoveryCard() {
   return (
     <SettingsCard
       title="Host discovery"
-      description="Reads packages and open ports of devices and VMs. Changes here are saved at once."
+      description={
+        <>
+          How Danbyte may read hosts.{" "}
+          <Link to="/discovery" className="link">
+            A profile
+          </Link>{" "}
+          decides what is read, from which hosts and when. Changes here are
+          saved at once.
+        </>
+      }
     >
       <HostDiscoverySettings />
     </SettingsCard>

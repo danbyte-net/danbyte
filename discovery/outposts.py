@@ -63,7 +63,7 @@ log = logging.getLogger(__name__)
 #: The first Outpost agent that runs discovery work.
 AGENT_VERSION = "0.10.0"
 KINDS = ("inventory", "service_scan")
-KIND_LABELS = {"inventory": "package inventory", "service_scan": "service scans"}
+KIND_LABELS = {"inventory": "read installed software", "service_scan": "scan ports"}
 #: A pending item no Outpost claimed in this long is given up.
 UNCLAIMED_MINUTES = 30
 #: Items handed out per claim, at most.
@@ -171,7 +171,7 @@ def why_not(engine, kind: str, scan_engine: str = "builtin", *, now=None,
     if kind not in (caps.get("kinds") or []):
         agent = f"agent {engine.agent_version}" if engine.agent_version else "an agent"
         return "outpost_unsupported", (
-            f"Outpost {name} runs {agent} that cannot run {KIND_LABELS.get(kind, kind)}; "
+            f"Outpost {name} runs {agent} that cannot {KIND_LABELS.get(kind, kind)}; "
             f"it needs {AGENT_VERSION} or later.")
     if kind == "service_scan" and scan_engine == "nmap" and not (caps.get("nmap") or {}).get(
             "version"):
@@ -221,19 +221,19 @@ def _engines_for(profile, kind, targets) -> dict:
     return out
 
 
-def preview(profile, targets) -> dict:
+def preview(profile, targets, kind: str) -> dict:
     """For the scope preview of a profile that runs on Outposts: each ready
     target's Outpost (``{id(target): "outpost: <name>"}``), and a target
     whose Outpost cannot take the work now gets that as its status."""
     ready = [t for t in targets if not t.skip]
-    engines = _engines_for(profile, profile.kind, ready)
+    engines = _engines_for(profile, kind, ready)
     out = {}
     for t in ready:
         engine = engines.get(id(t))
         if profile.runs_on == "outpost" and engine is None:
             status, message = "no_outpost", "The profile names no Outpost."
         else:
-            status, message = why_not(engine, profile.kind, profile.scan_engine)
+            status, message = why_not(engine, kind, profile.scan_engine)
         if status:
             t.skip, t.message = status, message
         if engine is not None and engine.kind == "remote":

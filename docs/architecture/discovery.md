@@ -128,7 +128,16 @@ all.
 
 The registry of Windows 11 still says *Windows 10*. A client with build 22000 or higher is named Windows 11.
 
-## Service scan {#service-scan}
+## One profile, two runs {#two-kinds}
+
+`InventoryProfile.kinds` is what a profile does: `service_scan`, `inventory`, or both. The columns are `kind` and
+`also_kind`. A worker from before 0.22 only knows `kind`, so during an upgrade it does that one and never signs in
+because of the other.
+
+Each kind is an `InventoryRun` of its own with its own result, ports first. A profile has at most one open run of each
+kind. `last_run_at` belongs to the profile, so one interval counts for both.
+
+## Open ports {#service-scan}
 
 An ordinary TCP connection from an ordinary process: no raw packets, no SYN scan and no root.
 

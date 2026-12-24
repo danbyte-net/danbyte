@@ -23,6 +23,10 @@ import {
   TRANSPORT_LABELS,
   engineLabel,
 } from "@/components/discovery/status"
+import {
+  PROFILE_KIND_LABELS,
+  kindsLabel,
+} from "@/components/discovery/profile-kinds"
 import { InfoTip } from "@/components/ui/info-tip"
 import { PackageCveBadge } from "@/components/vulnerabilities/badges"
 
@@ -34,9 +38,29 @@ function labelOf(labels: Record<string, string>, v: string): string {
   return Object.hasOwn(labels, v) ? labels[v] : v
 }
 
-export const PROFILE_KIND_LABELS: Record<string, string> = {
-  inventory: "Package inventory",
-  service_scan: "Service scan",
+/** The last run, or one line for each kind of a profile with both: a login
+ * that failed stands beside the ports that were read. */
+export function LastRuns({ runs }: { runs: InventoryProfile["last_runs"] }) {
+  if (runs.length === 0)
+    return <span className="text-muted-foreground">Never</span>
+  return (
+    <span className="grid gap-1">
+      {runs.map((r) => (
+        <Link
+          key={r.id}
+          to="/discovery/runs/$runId"
+          params={{ runId: r.id }}
+          className="flex items-center gap-2 whitespace-nowrap"
+        >
+          <RunStatusBadge status={r.status} />
+          {runs.length > 1 && (
+            <span className="text-xs">{PROFILE_KIND_LABELS[r.kind]}</span>
+          )}
+          <TimeCell iso={r.created_at} />
+        </Link>
+      ))}
+    </span>
+  )
 }
 
 export function scheduleLabel(p: InventoryProfile): string {
@@ -108,20 +132,22 @@ export function buildInventoryProfileColumns(
     },
     {
       id: "kind",
-      accessorFn: (p) => p.kind,
-      header: ({ column }) => <SortHeader column={column} label="Kind" />,
+      accessorFn: (p) => kindsLabel(p.kinds),
+      header: ({ column }) => <SortHeader column={column} label="Reads" />,
       cell: ({ row }) => (
-        <span className="text-sm whitespace-nowrap">
-          {PROFILE_KIND_LABELS[row.original.kind] ?? row.original.kind}
+        <span className="grid text-sm whitespace-nowrap">
+          {row.original.kinds.map((k) => (
+            <span key={k}>{PROFILE_KIND_LABELS[k]}</span>
+          ))}
         </span>
       ),
       meta: {
-        label: "Kind",
+        label: "Reads",
         facet: {
           kind: "enum",
-          label: "Kind",
-          get: (p: InventoryProfile) => p.kind,
-          formatValue: (v) => ({ label: labelOf(PROFILE_KIND_LABELS, v) }),
+          label: "Reads",
+          get: (p: InventoryProfile) => p.kinds.join(),
+          formatValue: (_v, p) => ({ label: kindsLabel(p.kinds) }),
         },
       },
     },
@@ -209,18 +235,7 @@ export function buildInventoryProfileColumns(
       accessorFn: (p) => p.last_run?.created_at ?? "",
       header: ({ column }) => <SortHeader column={column} label="Last run" />,
       cell: ({ row }) => {
-        const r = row.original.last_run
-        if (!r) return <span className="text-muted-foreground">Never</span>
-        return (
-          <Link
-            to="/discovery/runs/$runId"
-            params={{ runId: r.id }}
-            className="flex items-center gap-2"
-          >
-            <RunStatusBadge status={r.status} />
-            <TimeCell iso={r.created_at} />
-          </Link>
-        )
+        return <LastRuns runs={row.original.last_runs} />
       },
       meta: { label: "Last run" },
     },
@@ -250,9 +265,8 @@ export function buildInventoryProfileColumns(
   return cols
 }
 
-const RUN_KIND_LABELS: Record<InventoryRun["kind"], string> = {
-  inventory: "Package inventory",
-  service_scan: "Service scan",
+const RUN_KIND_LABELS: Record<string, string> = {
+  ...PROFILE_KIND_LABELS,
   follow: "Follow neighbours",
 }
 

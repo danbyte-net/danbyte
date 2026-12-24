@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Play } from "lucide-react"
+import { Play, Plus } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -24,7 +24,7 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import {
   buildInventoryRunColumns,
-  PROFILE_KIND_LABELS,
+  LastRuns,
   runsOnLabel,
   scheduleLabel,
 } from "@/components/columns/inventory-columns"
@@ -32,6 +32,7 @@ import {
   AUTO_ACCEPT_LABELS,
   AUTO_MAP_LABELS,
 } from "@/components/discovery/auto-accept"
+import { PROFILE_KINDS } from "@/components/discovery/profile-kinds"
 import { ProfileDialog } from "@/components/discovery/profile-dialog"
 import { ProfileDeleteDialog } from "@/components/discovery/profile-delete-dialog"
 import { ScopeHostsPanel } from "@/components/discovery/scope-hosts-panel"
@@ -41,20 +42,17 @@ import {
 } from "@/components/discovery/findings-panel"
 import { HostKeysPanel } from "@/components/discovery/host-keys-panel"
 import { RunNowDialog } from "@/components/discovery/run-now-dialog"
-import {
-  isRunActive,
-  RunStatusBadge,
-  useDiscoveryStatus,
-} from "@/components/discovery/status"
+import { isRunActive, useDiscoveryStatus } from "@/components/discovery/status"
 
 // One discovery profile (#451 B2, B3): Overview (scope, schedule, recorded
-// authorisation), Hosts (the scope as it resolves now, nothing contacted),
-// for a service scan its Findings and Open ports, Host keys (presented keys
+// authorisation), Addresses and Hosts (the scope as it resolves now for each
+// kind, nothing contacted), Findings, Open ports, Host keys (presented keys
 // waiting for review), Runs, then Journal and Change log.
 
 const OBJECT_TYPE = "discovery.inventoryprofile"
 type Tab =
   | "overview"
+  | "addresses"
   | "hosts"
   | "findings"
   | "services"
@@ -64,6 +62,7 @@ type Tab =
   | "history"
 const TABS: readonly Tab[] = [
   "overview",
+  "addresses",
   "hosts",
   "findings",
   "services",
@@ -111,25 +110,29 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
   const { canDo } = useMe()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<boolean | "software">(false)
   const [deleting, setDeleting] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const status = useDiscoveryStatus()
   const runs = useRuns(p.id)
   const canScan = canDo("inventoryprofile", "scan")
   const busy = (runs.data?.results ?? []).some((r) => isRunActive(r.status))
-  const scan = p.kind === "service_scan"
+  const scan = p.kinds.includes("service_scan")
+  const reads = p.kinds.includes("inventory")
+  const change = objCan(p, "change", canDo("inventoryprofile", "change"))
 
   const run = useMutation({
     mutationFn: (acceptNewHostKeys: boolean) =>
       proven(() =>
-        api<InventoryRun>(`/api/discovery/profiles/${p.id}/run/`, {
+        api<{ runs: InventoryRun[] }>(`/api/discovery/profiles/${p.id}/run/`, {
           method: "POST",
           body: JSON.stringify({ accept_new_host_keys: acceptNewHostKeys }),
         })
       ),
-    onSuccess: () => {
-      toast.success("Run queued")
+    onSuccess: ({ runs: queued }) => {
+      toast.success(
+        queued.length === 1 ? "Run queued" : `${queued.length} runs queued`
+      )
       setConfirming(false)
       qc.invalidateQueries({ queryKey: ["discovery", "runs", p.id] })
       qc.invalidateQueries({ queryKey: ["discovery", "profile", p.id] })
@@ -148,11 +151,7 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
         </Link>
       }
       title={p.name}
-      edit={
-        objCan(p, "change", canDo("inventoryprofile", "change")) && (
-          <EditButton onClick={() => setEditing(true)} />
-        )
-      }
+      edit={change && <EditButton onClick={() => setEditing(true)} />}
       actions={
         <>
           {canScan && (
@@ -189,10 +188,11 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "hosts", label: scan ? "Addresses" : "Hosts" },
+        ...(scan ? [{ value: "addresses" as const, label: "Addresses" }] : []),
+        ...(reads ? [{ value: "hosts" as const, label: "Hosts" }] : []),
         { value: "findings", label: "Findings" },
         ...(scan ? [{ value: "services" as const, label: "Open ports" }] : []),
-        { value: "keys", label: "Host keys" },
+        ...(reads ? [{ value: "keys" as const, label: "Host keys" }] : []),
         { value: "runs", label: "Runs", count: runs.data?.count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
@@ -201,10 +201,16 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       onTabChange={(v) => setTab(v)}
     >
       <DetailTab value="overview">
-        <Overview profile={p} />
+        <Overview
+          profile={p}
+          onAddSoftware={change ? () => setEditing("software") : undefined}
+        />
+      </DetailTab>
+      <DetailTab value="addresses">
+        <ScopeHostsPanel id={p.id} kind="service_scan" />
       </DetailTab>
       <DetailTab value="hosts">
-        <ScopeHostsPanel id={p.id} />
+        <ScopeHostsPanel id={p.id} kind="inventory" />
       </DetailTab>
       <DetailTab value="findings">
         <FindingsPanel scope={{ profile: p.id }} />
@@ -221,7 +227,7 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
         />
       </DetailTab>
       <DetailTab value="runs">
-        <Runs id={p.id} scan={scan} />
+        <Runs id={p.id} kinds={p.kinds} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType={OBJECT_TYPE} objectId={p.id} />
@@ -229,12 +235,17 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       <DetailTab value="history">
         <ChangeLogPanel objectType={OBJECT_TYPE} objectId={p.id} />
       </DetailTab>
-      <ProfileDialog open={editing} onOpenChange={setEditing} profile={p} />
+      <ProfileDialog
+        open={!!editing}
+        onOpenChange={setEditing}
+        profile={p}
+        addSoftware={editing === "software"}
+      />
       <RunNowDialog
         open={confirming}
         onOpenChange={setConfirming}
         profileName={p.name}
-        firstUseAllowed={!scan && !!status.data?.first_use_keys_allowed}
+        firstUseAllowed={reads && !!status.data?.first_use_keys_allowed}
         canAcceptKeys={canDo("sshhostkey", "change")}
         pending={run.isPending}
         onRun={(accept) => run.mutate(accept)}
@@ -262,7 +273,14 @@ function names(rows: { id: string; name: string }[]) {
   )
 }
 
-function Overview({ profile: p }: { profile: InventoryProfile }) {
+function Overview({
+  profile: p,
+  onAddSoftware,
+}: {
+  profile: InventoryProfile
+  /** Turns on the reading of software; absent without the right to. */
+  onAddSoftware?: () => void
+}) {
   const scope: KvRow[] = [
     { label: "Sites", value: names(p.scope.sites) },
     { label: "Prefixes", value: names(p.scope.prefixes) },
@@ -284,9 +302,9 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
       value: p.shared_credential ? p.shared_credential.name : dash,
     },
   ]
-  const scan = p.kind === "service_scan"
+  const scan = p.kinds.includes("service_scan")
+  const reads = p.kinds.includes("inventory")
   const schedule: KvRow[] = [
-    { label: "Kind", value: PROFILE_KIND_LABELS[p.kind] ?? p.kind },
     { label: "Runs on", value: runsOnLabel(p) },
     { label: "Schedule", value: scheduleLabel(p) },
     {
@@ -344,26 +362,25 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
       label: "Hosts at once",
       value: <span className="num">{p.max_concurrency}</span>,
     },
-    ...(scan
-      ? []
-      : [
+    ...(reads
+      ? [
           {
             label: "Per-host timeout",
             value: <span className="num">{p.timeout_seconds} s</span>,
           },
-        ]),
+        ]
+      : []),
     {
       label: "Last run",
-      value: p.last_run ? (
-        <span className="flex items-center gap-2">
-          <RunStatusBadge status={p.last_run.status} />
-          <TimeCell iso={p.last_run.created_at} />
-        </span>
-      ) : (
-        <span className="text-muted-foreground">Never</span>
-      ),
+      value: <LastRuns runs={p.last_runs} />,
     },
   ]
+  const does: KvRow[] = PROFILE_KINDS.filter((k) =>
+    p.kinds.includes(k.value)
+  ).map((k) => ({
+    label: k.label,
+    value: <span className="text-xs text-muted-foreground">{k.does}</span>,
+  }))
   const auth: KvRow[] = [
     {
       label: "Statement",
@@ -393,21 +410,34 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
         <KvCard title="Authorisation" rows={auth} />
       </div>
       <div className="grid min-w-0 content-start gap-6">
+        <div className="space-y-2">
+          <KvCard title="What it does" rows={does} />
+          {!reads && onAddSoftware && (
+            <Button size="sm" variant="outline" onClick={onAddSoftware}>
+              <Plus className="h-3.5 w-3.5" /> Also read installed software
+            </Button>
+          )}
+        </div>
         <KvCard title="Schedule" rows={schedule} />
-        {!scan && <KvCard title="Credential" rows={login} />}
+        {reads && <KvCard title="Credential" rows={login} />}
       </div>
     </div>
   )
 }
 
-function Runs({ id, scan }: { id: string; scan: boolean }) {
+function Runs({ id, kinds }: { id: string; kinds: InventoryProfile["kinds"] }) {
   const runs = useRuns(id)
   const columns = useMemo(
     () =>
       buildInventoryRunColumns({
-        omit: ["profile", scan ? "packages" : "services"],
+        omit: [
+          "profile",
+          ...(kinds.length > 1 ? [] : (["kind"] as const)),
+          ...(kinds.includes("inventory") ? [] : (["packages"] as const)),
+          ...(kinds.includes("service_scan") ? [] : (["services"] as const)),
+        ],
       }),
-    [scan]
+    [kinds]
   )
   if (runs.isLoading) return <Loading />
   if (runs.isError) return <QueryError error={runs.error} />

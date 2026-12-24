@@ -13,7 +13,7 @@ It never changes anything on a host, never tries passwords, and uses no exploits
 
 Under **Scope** you pick what it covers. All that you pick is added together. A profile without a scope reads nothing.
 
-| Pick | Reads packages on | Scans for services |
+| Pick | Reads installed software on | Scans open ports on |
 |---|---|---|
 | Devices, virtual machines | These | All their addresses |
 | Sites | Hosts at the site | Addresses at the site |
@@ -43,6 +43,7 @@ These changes need it again:
 
 - the scope, or **Runs on**;
 - the ports or the engine of a scan, or more nmap probes or a faster timing;
+- one more thing under **What it does**, such as *Installed software*, which signs in;
 - turning on **Follow neighbours**;
 - letting **Accept automatically** accept more.
 

@@ -19,10 +19,13 @@ import {
 // cascade; what the runs found (packages, open ports) stays on the hosts.
 
 /** What goes with a profile, and what stays. */
-export function profileDeleteText(kind: InventoryProfile["kind"]): string {
-  return kind === "service_scan"
-    ? "Its runs go with it. Open ports found stay."
-    : "Its runs go with it. Packages read stay on their hosts."
+export function profileDeleteText(kinds: InventoryProfile["kinds"]): string {
+  const stays = [
+    kinds.includes("service_scan") && "Open ports it found",
+    kinds.includes("inventory") && "packages it read",
+  ].filter(Boolean)
+  const text = stays.join(" and ")
+  return `Its runs go with it. ${text[0].toUpperCase()}${text.slice(1)} stay.`
 }
 
 export function ProfileDeleteDialog({
@@ -56,7 +59,7 @@ export function ProfileDeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {profile?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {profile ? profileDeleteText(profile.kind) : null}
+            {profile ? profileDeleteText(profile.kinds) : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

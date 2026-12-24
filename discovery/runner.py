@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, time, timedelta
+from functools import partial
 
 from django.db import transaction
 from django.db.models import Q
@@ -99,7 +100,16 @@ def can_run(profile) -> str:
 
 
 def start(profile, *, user=None, trigger="manual", accept_new_host_keys=False):
-    """Queue a run of ``profile``. Raises :class:`RunRefused`.
+    """Queue what ``profile`` does, one run per kind, ports first. Returns the
+    first; :func:`start_all` has them all."""
+    return start_all(profile, user=user, trigger=trigger,
+                     accept_new_host_keys=accept_new_host_keys)[0]
+
+
+def start_all(profile, *, user=None, trigger="manual", accept_new_host_keys=False) -> list:
+    """Queue a run of ``profile`` for each of its kinds. Each has a result of
+    its own, so a login that fails says nothing about the ports. A kind that is
+    still running is left out. Raises :class:`RunRefused` when none can start.
     ``accept_new_host_keys`` is for Run now only; the caller has checked
     the person may accept host keys (the job checks again)."""
     from .models import InventoryRun
@@ -108,22 +118,25 @@ def start(profile, *, user=None, trigger="manual", accept_new_host_keys=False):
     if reason:
         raise RunRefused(reason)
     with transaction.atomic():
-        # One open run per profile.
+        # One open run per profile and kind.
         type(profile).objects.select_for_update().filter(pk=profile.pk).first()
-        if InventoryRun.objects.filter(
-                profile=profile, status__in=OPEN).exclude(kind="follow").exists():
+        busy = set(InventoryRun.objects.filter(profile=profile, status__in=OPEN)
+                   .values_list("kind", flat=True))
+        kinds = [k for k in profile.kinds if k not in busy]
+        if not kinds:
             raise RunRefused("This profile is already running.")
-        run = InventoryRun.objects.create(
+        runs = [InventoryRun.objects.create(
             tenant=profile.tenant, profile=profile, trigger=trigger,
             started_by=user if user is not None and user.is_authenticated else None,
             started_by_name=user.get_username() if user is not None else "",
             authorisation=profile.authorisation or "",
             authorised_by_name=profile.authorised_by_name or "",
-            kind=profile.kind,
+            kind=kind,
             accept_new_host_keys=bool(accept_new_host_keys and trigger == "manual"
-                                      and profile.kind == "inventory"))
-    transaction.on_commit(lambda: enqueue(run))
-    return run
+                                      and kind == "inventory")) for kind in kinds]
+    for run in runs:
+        transaction.on_commit(partial(enqueue, run))
+    return runs
 
 
 def enqueue(run, *, timeout: int = JOB_TIMEOUT) -> None:
@@ -160,6 +173,8 @@ def _still_allowed(run, *, window: bool = True) -> str:
     reason = (not_allowed(profile) if run.kind == "follow" else "") or can_run(profile)
     if reason and (window or reason != OUTSIDE_WINDOW):
         return reason
+    if run.kind not in (*profile.kinds, "follow"):
+        return "The profile no longer does this."
     if run.trigger == "manual":
         user = run.started_by
         if user is None or not user.is_active:
@@ -766,8 +781,8 @@ def dispatch(now=None) -> dict:
         if not in_window(profile, now):
             continue
         try:
-            start(profile, trigger="schedule")
+            started = len(start_all(profile, trigger="schedule"))
         except RunRefused:
             continue
-        out["queued"] += 1
+        out["queued"] += started
     return out

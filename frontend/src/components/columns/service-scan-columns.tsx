@@ -608,7 +608,9 @@ export function buildFindingColumns(
       cell: ({ row }) => {
         if (INVENTORY_KINDS.has(row.original.kind))
           return (
-            <span className="text-xs whitespace-nowrap">Package inventory</span>
+            <span className="text-xs whitespace-nowrap">
+              Installed software
+            </span>
           )
         const src = row.original.evidence.at(0)?.source
         return src ? (
@@ -631,7 +633,7 @@ export function buildFindingColumns(
           formatValue: (v) => ({
             label:
               v === "inventory"
-                ? "Package inventory"
+                ? "Installed software"
                 : labelOf(SOURCE_LABELS, v),
           }),
         },
