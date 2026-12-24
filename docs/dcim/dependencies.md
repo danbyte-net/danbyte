@@ -128,7 +128,7 @@ The device page's **Dependencies** tab, under **Connections**, has two views:
   seen down.
 - **What if this fails?** - the devices that would go down with this one
   (*Outage*) or lose redundancy, each with the upstream it hangs off. **Plan
-  maintenance** opens a new [maintenance event](../features/maintenance.md#from-a-devices-dependents)
+  maintenance** opens a new [maintenance event](../features/maintenance.md#events)
   with the device and these devices as its impacts.
 
 The device's **Change log** tab also lists the changes to its dependencies.

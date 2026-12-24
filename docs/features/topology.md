@@ -228,7 +228,7 @@ lines after its name in the caption. Admins choose them under
   list. Going back to **Inherit** drops its list; **Custom** again before
   you save puts it back.
 - **All tenants**, or one tenant's **Own settings** - see
-  [levels](catalogs-and-settings.md#levels). Own lines start as a copy of
+  [levels](preferences.md#levels). Own lines start as a copy of
   the common ones.
 
 **Save** stores the card; **Undo changes** drops what you have not saved.
@@ -1244,7 +1244,7 @@ affects:
 
 Every other card fades. A panel lists the devices that go down and those
 that lose redundancy, each a link to its device, with **Plan maintenance**
-(a new [maintenance event](maintenance.md#from-a-devices-dependents) with
+(a new [maintenance event](maintenance.md#events) with
 these impacts). Affected devices that are not on this map are counted in an
 *n affected off the map* chip; **Clear** there, or **Close** on the panel,
 ends it. The answer is the device page's

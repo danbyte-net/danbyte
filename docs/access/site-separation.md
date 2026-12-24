@@ -36,7 +36,7 @@ A prefix that overlaps the common space or another site's is refused.
 
 ## Work between sites {#links-between-sites}
 
-- **A cable to another site:** [propose it](../features/planning.md#links-between-sites). Somebody at the other site, or at head office, accepts.
+- **A cable to another site:** [propose it](../features/planning/changes.md#links-between-sites). Somebody at the other site, or at head office, accepts.
 - **Equipment to another site:** make a [delivery](../features/deliveries.md). To require rights at the other site, turn off **Every site can send to every other site** under [**Settings → Sites & people → Deliveries**](../reference/app-settings.md#people-deliveries).
 
 ## Names of colleagues {#names-of-colleagues}

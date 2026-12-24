@@ -74,7 +74,7 @@ Rules tab opens the same list.
   Without them it reads *Not available*: build your own with your roles. With
   more than 10,000 cables the last two are counted once they are added.
 - A **gateway** is the prefix's own gateway field, an address in it whose IP
-  role is a gateway, or an [FHRP group](ipam-objects.md)'s virtual IP. Turn off
+  role is a gateway, or an [FHRP group](../ipam/vlans.md)'s virtual IP. Turn off
   **Automatic gateway** on a prefix that needs none.
 
 The rules you add are ordinary rules of your tenant: edit, switch off or
@@ -101,9 +101,9 @@ Adding rules needs *add* on compliance rules, and updating them *change*.
 
 Rules are also asked *before* a change is made, in two places:
 
-- the **review** of a [change set](change-sets.md#compliance): the whole set at
+- the **review** of a [change set](change-sets.md#review): the whole set at
   once, so a switch and its two uplinks added together are judged together;
-- **Apply** on a [planned change](planning.md#compliance).
+- **Apply** on a [planned change](planning/changes.md#apply-it).
 
 Both run the change for real, look, and undo it. Listed is only what is new:
 
@@ -544,7 +544,7 @@ back to the Compliance page. Clean objects show nothing.
 
 The Violations table, the top offenders and the rule's Results table are
 standard data tables, so they carry the app-wide **Export** menu
-(HTML / CSV / Print to PDF). See [Exporting tables](exporting-tables.md).
+(HTML / CSV / Print to PDF). See [Exporting tables](import-export.md#download-a-table).
 
 ## API
 

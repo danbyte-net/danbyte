@@ -110,7 +110,7 @@ Danbyte, choose **Mark connected**. It counts as connected until the cable is ad
 
 **Export** on the device's page has:
 
-- **Spec sheet**: a datasheet, a list of the hardware, or both. See [Spec sheets](../features/spec-sheets.md).
+- **Spec sheet**: a datasheet, a list of the hardware, or both. See [Spec sheets](../features/reports.md#spec-sheets).
 - **PDF report…**: the sections you choose. See [PDF reports](../features/reports.md).
 
 ## Delete a device {#deleting-a-device}

@@ -1955,7 +1955,7 @@ links only there; its next import creates the documents.
   one the pack dropped, unless it was edited here. A document you added -
   also one with the same URL - is never touched. A link must be a public
   `http(s)` URL; Danbyte doesn't fetch it at import (the
-  [dead-link check](../features/documents.md#dead-link-checking) does,
+  [dead-link check](../features/documents.md#adding-a-document) does,
   through the outbound-request guards).
 - **Links in `comments`.** The Markdown links in the YAML's `comments`
   (`[… Data Sheet](https://…)`, as the community device type library writes

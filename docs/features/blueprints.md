@@ -689,13 +689,13 @@ of** *Branch #12* in its page header, linking to the deployment.
 ### Staging a deployment
 
 **Stage as planned** in the wizard's Review records the deployment as a
-[planned change](planning.md#planned-changes) instead of making it. It asks
+[planned change](planning/changes.md) instead of making it. It asks
 for the planned change's title, date, responsible person and, optionally, a
 task, like any planned change. The deployment is listed as **Planned**, and
 the change waits on the [Planned](planning.md#planned) list and the site's
 Planning tab.
 
-Applying that change (**Apply** on it, or [Apply several](planning.md#apply-several))
+Applying that change (**Apply** on it, or [Apply several](planning/changes.md#apply-it))
 runs the blueprint then, with the YAML and settings that were reviewed,
 including values typed over a pick and objects chosen to adopt - a
 later edit of the blueprint does not change what was planned. It goes
@@ -810,7 +810,7 @@ still counts from the earlier apply, so Remove and the next upgrade see that
 edit; the others stay quiet.
 
 **Stage as planned** records the upgrade as one [planned
-change](planning.md#planned-changes) instead. Applying it later upgrades
+change](planning/changes.md) instead. Applying it later upgrades
 with the version, settings and ticks that were reviewed, through every
 check of Apply for the person applying. It is refused when the deployment
 was upgraded in the meantime, and with *Changed since it was planned; plan

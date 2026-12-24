@@ -22,12 +22,12 @@ One source is one organization. Add another for each. A login that sees all orga
 |---|---|
 | Organization | Cluster group |
 | Org VDC | Cluster |
-| vApp | [VM group](vm-groups.md) {: #vapps-and-vm-groups } |
+| vApp | [VM group](clusters.md#vm-groups) {: #vapps-and-vm-groups } |
 | VM | VM, with vCPUs, memory, disk and description |
 | Network connection | Interface with its MAC address |
 | Address | IP address on the interface |
 | Org VDC network | [Virtual switch](virtual-switches.md) and network, if you turn it on |
-| External address | [NAT rule](ipam-objects.md#nat-rules), if you turn it on |
+| External address | [NAT rule](../ipam/nat.md#nat-rules), if you turn it on |
 
 Set the VLAN of a network yourself: an account of the organization can't see it. The switches for disks, platforms, powered-off and deleted VMs are the same as for [vCenter](virt-vcenter.md#disks-switches-networks-and-hosts-opt-in).
 

@@ -24,7 +24,7 @@ Danbyte reads clusters, VMs and containers from Proxmox® Virtual Environment. I
 | Tag | Tag. Added, never removed |
 | Node | The device with the same name |
 | Disk | Virtual disk |
-| Pool | [VM group](vm-groups.md) |
+| Pool | [VM group](clusters.md#vm-groups) |
 | Bridge, OVS switch, SDN zone | [Virtual switch](virtual-switches.md), if you turn it on |
 | VLAN tag, VNet | VLAN or network on the switch, if you turn it on |
 

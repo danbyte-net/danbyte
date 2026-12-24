@@ -86,7 +86,7 @@ A panel's or feed's **Affected** tab lists what work on it would take down:
 the racks its feeds deliver to and the devices in them, each marked
 **Outage** - the rack has no other power feed - or **Reduced redundancy** -
 another feed still serves it. It lists only what you may view, and **Plan
-maintenance** opens a new [maintenance event](maintenance.md#from-a-source-or-feed)
+maintenance** opens a new [maintenance event](maintenance.md#events)
 with those impacts filled in. Cooling sources and feeds have the same tab
 ([Cooling](cooling.md#affected)). In the API it is
 `GET /api/power-panels/{id}/affected/` and `GET /api/power-feeds/{id}/affected/`.

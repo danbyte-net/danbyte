@@ -12,7 +12,7 @@ that got the plan by a [webhook](../features/webhooks.md). Decide whether to cha
 { #time-zones-022 }
 
 **The change log** now has changes to users, groups, permissions and tokens, kept for five years. It no longer has an entry for each sync. Both can be changed under [**Settings → Backups & retention → Retention → Change log**](../reference/app-settings.md#backups-change-log). To
-remove the old entries of syncs, see [Change log](../features/change-log.md#entries-of-syncs-from-before-022).
+remove the old entries of syncs, see [Change log](../features/change-log.md#syncs-and-polls).
 
 **Stored logins need an accepted host key.** Before 0.22 a key that Danbyte had only seen was enough. Keys that were accepted before count only for the address the host had at the upgrade. Accept the ones you know in [Discovery](../features/discovery-credentials.md#reviewing-host-keys) or on the **Certificates** tab of a device. Checks go on where Danbyte knew the key, and **After an upgrade** lists the others. Upgrade your Outposts too: an older one gets no password for an address that nobody accepted.
 { #host-keys-022 }

@@ -36,7 +36,7 @@ empty:
 - `last` → the last usable host (broadcast − 1) becomes the gateway
 - `none` → no autospawn
 
-See [Gateway autospawn](../features/gateway-autospawn.md) for the full flow.
+See [Gateway autospawn](../features/prefix-crud.md#gateway) for the full flow.
 
 ## Detail page
 

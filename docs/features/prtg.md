@@ -586,7 +586,7 @@ object's - the address's, the interface's device's, the service's - so site
 roles include the pins of their sites' objects.
 
 The same channels can go on a dashboard: see
-[Sensor widgets](dashboard.md#sensor-widgets).
+[Sensor widgets](dashboard.md#reading-the-dashboard).
 
 **The Checks tab** gets one **PRTG** row per linked device or VM - the
 same row as the strip - and a link to the

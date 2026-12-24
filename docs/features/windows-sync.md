@@ -23,7 +23,7 @@ It is then read every 5 minutes unless you change **Poll interval**. With **Use 
 | In Windows | In Danbyte |
 |---|---|
 | Scope | DHCP scope on a [prefix](prefix-crud.md). The prefix is made if you don't have it |
-| Exclusion | [IP range](ipam-objects.md) |
+| Exclusion | [IP range](../ipam/vlans.md) |
 | Reservation | IP address with its MAC address |
 | Lease | IP address, if you turn on **Lease sync** for the scope |
 | Options of a scope | Kept on the scope |

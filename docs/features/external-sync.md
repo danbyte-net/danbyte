@@ -107,7 +107,7 @@ Point at **Last sync**. It lists each address that was skipped, with the reason.
 
 ## Groups of VMs {#vm-groups-pools-folders-and-vapps}
 
-Pools in Proxmox, folders in vCenter and vApps in Cloud Director become [VM groups](vm-groups.md). A VM that you put in a group yourself stays there. Turn it off with **Sync … as VM groups** on the source.
+Pools in Proxmox, folders in vCenter and vApps in Cloud Director become [VM groups](clusters.md#vm-groups). A VM that you put in a group yourself stays there. Turn it off with **Sync … as VM groups** on the source.
 
 ## If it doesn't work {#the-sync-log}
 

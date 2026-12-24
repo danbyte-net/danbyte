@@ -7,7 +7,7 @@ icon: lucide/workflow
 An application flow records traffic an [application](applications.md)
 needs: from one end to another, on a protocol and ports - *web servers to
 the database on TCP 5432*, *the office to the web tier on TCP 443*. Flows
-are documentation, like [NAT rules](ipam-objects.md#nat-rules): nothing is
+are documentation, like [NAT rules](../ipam/nat.md#nat-rules): nothing is
 pushed to a firewall.
 
 Flows live on their application. Its **Flows** tab lists them, and its
@@ -156,7 +156,7 @@ whose tooltip names the requirement and the installs behind it (*WMS client
   flows.
 
 Each generated flow's change-log entry names the user who made the
-triggering change and a [cause](change-log.md#cause): *Requirement 'WMS to
+triggering change and a [cause](change-log.md#whats-recorded): *Requirement 'WMS to
 Broker': WMS client installed on wms-07*. The sweep writes as the system.
 
 ### The host's Flows tab

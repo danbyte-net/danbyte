@@ -718,7 +718,7 @@ stopped answering), then the port with the fewest MACs, then the device and
 port name. When no switch reports it on an access port - a desk switch
 Danbyte doesn't poll, say - the Location falls back to the uplink with the
 fewest MACs, marked **behind uplink**, so the MAC is still found. See
-[Where is this MAC?](search-and-macs.md#where-is-this-mac).
+[Where is this MAC?](../ipam/mac-addresses.md#where-is-this-mac).
 
 ### On the device's pages {#learned-macs-ui}
 
@@ -764,7 +764,7 @@ refresh: SNMP cannot read one port's MACs without walking the whole table.
 |---|---|
 | `GET /api/monitoring/devices/<id>/macs/` | Learned MACs per port: each port's uplink state and reasons, its MAC count, how many are located there, and up to "MAC addresses shown per port" MACs with vendor, VLANs, IPs, name, first and last seen, and where each really sits. `?view=observed` gives a stack owner's whole observation - the ports of the members you may view; `?limit=` overrides the per-port count (0 = all). Device view. |
 | `GET /api/monitoring/interfaces/<id>/macs/` | One port's MACs, `?state=present` (default) or `all` with the gone history, paged by `?cursor=` and `?limit=`, plus the port's uplink state. Interface view. |
-| `GET /api/monitoring/mac-sightings/` | The network-wide learned table, one row per MAC at its Location - see [the Learned list](search-and-macs.md#the-learned-list). |
+| `GET /api/monitoring/mac-sightings/` | The network-wide learned table, one row per MAC at its Location - see [the Learned list](../ipam/mac-addresses.md). |
 | `POST /api/monitoring/devices/<id>/mac-refresh/` | Starts [Refresh MACs](#refresh-macs): `202 {queued, run_id, running}`, or `{queued_on_outpost}` for an Outpost's device. |
 | `GET /api/monitoring/mac-refresh/<run_id>/` | The run: `status` (queued, running, done, unreachable, denied, skipped, error), `done`, `macs`, `ports`, `complete`, `error`. For the user who started it, or anyone who may view the device. |
 | `GET /api/monitoring/devices/<id>/snmp/` | Now also `fdb_polled_at` and `fdb_meta`; the raw table is not returned. |

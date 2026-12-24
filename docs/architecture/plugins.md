@@ -218,7 +218,7 @@ can't view the target, exactly like core nav.
 #### Where a menu entry sits
 
 Nav items are grouped by their `section`. The standard menu is one list and shows
-them in order. The [side panel menu](../features/catalogs-and-settings.md#side-panel)
+them in order. The [side panel menu](../features/preferences.md#side-panel)
 has a bottom part, and what is set up once and rarely opened can ask to start
 there, with Governance and Admin:
 
@@ -240,7 +240,7 @@ register_nav_section(NavSectionSpec(plugin="acme", title="Acme", bottom=True))
 `bottom` is `False` unless you set it, and takes only `True` or `False`:
 anything else stops the plugin from loading, with its name in the error. It is
 where the entry starts out - people [arrange their own
-menu](../features/catalogs-and-settings.md#sidebar), and that wins. The bottom
+menu](../features/preferences.md#sidebar), and that wins. The bottom
 is short: use it for one entry, not for a plugin's main pages.
 `GET /api/plugins/ui/` returns it as `bottom` on each `nav` item and, for
 sections, in `sections`.

@@ -33,7 +33,7 @@ So the form opens with a **Subnet** picker. To find the right one quickly:
 3. The network part of the address is filled in for you; just type the host part.
    A subnet that holds IP ranges offers a **Range** field - pick one to get
    its free addresses as one-click picks and a **Next free** button. On a
-   subnet that [allocates only from its ranges](../features/ipam-objects.md#ip-ranges)
+   subnet that [allocates only from its ranges](../ipam/ranges.md#ip-ranges)
    the pick is required and an address outside every range is refused.
 4. Set status, role, DNS name, etc., and save.
 

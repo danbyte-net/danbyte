@@ -300,7 +300,7 @@ reach is part of the work, *Reduced redundancy* when one is not. Each such
 device shows its path - *CRAH-1 → Loop A → cdu1 → srv1* - under its name.
 
 The tab lists only what you may view. **Plan maintenance** opens a new
-[maintenance event](maintenance.md#from-a-source-or-feed) with these impacts
+[maintenance event](maintenance.md#events) with these impacts
 filled in: the source or feed itself and its feeds as *Outage*, the racks and
 devices at their level. Once the event is saved, the source's Overview shows
 it under **Planned maintenance & outages**, and a confirmed window silences

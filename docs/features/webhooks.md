@@ -68,7 +68,7 @@ about imports, tick it and none of the others.
 ```
 
 `state` is `done`, `failed` (it stopped, and `detail` says why) or `cancelled`.
-`object_id` is the [background run](import-export.md#from-a-script)'s id, empty
+`object_id` is the [background run](../reference/api/import-export.md#from-a-script)'s id, empty
 for a small file that was imported directly. A check sends nothing, and an import
 that stops and is continued sends one message each time it ends.
 

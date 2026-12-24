@@ -6,8 +6,8 @@ icon: lucide/workflow
 
 A network port on a [device](site.md) - physical (a switch port, a NIC) or
 virtual (a sub-interface, LAG, loopback). Interfaces terminate
-[cables](../dcim/cabling.md), carry [IP addresses](ip-address.md) and
-[VLANs](vlan.md), and are what monitoring, discovery, and the topology views
+[cables](../dcim/cabling.md), carry [IP addresses](../ipam/ip-addresses.md) and
+[VLANs](../architecture/addresses.md), and are what monitoring, discovery, and the topology views
 reason about.
 
 ## Fields
@@ -33,7 +33,7 @@ the name fans out into one interface per number.
 The media type (`1000base-t`, `10gbase-x-sfpp`, …) from the standard
 taxonomy. Drives the faceplate rendering and the speed-capability colouring.
 The virtual types - `virtual`, `bridge`, `lag` and `vxlan` (a VXLAN netdev a
-[VTEP membership](../features/routing.md#overlay-evpn-and-vxlan) can point
+[VTEP membership](../features/routing/overlay.md#overlay-evpn-and-vxlan) can point
 at) - have no physical port and always save as virtual.
 
 ### Enabled
@@ -46,7 +46,7 @@ Free-text note shown on rows and the detail page.
 
 ### Tags
 
-Tenant-scoped [tags](tag.md).
+Tenant-scoped [tags](../architecture/tags-and-custom-fields.md).
 
 ## Switching & routing
 
@@ -58,7 +58,7 @@ every VLAN). Blank for routed ports.
 
 ### Untagged VLAN
 
-The access / native [VLAN](vlan.md).
+The access / native [VLAN](../architecture/addresses.md).
 
 ### Tagged VLANs
 
@@ -66,7 +66,7 @@ The VLANs carried tagged on a trunk. Only valid in *Tagged* mode.
 
 ### VRF
 
-The [VRF](vrf.md) this interface routes in. Empty = the Global table.
+The [VRF](../architecture/addresses.md) this interface routes in. Empty = the Global table.
 
 ## State
 

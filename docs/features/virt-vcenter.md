@@ -23,7 +23,7 @@ Danbyte reads clusters, hosts and VMs from vCenter. It never changes anything th
 | Address from VMware Tools | IP address on the interface. The first private IPv4 is made the primary one, if there was none |
 | ESXi host | The device with the same name |
 | Disk | Virtual disk |
-| Folder | [VM group](vm-groups.md), with its whole path, such as *Prod / Linux* |
+| Folder | [VM group](clusters.md#vm-groups), with its whole path, such as *Prod / Linux* |
 | Standard or distributed switch | [Virtual switch](virtual-switches.md), if you turn it on |
 | VLAN of a port group | VLAN, if you turn it on |
 
