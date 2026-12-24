@@ -518,7 +518,7 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
       onSubmit={(e) => {
         e.preventDefault()
         if (!isEdit && !prefixId) {
-          toast.error("Pick the subnet this IP belongs to.")
+          toast.error("Pick the prefix this IP belongs to.")
           return
         }
         mutation.mutate()
@@ -535,7 +535,7 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                     label="Site"
                     hint={
                       siteFilter
-                        ? "this site + shared subnets · pick Any site for another site's"
+                        ? "this site + shared prefixes · pick Any site for another site's"
                         : "filter"
                     }
                     value={siteFilter}
@@ -574,15 +574,15 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                   />
                 </div>
                 <FormCombobox
-                  label="Subnet"
+                  label="Prefix"
                   required
                   hint="sets the VRF and site"
                   value={prefixId}
                   onChange={setPrefixId}
                   options={prefixOpts}
-                  placeholder="Pick a subnet…"
-                  searchPlaceholder="Search subnets…"
-                  emptyText="No subnets - adjust the filters."
+                  placeholder="Pick a prefix…"
+                  searchPlaceholder="Search prefixes…"
+                  emptyText="No prefixes - adjust the filters."
                   error={fieldErrors.prefix_id}
                 />
                 {ranges.length > 0 && (
@@ -590,13 +590,13 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                     label="Range"
                     hint={
                       rangesOnly
-                        ? "this subnet allocates only from its ranges"
-                        : "allocate from a pool inside the subnet"
+                        ? "this prefix allocates only from its ranges"
+                        : "allocate from a pool inside the prefix"
                     }
                     value={rangeId}
                     onChange={setRangeId}
                     noneLabel={
-                      rangesOnly ? "Pick a range…" : "Any address in the subnet"
+                      rangesOnly ? "Pick a range…" : "Any address in the prefix"
                     }
                     options={ranges.map((r) => ({
                       value: r.id,

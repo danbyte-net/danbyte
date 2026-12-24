@@ -20,20 +20,20 @@ The device's edit form has both too, for the device itself - see
 Click **+ Add IP**. The IP form opens already knowing which device and interface
 you're working on, so you only fill in the address itself.
 
-### Why you pick a subnet first
+### Why you pick a prefix first {#why-you-pick-a-subnet-first}
 
-Every IP address belongs to a **subnet** (prefix), and the subnet is what tells
+Every IP address belongs to a **prefix** (a subnet), and the prefix is what tells
 Danbyte the **VRF** and **site** the address lives in. Typing just `1.1.1.1/24`
 isn't enough - nothing in that string says which VRF or which site it belongs to.
 
-So the form opens with a **Subnet** picker. To find the right one quickly:
+So the form opens with a **Prefix** picker. To find the right one quickly:
 
 1. (Optional) narrow by **Site** and/or **VRF**.
-2. Pick the **Subnet** - the list filters to subnets in that site/VRF.
+2. Pick the **Prefix** - the list filters to prefixes in that site/VRF.
 3. The network part of the address is filled in for you; just type the host part.
-   A subnet that holds IP ranges offers a **Range** field - pick one to get
+   A prefix that holds IP ranges offers a **Range** field - pick one to get
    its free addresses as one-click picks and a **Next free** button. On a
-   subnet that [allocates only from its ranges](../features/ipam-objects.md#ip-ranges)
+   prefix that [allocates only from its ranges](../features/ipam-objects.md#ip-ranges)
    the pick is required and an address outside every range is refused.
 4. Set status, role, DNS name, etc., and save.
 

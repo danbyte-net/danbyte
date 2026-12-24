@@ -187,7 +187,7 @@ are capped so the page stays fast).
 ranges, a **Range** field appears - pick one to treat it as the pool: the form
 shows how many addresses are free, offers the first free ones as one-click
 picks with a **Next free** button, and nudges when the typed address falls
-outside the span. Leave it on *Any address in the subnet* to allocate from the
+outside the span. Leave it on *Any address in the prefix* to allocate from the
 whole prefix as before. The range stays a documentation object - the IP is
 saved against the subnet, and the range's own page keeps the full free list.
 
@@ -202,7 +202,7 @@ its allocatable space:
 - **Show available** in the IPs tab lists only the free addresses inside the
   ranges, and **Add pool** offers each range as a preset in place of *Whole
   prefix*; a pool straddling a range edge is cut to the range.
-- **Utilisation** counts used against the ranges' size, and the Addressing
+- **Utilization** counts used against the ranges' size, and the Addressing
   card shows it with *Used 1 of 7 · Free 6*; Subnet details gain **Allocation**,
   **Managed addresses**, **Used** and **Available** rows under the subnet's
   theoretical capacity.
