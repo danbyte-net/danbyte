@@ -26,9 +26,9 @@ You need to be an administrator of the installation.
 
 ### Take a test release {#test-releases}
 
-A test release, such as `v0.22.0-dev5`, is only for an installation you can lose, and can't be taken back without a backup. The page doesn't list them. Use the [command](#terminal) or the [bundle](#with-a-bundle) of that release. It goes the same way from the last finished release and from an earlier test release.
+A test release, such as `v0.22.0-dev5`, is only for an installation you can lose, and can't be taken back without a backup. The page doesn't list them at first. Use the [command](#terminal) or the [bundle](#with-a-bundle) of that release. It goes the same way from the last finished release and from an earlier test release.
 
-To have them in the list and installed by themselves, see [Automatic updates](#automatic-updates).
+To have them in the list, set **Versions** on that page to **Also pre-releases**. [Automatic updates](#automatic-updates) then take them too.
 
 ### From a terminal {#terminal}
 
