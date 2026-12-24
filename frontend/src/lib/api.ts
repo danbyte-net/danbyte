@@ -3261,6 +3261,15 @@ export interface Application extends ApplicationMini {
 export type InstalledSoftwareSource =
   "manual" | "import" | "discovery" | "group"
 
+/** A service a program answers on. */
+export interface SoftwareService {
+  id: string
+  name: string
+  protocol: ServiceProtocol
+  ports: number[]
+  protocol_ports?: Partial<Record<ServiceProtocol, number[]>>
+}
+
 export interface InstalledSoftware extends EffectiveOsDates {
   id: string
   numid: number | null
@@ -3271,14 +3280,10 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The end-of-life cycle; derived from the version unless set by hand. */
   cycle: string
   cycle_manual: boolean
-  service: {
-    id: string
-    name: string
-    protocol: ServiceProtocol
-    ports: number[]
-  } | null
-  /** Without a service because a scan sees it on this many ports; 0 else. */
-  on_ports: number
+  /** What it answers on. */
+  services: SoftwareService[]
+  /** The first of them, from before there could be several. */
+  service: SoftwareService | null
   release_date: string | null
   end_of_support: string | null
   /** End-of-life status of the (application, cycle); null while off. */
@@ -22701,8 +22706,6 @@ export interface DiscoveryFinding {
     application?: { id: string; name: string } | null
     application_name?: string
     version?: string
-    /** `software`: the ports of the host the product answers on. */
-    on_ports?: number
     identifier?: string
     /** `platform`: the tenant's platform (null: create one), its name, the
      * host's platform now and the end-of-life cycle it gets. */

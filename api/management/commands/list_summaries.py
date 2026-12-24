@@ -23,7 +23,7 @@ import time
 
 from django.core.management.base import BaseCommand, CommandError
 
-from api import list_summaries
+from api import list_summaries, software_services
 from core.models import Tenant
 from core.scheduled_runs import record_run
 
@@ -47,6 +47,10 @@ class Command(BaseCommand):
         if opts["check"]:
             return self._work(opts)
         with record_run("list-summaries", "MAC address list and port usage"):
+            # What a worker of the version before wrote during an upgrade.
+            fixed = software_services.repair()
+            if fixed:
+                self.stdout.write(f"{fixed} services of installed software corrected")
             self._work(opts)
 
     def _work(self, opts):

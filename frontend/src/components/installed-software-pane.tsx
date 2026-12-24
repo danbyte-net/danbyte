@@ -39,13 +39,14 @@ import {
 } from "@/components/ui/dialog"
 import {
   Field,
-  FormCombobox,
   FormDate,
   FormFooter,
   FormText,
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { MultiCombobox } from "@/components/ui/multi-combobox"
+import { servicesText } from "@/components/cells/services-cell"
 import { ApplicationPicker } from "@/components/application-picker"
 import { DevicePicker } from "@/components/device-picker"
 import { VMPicker } from "@/components/vm-picker"
@@ -267,7 +268,7 @@ export function InstalledSoftwareDialog({
     fixedParent ?? (parentId ? { kind: parentKind, id: parentId } : null)
   const [version, setVersion] = useState("")
   const [cycle, setCycle] = useState("")
-  const [serviceId, setServiceId] = useState<string | null>(null)
+  const [serviceIds, setServiceIds] = useState<string[]>([])
   const [releaseDate, setReleaseDate] = useState("")
   const [endOfSupport, setEndOfSupport] = useState("")
   const [license, setLicense] = useState("")
@@ -283,7 +284,7 @@ export function InstalledSoftwareDialog({
     setVersion(install?.version ?? "")
     // A derived cycle shows as its placeholder, so clearing stays derived.
     setCycle(install?.cycle_manual ? install.cycle : "")
-    setServiceId(install?.service?.id ?? null)
+    setServiceIds((install?.services ?? []).map((s) => s.id))
     setReleaseDate(install?.release_date ?? "")
     setEndOfSupport(install?.end_of_support ?? "")
     setLicense(install?.license ?? "")
@@ -302,10 +303,12 @@ export function InstalledSoftwareDialog({
     enabled: open && !!parent,
   })
 
-  // The service belongs to the parent, so a new parent drops it.
+  const here = services.data?.results ?? []
+
+  // The services belong to the parent, so a new parent drops them.
   const pickParent = (id: string | null) => {
     setParentId(id)
-    setServiceId(null)
+    setServiceIds([])
   }
 
   const save = useMutation({
@@ -323,7 +326,7 @@ export function InstalledSoftwareDialog({
             : { device_id: parent?.id ?? null }),
           version: version.trim(),
           cycle: cycle.trim(),
-          service_id: serviceId,
+          service_ids: serviceIds,
           release_date: releaseDate || null,
           end_of_support: endOfSupport || null,
           license: license.trim(),
@@ -376,7 +379,7 @@ export function InstalledSoftwareDialog({
                     if (v === parentKind) return
                     setParentKind(v)
                     setParentId(null)
-                    setServiceId(null)
+                    setServiceIds([])
                   }}
                 />
               </Field>
@@ -419,21 +422,57 @@ export function InstalledSoftwareDialog({
               error={fieldErrors.cycle}
             />
           </div>
-          <FormCombobox
-            label="Service"
+          <Field
+            label="Services"
             hint="optional"
-            value={serviceId}
-            onChange={setServiceId}
-            options={(services.data?.results ?? []).map((s) => ({
-              value: s.id,
-              label: s.name,
-            }))}
-            noneLabel="No service"
-            placeholder="Select a service…"
-            searchPlaceholder="Search services…"
-            emptyText="No services here."
-            error={fieldErrors.service_id}
-          />
+            group
+            error={fieldErrors.service_ids ?? fieldErrors.service_id}
+          >
+            <div className="grid gap-2">
+              <MultiCombobox
+                options={here
+                  .filter((s) => !serviceIds.includes(s.id))
+                  .map((s) => ({ value: s.id, label: servicesText([s]) }))}
+                onAdd={(picked) =>
+                  setServiceIds((now) => [
+                    ...now,
+                    ...picked.map((p) => p.value),
+                  ])
+                }
+                placeholder="Select services…"
+                searchPlaceholder="Search services…"
+                emptyText="No other services here."
+              />
+              {serviceIds.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {serviceIds.map((id) => {
+                    const s = [...here, ...(install?.services ?? [])].find(
+                      (x) => x.id === id
+                    )
+                    return (
+                      <Badge
+                        key={id}
+                        variant="secondary"
+                        className="gap-1 pr-1"
+                      >
+                        {s ? servicesText([s]) : "Service"}
+                        <button
+                          type="button"
+                          className="rounded-sm text-muted-foreground hover:text-foreground"
+                          onClick={() =>
+                            setServiceIds((now) => now.filter((x) => x !== id))
+                          }
+                          aria-label={`Remove ${s?.name ?? "service"}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </Badge>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </Field>
           <div className="grid grid-cols-2 gap-3">
             <FormDate
               label="Released"

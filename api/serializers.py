@@ -9877,7 +9877,7 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
         if not self.context["_sees_software"]:
             return []
         return [{"id": str(i.pk), "name": i.application.name, "version": i.version}
-                for i in obj.installed_software.all()]
+                for i in obj.software.all()]
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_seen(self, obj):

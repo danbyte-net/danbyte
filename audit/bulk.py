@@ -179,6 +179,15 @@ def log_tag_change(instance, added=(), removed=()) -> None:
     _entry(instance, ChangeAction.UPDATE, changes, user, current_request_id()).save()
 
 
+def log_list_change(instance, field: str, old: list, new: list) -> None:
+    """Record a change of a list of related objects by name (m2m doesn't fire
+    save signals)."""
+    if old == new:
+        return
+    _entry(instance, ChangeAction.UPDATE, {field: {"old": old or None, "new": new or None}},
+           current_user(), current_request_id()).save()
+
+
 def log_tag_merge(moved, dropped, source_name: str, target_name: str) -> None:
     """One UPDATE entry per object a tag merge touched, shaped like
     :func:`log_tag_change`: ``moved`` objects swapped ``source`` for

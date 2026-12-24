@@ -9770,7 +9770,7 @@ class ServiceViewSet(TenantScopedViewSet):
             super().get_queryset()
             .select_related("tenant", "device__primary_ip", "virtual_machine__primary_ip",
                             "ip_address")
-            .prefetch_related(TAGS, "check_assignments", "installed_software__application")
+            .prefetch_related(TAGS, "check_assignments", "software__application")
         )
         if self.request:
             s = self.request.query_params.get("search", "").strip()
