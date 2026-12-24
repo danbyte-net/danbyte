@@ -40,7 +40,7 @@ A production install's nginx comes from the installer - see
 Override the hostname/IP baked into the cert + `server_name`:
 
 ```bash
-make proxy-install PROXY_HOST=danbyte.lan
+make proxy-install PROXY_HOST=danbyte.example.com
 ```
 
 Then make sure the upstreams are running:

@@ -324,7 +324,7 @@ filters combine:
 
 | Filter | |
 |---|---|
-| `site` | Site ids, or site names or slugs (`DKW01`, `dkw01`, `dkw-01`). |
+| `site` | Site ids, or site names or slugs (`AMS01`, `ams01`, `ams-01`). |
 | `tag` | Tag ids or slugs. |
 | `role` | Device role ids. |
 | `device` | Device ids. |
@@ -337,7 +337,7 @@ filters.
 
 A `site` value that is not an id is looked up among the sites you may view:
 the name as typed first, then the name in any case, then the slug of the
-name (`DKW 01` is `dkw-01`). Two sites whose names differ only in case
+name (`AMS 01` is `ams-01`). Two sites whose names differ only in case
 both match a case-insensitive spelling; type the name exactly, or use the
 id, to pick one. A name that matches no site you may view - an unknown
 name or a site outside your scope - matches no host, the same as an

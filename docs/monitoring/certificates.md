@@ -667,7 +667,7 @@ pluggable interface:
   `tsig_secret`.
 - **`gss-tsig`** - **Windows AD DNS**, which accepts secure updates only over
   GSS-TSIG (Kerberos). Config: `dns_settings.client_principal` (the DNS
-  service account, e.g. `svc-dns@DANBYTE.LAN`), `keytab` (path on the Danbyte
+  service account, e.g. `svc-dns@EXAMPLE.COM`), `keytab` (path on the Danbyte
   host), and optional `spn` (default `DNS@<server>`). Needs the `gssapi` package
   and a Kerberos realm config on the Danbyte host. *(The negotiation is written
   to dnspython's GSS API but should be validated against your DC with a real

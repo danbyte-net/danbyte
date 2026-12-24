@@ -321,7 +321,7 @@ register_secret_store(
             "name": "vault_addr",
             "label": "Vault address",
             "type": "text",
-            "placeholder": "https://vault.danbyte.lan:8200",
+            "placeholder": "https://vault.example.com:8200",
             # http:// also needs "Allow plain HTTP" below (#569).
             "warn_http": "Plain HTTP: the token and secrets are not encrypted in transit.",
         },

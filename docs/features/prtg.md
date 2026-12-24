@@ -619,7 +619,7 @@ Only the linked device's or VM's own objects in the connection's tenant are
 candidates, and a sensor that could mean two of them is tied to none. VM
 interfaces are matched the same way, from the VM's SNMP poll.
 
-The tab is the Sensors tab's shape: a strip that reads **via db-dev01 in
+The tab is the Sensors tab's shape: a strip that reads **via web01 in
 PRTG**, linking to the device's Sensors tab, with the PRTG device in PRTG
 beside it; then the cards; a card opens the same sensor panel. On every
 card, the device's Sensors tab included, small chips name what the sensor
