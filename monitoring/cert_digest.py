@@ -48,9 +48,11 @@ def _classified_bindings(tenant, now):
         EXPIRED,
         EXPIRING_CRITICAL,
         EXPIRING_WARNING,
+        Seen,
         classify,
         current_bindings,
         thresholds,
+        watch_state,
     )
     from .models import MonitoringSettings
 
@@ -74,14 +76,26 @@ def _classified_bindings(tenant, now):
                     "days": days,
                 }
             )
+    seen = Seen([tenant.id], now)
+    for ep in seen.endpoints:
+        state = watch_state(ep, seen)
+        if ep.enabled and state in buckets and not seen.checked_as(ep):
+            cert = ep.last_certificate
+            buckets[state].append({
+                "endpoint": str(ep),
+                "subject_cn": cert.subject_cn or "-",
+                "fingerprint": cert.fingerprint_sha256,
+                "not_after": cert.not_after,
+                "days": round((cert.not_after - now).total_seconds() / 86400, 1),
+            })
     for rows in buckets.values():
         rows.sort(key=lambda r: r["days"])
     return buckets, limits
 
 
 def _declared_expiring(tenant, now, limits):
-    """Uploaded + assigned certs (not observed on the wire) approaching expiry."""
-    from .cert_expiry import EXPIRED, EXPIRING_CRITICAL, EXPIRING_WARNING, classify
+    """Uploaded + assigned certs (not seen on the wire now) approaching expiry."""
+    from .cert_expiry import EXPIRED, EXPIRING_CRITICAL, EXPIRING_WARNING, Seen, classify
     from .models import CertificateAssignment
 
     out = []
@@ -89,11 +103,11 @@ def _declared_expiring(tenant, now, limits):
     qs = CertificateAssignment.objects.select_related("certificate").filter(
         tenant_id=tenant.id,
         certificate__uploaded=True,
-        certificate__observed=False,
     )
+    observed = Seen([tenant.id], now)
     for a in qs:
         cert = a.certificate
-        if cert.id in seen:
+        if cert.id in seen or observed.certificate(tenant.id, cert.id):
             continue
         state = classify(cert, limits, now)
         if state in (EXPIRED, EXPIRING_CRITICAL, EXPIRING_WARNING):
