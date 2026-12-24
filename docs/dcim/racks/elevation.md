@@ -28,13 +28,15 @@ A number such as `38 / 48` on a device says how many of its ports are in use.
 
 Choose **3D** in the toolbar. You move around as in [the 3D room](../../features/floor-plans/3d.md#navigate-3d).
 
+![The rack in 3D, with its devices in the color of their role](../../assets/racks/rack-3d.png)
+
 | To | Do this |
 |---|---|
 | Look straight at it | **Front** or **Rear** |
 | Open a door | Click it |
 | See all devices at once | **Cutaway** or **X-ray**, which have no doors |
 | Go closer to a device | Double-click it |
-| See the cables | **Cable routes**: **Show**, **Ghost** or **Hide** |
+| See the cables | **Cable ways**: **Show**, **Ghost** or **Hide** |
 | Hide the transceivers and plugs | **Pluggables** |
 | Save a picture | **PNG** |
 

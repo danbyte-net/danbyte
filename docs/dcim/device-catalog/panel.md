@@ -47,7 +47,9 @@ Without a photo, Danbyte draws the ports in two rows with a gap after twelve. Wh
 1. Open the **Faceplate** tab and choose **Front** or **Rear**.
 2. Drag the ports where they belong. Drop one on the dashed **+** to start a new group.
 3. Click a group to set its label, rows, gaps and the unit it is in.
-4. Save.
+4. Press **Save faceplate**.
+
+![The Faceplate tab, with 48 ports in two rows and nothing left to place](../../assets/catalog/faceplate.png)
 
 - Drag a module bay to its place. The ports of the installed module are drawn there.
 - A dashed port is one that the type no longer has. Double-click it to remove it.

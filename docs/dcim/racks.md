@@ -7,6 +7,8 @@ icon: lucide/columns-3
 A rack shows which device is in which unit, and how much space, power, cooling and ports are left. Find racks under
 **DCIM → Racks & cabinets → Racks**.
 
+![A rack with its facts, its capacity and the front with every port](../assets/racks/rack.png)
+
 | To | See |
 |---|---|
 | Read the drawing, move devices in it, see it in 3D, print it | [Elevation and 3D](racks/elevation.md) |

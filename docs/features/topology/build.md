@@ -52,6 +52,8 @@ Roles you leave out, and devices without a role, are on the last level. **Reset 
 A **band** is a labelled row across the diagram, such as *Spine* or *Access*, and it holds the cards in it. A **zone** is a labelled
 box around some cards, and it holds nothing. Moving a band moves its cards. Moving a zone doesn't.
 
+![Three bands, Switch, Firewall and Server, with the cables between them](../../assets/topology/bands.png)
+
 **Arrange → Bands by role** makes one band for each role. Run it again after you add devices: names and colors you changed stay.
 Bands you drew by hand are replaced, after a question. For your own, use **Add → Band**, **Side band** or **Zone**. A side band
 stands to the right of the rows, for example for *WAN*.

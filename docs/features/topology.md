@@ -7,6 +7,8 @@ icon: lucide/share-2
 The topology map draws your devices and the cables between them, from what is already in Danbyte. It can also show
 VLANs, routing, circuits and dependencies. Find it under **Maps → Topology**.
 
+![The diagram of two switches, a firewall and two servers, with a port name at each end of a cable](../assets/topology/diagram.png)
+
 | To | See |
 |---|---|
 | Change what cards, lines and photos look like | [The diagram](topology/diagram.md) |
@@ -66,6 +68,8 @@ to open the device.
 
 Click a card or a line for its panel, with the facts and **Open device** or **Open cable**. The panel of a cable lists the
 patch panels it goes through, and the port, the addresses and the shared prefix at each end.
+
+![A cable is picked: the others fade, and its panel has the type, the status and both ports](../assets/topology/line-panel.png)
 
 ### Patch panels {#patch-panels}
 

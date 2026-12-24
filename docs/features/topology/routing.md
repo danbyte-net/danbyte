@@ -8,6 +8,8 @@ map.
 It shows the devices and VMs that run a routing process or have a static route, in one box for each local AS. A neighbour or next hop
 without routing of its own has a dashed edge. The data comes from [Routing](../routing.md).
 
+![Two spines and four leaves in the box of AS65100, with iBGP arrows and dotted IS-IS lines](../../assets/topology/routing.png)
+
 | Line | Drawn as |
 |---|---|
 | **eBGP** | Thick, with a color for each pair of AS numbers |
