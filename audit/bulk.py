@@ -187,13 +187,21 @@ def log_field_change(instance, name: str, old, new) -> None:
                current_user(), current_request_id()).save()
 
 
+def _by_rule(added, removed, rules) -> str:
+    """``gaming added by rule Steam``."""
+    said = [f"{', '.join(sorted(names))} {verb}"
+            for names, verb in ((removed, "removed"), (added, "added")) if names]
+    return (f"{', '.join(said)} by {'rule' if len(rules) == 1 else 'rules'} "
+            f"{', '.join(sorted(rules))}")
+
+
 def log_automatic_tags(changes) -> None:
     """Record what rules did to tags, one entry per object: ``[(object, added, removed,
     rule names)]``. Nobody's name stands on it, the rule's does."""
     ChangeLogEntry.objects.bulk_create([
         _entry(obj, ChangeAction.UPDATE, {
             "tags": {"old": sorted(removed) or None, "new": sorted(added) or None},
-            "set_by_rule": ", ".join(sorted(rules)),
+            "automatic_tags": _by_rule(added, removed, rules),
         }, None, current_request_id())
         for obj, added, removed, rules in changes
     ], batch_size=1000)

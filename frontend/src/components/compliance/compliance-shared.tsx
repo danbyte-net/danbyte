@@ -314,6 +314,16 @@ export function ViolationDetail({
   )
 }
 
+/** Beside every "is not installed": what it can't know. */
+export function OneUserNote({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-[12px] text-muted-foreground", className)}>
+      On Windows, programs that a user installed only for themselves are not
+      seen.
+    </p>
+  )
+}
+
 /** The checks on connections: a background run works them out. */
 export const CONNECTION_CHECKS = new Set([
   "uplinks",

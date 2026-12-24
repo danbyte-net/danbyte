@@ -219,6 +219,11 @@ class ComplianceRule(TimestampedModel):
     fail_tags_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", editable=False)
+    #: Made from this tag rule with *Also not allowed*, and follows it until somebody
+    #: changes what it looks for (:mod:`compliance.not_allowed`).
+    tag_rule = models.OneToOneField(
+        "compliance.TagRule", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="not_allowed", editable=False)
 
     class Meta:
         ordering = ["object_type", "name"]

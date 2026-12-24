@@ -9,6 +9,7 @@ import type {
   ComplianceRule,
   ConnectionState,
 } from "@/lib/api"
+import { saysNotInstalled } from "@/lib/filter-expr"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,7 +20,7 @@ import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { connectionResultColumns } from "@/components/columns/compliance-columns"
 
-import { OBJECT_TYPE_LABEL } from "./compliance-shared"
+import { OBJECT_TYPE_LABEL, OneUserNote } from "./compliance-shared"
 import { useConnectionRun } from "./connection-run"
 
 const PAGE = 50
@@ -146,6 +147,10 @@ export function ConnectionResults({
           )}
         </div>
       </div>
+      {hosts &&
+        (saysNotInstalled(r.condition) || saysNotInstalled(r.scope)) && (
+          <OneUserNote className="mb-3" />
+        )}
       {q.isError ? (
         <QueryError error={q.error} />
       ) : !q.data ? (

@@ -163,6 +163,7 @@ it("moves the version out of the condition when tags differ by version", async (
     keep: false,
     take_over: false,
     runs_as_name: "",
+    not_allowed: null,
     hosts: 0,
     checked_at: null,
     error: "",

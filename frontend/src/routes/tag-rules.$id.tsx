@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
@@ -9,7 +9,10 @@ import { useUrlTab } from "@/lib/use-url-tab"
 import { DeleteButton, EditButton } from "@/components/action-ribbon"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { TimeCell } from "@/components/cells/time-ago"
-import { OBJECT_TYPE_LABEL } from "@/components/compliance/compliance-shared"
+import {
+  OBJECT_TYPE_LABEL,
+  SeverityBadge,
+} from "@/components/compliance/compliance-shared"
 import { ExpressionView } from "@/components/compliance/expression-view"
 import { useComplianceFields } from "@/components/compliance/rule-form"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
@@ -124,6 +127,23 @@ function Overview({ rule: r }: { rule: TagRule }) {
     { label: "Tags", value: <TagRuleSteps rule={r} /> },
   ]
   const more: KvRow[] = [
+    {
+      label: "Also not allowed",
+      value: r.not_allowed ? (
+        <span className="inline-flex items-center gap-2">
+          <SeverityBadge severity={r.not_allowed.severity} />
+          <Link
+            to="/compliance-rules/$id"
+            params={{ id: r.not_allowed.id }}
+            className="link"
+          >
+            {r.not_allowed.name}
+          </Link>
+        </span>
+      ) : (
+        "No"
+      ),
+    },
     { label: "When it no longer matches", value: r.keep ? "Keep" : "Remove" },
     {
       label: "Tags set by hand",
