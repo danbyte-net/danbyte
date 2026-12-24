@@ -186,7 +186,7 @@ rules. An Outpost that polls every member adds nothing a second time.
 
 ## Scheduled polling & utilisation {#scheduled-polling}
 
-The on-demand button is a snapshot. To build a **utilisation series** for the
+The on-demand button is a snapshot. To build a **utilization series** for the
 per-interface sparklines, and to keep the learned MACs and the site map's
 [Utilization](site-map.md#utilization) current, poll on a schedule.
 

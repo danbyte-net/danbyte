@@ -1187,7 +1187,7 @@ bays** table - *Install…* puts a whole child device in a bay (it keeps its
 own ports, IPs and lifecycle; the bay records where it physically lives).
 Unlike [modules](#module-types), a bay's occupant is an independent device.
 
-Types can also tick **Exclude from utilisation** (blanking panels, cable
+Types can also tick **Exclude from utilization** (blanking panels, cable
 management): they render in elevations but don't count toward the rack's
 used-units number.
 

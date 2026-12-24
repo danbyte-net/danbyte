@@ -257,7 +257,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
       <FormSection title="Behaviour" card>
         <FormCheckbox
           label="Counts as available"
-          hint="Treated as 'free' in utilisation maths"
+          hint="Treated as 'free' in utilization"
           checked={isAvailable}
           onChange={setIsAvailable}
         />

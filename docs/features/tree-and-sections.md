@@ -13,7 +13,7 @@ This page explains how that view behaves and when it switches to a flat table.
 | Sort by | You get |
 |---|---|
 | Nothing picked (default) | Sections per VRF, with a tree inside each section |
-| Any column - **Prefix**, **Status**, **Utilisation**, **Updated**… | A flat, ranked table, still in VRF sections |
+| Any column - **Prefix**, **Status**, **Utilization**, **Updated**… | A flat, ranked table, still in VRF sections |
 
 Leave the sort alone when you want the hierarchy; pick a column when you want
 a plain ranked list. Either way the list pages on the server, at your page

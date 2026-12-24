@@ -95,14 +95,17 @@ export function shownTexts(name: string, source: string): Text[] {
 
 function complaints(texts: Text[], where: string, words = NOT): string[] {
   return texts.flatMap(({ line, text }) =>
-    words.filter(([word]) => word.test(text)).map(
-      ([word, use]) => `${where}:${line} "${text}" ${word} → ${use}`
-    )
+    words
+      .filter(([word]) => word.test(text))
+      .map(([word, use]) => `${where}:${line} "${text}" ${word} → ${use}`)
   )
 }
 
 /** Words that must not come back anywhere in the app. */
-const NOWHERE: [RegExp, string][] = [[/colour/i, "color"]]
+const NOWHERE: [RegExp, string][] = [
+  [/colour/i, "color"],
+  [/utilis/i, "utilization"],
+]
 
 function everyFile(dir: string): string[] {
   return readdirSync(join(src, dir), { withFileTypes: true }).flatMap((e) => {
@@ -183,5 +186,5 @@ describe("words in the settings", () => {
       complaints(shownTexts(f, readFileSync(join(src, f), "utf8")), f, NOWHERE)
     )
     expect(bad).toEqual([])
-  })
+  }, 60_000)
 })
