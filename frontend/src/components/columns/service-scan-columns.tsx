@@ -460,6 +460,9 @@ export function buildFindingColumns(
     reasons?: ReadonlyMap<string, string>
     /** Drop columns: a host's own page leaves `host` out. */
     omit?: string[]
+    /** The page asks about shared logins when accepting (`LoginQuestion`):
+     * the rows leave them out. */
+    asksLogins?: boolean
   } = {}
 ): ColumnDef<DiscoveryFinding, unknown>[] {
   const cols: ColumnDef<DiscoveryFinding, unknown>[] = [
@@ -547,6 +550,7 @@ export function buildFindingColumns(
       cell: ({ row }) => {
         const f = row.original
         const p = f.proposal
+        const note = opts.asksLogins && f.logins?.length ? "" : findingNote(f)
         const what =
           f.kind === "cpe" && p.application
             ? `${proposalText(f)} for ${p.application.name}`
@@ -569,9 +573,9 @@ export function buildFindingColumns(
               </TruncatedText>
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
-            {findingNote(f) && (
+            {note && (
               <span className="text-warning text-xs whitespace-normal">
-                {findingNote(f)}
+                {note}
               </span>
             )}
             {opts.reasons?.has(f.id) && (
@@ -589,6 +593,27 @@ export function buildFindingColumns(
           label: "Proposal",
           get: (f: DiscoveryFinding) => f.kind,
           formatValue: (v) => ({ label: labelOf(FINDING_KIND_LABELS, v) }),
+        },
+      },
+    },
+    // To take all hosts of one release at once. `?platform=<id>` links here.
+    {
+      id: "platform",
+      accessorFn: (f) => (f.kind === "platform" ? proposalText(f) : ""),
+      header: ({ column }) => <SortHeader column={column} label="Platform" />,
+      cell: ({ row }) =>
+        row.original.kind === "platform" ? proposalText(row.original) : dash,
+      meta: {
+        label: "Platform",
+        defaultHidden: true,
+        facet: {
+          kind: "enum",
+          label: "Platform",
+          get: (f: DiscoveryFinding) =>
+            f.kind === "platform"
+              ? (f.proposal.platform?.id ?? f.proposal.platform_name ?? null)
+              : null,
+          formatValue: (v, f) => ({ label: proposalText(f) || v }),
         },
       },
     },

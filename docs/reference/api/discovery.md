@@ -74,7 +74,7 @@ Following neighbours is on the [SNMP page](snmp.md#neighbours). `POST runs/<id>/
 | `GET /api/windows-updates/`, `<KB or build>/` | All updates that some host has, or one of them, with the number of hosts |
 | `GET /api/windows-updates/<KB or build>/hosts/` | Each Windows host with `verdict`: `installed`, `newer`, `missing`, `unknown` or `other_release` |
 | `GET services/` | Open ports. `current=false` also gives closed ones |
-| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept. For `version`, `serial` and `dns_name`, `proposal` has `value`, `current` and `sources` |
+| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept, `platform` for the hosts found with that platform. For `version`, `serial` and `dns_name`, `proposal` has `value`, `current` and `sources` |
 | `POST findings/accept/` | `ids`, 1 to 500. With `background: true` up to 50,000, and 202 above 200 |
 | `POST findings/ignore/` | `ids`, and `ignore` |
 | `GET findings/accepted/` | What was accepted. Filters: `run`, `profile`, `automatic` |

@@ -131,3 +131,14 @@ export function useDiscoveryStatus(enabled = true) {
     staleTime: 60_000,
   })
 }
+
+/** A total from a paginated list, read with one row. */
+export function useCount(path: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["discovery", "count", path],
+    queryFn: () => api<{ count: number }>(`${path}?page_size=1`),
+    enabled,
+    select: (d) => d.count,
+    retry: false,
+  })
+}
