@@ -12,6 +12,9 @@ it, deletes those first (which cascades their children), then retries - peeling
 the PROTECT graph layer by layer until the tenant itself goes. Everything runs
 in one transaction, so a failure leaves the tenant untouched.
 
+The files that the deleted rows name go once that transaction is committed
+(``core.stored_files``), except those another row still names.
+
 Only reachable from the tenant's own PROTECT cascade, so it stays within that
 tenant (tenant isolation forbids cross-tenant references).
 """
@@ -20,11 +23,14 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from contextvars import ContextVar
+from functools import partial
 
 from django.db import transaction
 from django.db.models.deletion import PROTECT, Collector, ProtectedError
 
 from audit.context import suspended as audit_suspended
+
+from .stored_files import delete_unnamed, file_fields, names_of
 
 logger = logging.getLogger("danbyte.tenant")
 
@@ -92,6 +98,18 @@ class _Collector(Collector):
         self.empty: dict = {}
         self.own: dict = {}
 
+    def files(self) -> set[str]:
+        """The files that the rows about to be deleted name."""
+        out = set()
+        for model, rows in self.data.items():
+            if model in file_fields():
+                out |= names_of(model._base_manager.using(self.using).filter(
+                    pk__in=[r.pk for r in rows]))
+        for rows in self.fast_deletes:
+            if rows.model in file_fields():
+                out |= names_of(rows)
+        return out
+
     def related_objects(self, related_model, related_fields, objs):
         if len(objs) >= MANY and all(
                 self._empty(related_model, f) and self._all_own(f.remote_field.model, objs)
@@ -121,7 +139,10 @@ def _delete(tenant, rows) -> int:
     """``rows.delete()``, for rows of ``tenant`` only."""
     collector = _Collector(tenant, using=rows.db, origin=rows)
     collector.collect(rows.order_by())
-    return collector.delete()[0]
+    files = collector.files()
+    count = collector.delete()[0]
+    _going.get()["files"] |= files
+    return count
 
 
 def _own_guards(model) -> list[str]:
@@ -208,7 +229,7 @@ def force_delete_tenant(tenant) -> int:
     ``ProtectedError`` if a pass can make no progress (so a genuinely
     un-deletable reference still surfaces rather than looping forever).
     """
-    token = _going.set({"tenant": tenant.pk})
+    token = _going.set({"tenant": tenant.pk, "files": set()})
     try:
         return _delete_all(tenant)
     finally:
@@ -225,8 +246,12 @@ def _delete_all(tenant) -> int:
         total += _delete_null_colliders(tenant)
         for _ in range(_MAX_PASSES):
             try:
-                return total + _delete(tenant, type(tenant)._default_manager.filter(
+                total += _delete(tenant, type(tenant)._default_manager.filter(
                     pk=tenant.pk))
+                # After the commit: a delete that is rolled back keeps its files.
+                files = _going.get()["files"]
+                transaction.on_commit(partial(delete_unnamed, files), robust=True)
+                return total
             except ProtectedError as exc:
                 # Group the blocking rows by model and delete what we can this
                 # pass. PROTECT is checked in Django's collector *before* any
