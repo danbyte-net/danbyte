@@ -82,6 +82,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "monitoring.certificate": ("last_seen",),
     "monitoring.monitoringengine": ("last_seen_at", "sweep_polled_at", "sweep_requested_at",
                                     "snmp_requested_at"),
+    "monitoring.monitoringgap": ("answered", "rolled", "rolled_to"),
     "monitoring.notificationchannel": ("status_change_last_run",),
     "monitoring.redfishendpoint": ("data", "reachable", "error", "polled_at"),
     "monitoring.sshhostkey": ("last_seen",),
@@ -133,6 +134,7 @@ CHANGES: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     # Which servers somebody chose. What an account holds is written past it.
     "integrations.virtualizationsource": ("services",),
     "monitoring.maintenanceevent": ("ends_at", "starts_at"),
+    "monitoring.monitoringgap": ("ends_at", "removed_at", "starts_at"),
     "monitoring.silence": ("ends_at", "starts_at"),
     "monitoring.slaagreement": ("objectives_in_state",),
     "monitoring.slaexclusion": ("ends_at", "starts_at"),
