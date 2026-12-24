@@ -31,7 +31,7 @@ the status picker is not empty.
 | Ports | Ports and inclusive ranges, comma-separated: `443`, `80, 443`, `8000-8100`. Blank means every port. ICMP and Any take no ports. |
 | Direction | **One way** (source to destination) or **Both ways**. |
 | Status | From the [status catalog](catalogs-and-settings.md#statuses): **Active**, **Planned** and **Retired** are seeded for flows, Active the default. |
-| Service | Optional: the [service](../dcim/devices.md#other-tabs) the destination answers on. When the destination is an address, the service must be on that address or on its device or VM. |
+| Service | Optional: the [service](../dcim/devices.md#the-device-page) the destination answers on. When the destination is an address, the service must be on that address or on its device or VM. |
 | Description, tags, custom fields | |
 
 Deleting an address, range or prefix that a flow names as an end deletes the

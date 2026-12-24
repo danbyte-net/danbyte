@@ -9,10 +9,13 @@ the map.
 """
 from __future__ import annotations
 
-from django.db.models import Prefetch, Q
+import uuid
+
+from django.db.models import Prefetch
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -496,7 +499,8 @@ def site_map_connections(request):
     each edge's speed and the links behind it (``api.site_map_links``).
     """
     from .models import Circuit, Tunnel
-    from .topology_views import _links_around, _physical_links
+    from .site_map_cables import cables_between_sites, circuit_cables
+    from .topology_views import _links_of
 
     tenant = _get_active_tenant(request)
     if tenant is None:
@@ -529,25 +533,18 @@ def site_map_connections(request):
     if not two_sites and not pn_rows:
         return Response({"connections": [], "provider_networks": [], **extra})
 
-    # The cable hops, loaded once: the cable lines below, and with
-    # ?include=capacity what each circuit is cabled to and where each trunk's
-    # strands come out - that walk keeps the whole tenant. A plain cable line
-    # only needs the cables with an end at a placed site.
+    # The hops of the cables from one site to another, and with
+    # ?include=capacity of those on a circuit's end and of whatever their
+    # strands run on in through a panel. The cables inside a site draw nothing.
     cable_view = rbac.row_filter(request.user, tenant, "cable", "view")
     capacity = include_capacity(request)
-    if cable_view is None:
-        links = []
-    elif capacity:
-        links = _physical_links(tenant)
-    elif not two_sites:
-        links = []
-    else:
-        links = _links_around(
-            tenant,
-            Device.objects.filter(tenant=tenant, site_id__in=list(visible_sites))
-            .values("id"),
-            through_panels=False,
-        )
+    cable_ids: list = []
+    if cable_view is not None:
+        if two_sites:
+            cable_ids += cables_between_sites(tenant, request.user, visible_sites)
+        if capacity:
+            cable_ids += circuit_cables(tenant)
+    links = _links_of(tenant, cable_ids, through_panels=capacity)
     links = _viewable_links(request.user, tenant, links)
     figures = (
         LinkFigures(request.user, tenant, links, cable_view=cable_view is not None)
@@ -811,13 +808,19 @@ def _routes_by_cable(tenant) -> dict:
     summary="Cables drawable on the map, each resolved to two map points",
     tags=["site-map"],
     request=None,
-    parameters=[CAPACITY_PARAMETER],
+    parameters=[
+        CAPACITY_PARAMETER,
+        OpenApiParameter("between", OpenApiTypes.STR, description=(
+            "Two site ids, or one: every cable of that bundle.")),
+        OpenApiParameter("cable", OpenApiTypes.STR, description="Only this cable."),
+    ],
     responses={
         200: OpenApiResponse(
             response=OpenApiTypes.OBJECT,
             description=(
                 "Every cable with both endpoints resolvable to a coordinate "
-                "(device coords, else site coords), as a drawable segment; "
+                "(device coords, else site coords), as a drawable segment. Many cables "
+                "between the same two sites are one of `bundles` with a `count`; "
                 "RBAC: cables the caller may view and both endpoint devices viewable. With "
                 "`include=capacity`, each cable also carries `capacity`, `links` "
                 "and `link_count`."
@@ -838,25 +841,33 @@ def site_map_cables(request):
     dropped when either side can't resolve. RBAC: the cables ``/api/cables/``
     lists the caller, both ends on devices they may view. ``?include=capacity`` adds each cable's speed and the end-to-end links
     its strands carry (``api.site_map_links``).
+
+    More than a handful between the same two sites, or inside one, come as one
+    of ``bundles`` with their number (``api.site_map_cables``).
+    ``?between=<site>,<site>`` lists the cables of one, ``?cable=<id>`` a single
+    cable.
     """
-    from .topology_views import _links_around, _physical_links
+    from .site_map_cables import drawn_cables
+    from .topology_views import _links_of
 
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=400)
 
     if rbac.row_filter(request.user, tenant, "cable", "view") is None:
-        return Response({"cables": []})
+        return Response({"cables": [], "bundles": []})
+    between = _uuids(request, "between")
+    if len(between) == 1:
+        between *= 2
+    elif len(between) > 2:
+        raise ValidationError({"between": "One site or two."})
+    asked = _uuids(request, "cable")
 
     # A cable is only drawn when the caller may view BOTH endpoint devices -
     # otherwise the map would leak a Site-B device (name/coords) to a Site-A
     # user via the cable line. (cable.view has no site path of its own.)
-    viewable_devs = set(
-        rbac.restrict_queryset(
-            Device.objects.filter(tenant=tenant),
-            request.user, tenant, "device", "view",
-        ).values_list("id", flat=True)
-    )
+    viewable = rbac.restrict_queryset(
+        Device.objects.filter(tenant=tenant), request.user, tenant, "device", "view")
 
     # Sites the caller may see, with coordinates - the fallback anchor.
     site_pt = {}
@@ -873,32 +884,19 @@ def site_map_cables(request):
         sp = site_pt.get(dev.site_id)
         return (sp[0], sp[1]) if sp else None
 
-    # The devices a line can end on: viewable, and placed on their own or
-    # through their site. None → nothing draws, so no cable is loaded (#417).
-    placed = (
-        rbac.restrict_queryset(
-            Device.objects.filter(tenant=tenant),
-            request.user, tenant, "device", "view",
-        )
-        .filter(
-            Q(latitude__isnull=False, longitude__isnull=False)
-            | Q(site_id__in=list(site_pt))
-        )
-        .values("id")
-    )
-    if not placed.exists():
-        return Response({"cables": []})
-
-    routes_by_cable = _routes_by_cable(tenant)
     capacity = include_capacity(request)
-    # A line's two ends are its cable's own ends, so the cables touching a
-    # placed device are every one that can draw. The capacity walk follows
-    # strands through panels anywhere and keeps the whole-tenant load.
-    links = (
-        _physical_links(tenant) if capacity
-        else _links_around(tenant, placed, through_panels=False)
-    )
+    if asked:
+        cable_ids, bundles = asked, []
+    else:
+        cable_ids, bundles = drawn_cables(
+            request.user, tenant, viewable, site_pt, between=between)
+    routes_by_cable = _routes_by_cable(tenant) if cable_ids else {}
+    links = _links_of(tenant, cable_ids, through_panels=capacity)
+    # The strand walk brings cables along that draw nothing here.
+    drawn = set(cable_ids)
     links = _viewable_links(request.user, tenant, links)
+    at_ends = {d for _c, a, _pa, _ka, z, _pz, _kz in links for d in (a.id, z.id)}
+    viewable_devs = set(viewable.filter(pk__in=at_ends).values_list("id", flat=True))
     figures = (
         LinkFigures(request.user, tenant, links, cable_view=True, devices=viewable_devs)
         if capacity else None
@@ -906,7 +904,7 @@ def site_map_cables(request):
     out = []
     seen = set()
     for cab, dev_a, pa, ka, dev_b, pb, kb in links:
-        if cab.id in seen:
+        if cab.id in seen or cab.id not in drawn:
             continue  # one segment per cable (first resolvable hop wins)
         if dev_a.id not in viewable_devs or dev_b.id not in viewable_devs:
             continue  # an endpoint outside the caller's site scope → drop
@@ -947,4 +945,21 @@ def site_map_cables(request):
         if figures is not None:
             row.update(figures.cable(cab.id))
         out.append(row)
-    return Response({"cables": out})
+
+    def at(site_id):
+        lat, lng, name = site_pt[uuid.UUID(site_id)]
+        return {"site_id": site_id, "name": name, "lat": lat, "lng": lng}
+
+    return Response({"cables": out, "bundles": [
+        {"id": f"{b.site_a}:{b.site_z}", "a": at(b.site_a), "z": at(b.site_z), "count": b.count}
+        for b in bundles
+    ]})
+
+
+def _uuids(request, name) -> list:
+    """The ids of a comma-separated parameter."""
+    raw = [part for part in (request.query_params.get(name) or "").split(",") if part]
+    try:
+        return [uuid.UUID(part) for part in raw[:500]]
+    except ValueError:
+        raise ValidationError({name: "Not all of these are ids."}) from None

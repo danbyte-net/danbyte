@@ -579,6 +579,28 @@ def _links_around(tenant, devices, through_panels=True):
     outward from the devices can cross. Same hop tuples and the same cable
     order as the whole-tenant load, so a walk that takes the first hop on a
     port picks the same one (#417)."""
+    return _links_from_cables(_cables_qs(tenant).filter(
+        id__in=_reached(tenant, devices, through_panels)))
+
+
+def _links_of(tenant, cable_ids, through_panels=False):
+    """The hops of these cables and, with ``through_panels``, of every cable
+    their strands run on in through a panel."""
+    cable_ids = set(cable_ids)
+    if through_panels and cable_ids:
+        cable_ids |= _reached(tenant, None, cable_ids=cable_ids)
+    if not cable_ids:
+        return []
+    return _links_from_cables(_cables_qs(tenant).filter(id__in=cable_ids))
+
+
+def _reached(tenant, devices, through_panels=True, cable_ids=()) -> set:
+    """The ids of the cables with an end on ``devices``, or ``cable_ids``, and
+    of those behind their panels."""
+    start = list(
+        CableTermination.objects.filter(cable__tenant=tenant, cable_id__in=cable_ids)
+        .values_list("cable_id", "front_port__rear_port_id", "rear_port_id")
+    ) if cable_ids else None
     cable_ids: set = set()
     asked_rear: set = set()
     asked_fronts_of: set = set()
@@ -586,7 +608,8 @@ def _links_around(tenant, devices, through_panels=True):
     fronts_of: set = set()
     pending = devices
     while True:
-        rows = _terminations_touching(tenant, pending, rear_ids, fronts_of)
+        rows = start or _terminations_touching(tenant, pending, rear_ids, fronts_of)
+        start = None
         pending = None
         rear_ids, fronts_of = set(), set()
         for cid, front_rear_id, rear_id in rows:
@@ -600,10 +623,7 @@ def _links_around(tenant, devices, through_panels=True):
                 asked_fronts_of.add(rear_id)
                 fronts_of.add(rear_id)
         if not (rear_ids or fronts_of):
-            break
-    if not cable_ids:
-        return []
-    return _links_from_cables(_cables_qs(tenant).filter(id__in=cable_ids))
+            return cable_ids
 
 
 def _narrowed_graph(tenant, device_filter_q=None, focus_id=None, depth=1,

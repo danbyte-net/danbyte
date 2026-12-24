@@ -186,7 +186,8 @@ change leaves those columns out. What a sync changes stays logged by
 **System**: a DHCP reservation that moved, a connection that was turned off.
 
 A company that wants a record of everything sets **What to save** to
-**Changes and all syncs** under **Settings → General**. Only a superuser can,
+**Changes and all syncs** under **Settings → Backups & retention → Retention → Change log**.
+Only a superuser can,
 and the switch is an entry itself.
 
 | | Changes only (default) | Changes and all syncs |
@@ -211,9 +212,9 @@ High-volume data such as individual check results is never in the change log.
 
 #### Entries of syncs from before 0.22
 
-They stay until a superuser deletes them, with **Remove…** under **Settings →
-Updates → Steps after the upgrade** or **Settings → General**, or on the
-server:
+They stay until a superuser deletes them, with **Remove…** under [**Settings →
+Updates → Steps after the upgrade**](../reference/app-settings.md#install-notes) or **Settings → Backups & retention → Retention → Change log**,
+or on the server:
 
 ```bash
 .venv/bin/python manage.py remove_sync_entries            # what would go
@@ -246,7 +247,7 @@ kept for **1825 days** (five years), and never shorter than the others.
 Entries of [syncs and polls](#syncs-and-polls), if you log them, are kept for
 **30 days**.
 
-A deployment administrator changes these under **Settings → General**; 0 keeps
+A deployment administrator changes these under **Settings → Backups & retention → Retention → Change log**; 0 keeps
 entries forever.
 
 ## Related

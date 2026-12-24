@@ -19,12 +19,14 @@ import type {
   Paginated,
   RearPort,
   SiteMapCable,
+  SiteMapCableBundle,
   SiteMapConnection,
   SiteMapDevice,
   SiteMapMarker,
   SiteMapProviderNetwork,
   SiteMapSite,
 } from "@/lib/api"
+import { BundleCables, bundleTitle } from "@/components/site-map/bundle-cables"
 import { fmtKbps } from "@/lib/speed"
 import { PanelRow, PanelSection } from "@/components/map-panel"
 import { Badge } from "@/components/ui/badge"
@@ -775,6 +777,24 @@ export function ConnectionInspector({
           )}
         </div>
       )}
+    </InspectorShell>
+  )
+}
+
+/** A line that stands for many cables. */
+export function BundleInspector({
+  bundle,
+  onPick,
+  onClose,
+}: {
+  bundle: SiteMapCableBundle
+  onPick: (cableId: string) => void
+  onClose: () => void
+}) {
+  return (
+    <InspectorShell kind="Cables" onClose={onClose}>
+      <div className="text-sm font-medium">{bundleTitle(bundle)}</div>
+      <BundleCables bundle={bundle} onPick={onPick} />
     </InspectorShell>
   )
 }

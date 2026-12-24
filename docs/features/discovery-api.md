@@ -26,8 +26,8 @@ General rules:
 |---|---|---|
 | `GET /api/discovery/status/` | `deployment_enabled`; `deployment` (`enabled`, `source`: `env` or `setting`, `changed_by`, `changed_at`, `can_change`); `enabled` (the tenant switch); `active` (both on); `can_manage`; `first_use_keys_allowed`. Answers while Discovery is off. | any tenant member |
 | `PATCH /api/discovery/deployment/` | `{"enabled": true}`: the stored deployment switch. Answers the status. 409 while `DANBYTE_DISCOVERY_ENABLED` is set. | deployment admin |
-| `GET /api/discovery/settings/` | `deny_subnets`; `transports` (`ssh_key`, `ssh_password`, `winrm`); `winrm` (`available`, `label`, `reason`); `nmap` (`available`, `enabled`, `path`, `version`, `label`, `reason`, `outposts` with an nmap); `auto_accept` (`off`, `high`, `medium`, `all`); `can_change`; `updated_at` | tenant admin, or *view* on Discovery profiles |
-| `PATCH /api/discovery/settings/` | Any of `deny_subnets` (a list of at most 500 CIDRs), `transports` (some of the three, each `true`/`false`; `winrm: true` only while available), `nmap` (`true` only while the server or an Outpost has one), `auto_accept` | tenant admin |
+| `GET /api/discovery/settings/` | `deny_subnets`; `transports` (`ssh_key`, `ssh_password`, `winrm`); `winrm` (`available`, `label`, `reason`); `nmap` (`available`, `enabled`, `path`, `version`, `label`, `reason`, `outposts` with an nmap); `auto_accept` (`off`, `high`, `medium`, `all`); `auto_map` (`off`, `named`, `name`); `can_change`; `updated_at` | tenant admin, or *view* on Discovery profiles |
+| `PATCH /api/discovery/settings/` | Any of `deny_subnets` (a list of at most 500 CIDRs), `transports` (some of the three, each `true`/`false`; `winrm: true` only while available), `nmap` (`true` only while the server or an Outpost has one), `auto_accept`, `auto_map` | tenant admin |
 
 The tenant switch itself is `discovery_enabled` on the integration settings
 (`/api/integrations/settings/`).
@@ -70,7 +70,8 @@ rows go with it; packages and open ports already read stay.
 | `runs_on`, `outpost_id` / `outpost` | `server`, `outpost` (needs `outpost_id`) or `host` / read-only: the Outpost as `outposts/` shows it |
 | `follow_neighbours` | whether neighbours may be [followed](neighbours.md#follow) into its ranges; default `false` |
 | `auto_accept` | `off`, `high`, `medium`, `all`, or `""` for the tenant's setting (the default). Read-only: `accepts`, what the next run accepts, and `accept_note`, what stands in the way |
-| `authorisation` | at most 2,000 characters. A non-empty value records the caller and the time; an empty one, or a change without one to the scope, `runs_on`, and for a service scan the ports, `scan_engine`, or a higher `nmap_version_intensity` or `nmap_timing`, or `follow_neighbours` turned on, or an `auto_accept` that accepts more, clears it. |
+| `auto_map` | `off`, `named`, `name`, or `""` for the tenant's setting (the default). Read-only: `maps`, what the next run maps |
+| `authorisation` | at most 2,000 characters. A non-empty value records the caller and the time; an empty one, or a change without one to the scope, `runs_on`, and for a service scan the ports, `scan_engine`, or a higher `nmap_version_intensity` or `nmap_timing`, or `follow_neighbours` turned on, or an `auto_accept` or `auto_map` that does more, clears it. |
 | `authorised`, `authorised_by_name`, `authorised_at` | read-only |
 | `blocked_reason` | read-only: why it cannot run now, or `""` |
 | `last_run_at`, `last_run` | read-only: the newest run's `id`, `status`, times and `counts` |
@@ -78,6 +79,7 @@ rows go with it; packages and open ports already read stay.
 
 | Method, path | Purpose | Needs |
 |---|---|---|
+| `POST /api/discovery/profiles/bulk-run/` | **Run now** for up to 100 profiles: `{"ids": [...]}`. Each needs what a run of its own needs. Answers `started` (the runs) and `refused` (`id`, `name`, `reason`). New host keys are never accepted here. | **scan** on each profile, and as below |
 | `POST /api/discovery/profiles/<id>/run/` | **Run now**. Body `{}` or `{"accept_new_host_keys": true}` (inventory only). 202 with the run. 409 with `detail` when it cannot run (*Discovery is off.*, *The profile is disabled.*, *Record who authorised this profile before it runs.*, *Pick the Outpost this profile runs on.*, *Outside the profile's window.*, *This profile is already running.*). 400 when the deployment forbids first use or the profile is a service scan; 403 without the permissions. | **scan** on the profile; for inventory *view* on device credentials; for first use *change* on SSH host keys |
 | `GET /api/discovery/profiles/<id>/hosts/` | The scope as it resolves now: `results` (`kind`, `id`, `name`, `address`, `status` - `ready` or a host status - `message`, `credential`, `credential_source`, `scan_exempt`, `engine`, `permissions.change` - whether you may set its `scan_exempt`; a service scan adds `ip_address`), `count`, `truncated` | *view* on the profile |
 | `GET /api/discovery/profiles/<id>/host-keys/` | Observed, not yet accepted SSH host keys of the hosts in scope | *view* on the profile and on SSH host keys |

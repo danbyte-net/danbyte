@@ -353,7 +353,11 @@
       ],
       "fields": ["Date format", "Clock", "Display time zone"],
       "scopes": ["deployment", "tenant"],
-      "was": ["/settings/admin#date-and-time", "/settings/tenant#date-and-time"]
+      "was": [
+        "/settings/admin#date-and-time",
+        "/settings/tenant#date-and-time"
+      ],
+      "docs": "features/catalogs-and-settings/#time-zones"
     },
     {
       "key": "general.object-numbers",
@@ -378,7 +382,8 @@
       "was": [
         "/settings/admin#human-readable-ids",
         "/settings/admin#object-numbers"
-      ]
+      ],
+      "docs": "features/object-numbers/#the-human-readable-ids-toggle"
     },
     {
       "key": "general.report-cover",
@@ -402,7 +407,8 @@
         "Light color"
       ],
       "scopes": ["tenant"],
-      "was": ["/settings/tenant#report-cover"]
+      "was": ["/settings/tenant#report-cover"],
+      "docs": "features/reports/#report-cover-settings"
     },
     {
       "key": "general.file-types",
@@ -420,7 +426,8 @@
       ],
       "fields": ["Extra file types"],
       "scopes": ["tenant"],
-      "was": ["/settings/tenant#document-file-types"]
+      "was": ["/settings/tenant#document-file-types"],
+      "docs": "features/documents/#file-types"
     },
     {
       "key": "email.server",
@@ -451,7 +458,8 @@
       "fields": ["Security", "Username", "Password", "Recipient", "Sender"],
       "scopes": ["deployment", "tenant", "site"],
       "was": ["/settings/email#send-a-test"],
-      "tab": "delivery"
+      "tab": "delivery",
+      "docs": "features/email/#email-and-outbound-delivery-deployment-wide"
     },
     {
       "key": "email.preview",
@@ -469,7 +477,8 @@
       "scopes": ["deployment"],
       "fields": ["Recipient", "Email", "Send to"],
       "was": ["/settings/email#templates"],
-      "tab": "preview"
+      "tab": "preview",
+      "docs": "features/email/#email-and-outbound-delivery-deployment-wide"
     },
     {
       "key": "email.digest",
@@ -501,7 +510,8 @@
         "/settings/monitoring#email-digest",
         "/settings/monitoring#summary-email"
       ],
-      "tab": "delivery"
+      "tab": "delivery",
+      "docs": "features/email/#email-digest"
     },
     {
       "key": "tables.layouts",
@@ -520,7 +530,8 @@
         "tenant defaults"
       ],
       "scopes": ["tenant"],
-      "was": ["/settings/table-defaults#tenant-defaults"]
+      "was": ["/settings/table-defaults#tenant-defaults"],
+      "docs": "features/table-preferences/#shared-defaults-administrators"
     },
     {
       "key": "tables.presets",
@@ -531,7 +542,8 @@
       "scopes": ["deployment"],
       "fields": ["Weight", "Assigned to"],
       "was": ["/settings/table-defaults#layout-presets"],
-      "level": "tenant"
+      "level": "tenant",
+      "docs": "features/table-preferences/#layout-presets-administrators"
     },
     {
       "key": "tables.menu",
@@ -549,7 +561,8 @@
         "sidebar default"
       ],
       "scopes": ["tenant"],
-      "was": ["/settings/table-defaults#sidebar-default"]
+      "was": ["/settings/table-defaults#sidebar-default"],
+      "docs": "features/catalogs-and-settings/#sidebar"
     },
     {
       "key": "devices.faceplates",
@@ -573,7 +586,8 @@
       ],
       "scopes": ["deployment"],
       "tab": "devices",
-      "was": ["/settings/admin#faceplates"]
+      "was": ["/settings/admin#faceplates"],
+      "docs": "dcim/device-panel/"
     },
     {
       "key": "devices.rack-capacity",
@@ -592,7 +606,8 @@
       "fields": ["Amber above", "Red above"],
       "scopes": ["tenant"],
       "tab": "devices",
-      "was": ["/settings/tenant#rack-capacity"]
+      "was": ["/settings/tenant#rack-capacity"],
+      "docs": "dcim/racks/#rack-elevations"
     },
     {
       "key": "devices.saved-configs",
@@ -615,7 +630,8 @@
         "/settings/tenant#saved-device-configs",
         "/settings/tenant#stored-configs"
       ],
-      "tab": "devices"
+      "tab": "devices",
+      "docs": "features/stored-configs/#retention"
     },
     {
       "key": "devices.fields",
@@ -649,7 +665,8 @@
         "/settings/device-fields#device-fields",
         "/settings/tenant#ui-policy"
       ],
-      "tab": "devices"
+      "tab": "devices",
+      "docs": "dcim/devices/#built-in-fields"
     },
     {
       "key": "devices.port-popup",
@@ -667,7 +684,8 @@
       ],
       "scopes": ["deployment"],
       "tab": "devices",
-      "was": ["/settings/components#fields"]
+      "was": ["/settings/components#fields"],
+      "docs": "dcim/device-panel/"
     },
     {
       "key": "devices.port-counting",
@@ -689,7 +707,8 @@
       ],
       "scopes": ["deployment"],
       "tab": "devices",
-      "was": ["/settings/components#port-counting"]
+      "was": ["/settings/components#port-counting"],
+      "docs": "dcim/devices/#the-device-page"
     },
     {
       "key": "devices.raster-tiles",
@@ -712,7 +731,8 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/maps#map-tiles", "/settings/maps#raster-tiles"],
-      "tab": "site-map"
+      "tab": "site-map",
+      "docs": "features/site-map/#map-tiles-read-this-before-heavy-use"
     },
     {
       "key": "devices.tile-popup",
@@ -725,7 +745,8 @@
         "/settings/floorplan#tile-pop-up",
         "/settings/floorplan#tile-popover"
       ],
-      "tab": "floor-plans"
+      "tab": "floor-plans",
+      "docs": "features/floor-plans/#detail-panels"
     },
     {
       "key": "devices.cable-lengths",
@@ -742,9 +763,15 @@
         "standalone port height"
       ],
       "scopes": ["tenant"],
-      "fields": ["Slack", "Service loop", "Round up to"],
+      "fields": [
+        "Extra length",
+        "Service loop",
+        "Round up to",
+        "Port height without a rack"
+      ],
       "tab": "floor-plans",
-      "was": ["/settings/floorplan#cable-lengths"]
+      "was": ["/settings/floorplan#cable-lengths"],
+      "docs": "features/floor-plans/cables/#lengths"
     },
     {
       "key": "devices.card-lines",
@@ -763,7 +790,8 @@
       ],
       "scopes": ["deployment", "tenant"],
       "tab": "topology",
-      "was": ["/settings/topology#card-lines"]
+      "was": ["/settings/topology#card-lines"],
+      "docs": "features/topology/#card-lines"
     },
     {
       "key": "devices.street-map",
@@ -788,7 +816,8 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/maps#basemap", "/settings/maps#street-map"],
-      "tab": "site-map"
+      "tab": "site-map",
+      "docs": "features/site-map/#vector-basemap-and-label-language"
     },
     {
       "key": "devices.panels",
@@ -798,7 +827,8 @@
       "keywords": ["panel", "layout", "side panel", "tile"],
       "scopes": ["tenant"],
       "tab": "floor-plans",
-      "was": ["/settings/floorplan#detail-panels"]
+      "was": ["/settings/floorplan#detail-panels"],
+      "docs": "features/floor-plans/#detail-panels"
     },
     {
       "key": "devices.cable-routes",
@@ -812,7 +842,8 @@
         "/settings/floorplan#cable-ways"
       ],
       "fields": ["When Danbyte finds a route"],
-      "tab": "floor-plans"
+      "tab": "floor-plans",
+      "docs": "dcim/racks/#cable-ways"
     },
     {
       "key": "sign-in.providers",
@@ -854,7 +885,8 @@
       ],
       "scopes": ["deployment"],
       "tab": "sso",
-      "was": ["/settings/sso#providers"]
+      "was": ["/settings/sso#providers"],
+      "docs": "features/sso/"
     },
     {
       "key": "sign-in.sso-groups",
@@ -877,7 +909,8 @@
       ],
       "scopes": ["deployment"],
       "tab": "sso",
-      "was": ["/settings/sso#group-mappings"]
+      "was": ["/settings/sso#group-mappings"],
+      "docs": "features/sso/#group-mapping"
     },
     {
       "key": "sign-in.local",
@@ -893,7 +926,8 @@
       "fields": ["Hide username and password on the sign-in page"],
       "scopes": ["deployment"],
       "tab": "sso",
-      "was": ["/settings/sso#local-sign-in"]
+      "was": ["/settings/sso#local-sign-in"],
+      "docs": "features/sso/#hiding-the-local-sign-in-form"
     },
     {
       "key": "sign-in.ldap",
@@ -937,7 +971,8 @@
       ],
       "scopes": ["deployment", "tenant"],
       "tab": "ldap",
-      "was": ["/settings/directory#connection"]
+      "was": ["/settings/directory#connection"],
+      "docs": "features/permissions/#company-directory-ldap-active-directory"
     },
     {
       "key": "sign-in.test",
@@ -959,7 +994,8 @@
         "/settings/directory#test-a-user-login",
         "/settings/directory#test-sign-in"
       ],
-      "tab": "ldap"
+      "tab": "ldap",
+      "docs": "features/permissions/#company-directory-ldap-active-directory"
     },
     {
       "key": "sign-in.ldap-groups",
@@ -983,7 +1019,8 @@
       "fields": ["Danbyte group", "LDAP group (DN)", "Make members superusers"],
       "scopes": ["deployment", "tenant"],
       "tab": "ldap",
-      "was": ["/settings/directory#group-mappings"]
+      "was": ["/settings/directory#group-mappings"],
+      "docs": "features/permissions/#company-directory-ldap-active-directory"
     },
     {
       "key": "security.sessions",
@@ -1017,7 +1054,8 @@
         "credentials"
       ],
       "scopes": ["deployment"],
-      "fields": ["Store"]
+      "fields": ["Store"],
+      "docs": "monitoring/certificates/#the-secret-store-for-issuance-keys"
     },
     {
       "key": "security.terminal",
@@ -1038,7 +1076,8 @@
       ],
       "fields": ["Allow the SSH terminal"],
       "scopes": ["deployment"],
-      "was": ["/settings/security#in-browser-ssh-terminal"]
+      "was": ["/settings/security#in-browser-ssh-terminal"],
+      "docs": "features/device-access/#terminal-limits"
     },
     {
       "key": "security.confirm",
@@ -1058,7 +1097,8 @@
       ],
       "fields": ["Ask again after (minutes)"],
       "scopes": ["deployment"],
-      "was": ["/settings/security#prove-it-s-you"]
+      "was": ["/settings/security#prove-it-s-you"],
+      "docs": "access/prove-its-you/#how-often"
     },
     {
       "key": "security.personal-logins",
@@ -1079,7 +1119,8 @@
         "Enter the login again after (days)",
         "Users can see their own saved passwords"
       ],
-      "scopes": ["deployment"]
+      "scopes": ["deployment"],
+      "docs": "features/personal-logins/#rules-for-the-install"
     },
     {
       "key": "security.token-secrets",
@@ -1097,7 +1138,8 @@
       ],
       "fields": ["API tokens can read saved passwords and keys"],
       "scopes": ["deployment"],
-      "was": ["/settings/security#api-tokens-and-secrets"]
+      "was": ["/settings/security#api-tokens-and-secrets"],
+      "docs": "access/prove-its-you/#api-tokens"
     },
     {
       "key": "people.separation",
@@ -1121,7 +1163,8 @@
         "User pages"
       ],
       "scopes": ["deployment", "tenant"],
-      "was": ["/settings/separation#site-separation"]
+      "was": ["/settings/separation#site-separation"],
+      "docs": "access/site-separation/"
     },
     {
       "key": "people.site-access",
@@ -1144,7 +1187,8 @@
       "was": [
         "/settings/separation#delegation",
         "/settings/separation#site-access"
-      ]
+      ],
+      "docs": "features/permissions/#letting-site-editors-invite-their-own-viewers"
     },
     {
       "key": "people.last-seen",
@@ -1155,7 +1199,8 @@
       "scopes": ["deployment"],
       "who": "superuser",
       "fields": ["Show when users were last active"],
-      "was": ["/settings/separation#last-seen"]
+      "was": ["/settings/separation#last-seen"],
+      "docs": "features/people-pages/#last-seen"
     },
     {
       "key": "people.deliveries",
@@ -1165,7 +1210,8 @@
       "keywords": ["delivery", "shipment", "send", "stock", "transfer"],
       "scopes": ["tenant"],
       "fields": ["Every site can send to every other site"],
-      "was": ["/settings/separation#deliveries"]
+      "was": ["/settings/separation#deliveries"],
+      "docs": "features/deliveries/#rights"
     },
     {
       "key": "changes.approval-rules",
@@ -1183,7 +1229,8 @@
         "change sets"
       ],
       "scopes": ["tenant"],
-      "was": ["/settings/tenant#change-sets"]
+      "was": ["/settings/tenant#change-sets"],
+      "docs": "features/change-sets/#approval-rules"
     },
     {
       "key": "changes.write-mode",
@@ -1204,7 +1251,8 @@
       "was": [
         "/settings/tenant#changes-by-tokens-scripts-and-assistants",
         "/settings/tenant#tokens-scripts-and-assistants"
-      ]
+      ],
+      "docs": "features/change-sets/#propose-only"
     },
     {
       "key": "monitoring.mac-vendors",
@@ -1222,7 +1270,8 @@
       "fields": ["Download from URL", "Download with my browser"],
       "scopes": ["deployment"],
       "was": ["/settings/admin#mac-vendors"],
-      "tab": "snmp"
+      "tab": "snmp",
+      "docs": "features/search-and-macs/#vendors"
     },
     {
       "key": "monitoring.drift",
@@ -1239,7 +1288,8 @@
       ],
       "scopes": ["deployment"],
       "fields": ["Check on a schedule", "Every (minutes)"],
-      "tab": "checks"
+      "tab": "checks",
+      "docs": "features/iac-runner/#the-flow"
     },
     {
       "key": "monitoring.address-discovery",
@@ -1261,7 +1311,8 @@
       ],
       "scopes": ["tenant"],
       "fields": ["Every", "Largest prefix", "Not seen for (days)"],
-      "tab": "discovery"
+      "tab": "discovery",
+      "docs": "monitoring/address-discovery/"
     },
     {
       "key": "monitoring.host-discovery",
@@ -1292,9 +1343,11 @@
         "Deny subnets",
         "All tenants",
         "Never scan these prefixes",
-        "Accept findings automatically"
+        "Accept findings automatically",
+        "Map software to its product"
       ],
-      "tab": "discovery"
+      "tab": "discovery",
+      "docs": "features/discovery-settings/#switches-in-danbyte"
     },
     {
       "key": "monitoring.mac-tracking",
@@ -1322,7 +1375,8 @@
         "Uplink if more than",
         "Delete MACs not seen for"
       ],
-      "tab": "snmp"
+      "tab": "snmp",
+      "docs": "features/snmp-discovery/#mac-settings"
     },
     {
       "key": "monitoring.schedule",
@@ -1351,7 +1405,8 @@
         "Availability period",
         "Checks under a minute"
       ],
-      "tab": "checks"
+      "tab": "checks",
+      "docs": "monitoring/checks/#schedule-modes"
     },
     {
       "key": "monitoring.skip",
@@ -1368,7 +1423,8 @@
       ],
       "scopes": ["tenant"],
       "was": ["/settings/monitoring#skip-these-ip-statuses"],
-      "tab": "checks"
+      "tab": "checks",
+      "docs": "monitoring/checks/#where-checks-apply"
     },
     {
       "key": "monitoring.reverse-dns",
@@ -1385,7 +1441,8 @@
       ],
       "scopes": ["tenant"],
       "fields": ["Nameservers"],
-      "tab": "checks"
+      "tab": "checks",
+      "docs": "monitoring/checks/#reverse-dns"
     },
     {
       "key": "monitoring.alerting",
@@ -1407,17 +1464,13 @@
       ],
       "scopes": ["tenant"],
       "fields": [
-        "Hold",
         "Group from (alerts)",
         "Hold alerts for",
         "Every (minutes)",
-        "After (minutes)",
-        "Checks",
-        "Flapping after (failures)",
-        "Within (minutes)",
-        "Stable for (minutes)"
+        "After (minutes)"
       ],
-      "tab": "alerts"
+      "tab": "alerts",
+      "docs": "monitoring/alerts/#fewer-or-more-messages"
     },
     {
       "key": "monitoring.flapping",
@@ -1439,7 +1492,8 @@
         "Within (minutes)",
         "Stable for (minutes)"
       ],
-      "tab": "alerts"
+      "tab": "alerts",
+      "docs": "monitoring/alerts/#flapping"
     },
     {
       "key": "monitoring.snmp-discovery",
@@ -1449,7 +1503,8 @@
       "keywords": ["snmp", "poll", "interfaces", "ports", "vrf", "mac address"],
       "scopes": ["tenant"],
       "fields": ["Default VRF for discovered IPs"],
-      "tab": "snmp"
+      "tab": "snmp",
+      "docs": "features/snmp-discovery/"
     },
     {
       "key": "monitoring.arp-sources",
@@ -1476,7 +1531,8 @@
         "Routers for the ARP table"
       ],
       "was": ["/settings/monitoring#switch-link-suggestions"],
-      "tab": "snmp"
+      "tab": "snmp",
+      "docs": "features/snmp-discovery/#switch-link-suggestions-the-uplink-guard"
     },
     {
       "key": "lifecycle.vulnerabilities",
@@ -1507,7 +1563,8 @@
         "What is in the file"
       ],
       "scopes": ["deployment"],
-      "was": ["/settings/admin#vulnerability-data"]
+      "was": ["/settings/admin#vulnerability-data"],
+      "docs": "features/vulnerabilities/#turn-it-on"
     },
     {
       "key": "lifecycle.priority",
@@ -1517,7 +1574,8 @@
       "keywords": ["cve", "cvss", "epss", "kev", "fix first", "threshold"],
       "fields": ["CISA KEV entries are Fix first", "CVSS", "EPSS"],
       "scopes": ["tenant"],
-      "was": ["/settings/tenant#vulnerability-priority"]
+      "was": ["/settings/tenant#vulnerability-priority"],
+      "docs": "features/vulnerabilities/#priority"
     },
     {
       "key": "lifecycle.notifications",
@@ -1534,7 +1592,8 @@
       ],
       "fields": ["Send notifications", "Which matches"],
       "scopes": ["tenant"],
-      "was": ["/settings/tenant#vulnerability-notifications"]
+      "was": ["/settings/tenant#vulnerability-notifications"],
+      "docs": "features/vulnerabilities/#notifications"
     },
     {
       "key": "lifecycle.eol",
@@ -1553,7 +1612,8 @@
       ],
       "fields": ["Source URL", "Days before the end"],
       "scopes": ["deployment"],
-      "was": ["/settings/admin#end-of-life-data"]
+      "was": ["/settings/admin#end-of-life-data"],
+      "docs": "features/end-of-life-data/#turn-it-on"
     },
     {
       "key": "lifecycle.browser-sync",
@@ -1563,7 +1623,8 @@
       "keywords": ["browser", "offline", "airgapped", "cve", "import", "sync"],
       "to": "/settings/vulnerabilities/sync",
       "scopes": ["deployment"],
-      "was": ["/settings/admin#browser-sync"]
+      "was": ["/settings/admin#browser-sync"],
+      "docs": "features/vulnerabilities/#browser-mode"
     },
     {
       "key": "lifecycle.coverage",
@@ -1581,7 +1642,8 @@
       ],
       "fields": ["Warn before the end"],
       "scopes": ["tenant"],
-      "was": ["/settings/tenant#support-coverage"]
+      "was": ["/settings/tenant#support-coverage"],
+      "docs": "features/support-coverage/#notifications"
     },
     {
       "key": "integrations.model",
@@ -1611,7 +1673,8 @@
       ],
       "scopes": ["deployment"],
       "tab": "assistant",
-      "was": ["/settings/security#assistant-model"]
+      "was": ["/settings/security#assistant-model"],
+      "docs": "features/assistant/#turning-it-on"
     },
     {
       "key": "integrations.plugins",
@@ -1628,7 +1691,8 @@
         "built-in"
       ],
       "scopes": ["tenant"],
-      "tab": "plugins"
+      "tab": "plugins",
+      "docs": "architecture/plugins/#installing-a-plugin"
     },
     {
       "key": "integrations.proxmox",
@@ -1637,7 +1701,8 @@
       "page": "integrations",
       "keywords": ["proxmox", "pve", "virtualization", "hypervisor", "sync"],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/virt-proxmox/"
     },
     {
       "key": "integrations.vcenter",
@@ -1653,7 +1718,8 @@
         "sync"
       ],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/external-sync/#turning-it-on"
     },
     {
       "key": "integrations.dhcp",
@@ -1662,7 +1728,8 @@
       "page": "integrations",
       "keywords": ["dhcp", "leases", "scopes", "windows", "microsoft"],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/windows-sync/"
     },
     {
       "key": "integrations.dns",
@@ -1678,7 +1745,8 @@
         "active directory"
       ],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/windows-sync/"
     },
     {
       "key": "integrations.prtg",
@@ -1687,7 +1755,8 @@
       "page": "integrations",
       "keywords": ["prtg", "paessler", "sensors", "monitoring", "api key"],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/prtg/"
     },
     {
       "key": "integrations.agent",
@@ -1696,7 +1765,8 @@
       "page": "integrations",
       "keywords": ["mcp", "ai", "agent", "assistant", "token", "api"],
       "scopes": ["tenant"],
-      "tab": "assistant"
+      "tab": "assistant",
+      "docs": "features/agent-access/#turning-it-on"
     },
     {
       "key": "integrations.agent-writes",
@@ -1705,7 +1775,8 @@
       "page": "integrations",
       "keywords": ["mcp", "ai", "agent", "writes", "read only", "allow writes"],
       "scopes": ["tenant"],
-      "tab": "assistant"
+      "tab": "assistant",
+      "docs": "features/agent-access/#turning-it-on"
     },
     {
       "key": "integrations.chat",
@@ -1714,7 +1785,8 @@
       "page": "integrations",
       "keywords": ["ai", "chat", "assistant", "llm", "model"],
       "scopes": ["tenant"],
-      "tab": "assistant"
+      "tab": "assistant",
+      "docs": "features/assistant/#turning-it-on"
     },
     {
       "key": "integrations.vcloud",
@@ -1730,7 +1802,8 @@
         "sync"
       ],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/external-sync/#turning-it-on"
     },
     {
       "key": "integrations.datalix",
@@ -1739,7 +1812,8 @@
       "page": "integrations",
       "keywords": ["datalix", "vps", "hosting", "virtualization", "sync"],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/virt-datalix/"
     },
     {
       "key": "integrations.zabbix",
@@ -1748,7 +1822,8 @@
       "page": "integrations",
       "keywords": ["zabbix", "triggers", "problems", "monitoring"],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "monitoring/zabbix/"
     },
     {
       "key": "integrations.oxidized",
@@ -1762,7 +1837,8 @@
         "network backup"
       ],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/oxidized/"
     },
     {
       "key": "integrations.servicenow",
@@ -1771,7 +1847,8 @@
       "page": "integrations",
       "keywords": ["servicenow", "snow", "cmdb", "itsm", "ticket"],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/servicenow/"
     },
     {
       "key": "integrations.catalyst",
@@ -1780,7 +1857,8 @@
       "page": "integrations",
       "keywords": ["catalyst", "dna center", "dnac", "cisco", "sync"],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/catalyst-center/"
     },
     {
       "key": "integrations.discovery",
@@ -1795,7 +1873,8 @@
         "find devices"
       ],
       "scopes": ["tenant"],
-      "tab": "integrations"
+      "tab": "integrations",
+      "docs": "features/discovery/"
     },
     {
       "key": "network.address",
@@ -1818,7 +1897,8 @@
       "was": [
         "/settings/email#address-of-danbyte",
         "/settings/email#danbyte-s-address"
-      ]
+      ],
+      "docs": "features/email/#address-of-danbyte"
     },
     {
       "key": "network.allowed",
@@ -1840,7 +1920,8 @@
       "was": [
         "/settings/security#allowed-internal-addresses",
         "/settings/security#outbound-connections"
-      ]
+      ],
+      "docs": "reference/settings/#outbound-requests-ssrf-guard"
     },
     {
       "key": "network.proxy",
@@ -1862,7 +1943,8 @@
       "was": [
         "/settings/security#notification-channels",
         "/settings/security#outbound-delivery"
-      ]
+      ],
+      "docs": "features/email/#email-and-outbound-delivery-deployment-wide"
     },
     {
       "key": "network.certificate",
@@ -1890,7 +1972,8 @@
         "Certificate chain"
       ],
       "scopes": ["deployment"],
-      "was": ["/settings/updates#site-certificate"]
+      "was": ["/settings/updates#site-certificate"],
+      "docs": "monitoring/certificates/#the-sites-own-certificate"
     },
     {
       "key": "install.version",
@@ -1907,7 +1990,8 @@
         "this install"
       ],
       "scopes": ["deployment"],
-      "was": ["/settings/updates#this-install"]
+      "was": ["/settings/updates#this-install"],
+      "docs": "getting-started/sbom/#where-to-get-it"
     },
     {
       "key": "install.notes",
@@ -1921,7 +2005,8 @@
         "after this upgrade"
       ],
       "scopes": ["deployment"],
-      "was": ["/settings/updates#after-this-upgrade"]
+      "was": ["/settings/updates#after-this-upgrade"],
+      "docs": "getting-started/upgrading/#after-an-upgrade"
     },
     {
       "key": "install.source",
@@ -1952,7 +2037,8 @@
         "Versions",
         "Days"
       ],
-      "scopes": ["deployment"]
+      "scopes": ["deployment"],
+      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
     },
     {
       "key": "install.whats-new",
@@ -1960,7 +2046,8 @@
       "description": "Show the release highlights to everyone after an update",
       "page": "updates",
       "keywords": ["highlights", "release notes", "whats new", "after update"],
-      "scopes": ["deployment"]
+      "scopes": ["deployment"],
+      "docs": "features/whats-new/#switches"
     },
     {
       "key": "install.highlights",
@@ -1968,7 +2055,8 @@
       "description": "Every release's highlights",
       "page": "updates",
       "keywords": ["highlights", "release notes", "whats new", "history"],
-      "scopes": ["deployment"]
+      "scopes": ["deployment"],
+      "docs": "features/whats-new/#what-you-see"
     },
     {
       "key": "install.bundle",
@@ -1984,7 +2072,8 @@
         "upgrade from a bundle"
       ],
       "scopes": ["deployment"],
-      "was": ["/settings/updates#upgrade-from-a-bundle"]
+      "was": ["/settings/updates#upgrade-from-a-bundle"],
+      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
     },
     {
       "key": "install.releases",
@@ -1992,7 +2081,8 @@
       "description": "Available versions and their changelogs",
       "page": "updates",
       "keywords": ["changelog", "version", "upgrade", "rollback"],
-      "scopes": ["deployment"]
+      "scopes": ["deployment"],
+      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
     },
     {
       "key": "install.services",
@@ -2001,7 +2091,8 @@
       "page": "updates",
       "keywords": ["service", "restart", "worker", "rq", "daemon", "systemd"],
       "fields": ["Restart Danbyte"],
-      "scopes": ["deployment"]
+      "scopes": ["deployment"],
+      "docs": "features/jobs/#worker-pool-size"
     },
     {
       "key": "install.last-upgrade",
@@ -2009,7 +2100,8 @@
       "description": "The report of the last upgrade",
       "page": "updates",
       "keywords": ["upgrade report", "upgrade log", "failed upgrade"],
-      "scopes": ["deployment"]
+      "scopes": ["deployment"],
+      "docs": "getting-started/upgrading/#what-an-upgrade-does"
     },
     {
       "key": "backups.targets",
@@ -2019,7 +2111,8 @@
       "keywords": ["s3", "local", "target", "archive", "bucket"],
       "fields": ["Default target"],
       "scopes": ["deployment"],
-      "tab": "backups"
+      "tab": "backups",
+      "docs": "getting-started/backup-restore/#targets"
     },
     {
       "key": "backups.schedules",
@@ -2049,7 +2142,8 @@
         "Send result to"
       ],
       "scopes": ["deployment"],
-      "tab": "backups"
+      "tab": "backups",
+      "docs": "getting-started/backup-restore/#schedules"
     },
     {
       "key": "backups.change-log",
@@ -2073,7 +2167,8 @@
       "fields": ["What to save"],
       "scopes": ["deployment"],
       "tab": "retention",
-      "was": ["/settings/admin#change-log"]
+      "was": ["/settings/admin#change-log"],
+      "docs": "features/change-log/#how-long-entries-are-kept"
     },
     {
       "key": "backups.list",
@@ -2083,7 +2178,8 @@
       "keywords": ["archive", "download", "back up now", "backup"],
       "fields": ["Components", "What to back up", "What to restore"],
       "scopes": ["deployment"],
-      "tab": "backups"
+      "tab": "backups",
+      "docs": "getting-started/backup-restore/#backups"
     },
     {
       "key": "backups.restores",
@@ -2092,7 +2188,8 @@
       "page": "backups",
       "keywords": ["restore", "recover"],
       "scopes": ["deployment"],
-      "tab": "backups"
+      "tab": "backups",
+      "docs": "getting-started/backup-restore/#restore"
     },
     {
       "key": "backups.cleanup",
@@ -2112,7 +2209,8 @@
       "fields": ["Upgrade backups to keep", "Delete logs after (days)"],
       "scopes": ["deployment"],
       "was": ["/settings/backups#housekeeping"],
-      "tab": "retention"
+      "tab": "retention",
+      "docs": "getting-started/backup-restore/#housekeeping"
     },
     {
       "key": "prefs.appearance",
@@ -2129,7 +2227,8 @@
         "show link icon on linked objects"
       ],
       "fields": ["Theme", "Show an icon after links", "Link color"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/catalogs-and-settings/#display-preferences"
     },
     {
       "key": "prefs.tables",
@@ -2155,7 +2254,8 @@
         "Show filters over the table",
         "Show filters when a list opens"
       ],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/table-preferences/#filter-rail"
     },
     {
       "key": "prefs.dates",
@@ -2177,7 +2277,8 @@
         "am pm"
       ],
       "fields": ["Timestamps", "Date format", "Clock", "Time zone"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/catalogs-and-settings/#time-zones"
     },
     {
       "key": "prefs.navigation",
@@ -2205,7 +2306,8 @@
         "Keep only one menu section open",
         "Ask before deleting"
       ],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/catalogs-and-settings/#display-preferences"
     },
     {
       "key": "prefs.task-emails",
@@ -2232,7 +2334,8 @@
         "Daily list of my tasks",
         "Site changes"
       ],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/planning/#personal-emails-the-bell-mentions"
     },
     {
       "key": "prefs.sidebar",
@@ -2248,7 +2351,8 @@
         "sections",
         "navigation"
       ],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/catalogs-and-settings/#sidebar"
     },
     {
       "key": "prefs.table-layouts",
@@ -2257,7 +2361,8 @@
       "page": "preferences",
       "tab": "display",
       "keywords": ["columns", "reset", "layout"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/table-preferences/#where-your-settings-live"
     },
     {
       "key": "prefs.picture",
@@ -2266,7 +2371,8 @@
       "page": "preferences",
       "tab": "profile",
       "keywords": ["avatar", "photo", "initials", "colour"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/permissions/#avatars"
     },
     {
       "key": "prefs.working-hours",
@@ -2276,7 +2382,8 @@
       "tab": "profile",
       "keywords": ["hours", "availability", "schedule"],
       "fields": ["Time zone"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/people-pages/#working-hours"
     },
     {
       "key": "prefs.site-map",
@@ -2297,7 +2404,8 @@
       ],
       "fields": ["Space map, IPv4", "Space map, IPv6", "Site map language"],
       "scopes": ["user"],
-      "was": ["/preferences#site-map", "/preferences#space-map"]
+      "was": ["/preferences#site-map", "/preferences#space-map"],
+      "docs": "features/site-map/#vector-basemap-and-label-language"
     },
     {
       "key": "prefs.password",
@@ -2307,7 +2415,8 @@
       "tab": "sign-in",
       "keywords": ["password", "sign in"],
       "fields": ["Current password", "New password", "Confirm new password"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/permissions/#changing-your-own-password"
     },
     {
       "key": "prefs.two-factor",
@@ -2316,7 +2425,8 @@
       "page": "preferences",
       "tab": "sign-in",
       "keywords": ["2fa", "totp", "authenticator", "recovery"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/permissions/#two-factor-sign-in-mfa"
     },
     {
       "key": "prefs.my-logins",
@@ -2345,7 +2455,8 @@
         "Platform",
         "Username"
       ],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "features/personal-logins/#saving-one"
     },
     {
       "key": "prefs.api-tokens",
@@ -2362,7 +2473,8 @@
         "may read stored secrets"
       ],
       "fields": ["Tenant", "Changes", "Can read saved passwords and keys"],
-      "scopes": ["user"]
+      "scopes": ["user"],
+      "docs": "access/prove-its-you/#api-tokens"
     }
   ],
   "elsewhere": [

@@ -12,13 +12,12 @@ and uses none of this.
 !!! info "Where to find it"
     - A host's own logins: the **Logins** card on the
       **Logins** tab of a device or a VM.
-    - Shared logins: **Settings → Devices & polling → Logins**.
+    - Shared logins: **DCIM → Device access → Logins**.
     - Pinning one on a profile: **Login** in the profile dialog.
     - Keys to review: the **Host keys** tab of a profile or a run.
     - All recorded keys of one host: the **SSH host keys** panel on a
       device's **Certificates & keys** tab, a VM's **Certificates** tab.
-    - The transport switches: **Host discovery** in **Settings → Monitoring → Discovery**
-      (`/monitoring/settings`).
+    - The transport switches: [**Settings → Monitoring → Discovery → Host discovery**](../reference/app-settings.md#monitoring-host-discovery).
 
 ## Host logins and shared logins {#host-credentials-and-shared-credentials}
 

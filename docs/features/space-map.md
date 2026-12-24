@@ -228,7 +228,7 @@ subnet becomes a chip of its own. The API is `?deeper=N` on the space map,
 which also answers `more` with the row it would add next.
 
 If that's more than you want to scan, set a shallower cap under
-**Preferences → Display → Space map** - e.g. stop IPv4 at `/24`. The
+[**Preferences → Display → Maps → Space map, IPv4**](../reference/app-settings.md#prefs-site-map) or **IPv6** - e.g. stop IPv4 at `/24`. The
 preference only ever makes a view *shallower*, never deeper than the eight-bit
 limit. It trims the views above it: with `/24`, a `/18` shows `/19`-`/24`, and
 a zoom into a `/20` shows `/21`-`/24`. Once you zoom into a block at or below

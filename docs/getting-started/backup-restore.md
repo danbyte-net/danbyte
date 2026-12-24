@@ -4,7 +4,7 @@ icon: lucide/archive
 
 # Backup and restore
 
-Danbyte backs itself up and restores itself from **Settings → Backups & retention**. A
+Danbyte backs itself up and restores itself from [**Settings → Backups & retention**](../reference/app-settings.md#backups). A
 backup is one encrypted archive that holds the database, the uploaded media
 and the non-secret deployment configuration. A restore replaces the live
 data with an archive while the site shows the maintenance page.
@@ -107,7 +107,7 @@ again if it signs in with one, and Test again.
 
 **Outbound rules.** The host follows the same outbound connection rules as
 webhooks and the other integrations: an address on a private network (the
-usual place for a NAS) must be allowed under **Settings → Network → Allowed internal addresses** first. Danbyte connects to the address it checked.
+usual place for a NAS) must be allowed under [**Settings → Network → Allowed internal addresses**](../reference/app-settings.md#network-allowed) first. Danbyte connects to the address it checked.
 Nothing from the worker user's `~/.ssh` (config, agent, keys, known_hosts) is
 used.
 
@@ -163,8 +163,8 @@ never starts means the workers are down - see [Jobs](../features/jobs.md).
 
 ## Housekeeping
 
-An install collects files nothing else removes. The **Housekeeping** card on
-**Settings → Backups & retention** shows what is stale, how much space it takes, and the
+An install collects files nothing else removes. **Settings → Backups &
+retention → Retention → Disk cleanup** shows what is stale, how much space it takes, and the
 size of the backups, log, wheel and media folders; **Clean up now** removes it.
 The same pass runs every night (the `danbyte-prune` timer) and at the end of
 every upgrade.
@@ -235,7 +235,7 @@ Then, in the worker, in order:
 
 Settings are those of the day of the backup, how often Danbyte asks people to
 [prove it's them](../access/prove-its-you.md#how-often) among them. Check
-**Settings → Security** after a restore.
+[**Settings → Security → Confirm it's you**](../reference/app-settings.md#security-confirm) after a restore.
 
 Nothing restarts. Django holds no schema state between requests, so the
 site is live again the moment the flag drops; the dialog offers **Reload**.
@@ -278,7 +278,8 @@ without a browser.
 A schedule's channels get one line per run: success (components, size,
 target) or failure (the step and the error). Every channel kind works -
 email, webhook, Slack, Teams, Discord, PagerDuty. A failed run of any kind
-also mails the deployment **digest recipients** (Settings → Email). A
+also mails the deployment **digest recipients** ([**Settings →
+Email → Delivery → Summary email**](../reference/app-settings.md#email-digest)). A
 manual run that succeeds notifies nobody.
 
 ## Reverse proxy
@@ -305,8 +306,8 @@ location ^~ /api/backups/ {
 With buffering on, nginx takes a whole upload before it hands it to Danbyte,
 so a slow upload never holds a web worker; it needs free space for one archive
 in its temporary directory. A block added before 0.16.12 has
-`proxy_request_buffering off;` - change it to the block above (Settings →
-Updates lists that step until the site has it).
+`proxy_request_buffering off;` - change it to the block above ([**Settings →
+Updates → Steps after the upgrade**](../reference/app-settings.md#install-notes) lists that step until the site has it).
 
 `proxy_max_temp_file_size` takes `k` or `m`: nginx refuses `10g` there,
 although `client_max_body_size` accepts it.

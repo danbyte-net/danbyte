@@ -9,9 +9,13 @@ import {
   AUTO_ACCEPT_LABELS,
   AUTO_ACCEPT_MEANS,
   AUTO_ACCEPT_OPTIONS,
+  AUTO_MAP_INFO,
+  AUTO_MAP_LABELS,
+  AUTO_MAP_OPTIONS,
 } from "@/components/discovery/auto-accept"
 import type {
   AutoAccept,
+  AutoMap,
   DiscoveryOutpost,
   DiscoveryPolicyScope,
   DiscoveryRunsOn,
@@ -317,6 +321,7 @@ export function ProfileDialog({
   /** Sign the same statement again: a wider setting asks for that. */
   const [again, setAgain] = useState(false)
   const [accept, setAccept] = useState<AutoAccept | "">("")
+  const [map, setMap] = useState<AutoMap | "">("")
   const [follow, setFollow] = useState(false)
   const [sharedId, setSharedId] = useState<string | null>(null)
   const [kind, setKind] = useState<DiscoveryProfileKind>("inventory")
@@ -370,6 +375,7 @@ export function ProfileDialog({
     setAuthorisation(profile?.authorisation ?? "")
     setAgain(false)
     setAccept(profile?.auto_accept ?? "")
+    setMap(profile?.auto_map ?? "")
     setSharedId(profile?.shared_credential_id ?? null)
     setKind(profile?.kind ?? "inventory")
     setPorts((profile?.ports ?? []).join(", "))
@@ -441,6 +447,7 @@ export function ProfileDialog({
         runs_on: runsOn,
         follow_neighbours: follow,
         auto_accept: accept,
+        auto_map: map,
         outpost_id: runsOn === "outpost" ? outpostId : null,
       }
       if (!profile) body.kind = kind
@@ -838,6 +845,24 @@ export function ProfileDialog({
             error={fieldErrors.auto_accept}
             info={`${AUTO_ACCEPT_INFO} It uses the rights of the user who authorised the profile. Accepting more needs a new authorisation.`}
           />
+          {(accept || (settings?.auto_accept ?? "off")) !== "off" && (
+            <FormSelect
+              label="Map software to its product"
+              value={map || TENANT}
+              onChange={(v) => setMap(!v || v === TENANT ? "" : (v as AutoMap))}
+              options={[
+                {
+                  value: TENANT,
+                  label: settings?.auto_map
+                    ? `As the tenant: ${AUTO_MAP_LABELS[settings.auto_map]}`
+                    : "As the tenant",
+                },
+                ...AUTO_MAP_OPTIONS,
+              ]}
+              error={fieldErrors.auto_map}
+              info={AUTO_MAP_INFO}
+            />
+          )}
           <FormCheckbox
             label="Follow neighbours"
             checked={follow}

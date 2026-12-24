@@ -102,7 +102,7 @@ reclaimed after a period without activity. Sign in to it now and then.
 
 ## Connecting
 
-1. Turn on **ServiceNow** under **Settings → Integrations**. It is off by
+1. Turn on **Settings → Integrations → Integrations → ServiceNow**. It is off by
    default, per tenant. While it is off, its page and API answer 404.
 2. Open **Integrations → ServiceNow → Add connection**.
 

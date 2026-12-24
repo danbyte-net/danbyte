@@ -104,7 +104,7 @@ Docker image and installed by `install.sh`).
 
 A full UUID is long and makes for a dense QR. Every object also has a
 **per-tenant human number** (`numid`, e.g. `27`) - enable it with
-**human-readable object numbers** in deployment settings. Labels can use:
+**Show object numbers** under [**Settings → General → Object numbers**](../reference/app-settings.md#general-object-numbers). Labels can use:
 
 - `{{ short_id }}` - the human number, to print alongside the name. An
   object with no number yet gets its `short_hex` here instead.

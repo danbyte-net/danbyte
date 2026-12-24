@@ -96,6 +96,10 @@ from .versions import resolve_scheme
 log = logging.getLogger(__name__)
 
 LOCK_CLASS = 451
+#: Raised when a release judges differently: a tenant whose matches were made by
+#: older rules is matched again once (``record_ids.catch_up``). 1: versions read
+#: from a banner, patch levels (9.3p2), distribution records by CVE.
+RULES = 1
 CHUNK = 2000
 _SOURCE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,127}$")
 _CVE_FIELDS = ("id", "vuln_id", "configurations", "osv", "cvss_score", "epss",
@@ -569,7 +573,8 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
         if full:
             now = timezone.now()
             # One row per tenant: every open match was evaluated just now.
-            VulnerabilityTenantState.objects.filter(pk=state.pk).update(evaluated_at=now)
+            VulnerabilityTenantState.objects.filter(pk=state.pk).update(
+                evaluated_at=now, rules=RULES)
             for m in mappings:
                 cand = candidates.get(m.product_key, ()) if not m.device_type_id else ()
                 cov = {"candidates": len(cand),

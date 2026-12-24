@@ -291,7 +291,7 @@ stays in this browser.
   view is not known on the form.
 
 Admins also get **Role card lines** in the card's menu, which opens
-**Settings → Devices & maps → Topology** on that device's role.
+**Settings → Devices & maps → Topology → Card lines** on that device's role.
 
 ### Line types
 
@@ -1415,7 +1415,7 @@ set one (roles bonded to one level share a band, "Spine + Border"), otherwise
 in the order the layout ranked them, core on top. Devices with no role get a
 band of their own at the bottom. Each band's cards stand side by side in the
 order they stood, wrapping onto another line past 12 cards (or a line too
-wide) unless the band's [Cards per row](#cards-per-row) says otherwise;
+wide) unless the band's **Cards per row** says otherwise;
 every band is as wide as the widest. In **Detailed**, rows keep room for the port names (and
 addresses) on the cables: a clear run above and below a row's cards where
 its cables leave that way, lanes between rows for the cables to turn in, and
@@ -1510,7 +1510,7 @@ rows' edges. Side bands can stand side by side.
   where they are. **Arrange ▸ Clear bands** removes every band (after a
   question when some were drawn by hand).
 
-**Cards per row.** Right-click a row → **Cards per row** sets how many cards
+<span id="cards-per-row"></span>**Cards per row.** Right-click a row → **Cards per row** sets how many cards
 stand on one line before the band wraps onto another:
 
 - **Auto** (the default) wraps past 12 cards, or sooner when the line gets
@@ -2856,7 +2856,7 @@ earlier versions load and save unchanged.
 | Key | Shape |
 |---|---|
 | `positions_by_style.diagram` | the Diagram tab's arrangement, like the other styles'; a stacked virtual chassis is kept as `vc:<id>`, the centre of its frame, and a grouped cluster as `cl:<id>`, the centre of its card or frame |
-| `zones_by_style.diagram[i]` | a zone, plus optional `kind` (`zone` or `band`), `orient` (`h` for a row, `v` for a side band), `rule` `{by: role\|device_type, ids}` (the band's layers: at most 100 ids, each kept once, in the order its sub-rows stack) and `layout` (`stack` or `row`: set once a band's layers were chosen by hand; absent on a band Arrange made), and on a row `exits` (`v`: its cables to other bands leave its cards' top or bottom, `h`: their left or right; absent is Auto), `per_row` (its [cards per row](#cards-per-row): a whole number from 1 to 200, 200 being *All on one line*; absent is Auto - anything else is a 400) and `align` (`left`, `center` or `right`: where its cards line up across its width; absent is Auto, centred - anything else is a 400) and `line` (`straight`, `elbow`, `bendy` or `cyclical`: the [line](#line-types) its cards' cables take; absent is Default - anything else is a 400). `color` is a `#rrggbb` color (the six swatches and Danbyte's presets are what the map offers), or `null` or `""` for a neutral band; any other color string saves as `null`. |
+| `zones_by_style.diagram[i]` | a zone, plus optional `kind` (`zone` or `band`), `orient` (`h` for a row, `v` for a side band), `rule` `{by: role\|device_type, ids}` (the band's layers: at most 100 ids, each kept once, in the order its sub-rows stack) and `layout` (`stack` or `row`: set once a band's layers were chosen by hand; absent on a band Arrange made), and on a row `exits` (`v`: its cables to other bands leave its cards' top or bottom, `h`: their left or right; absent is Auto), `per_row` (its cards per row: a whole number from 1 to 200, 200 being *All on one line*; absent is Auto - anything else is a 400) and `align` (`left`, `center` or `right`: where its cards line up across its width; absent is Auto, centred - anything else is a 400) and `line` (`straight`, `elbow`, `bendy` or `cyclical`: the [line](#line-types) its cards' cables take; absent is Default - anything else is a 400). `color` is a `#rrggbb` color (the six swatches and Danbyte's presets are what the map offers), or `null` or `""` for a neutral band; any other color string saves as `null`. |
 | `filters.portName` | `name`, `label` or `description`: what the Diagram and the Hierarchy print a port by ([Port names](#port-names)); absent is `name`, anything else is a 400 |
 | `filters.diagram` | `{mode: simple\|detailed, face: card\|photo, photo_anchor: ports\|edge, line: straight\|elbow\|bendy\|cyclical, labels: [subnet, ip, port], fields, chassis: off\|v\|h}`, each optional. `fields` is the view's own card lines: absent or `null` inherits, `[]` is name only, keys as in [Card lines API](#card-lines-api). `chassis` is how virtual chassis are drawn: apart (`off`), or stacked top to bottom (`v`) or left to right (`h`). |
 | `positions_by_style.routing` | the [Routing tab](#routing-view)'s arrangement: each card's centre by node id (`dev:<id>`, `vm:<id>`, `pn:<id>`) |
@@ -2882,7 +2882,7 @@ levels, most specific first: the device, the saved view, the device role,
 then the tenant or deployment global list, else the built-in default
 (monitoring pill, IP, Loopback, Serial). An empty list means name only.
 The global and per-role lists are edited in
-[Settings → Devices & maps → Topology](#card-lines).
+[Settings → Devices & maps → Topology → Card lines](#card-lines).
 
 - `GET /api/topology-card/` - the effective config for the active tenant,
   readable by any member: `{fields, role_overrides, source, available, pills,
@@ -2925,7 +2925,7 @@ value could be taken for another line:
 | `cf_<key>` | `Label: value` |
 
 Lines without a value are skipped, and at most six show. `cluster` has no
-value while the device's cluster field is hidden (Settings → Devices & maps → Devices → Device fields),
+value while the device's cluster field is hidden ([Settings → Devices & maps → Devices → Device fields](../reference/app-settings.md#devices-fields)),
 and the picker does not offer it then. `status` and
 `monitor` are pills, not lines, and at most one shows, inside the card's
 top-left corner: `monitor` shows the monitoring pill while the device is

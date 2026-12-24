@@ -12,7 +12,7 @@
    "expect": {"vendor": "HP", "product": "iLO", "version": "0.2.1", "source": "recog"}},
   {"kind": "http.server", "text": "nginx/1.24.0 (Ubuntu)",
    "expect": {"product": "nginx", "version": "1.24.0",
-              "cpe": "cpe:2.3:a:f5:nginx:1.24.0:*:*:*:*:*:*:*"}},
+              "cpe": "cpe:2.3:a:f5:nginx_open_source:1.24.0:*:*:*:*:*:*:*"}},
   {"kind": "http.server", "text": "nginx",
    "expect": {"product": "nginx", "version": ""}},
   {"kind": "http.server", "text": "Apache/2.4.58 (Ubuntu)",

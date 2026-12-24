@@ -369,6 +369,8 @@ def summary(counts: dict) -> str:
         parts.append(f"{counts['versions']} OS versions set")
     if counts.get("accepted"):
         parts.append(f"{counts['accepted']} accepted automatically")
+    if counts.get("mapped"):
+        parts.append(f"{counts['mapped']} mapped to a product")
     if counts.get("installs"):
         parts.append(f"{counts['installs']} installs updated")
     return ", ".join(parts)

@@ -29,7 +29,7 @@ A deployment admin (`users.manage`) opens **Settings → Vulnerabilities & lifec
 | Enabled | Off by default. While off, nothing is fetched and every end-of-life field reads as off. |
 | Source | Which sources a refresh fetches. endoflife.date is the only one built in. |
 | Source URL | Blank uses the public service. A mirror or proxy goes here; it must be `https://`. |
-| Warning window | Days before end of life that read as *Support ending*. Default 180. |
+| Days before the end | Days before end of life that read as *Support ending*. Default 180. |
 
 **Refresh now** fetches in the background. Every request goes through the
 [SSRF guard](../reference/settings.md#outbound-requests-ssrf-guard), so a

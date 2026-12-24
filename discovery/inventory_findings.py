@@ -92,6 +92,19 @@ def open_platforms(tenant, hosts_q):
     return readings.open_rows(tenant, hosts_q, "platform", MAX_HOSTS)
 
 
+def _mark_manufacturers(tenant, rows) -> None:
+    """The manufacturer a new platform gets: one that is there, never a new one."""
+    from api.models import Manufacturer
+
+    new = [r["proposal"] for r in rows if r["proposal"]["manufacturer"]]
+    if not new:
+        return
+    have = {m.name.lower(): str(m.pk) for m in Manufacturer.objects.filter(
+        tenant=tenant, owning_site__isnull=True)}
+    for p in new:
+        p["manufacturer_id"] = have.get(p["manufacturer"].lower())
+
+
 def platform_rows(tenant, facts, hosts_q, *, include_ignored=False, decisions=None
                   ) -> list[dict]:
     """``platform`` findings for ``facts`` (a HostOsFact queryset of the hosts
@@ -148,6 +161,7 @@ def platform_rows(tenant, facts, hosts_q, *, include_ignored=False, decisions=No
             "os": {"os_id": f.os_id, "version_id": f.version_id,
                    "pretty_name": f.pretty_name, "collected_at": f.collected_at},
         })
+    _mark_manufacturers(tenant, out)
     return out
 
 
@@ -353,7 +367,7 @@ def _map_platform(platform, tenant, product: str, cycle: str):
 def accept_platform(request, tenant, row, host) -> dict:
     """Put ``host`` on the proposed platform (creating and mapping it as the
     finding says). Everything is a normal change-logged save."""
-    from api.models import Manufacturer, Platform
+    from api.models import Platform
     from auth_api import rbac
 
     user = request.user
@@ -374,13 +388,9 @@ def accept_platform(request, tenant, row, host) -> dict:
     if platform is None:
         if not _may_create_catalog(user, tenant, "platform"):
             raise Refused(f"You need permission to add the platform {proposal['platform_name']}.")
-        maker = proposal.get("manufacturer")
         platform = Platform(tenant=tenant, name=proposal["platform_name"][:128],
                             slug=_unique_slug(Platform, tenant, proposal["platform_name"]),
-                            # Only one that is there: none is ever created for this.
-                            manufacturer=Manufacturer.objects.filter(
-                                tenant=tenant, owning_site__isnull=True,
-                                name__iexact=maker).first() if maker else None)
+                            manufacturer_id=proposal.get("manufacturer_id"))
         platform.save()
         created = True
     eol = proposal.get("eol")

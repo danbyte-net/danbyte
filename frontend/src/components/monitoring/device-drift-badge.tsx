@@ -1,10 +1,12 @@
 import { useMemo } from "react"
 import { Link } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { GitCompareArrows } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { SnmpDriftItem } from "@/lib/api"
+import { batches } from "@/lib/batches"
+import { STATUS_BATCH } from "./bulk-status"
 import { DriftDescription } from "@/components/drift-detail"
 import {
   Tooltip,
@@ -52,29 +54,50 @@ export interface DeviceDriftRow {
   by_kind: Record<string, number>
 }
 
-/**
- * Fleet-wide drift, keyed by device id - the drift analogue of
- * `useViolationMap()`. ONE request for a whole table: the endpoint pre-groups
- * SNMP state and interfaces per device specifically so a fleet view doesn't
- * issue an N+1, which is what makes a per-row badge affordable at all.
- */
-export function useDriftMap(): Map<string, DeviceDriftRow> {
-  const q = useQuery({
-    queryKey: ["snmp-drift-fleet"],
-    queryFn: () =>
-      api<{ results?: DeviceDriftRow[] } | DeviceDriftRow[]>(
-        "/api/monitoring/snmp-drift/"
-      ),
+interface DriftAnswer {
+  results: DeviceDriftRow[]
+  interfaces?: Record<string, InterfaceDriftEntry>
+}
+
+/** One request for the rows on screen: working out a device's drift takes its
+ * whole table of ports, so never for a list nobody looks at. */
+function useDrift(kind: "devices" | "interfaces", ids: string[]) {
+  const asked = useMemo(() => [...new Set(ids)].sort(), [ids])
+  return useQuery({
+    queryKey: ["snmp-drift-fleet", kind, asked],
+    queryFn: async () => {
+      const answers = await Promise.all(
+        batches(asked, STATUS_BATCH).map((part) =>
+          api<DriftAnswer>("/api/monitoring/snmp-drift/", {
+            method: "POST",
+            body: JSON.stringify({ [kind]: part }),
+          })
+        )
+      )
+      return {
+        results: answers.flatMap((a) => a.results),
+        interfaces: Object.assign({}, ...answers.map((a) => a.interfaces)),
+      } as Required<DriftAnswer>
+    },
+    enabled: asked.length > 0,
     staleTime: 2 * 60_000,
     refetchOnWindowFocus: false,
-  })
-  return useMemo(() => {
-    const raw = q.data
-    const rows = Array.isArray(raw) ? raw : (raw?.results ?? [])
-    const m = new Map<string, DeviceDriftRow>()
-    for (const r of rows) if (r.drift_count > 0) m.set(r.device, r)
-    return m
-  }, [q.data])
+    placeholderData: keepPreviousData,
+  }).data
+}
+
+/** The drift of the devices on screen, by device id. */
+export function useDriftMap(deviceIds: string[]): Map<string, DeviceDriftRow> {
+  const data = useDrift("devices", deviceIds)
+  return useMemo(
+    () =>
+      new Map(
+        data?.results
+          .filter((r) => r.drift_count > 0)
+          .map((r) => [r.device, r] as const)
+      ),
+    [data]
+  )
 }
 
 /** Human summary of a fleet row's `by_kind`, for the marker's tooltip. */
@@ -149,7 +172,7 @@ export function DeviceDriftMarker({
 }
 
 /** One drifted interface from the fleet summary's opt-in `interfaces` map
- * (`GET /api/monitoring/snmp-drift/?interfaces=1`). */
+ * (`POST /api/monitoring/snmp-drift/` with `interfaces`). */
 export interface InterfaceDriftEntry {
   /** The owning device - so a marker can link without knowing its row's device. */
   device: string
@@ -158,30 +181,17 @@ export interface InterfaceDriftEntry {
 }
 
 /**
- * Fleet-wide drift keyed by *interface* id - the same one-request trick as
- * `useDriftMap()`, for tables of interfaces rather than devices. The endpoint
- * already computes every device's drift items and pre-groups state + interfaces
- * per device to avoid an N+1; `?interfaces=1` just stops it throwing the
- * interface ids away, so a whole fleet of ports costs one request.
+ * The same for the ports on screen, by interface id.
  *
  * Only interfaces that exist in Danbyte appear: an observed port Danbyte lacks
  * (`interface_missing`) has no row to mark, and neither do discovered prefixes or
  * IPs - no drift item references an existing Prefix or IPAddress at all.
  */
-export function useInterfaceDriftMap(): Map<string, InterfaceDriftEntry> {
-  const q = useQuery({
-    queryKey: ["snmp-drift-fleet", "interfaces"],
-    queryFn: () =>
-      api<{ interfaces?: Record<string, InterfaceDriftEntry> }>(
-        "/api/monitoring/snmp-drift/?interfaces=1"
-      ),
-    staleTime: 2 * 60_000,
-    refetchOnWindowFocus: false,
-  })
-  return useMemo(
-    () => new Map(Object.entries(q.data?.interfaces ?? {})),
-    [q.data]
-  )
+export function useInterfaceDriftMap(
+  interfaceIds: string[]
+): Map<string, InterfaceDriftEntry> {
+  const data = useDrift("interfaces", interfaceIds)
+  return useMemo(() => new Map(Object.entries(data?.interfaces ?? {})), [data])
 }
 
 /**
@@ -313,8 +323,8 @@ export function DeviceDriftBadge({
           {n} SNMP {n === 1 ? "difference" : "differences"}
         </span>
         <span className="text-[11px] text-muted-foreground">
-          Observed by SNMP, differs from the source of truth. Review on the
-          SNMP tab - nothing changes until you accept it.
+          Observed by SNMP, differs from the source of truth. Review on the SNMP
+          tab - nothing changes until you accept it.
         </span>
         <ul className="mt-0.5 space-y-0.5">
           {items.slice(0, 6).map((d, i) => (

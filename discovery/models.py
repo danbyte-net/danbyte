@@ -98,6 +98,7 @@ MATCHED_TYPES = ("deb", "rpm", "apk")
 
 AUTO_ACCEPT = [("off", "Off"), ("high", "High"), ("medium", "High and medium"),
                ("all", "All")]
+AUTO_MAP = [("off", "Off"), ("named", "When the source names it"), ("name", "Also by name")]
 
 
 class DiscoverySettings(SettingsRow):
@@ -127,6 +128,9 @@ class DiscoverySettings(SettingsRow):
     #: for profiles without a setting of their own.
     auto_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, default="off",
                                    db_default="off")
+    #: Which of the software they accept they map to its product by themselves.
+    auto_map = models.CharField(max_length=8, choices=AUTO_MAP, default="named",
+                                db_default="named")
 
     class Meta:
         verbose_name = "discovery settings"
@@ -232,6 +236,11 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
     #: Which findings it accepts by itself; blank = the tenant's setting.
     auto_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, blank=True, default="",
                                    db_default="")
+    #: Which software it maps to its product; blank = the tenant's setting.
+    auto_map = models.CharField(max_length=8, choices=AUTO_MAP, blank=True, default="",
+                                db_default="")
+    authorised_map = models.CharField(max_length=8, choices=AUTO_MAP, default="off",
+                                      db_default="off", editable=False)
     #: What the authorisation covers: a wider setting waits for a new one.
     authorised_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, default="off",
                                          db_default="off", editable=False)

@@ -9,12 +9,8 @@ where it runs in the background, and what an existing install needs after an
 upgrade. Profile fields are on [Scope and safety](discovery-safety.md#profile-fields).
 
 !!! info "Where to find it"
-    - **All tenants**, the transports, **nmap**, **Accept findings automatically**,
-      **Never scan these prefixes**: the **Host discovery** section of **Settings → Monitoring → Discovery**
-      (`/monitoring/settings`, under *Setup*; also **Settings →
-      Monitoring**).
-    - The tenant switch: the **Discovery** card under **Settings →
-      Integrations**.
+    - **All tenants**, the transports, **nmap**, **Accept findings automatically**, **Never scan these prefixes**: **Settings → Monitoring → Discovery → Host discovery**.
+    - The tenant switch: [**Settings → Integrations → Integrations → Discovery**](../reference/app-settings.md#integrations-discovery).
     - The timer's last run: **Jobs → Scheduled tasks**, row *Package
       inventory*.
 
@@ -23,12 +19,13 @@ upgrade. Profile fields are on [Scope and safety](discovery-safety.md#profile-fi
 | Switch | Scope | Default | Who changes it | Effect |
 |---|---|---|---|---|
 | **All tenants** | deployment | off | deployment admin; nobody while `DANBYTE_DISCOVERY_ENABLED` is set | Whether any tenant may use Discovery. Every change is in the change log; the section shows the last one. |
-| **Discovery** card | tenant | off | tenant admin | Discovery for this tenant. **Host discovery** shows it read-only (*On* / *Off*) with a link to **Integrations**. |
+| **Discovery**, under Integrations | tenant | off | tenant admin | Discovery for this tenant. **Host discovery** shows it read-only (*On* / *Off*) with a link to **Integrations**. |
 | **SSH key login** | tenant | on | tenant admin | [Transports](discovery-credentials.md#transports) |
 | **SSH password login** | tenant | on | tenant admin | Off stops every password login. |
 | **WinRM over HTTPS** | tenant | off | tenant admin | Only while the deployment allows it and the server can run it. |
 | **nmap** | tenant | off | tenant admin | Service scans may use nmap; only while the server or an Outpost has one and the deployment allows it. |
 | **Accept findings automatically** | tenant | off | tenant admin | For profiles without a setting of their own: which findings are [accepted without a person](service-discovery.md#accept-automatically). |
+| **Map software to its product** | tenant | when the source names it | tenant admin | Only while findings are accepted automatically: which software is [mapped as well](service-discovery.md#map-software-to-its-product). |
 | **Never scan these prefixes** | tenant | empty | tenant admin | Up to 500 CIDRs nothing in Discovery contacts. |
 
 Discovery is on for a tenant only while both the deployment switch and the

@@ -27,7 +27,7 @@ Everything is agentless. This page covers the ground rules they all share.
 ## Turning it on
 
 Every integration ships **off**. A tenant admin enables them under
-**Settings → Integrations** - one row each for DHCP sync, DNS sync, and one
+[**Settings → Integrations → Integrations**](../reference/app-settings.md#integrations) - one row each for DHCP sync, DNS sync, and one
 per hypervisor: **Proxmox VE sync**, **vCenter sync**, **Cloud Director
 sync** and **Datalix sync** are separate switches, so an install running more than one can stop
 one without touching the others' sources. (Upgrading from the single combined switch turns both on if
@@ -37,7 +37,7 @@ last time it was read (`GET /api/integrations/settings/connections/`). A toggle 
 only**: while it's
 off, the connection pages, drift views and scheduled syncs are hidden and
 idle. Opening one of those pages by link or bookmark says the integration is
-off, with a link to Settings → Integrations for tenant admins. DNS zones/records and DHCP scopes/reservations are first-class IPAM
+off, with a link to [**Settings → Integrations**](../reference/app-settings.md#integrations) for tenant admins. DNS zones/records and DHCP scopes/reservations are first-class IPAM
 features and stay fully usable regardless - author a **local** zone (no
 server) or a local scope, and the sync never touches them.
 
@@ -89,8 +89,8 @@ the `change` or `delete` grant:
 
 Like the NetBox importer, these integrations respect the deployment's
 **outbound-connection guard**: a private/internal address (which most DHCP
-servers and hypervisors are) must be allow-listed under **Settings →
-Deployment → General** (or `DANBYTE_SSRF_ALLOWLIST`) before Danbyte will
+servers and hypervisors are) must be allow-listed under [**Settings →
+Network → Allowed internal addresses**](../reference/app-settings.md#network-allowed) (or `DANBYTE_SSRF_ALLOWLIST`) before Danbyte will
 connect. Test connection tells you exactly that when the target isn't listed.
 
 *The server's answer isn't from a … API* means the address leads to something

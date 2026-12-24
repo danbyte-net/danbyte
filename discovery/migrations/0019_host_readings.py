@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ('api', '0326_banner_versions'),
         ('core', '0093_scheduled_job'),
-        ('discovery', '0017_accept_by_itself'),
+        ('discovery', '0018_map_automatically'),
     ]
 
     operations = [

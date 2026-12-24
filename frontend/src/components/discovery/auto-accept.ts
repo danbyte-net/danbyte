@@ -1,4 +1,4 @@
-import type { AutoAccept } from "@/lib/api"
+import type { AutoAccept, AutoMap } from "@/lib/api"
 
 // What a discovery profile accepts without a person: the choices, and in one
 // line what each means before it is chosen.
@@ -23,3 +23,16 @@ export const AUTO_ACCEPT_INFO =
 export const AUTO_ACCEPT_OPTIONS = (
   Object.keys(AUTO_ACCEPT_LABELS) as AutoAccept[]
 ).map((value) => ({ value, label: AUTO_ACCEPT_LABELS[value] }))
+
+export const AUTO_MAP_LABELS: Record<AutoMap, string> = {
+  off: "Off",
+  named: "When the source names the product",
+  name: "Also by name, with one clear match",
+}
+
+export const AUTO_MAP_INFO =
+  "A mapped application is compared with vulnerability records. A mapping someone made, switched off or took back is left alone."
+
+export const AUTO_MAP_OPTIONS = (Object.keys(AUTO_MAP_LABELS) as AutoMap[]).map(
+  (value) => ({ value, label: AUTO_MAP_LABELS[value] })
+)

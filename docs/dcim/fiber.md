@@ -219,8 +219,4 @@ mode when you want a cable to follow real geometry instead of a straight
 chord; assign cables to a route as you draw it or from the route inspector.
 Every cable page gets a **Show on site map** button once it's placed.
 
-## What's next
-
-Binding a strand to a *non*-sequential far-end position, duplex/MPO grouping,
-2:N splitters, and per-strand splice management - see
-[fibre strands - design](../architecture/fiber-strands.md).
+How it works inside: [Fibre strands: how it works](../architecture/fiber-strands.md).

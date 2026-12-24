@@ -21,6 +21,8 @@ import {
   AUTO_ACCEPT_INFO,
   AUTO_ACCEPT_MEANS,
   AUTO_ACCEPT_OPTIONS,
+  AUTO_MAP_INFO,
+  AUTO_MAP_OPTIONS,
 } from "@/components/discovery/auto-accept"
 import { FormSelect, FormTextarea, useFieldErrors } from "@/components/forms"
 import { TimeCell } from "@/components/cells/time-ago"
@@ -283,10 +285,10 @@ export function AutoAcceptRow({ active }: { active: boolean }) {
     enabled: active,
   })
   const save = useMutation({
-    mutationFn: (auto_accept: string) =>
+    mutationFn: (patch: { auto_accept?: string; auto_map?: string }) =>
       api<DiscoverySettings>("/api/discovery/settings/", {
         method: "PATCH",
-        body: JSON.stringify({ auto_accept }),
+        body: JSON.stringify(patch),
       }),
     onSuccess: (d) => {
       qc.setQueryData(["discovery", "settings"], d)
@@ -299,16 +301,26 @@ export function AutoAcceptRow({ active }: { active: boolean }) {
   if (!active || !q.data?.auto_accept) return null
   const s = q.data
   return (
-    <div className="border-t border-border pt-2">
+    <div className="space-y-2 border-t border-border pt-2">
       <FormSelect
         label="Accept findings automatically"
         value={s.auto_accept}
-        onChange={(v) => v && save.mutate(v)}
+        onChange={(v) => v && save.mutate({ auto_accept: v })}
         options={AUTO_ACCEPT_OPTIONS}
         disabled={!s.can_change || save.isPending}
         hint={AUTO_ACCEPT_MEANS[s.auto_accept]}
         info={`${AUTO_ACCEPT_INFO} For profiles without a setting of their own. After a wider choice, authorise each profile again.`}
       />
+      {s.auto_accept !== "off" && (
+        <FormSelect
+          label="Map software to its product"
+          value={s.auto_map}
+          onChange={(v) => v && save.mutate({ auto_map: v })}
+          options={AUTO_MAP_OPTIONS}
+          disabled={!s.can_change || save.isPending}
+          info={AUTO_MAP_INFO}
+        />
+      )}
     </div>
   )
 }

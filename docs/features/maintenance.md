@@ -42,7 +42,7 @@ to reveal the bulk bar:
 ## Statuses come from the catalog
 
 Event statuses are **user-editable rows** in the shared Statuses catalog
-(Settings → Statuses), available to the *Maintenance & outage events* type.
+(**Customize → Statuses**), available to the *Maintenance & outage events* type.
 A fresh install (and every upgrade) seeds the two conventional workflows:
 
 - **Maintenance**: Tentative → Confirmed → In Progress → Completed
@@ -207,7 +207,7 @@ Authorization: Token <api token with maintenanceevent add+change>
 - `(provider, external_ref)` is the identity: the first delivery answers
   `201`, a re-delivery updates the same event and answers `200`.
 - Ingestion **never invents catalog rows**: an unknown provider or status is a
-  `400` - add it under Providers / Settings → Statuses first.
+  `400` - add it under **Circuits → Providers** or **Customize → Statuses** first.
 - Impact rows pass the token's own view RBAC per object, and the silence is
   resynced after every ingest. A site-limited token replaces only the impacts
   on objects it may view; another site's impacts on the event stay.

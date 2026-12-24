@@ -288,7 +288,7 @@ reference, and the key lives in the deployment's
   the key.
 - Deleting the group removes its key from the store.
 - Without a secret store, saving a key is **refused** with a message pointing
-  at **Settings → Security → Secret store**; the rest of the group still saves.
+  at [**Settings → Security → Secret store**](../reference/app-settings.md#security-secrets); the rest of the group still saves.
 - Exports, imports and the change log never carry the key. A config template
   sees `key_set` and prints the placeholder `<fhrp-key:ID>` (see
   [secrets in a render](export-templates.md#secrets-in-a-render)).

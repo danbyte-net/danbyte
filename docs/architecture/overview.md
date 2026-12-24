@@ -35,6 +35,20 @@ Production deliberately separates normal HTTP traffic (gunicorn) from
 WebSockets (daphne). nginx presents both, plus the frontend and documentation,
 through one origin.
 
+## Addresses
+
+| Path | Answered by |
+|---|---|
+| `/api/` | Django REST Framework, `api/api_urls.py` and `api/topology_urls.py` |
+| `/ws/` | daphne |
+| `/admin/` | Django admin. Its sign-in goes to `/login` |
+| `/django-rq/` | The queues |
+| `/media/` | Django, which checks who may read a file |
+| `/static/` | nginx |
+| `/.well-known/acme-challenge/` | Django, for any host name, so that a certificate can be checked |
+| `/docs/` | The documentation |
+| everything else | The app |
+
 ## Ownership boundaries
 
 | Area | Primary code |
