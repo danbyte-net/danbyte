@@ -412,12 +412,12 @@ export function DisplayMenu({
             </div>
             <div className="px-2 pt-1 pb-1.5">
               <span className="mb-1 block text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
-                Cable ways
+                Cable routes
               </span>
               <SegmentedTabs<CableWaysMode>
                 value={ways}
                 onValueChange={setCableWaysMode}
-                label="Cable ways"
+                label="Cable routes"
                 items={CABLE_WAYS_MODES.map((m) => ({
                   value: m,
                   label: CABLE_WAYS_LABEL[m],

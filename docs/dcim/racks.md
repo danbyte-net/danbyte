@@ -357,7 +357,7 @@ The rack page's **Pathways** tab lists where cables run in the rack: its
 vertical cable managers and corner channels, horizontal managers, cable
 **entries** (roof cut-outs, brush grommets, floor and side-panel openings)
 and **0U channels** (where vertical PDUs mount), with the **Cables** whose
-recorded [way](#cable-ways) runs through each (a link to them). The 3D
+recorded [route](#cable-ways) runs through each (a link to them). The 3D
 views draw them, and the cables along them ([In 3D](#cable-ways-3d)).
 
 | Kind | Where | Size |
@@ -406,7 +406,7 @@ pointed at; the list is worked out each time.
 
 **Where they are.** Each pathway also has its place in the rack (`geo`, in
 mm: across from the centre seen from the front, back from the front, up
-from the floor), where the 3D views draw it and the [ways](#cable-ways) run.
+from the floor), where the 3D views draw it and the [routes](#cable-ways) run.
 A kit's manager stands where its part is in the kit's reference rack: as far
 in from the nearer side panel (an open frame: beside its posts), a front one
 as far behind the front, a rear one as far from the rear, a full-depth one
@@ -447,8 +447,8 @@ a row with a `key` a blank or null field inherits and `hidden` is true,
 false or null (inherit). The owner and key never change.
 `POST /api/rack-pathways/pin/` with `{rack_id, key}` returns the rack's row
 for that pathway, making it (201) when there is none. On a rack, each
-resolved item also has `cables`: the recorded cable ways through it, of the
-cables the reader may view (absent without a grant on cable ways).
+resolved item also has `cables`: the recorded cable routes through it, of the
+cables the reader may view (absent without a grant on cable routes in racks).
 
 ### On the elevation {#pathways-elevation}
 
@@ -489,12 +489,12 @@ pathways sees what it is, and no drag handles or add spots.
 The SVG and PDF [exports](#export) draw the devices only; Render's PNG is
 a picture of the screen, so it has the pathways when they are on.
 
-## Cable ways {#cable-ways}
+## Cable routes {#cable-ways}
 
-A cable's **way** is the pathways it runs along inside a rack: from its
+A cable's **route** is the pathways it runs along inside a rack: from its
 port, maybe through the horizontal manager next to it, along a vertical
 manager to the far port's unit or to the rack's top or bottom, and out of a
-roof or floor entry. The cable page's **Way** card shows it per rack the
+roof or floor entry. The cable page's **Route in racks** card shows it per rack the
 cable is in, as one chain:
 
 ```
@@ -506,33 +506,33 @@ and its state: **Proposed**, **Recorded** (*Automatic* when Danbyte
 recorded it), **Dismissed**, or **Out of date** (a pathway it names is gone
 or hidden, the cable's ends in the rack changed, or the port's device moved
 to another unit, face or side since it was recorded). **Show in rack** opens
-the rack's 3D view with the cable's way lit.
+the rack's 3D view with the cable's route lit.
 
 - **Accept** records the proposal; **Change** opens the hops: one of the
   rack's shown pathways each, in order, and for a vertical manager or a 0U
   channel the units it enters and leaves at; **Dismiss** records that this
-  rack has no way to propose; **Reset** removes a recorded or dismissed
-  way, so the proposal shows again.
-- A way someone sets is *manual*: it is never replaced. An automatic one
+  rack has no route to propose; **Reset** removes a recorded or dismissed
+  route, so the proposal shows again.
+- A route someone sets is *manual*: it is never replaced. An automatic one
   follows the cable's ends.
 
 **Suggest or save.** [**Settings → Devices & maps → Floor plans → Cable routes**](../reference/app-settings.md#devices-cable-routes), per
-tenant: *Suggest* (the default) shows the worked-out way on the cable until
+tenant: *Suggest* (the default) shows the worked-out route on the cable until
 someone accepts it, and it counts (Pathways tab, lengths) only then.
 *Save* records it when the cable is made or its ends
-change; when the ends change again, an automatic way is worked out again.
-With *Suggest* an accepted automatic way whose proposal changes goes back
+change; when the ends change again, an automatic route is worked out again.
+With *Suggest* an accepted automatic route whose proposal changes goes back
 to Proposed.
 
 Every writer of cable ends counts, not only the cable form and the API: a
 switch stack's [auto-connected](virtual-chassis.md) cables, imports and
 integrations too. **A device that moves** - another unit, face, rack, half
-or 0U channel - refreshes its cables' ways the same way: an automatic way
+or 0U channel - refreshes its cables' routes the same way: an automatic route
 is worked out again (recorded again in Record mode; back to Proposed in
 Propose mode when it changed), and a manual one is kept but shows **Out of
 date**.
 
-### How a way is proposed
+### How a route is proposed
 
 Only shown pathways take part, and a rack with none (an open 4-post
 without pathways) gets no proposal. For each end the engine reads:
@@ -545,7 +545,7 @@ without pathways) gets no proposal. For each end the engine reads:
   face is a guess from its kind (interfaces, front and console ports at the
   device's front; rear ports and power at its rear) and the side unknown.
 
-Then, of every way that serves the port, the one with the fewest
+Then, of every route that serves the port, the one with the fewest
 compromises, then the shortest, then by pathway key - so the same cable
 always gets the same proposal:
 
@@ -566,8 +566,8 @@ always gets the same proposal:
   open frame), out of the top of the manager;
 - no manager reaches the port: straight to the entry.
 
-The next distinct ways are offered as **alternatives**
-(`accept/` with `alternative`). Each way carries short **reasons**:
+The next distinct routes are offered as **alternatives**
+(`accept/` with `alternative`). Each route carries short **reasons**:
 
 | Reason | |
 |---|---|
@@ -582,7 +582,7 @@ The next distinct ways are offered as **alternatives**
 
 ### Lengths and the room route {#cable-way-lengths}
 
-A way's length is its run in the rack, square (across, front to back and up
+A route's length is its run in the rack, square (across, front to back and up
 and down), through the pathways' [places](#pathways): a unit is 44.45 mm
 from unit 1 where the 3D rack stands it (its kit's, else 100 mm up), the
 ports a little in front of the front rail (behind the rear one), and the
@@ -592,9 +592,9 @@ When the cable has a stored [floor-plan route](../features/floor-plans/cables.md
 between racks, the route's first or last tray at each rack chooses the way
 out: a tray at or above half the rack's height means the **roof** entry
 (overhead), below it the **floor** entry (underfloor or on the floor). With
-a recorded way, the route's drop at that end runs from the entry (the
+a recorded route in the rack, the room route's drop at that end runs from the entry (the
 rack's top, or the floor) to the tray instead of from the port, and the
-way's own length adds:
+route's own length adds:
 
 ```
 length = route run + level changes
@@ -602,16 +602,16 @@ length = route run + level changes
        + service loop × 2, then + slack %, rounded up to the step
 ```
 
-An end without a recorded way keeps the floor plan's own drop. For a cable
-with both ends in one rack the estimate is its way, by the same rules.
-Recording or changing a way re-measures the cable's stored routes, and a
+An end without a recorded route keeps the floor plan's own drop. For a cable
+with both ends in one rack the estimate is its route, by the same rules.
+Recording or changing a rack route re-measures the cable's stored room routes, and a
 cable length a route computed follows; a length a person entered is never
-changed. The Way card shows the estimate.
+changed. The **Route in racks** card shows the estimate.
 
 ### Permissions and API
 
-Ways are the *Cable routes* object type, scoped by the rack's site, and the
-cable must be one the reader may view; site roles get it. Every way is
+They are the *Cable routes in racks* object type, scoped by the rack's site, and the
+cable must be one the reader may view; site roles get it. Every route is
 audited.
 
 - `GET /api/cable-ways/summary/?cable=<id>` (and `POST
@@ -619,16 +619,16 @@ audited.
   (each `rack`, `end`, `ports`, `route` - `{exit, elevation_mm, tray}` from
   the stored route, or null - `proposal` with `hops`, `exit`, `points`,
   `length_mm`, `reasons`, `alternatives`, and the stored `way`), `orphans`
-  (ways of racks the cable left) and `length` (`length_mm`, `ways`,
+  (routes of racks the cable left) and `length` (`length_mm`, `ways`,
   `route`, `run_mm`, `drop_a_mm`, `drop_b_mm`, `way_a_mm`, `way_b_mm`,
   `extra_mm`, `slack_mm`). Nothing is written.
 - `POST /api/cable-ways/accept/` `{cable_id, rack_id, alternative?}`
-  records the proposal (an automatic way); `POST /api/cable-ways/dismiss/`
+  records the proposal (an automatic route); `POST /api/cable-ways/dismiss/`
   `{cable_id, rack_id}` records a dismissed one.
-- `/api/cable-ways/` (`?cable=`, `?rack=`, `?pathway=`, `?state=`): a way
+- `/api/cable-ways/` (`?cable=`, `?rack=`, `?pathway=`, `?state=`): a route
   is `cable_id`, `rack_id`, `state` (`recorded` or `dismissed`), `hops`
   (`[{key or pathway_id, enter_u, leave_u}]`) and, optionally, `exit`
-  (`top`, `bottom`, `side`; an entry as the last hop says it, and a way
+  (`top`, `bottom`, `side`; an entry as the last hop says it, and a route
   between two ports in one rack ends at the far `port`). The hops must be
   the rack's shown pathways, an entry last, a run's units inside the
   pathway and joining the hop before; `points` (mm in the rack: across
@@ -636,24 +636,24 @@ audited.
   and `end` are worked out. Every hop is stored with its pathway's row
   (`pathway`, pinned for an inherited one) and its `key`.
 - A cable's `ways` (on `/api/cables/<id>/`) sums them up; `/api/cables/
-  ?pathway=<row id>` lists the cables with a recorded way through one.
+  ?pathway=<row id>` lists the cables with a recorded route through one.
 
 ### In 3D {#cable-ways-3d}
 
 The rack's 3D view and the floor plan's 3D room draw each rack's pathways and
-the cables along their ways:
+the cables along their routes:
 
 - **Managers and entries.** A kit's vertical managers stand in their
   [places](#pathways), stretched to their units; an add-on only once it is
   shown. Horizontal managers are devices, drawn by their models. A kit's
   roof and plinth carry their entries' cut-outs and brushes. A manager's
   cover (a kit part `<manager>:cover`, spec §14 v1.16) is left off while the
-  ways are shown, see-through while they are ghosted and closed while they
+  routes are shown, see-through while they are ghosted and closed while they
   are hidden. Without a kit, and for pathways of a type or a rack, Danbyte
   draws its own: a thin channel open on the side its cables enter (with
   fingers at their pitch for a finger manager or D-ring), and an entry as a
   framed opening with its brush.
-- **Cables along their ways.** Each stored way starts where its port's
+- **Cables along their routes.** Each stored route starts where its port's
   seated cord ends - the tail of the plug the device's model draws, in the
   cord's jackets and colour - or, with no cord drawn, at the port's own
   anchor past a plug's reach. From there it runs on along the tail by a
@@ -664,19 +664,19 @@ the cables along their ways:
   (over the floor) to its entry and out. Cords off one panel fan out a
   cable's width apart in depth, then in height, the one nearest the
   manager innermost, so they read as a bundle. In the rack view a cord's
-  tail that no shown way continues ends in a short taper. Cables sharing a
+  tail that no shown route continues ends in a short taper. Cables sharing a
   manager lie side by side in its inside, in lanes fixed by cable, one
   diameter apart and never outside it. Colour is the cable's; thickness
   its outer diameter, else its type's (Cat6 6.1 mm, fibre 3 mm, a DAC
   4.5 mm, a power cord 8 mm).
-  **Recorded** ways are solid; **proposed** ones see-through, as they count
-  for nothing until accepted. Dismissed ways draw nothing. A way that names a
+  **Recorded** routes are solid; **proposed** ones see-through, as they count
+  for nothing until accepted. Dismissed routes draw nothing. A route that names a
   pathway the rack no longer shows skips that hop.
 - **Near and far.** Up close each cable is drawn; further off each manager's
   cables are one bundle, as thick as their cross-sections together.
-- **In the room** a cable with a way leaves its rack by the entry and the
+- **In the room** a cable with a route leaves its rack by the entry and the
   room's run carries on from there along its trays to the other rack's entry,
-  so it reads as one cable, rack → tray → rack. A cable without a way, or with
+  so it reads as one cable, rack → tray → rack. A cable without a route, or with
   **Cable routes** on *Hide*, runs port to port as before.
 - **Cable routes: Show / Ghost / Hide** (the rack view's toolbar; the room's
   View menu) - Ghost draws the cables see-through with the managers and
@@ -692,7 +692,7 @@ the cables along their ways:
   screen than about 6 px however far off, and unlit so no shadow hides it.
   Where it runs behind a cabinet, a panel or other gear it still shows,
   faint and see-through, so you see both where it goes and that it is
-  behind something. The other cables and ways step back to a faint ghost.
+  behind something. The other cables and routes step back to a faint ghost.
   A ring marks each end port with a short label (**A** / **B** ·
   device · port). When the cable's
   [trace](cabling.md#tracing-a-connection) carries on through patch
@@ -708,10 +708,10 @@ the cables along their ways:
   selection and from the usual jacket colours.
 
 `manage.py propose_cable_ways --tenant <slug> [--rack <name or id>]
-[--cable <id>]` prints the way it would propose for each cable with an end
+[--cable <id>]` prints the route it would propose for each cable with an end
 in those racks, its length and reasons; nothing is written without
 `--apply`, which records them (**Save**) or stores them as
-proposals to accept (**Suggest**). Manual and dismissed ways are kept.
+proposals to accept (**Suggest**). Manual and dismissed routes are kept.
 
 ## Rack elevations
 
@@ -888,9 +888,9 @@ how the parts in model ports and a switch stack's
 [stack cables](virtual-chassis.md#in-3d) draw (**Show**, **Ghost** or
 **Hide**, kept in this browser), and **Blanks** shows or hides the
 [blanking fill](#look). **Cable routes** and **Fill** draw the rack's
-[cables along their ways](#cable-ways-3d) and how full its managers are;
-`?cable=<id>` (the Way card's **Show in rack**) opens it with that cable's
-way lit.
+[cables along their routes](#cable-ways-3d) and how full its managers are;
+`?cable=<id>` (the Route in racks card's **Show in rack**) opens it with that cable's
+route lit.
 
 The cabinet is built from its [Look](#look): its frame, doors, side
 panels, top, base and colour, from its rack kit's parts when it has one.
@@ -1103,7 +1103,7 @@ ones you can view. `pathways` are its shown pathways with their places
 `geo`: a manager's `x0`/`x1`, `y0`/`y1`, `z0`/`z1`, `cx`/`cy` (its inside's
 centre), `wall`, `open` and `pitch_mm`; an entry's `x`, `y`, `z`, `w`, `d`;
 a 0U channel's `x`, `y`, `z0`, `z1` - mm as above). `ways` are the stored
-recorded and proposed [cable ways](#cable-ways) through it of the cables you
+recorded and proposed [cable routes](#cable-ways) through it of the cables you
 can view: `cable_id`, `label`, `color`, `type`, `outer_diameter_mm`, `end`,
 `state`, `source`, `exit`, `hops` and `ends` (each `end`, `device`, `port`
 and `kind`).

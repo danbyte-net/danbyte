@@ -226,10 +226,10 @@ status marked **Planned** - all or nothing, through the same checks as
 **Many at once**. Mark a cable status *Planned* (**Customize → Statuses**) to
 use it; none is created for you.
 
-A cable with an end in a rack gets a **Way** card on its page: the rack's
+A cable with an end in a rack gets a **Route in racks** card on its page: the rack's
 [pathways](racks.md#cable-ways) it runs along, proposed from where its
 ports are, to accept, change or dismiss, and the length that adds up from
-its ways and its floor-plan route.
+its routes in the racks and its floor-plan route.
 
 A cable between two floors is routed through a
 [riser](../features/floor-plans/floors.md#risers): on each
