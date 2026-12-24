@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_variables
@@ -228,7 +229,7 @@ class MyLogins(_Own):
             "max_age_days": self.rules.personal_login_max_age_days,
             "show_own": self.rules.personal_login_show_own,
             "store_ready": secret_store_enabled(),
-            "terminal_on": self.rules.ssh_terminal_enabled,
+            "terminal_on": self.rules.terminal_on,
             "logins": [self.out(row) for row in own.mine(request.user, self.tenant)],
         })
 
@@ -351,6 +352,8 @@ class TerminalLogins(_Own):
         from . import terminal_login
         from .ssh_terminal_consumer import may_connect
 
+        if not settings.TERMINAL_ALLOWED:
+            raise PermissionDenied(terminal_login.FORBIDDEN)
         params = request.query_params
         kind, host_id = ("device", params["device"]) if params.get("device") else (
             "virtualmachine", params.get("virtual_machine", ""))
@@ -389,7 +392,7 @@ class LoginsHere(_Own):
         from . import terminal_login
         from .ssh_terminal_consumer import may_connect
 
-        user, on = self.request.user, self.rules.ssh_terminal_enabled and reachable
+        user, on = self.request.user, self.rules.terminal_on and reachable
         own_on = on and self.rules.personal_logins != "off"
         connects = on and not may_connect(user, self.tenant.pk, kind, str(host.pk))[1]
         got = {"logins": [], "best": "", "why": ""}

@@ -40,15 +40,19 @@ const TerminalDock = lazyChunk(() =>
 export function Terminals() {
   const { me } = useMe()
   return (
-    <ClientOnly>{me.id != null && <TerminalsOf person={me.id} />}</ClientOnly>
+    <ClientOnly>
+      {me.id != null && (
+        <TerminalsOf person={me.id} off={me.ssh_terminal_enabled === false} />
+      )}
+    </ClientOnly>
   )
 }
 
-function TerminalsOf({ person }: { person: number }) {
+function TerminalsOf({ person, off }: { person: number; off: boolean }) {
   const { sessions } = useTerminals()
   const [before] = useState(() => savedTerminals().length > 0)
   useEffect(() => terminalsAreOf(person), [person])
-  if (!before && !sessions.length) return null
+  if ((!before || off) && !sessions.length) return null
   return (
     <Suspense fallback={null}>
       <TerminalDock person={person} />
@@ -70,11 +74,13 @@ export function useNow(ms: number | null): number {
 
 /** In the top bar while there are terminals: how many, and the way back. */
 export function TerminalsButton() {
+  const { me } = useMe()
   const { sessions } = useTerminals()
   const [open, setOpen] = useState(false)
   const [asking, setAsking] = useState(false)
   if (!sessions.length) return null
   const live = sessions.filter(isOpen).length
+  if (!live && me.ssh_terminal_enabled === false) return null
   const news = sessions.some((s) => s.unread || s.warning)
   const label = live === 1 ? "1 open terminal" : `${live} open terminals`
   return (

@@ -12958,6 +12958,8 @@ export interface DeploymentSettings {
   /** What a scheduled drift check starts, in every tenant. */
   config_drift_targets: { id: string; name: string; tenant: string }[]
   ssh_terminal_enabled: boolean
+  /** `DANBYTE_TERMINAL_ALLOWED` on the server forbids it. */
+  ssh_terminal_locked: boolean
   tokens_may_read_secrets: boolean
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null

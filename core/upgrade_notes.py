@@ -778,7 +778,7 @@ def _without_key():
 def _no_machine_without_key() -> bool:
     from core.models import DeploymentSettings
 
-    return not DeploymentSettings.load().ssh_terminal_enabled or not any(
+    return not DeploymentSettings.load().terminal_on or not any(
         rows.exists() for rows in _without_key())
 
 
