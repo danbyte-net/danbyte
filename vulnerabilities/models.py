@@ -843,6 +843,8 @@ class VulnerabilityTenantState(models.Model):
     tenant = models.OneToOneField(
         "core.Tenant", on_delete=models.CASCADE, related_name="vulnerability_state")
     evaluated_at = models.DateTimeField(null=True, blank=True)
+    #: The rules that recompute went by (``matching.RULES``).
+    rules = models.PositiveSmallIntegerField(default=0, db_default=0)
 
     def __str__(self) -> str:
         return f"Vulnerability state of {self.tenant_id}"

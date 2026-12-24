@@ -98,6 +98,35 @@ def work(seconds: float = SECONDS) -> dict:
     return dict(counts)
 
 
+def catch_up() -> int:
+    """Match every tenant again whose matches older rules made, once. Else what
+    is known to be unproven by now would stand until the nightly download."""
+    from .matching import RULES
+    from .models import VulnerabilitySettings, VulnerabilityTenantState
+
+    if not VulnerabilitySettings.objects.filter(pk=1, enabled=True).exists():
+        return 0
+    return sum(_ask(tenant_id) for tenant_id in VulnerabilityTenantState.objects.filter(
+        evaluated_at__isnull=False, rules__lt=RULES,
+        tenant__is_active=True).values_list("tenant_id", flat=True))
+
+
+def _ask(tenant_id) -> bool:
+    """Queue the recompute; again after an hour, should it have been lost."""
+    import django_rq
+
+    from . import jobs
+
+    try:
+        if not django_rq.get_connection(jobs.QUEUE).set(
+                f"danbyte:vuln:rules:{tenant_id}", "1", nx=True, ex=3600):
+            return False
+    except Exception:  # noqa: BLE001 - Redis down: the next run asks
+        return False
+    jobs.enqueue_recompute(tenant_id)
+    return True
+
+
 def merge(moves: dict, counts: dict | None = None) -> set:
     """``{old id: CVE id}``: move these records, in one transaction. Answers
     the tenants whose matches moved."""

@@ -72,6 +72,8 @@ description and score win and OSV adds the affected packages.
       nothing.
     - A worker that still runs the version before can write an old id during the
       upgrade. The next run, at most five minutes later, moves it as well.
+    - Then each tenant is matched again once, in the background: some matches of the
+      version before turn out to be [by version only](service-discovery.md#what-a-banner-says-about-vulnerabilities).
     - The scores and KEV dates come with the next download, or with the next file
       you import. Priorities follow then.
 

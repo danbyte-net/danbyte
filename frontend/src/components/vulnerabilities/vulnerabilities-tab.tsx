@@ -2,6 +2,9 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ShieldOff } from "lucide-react"
 
+import { Link } from "@tanstack/react-router"
+import { toSetting } from "@/lib/settings-catalog"
+import { useMe } from "@/lib/use-me"
 import { api } from "@/lib/api"
 import type { Paginated, VulnMatch } from "@/lib/api"
 import { useUrlSet } from "@/lib/url-filters"
@@ -120,12 +123,17 @@ export function VulnerabilitiesTab({
 }) {
   const q = useQuery({
     queryKey: ["vulnerabilities", kind, id],
-    queryFn: () => api<Paginated<VulnMatch>>(matchesUrl(kind, id)),
+    queryFn: () =>
+      api<Paginated<VulnMatch> & { advisories_missing?: string[] }>(
+        matchesUrl(kind, id)
+      ),
   })
   const [statusParam, setStatusParam] = useUrlSet("vstatus")
   const status = useMemo(() => effectiveStatus(statusParam), [statusParam])
   const [pkgParam, setPkgParam] = useUrlSet("vpackage")
   const all = q.data?.results
+  const missing = q.data?.advisories_missing
+  const { canManageDeployment } = useMe()
   const rows = useMemo(
     () =>
       (all ?? []).filter(
@@ -278,6 +286,20 @@ export function VulnerabilitiesTab({
                 Show
               </Button>
             </div>
+          )}
+          {counts.version > 0 && !!missing?.length && (
+            <p className="text-xs text-muted-foreground">
+              {missing.join(" and ")} advisories aren't loaded, so what is fixed
+              there is still listed by version.{" "}
+              {canManageDeployment && (
+                <Link
+                  {...toSetting("lifecycle.vulnerabilities")}
+                  className="link text-foreground"
+                >
+                  Vulnerability data
+                </Link>
+              )}
+            </p>
           )}
           {canAdd && openSelected.length > 0 && (
             <div className="flex items-center gap-2">

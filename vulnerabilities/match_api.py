@@ -1004,7 +1004,24 @@ def object_vulnerabilities(request, kind: str, pk):
         raise NotFound("Not found.")
     qs = _filter_matches(request, visible_matches(request, tenant).filter(**{field: obj.pk}))
     qs = _match_rows(qs).order_by("rank", _SCORE_DESC, "cve__vuln_id", "id")
-    return _paginate(request, qs, lambda page: match_dicts(tenant, page))
+    resp = _paginate(request, qs, lambda page: match_dicts(tenant, page))
+    if kind in ("device", "virtual_machine"):
+        resp.data["advisories_missing"] = _advisories_missing(request, tenant, kind, obj)
+    return resp
+
+
+def _advisories_missing(request, tenant, kind: str, host) -> list[str]:
+    """The distributions a banner on ``host`` names whose advisories are not
+    stored: what they fixed can't be told apart yet."""
+    from api.models import InstalledSoftware
+
+    keys = {purl_key(p) for p in _restricted(
+        InstalledSoftware, request, tenant, "installedsoftware").filter(
+        version_source="banner", purl__startswith="pkg:deb/", **{kind: host}).values_list(
+        "purl", flat=True)} - {None}
+    return sorted({product.partition("/")[0].capitalize() for ptype, product in keys
+                   if not CveProduct.objects.filter(kind="purl", vendor=ptype,
+                                                    product=product).exists()})
 
 
 def _object_view(kind: str):
