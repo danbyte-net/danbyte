@@ -158,7 +158,7 @@ Everything else is the tenant's, so every report in a tenant matches - see
 [Report cover settings](#report-cover-settings) below. Tenant admins see a
 **Change cover colors…** link under the choice that opens those settings.
 
-**Cover colours** (on the Waves and Plain colour backgrounds) colours this
+**Cover colors** (on the Waves and Plain colour backgrounds) colours this
 report's cover alone: **Tenant default**, or one of the settings' presets -
 Danbyte, then each colour family. The tenant's settings are not changed. In
 a topology report the [chapter](#chapters-and-contents) banners take the

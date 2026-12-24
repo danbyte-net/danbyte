@@ -392,7 +392,7 @@ function CableFibers({ cable: c }: { cable: Cable }) {
         />
       ) : (
         <p className="text-[13px] text-muted-foreground">
-          Set a strand count to colour-code and label the fibres.
+          Set a strand count to color-code and label the fibres.
         </p>
       )}
       <StrandTraceDialog

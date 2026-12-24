@@ -180,7 +180,7 @@ def _routing_regions(regions):
         if color not in (None, ""):
             if not isinstance(color, str):
                 raise serializers.ValidationError(
-                    f"{where}.color must be a #rrggbb colour or null"
+                    f"{where}.color must be a #rrggbb color or null"
                 )
             region["color"] = color.lower() if _COLOR_RE.match(color) else None
 

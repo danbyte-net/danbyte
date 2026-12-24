@@ -373,7 +373,7 @@ def _marker_updates(fields: dict, keys: tuple[str, ...]) -> dict:
             try:
                 validate_hex_color(color)
             except DjangoValidationError:
-                raise ValidationError({"color": "A colour like #10b981."}) from None
+                raise ValidationError({"color": "A color like #10b981."}) from None
         out["color"] = color
     if "icon" in keys and "icon" in fields:
         icon = (fields["icon"] or "").strip()
@@ -7054,19 +7054,19 @@ class _DevicePortViewSet(NameRangeCreateMixin, ComponentBulkMixin, TenantScopedV
 
 @extend_schema_view(
     list=extend_schema(
-        summary="Read the tenant's fibre colour palette (singleton)",
+        summary="Read the tenant's fibre color palette (singleton)",
         responses=FiberSettingsSerializer,
         tags=["fiber"],
     ),
     create=extend_schema(
-        summary="Save an edited fibre colour palette",
+        summary="Save an edited fibre color palette",
         request=FiberSettingsSerializer,
         responses=FiberSettingsSerializer,
         tags=["fiber"],
     ),
 )
 class FiberSettingsViewSet(viewsets.ViewSet):
-    """The tenant's fibre colour palette - a singleton. GET reads it (creating
+    """The tenant's fibre color palette - a singleton. GET reads it (creating
     the TIA-598-C default on first access); POST saves an edited palette."""
 
     permission_classes = [permissions.IsAuthenticated]

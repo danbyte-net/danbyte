@@ -118,7 +118,7 @@ Over a limit, the drawing is simplified in this order: hatches, dimensions, text
 
 It runs in a web worker on the floor's picture, at most 4 megapixels, or on the CAD drawing (`outline-detect.ts`, `outline.worker.ts`).
 
-1. **Colour** grows a region from the pixel you clicked, over pixels within the tolerance. The tolerance is a percentage of the distance from black to
+1. **Color** grows a region from the pixel you clicked, over pixels within the tolerance. The tolerance is a percentage of the distance from black to
    white. **Fill room** treats pixels darker than the threshold as walls and closes gaps of the door's width.
 2. The outer edge is traced. Holes, such as house numbers, are ignored.
 3. **Simplify** drops corners closer than its value to the line between their neighbours.

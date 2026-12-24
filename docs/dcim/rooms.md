@@ -18,7 +18,7 @@ A room belongs to exactly one location, and its site is that location's site.
    site and location for you.
 2. Give it a **name** and, if the door has one, a **code** (`210`, `B1-07`).
 3. Pick the **site**, then the **location** in it.
-4. Optionally set a **status**, a **colour**, a description, tags and custom
+4. Optionally set a **status**, a **color**, a description, tags and custom
    fields.
 5. Save.
 

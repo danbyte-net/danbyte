@@ -6,15 +6,15 @@ icon: lucide/cable
 
 A fibre cable isn't one wire - it's a bundle of **strands**, each an independent
 light path. Danbyte lets you record how many strands a fibre cable carries,
-**colour-code** them to the industry standard, and **label** each one.
+**color-code** them to the industry standard, and **label** each one.
 
 ## How much you model - the modelling setting
 
-Not every team wants to track fibres. **Customize → Fibre colours** has a
+Not every team wants to track fibres. **Customize → Fibre colors** has a
 per-tenant **Fibre modelling** switch:
 
 - **Off** - a cable is just a cable; no fibre UI appears anywhere.
-- **Count + colours** *(default)* - strand count, colours and labels; the trace
+- **Count + colors** *(default)* - strand count, colours and labels; the trace
   follows strands straight-through the panels. This is the everyday level.
 - **Strand-accurate** - also model **multi-fibre connectors** (below); the
   panel front-port form gains a **Fibres** field.
@@ -87,11 +87,11 @@ fibre map is also one 12-fibre unit, labelled by its buffer-tube colour.)
 
 ## Customising the palette - Fibre colours settings
 
-**Customize → Fibre colours** (`/fiber`) is a per-tenant setting for the strand
+**Customize → Fibre colors** (`/fiber`) is a per-tenant setting for the strand
 colour **order**. It defaults to TIA-598-C. You can:
 
 - **Reorder** colours (move up / down),
-- **Recolour** them (colour picker or hex),
+- **Recolor** them (colour picker or hex),
 - **Add / remove** entries, or
 - **Reset to TIA-598-C**.
 

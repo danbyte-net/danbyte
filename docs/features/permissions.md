@@ -538,7 +538,7 @@ Everyone shows as a round avatar wherever Danbyte names them: the sidebar,
 who else is on a page, task cards and the board's assignee strip, the **Also
 tell** picker, people pickers, the users list, and the change log and journal.
 
-- **Colour.** Each person has one of twelve colours. Until they pick one it
+- **Color.** Each person has one of twelve colours. Until they pick one it
   follows from their account id, so it is the same on every page and every
   browser. Pick your own under **Preferences → Profile → Picture**.
 - **Picture.** Upload a PNG, JPEG, GIF or WebP of up to 5 MB under

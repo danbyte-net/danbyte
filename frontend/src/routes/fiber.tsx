@@ -26,8 +26,8 @@ const MODELLING: { value: StrandModelling; label: string; blurb: string }[] = [
   },
   {
     value: "count",
-    label: "Count + colours",
-    blurb: "Strand count, colours and labels; straight-through trace.",
+    label: "Count + colors",
+    blurb: "Strand count, colors and labels; straight-through trace.",
   },
   {
     value: "accurate",
@@ -39,7 +39,7 @@ const MODELLING: { value: StrandModelling; label: string; blurb: string }[] = [
 export const Route = createFileRoute("/fiber")({ component: FiberSettingsPage })
 
 function FiberSettingsPage() {
-  usePageTitle("Fibre colours")
+  usePageTitle("Fibre colors")
   const qc = useQueryClient()
   // Saving needs change on cables tenant-wide; the server enforces it.
   const canEdit = useMe().canDo("cable", "change")
@@ -90,7 +90,7 @@ function FiberSettingsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 lg:px-6">
-        <h1 className="text-base font-semibold">Fibre colours</h1>
+        <h1 className="text-base font-semibold">Fibre colors</h1>
         {canEdit && (
           <div className="ml-auto flex items-center gap-2">
             <Button
@@ -140,10 +140,10 @@ function FiberSettingsPage() {
 
             <div className="grid gap-8 lg:grid-cols-2">
               <section>
-                <h2 className="text-sm font-semibold">Strand colour order</h2>
+                <h2 className="text-sm font-semibold">Strand color order</h2>
                 <p className="mt-1 mb-3 text-xs text-muted-foreground">
-                  The colour of each fibre position, in order. Default is the
-                  TIA-598-C standard. Position 13+ repeats these colours with a
+                  The color of each fibre position, in order. Default is the
+                  TIA-598-C standard. Position 13+ repeats these colors with a
                   diagonal tracer - one stripe per wrap (13–24 = 1, 25–36 = 2,
                   …).
                 </p>
@@ -165,7 +165,7 @@ function FiberSettingsPage() {
                         value={c.hex}
                         onChange={(e) => patch(i, "hex", e.target.value)}
                         className="h-8 w-9 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0.5"
-                        aria-label={`${c.name} colour`}
+                        aria-label={`${c.name} color`}
                       />
                       <Input
                         value={c.hex}
@@ -214,7 +214,7 @@ function FiberSettingsPage() {
                   className="mt-3 h-8 text-xs"
                   onClick={add}
                 >
-                  + Add colour
+                  + Add color
                 </Button>
               </section>
 

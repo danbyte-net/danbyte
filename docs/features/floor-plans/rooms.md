@@ -11,7 +11,7 @@ and raised floors. Press **Edit** first. Everything here goes with the plan's **
    makes a new room or location.
 3. Set the fill, the border and the name if you want something else than the default.
 
-A linked area has the name and colour of its room. Changing **Room colour** changes the
+A linked area has the name and colour of its room. Changing **Room color** changes the
 room itself, everywhere, and needs *change* on rooms.
 
 Click an area to select it, then drag it. Drag its handles to resize or turn it. ++shift++ keeps
@@ -24,7 +24,7 @@ Drawing a room round a device doesn't change the device's room. See
 ## Let Danbyte find the outline {#detect-outline}
 
 1. Pick **Detect outline** (++o++) and click inside a building, a room or a closed shape.
-2. Pick how to look: **Colour** for a map, **Fill room** for a scan or a line drawing,
+2. Pick how to look: **Color** for a map, **Fill room** for a scan or a line drawing,
    **CAD shape** for a CAD drawing.
 3. Move the corners if needed. ++shift++ + click adds more outlines.
 4. Press **Accept**, or **Accept + walls** to add walls as well.

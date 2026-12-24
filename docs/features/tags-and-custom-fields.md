@@ -20,7 +20,7 @@ list.
 ### Managing tags
 
 1. Go to **Customize → Tags** and click **Add tag**.
-2. Give it a **name** and, optionally, a **colour**.
+2. Give it a **name** and, optionally, a **color**.
 3. Save.
 
 The Tags list shows how many objects use each tag, and you can filter by usage or

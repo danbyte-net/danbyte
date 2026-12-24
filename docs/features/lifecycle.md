@@ -69,7 +69,7 @@ Every end date in Danbyte - hardware, OS and support coverage - is drawn with
 the same bar:
 
 - **Fill** - the share of *Released* → *End of support* that has passed.
-- **Colour** - by the time left, so the bar agrees with the status badges:
+- **Color** - by the time left, so the bar agrees with the status badges:
   red once the end has passed, amber when it falls inside the warning
   window, otherwise the accent colour. Hardware and OS use the end-of-life
   **warning window** ([Settings → Vulnerabilities & lifecycle → End-of-life data](../reference/app-settings.md#lifecycle-eol), 180 days by
