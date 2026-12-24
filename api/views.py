@@ -1064,7 +1064,9 @@ def reparent_ips_into(prefix) -> int:
     def covered_by_child(addr_int: int) -> bool:
         return any(lo <= addr_int <= hi for lo, hi in children)
 
-    moved = 0
+    from .bulk_save import save_many
+
+    moving = []
     with transaction.atomic():
         qs = (
             IPAddress.objects.filter(tenant=prefix.tenant, vrf=prefix.vrf)
@@ -1087,11 +1089,10 @@ def reparent_ips_into(prefix) -> int:
                 continue
             if not (first <= addr_int <= last) or covered_by_child(addr_int):
                 continue
-            ip.prefix = prefix
-            ip.vrf = prefix.vrf  # keep the IP's VRF consistent with its prefix
-            ip.save(update_fields=["prefix", "vrf"])
-            moved += 1
-    return moved
+            ip.tenant = prefix.tenant  # the same one, not read again for each
+            moving.append(ip)
+        # In the prefix's VRF already, by the filter above.
+        return save_many(moving, prefix=prefix)
 
 
 def reparent_ips_out_of(prefix, *, dry_run: bool = False) -> dict:
