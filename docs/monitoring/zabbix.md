@@ -588,7 +588,7 @@ role, a device type.
 The defaults put every adopted host at one site. An estate with a Zabbix per
 region and a host per town needs more, so **adoption rules** decide placement
 from what the host looks like - the same idea, and the same matcher, as the
-[VM placement rules](../features/external-sync.md#placement-rules-when-the-names-dont-line-up). A rule matches
+[VM placement rules](../features/external-sync.md#where-synced-hosts-and-vms-land). A rule matches
 the host's **name**, one of its **host groups** or its **address** - a glob by
 default (`kbh-*`, `*-core?`), `regex:` for a regular expression, a CIDR for an
 address - and names the site, and optionally the role and device type, the

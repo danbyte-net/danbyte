@@ -73,7 +73,7 @@ on their way to it. **Received** there takes their serial numbers and asset
 tags in one grid and puts them in stock at the site. Devices received there
 stay devices: they never become stock items.
 
-[ServiceNow hardware assets](../features/servicenow.md#hardware-assets) in
+[ServiceNow hardware assets](../features/servicenow/fields.md#hardware-assets) in
 stock become stock items at their site and location.
 
 To move stock to another site, tick the parts under **Inventory → Stock** and

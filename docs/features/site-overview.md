@@ -71,7 +71,7 @@ devices has it, the page says so and counts every device as installed. With
 what the tick changes and sets it. You can also edit the status under
 [Statuses](catalogs-and-settings.md#statuses) and tick **Planned**.
 
-[ServiceNow hardware assets](servicenow.md#hardware-assets) on order or in
+[ServiceNow hardware assets](servicenow/fields.md#hardware-assets) on order or in
 stock arrive here as planned devices and stock items.
 
 Give incoming equipment an **Expected on** date. It is **late** from the day

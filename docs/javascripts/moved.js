@@ -335,6 +335,66 @@ const MOVED = {
     "inviting-people": "features/sign-in/#users",
     "what-a-directory-login-receives": "features/sign-in/#company-directory-ldap-active-directory",
   },
+  "features/external-sync/": {
+    "when-a-sync-runs": "architecture/integrations/#queue",
+    "where-things-live": "features/external-sync/",
+    "vendor-names-and-logos": "architecture/integrations/#vendor-names-and-logos",
+    "the-hierarchy-with-no-configuration": "features/external-sync/#where-synced-hosts-and-vms-land",
+    "what-it-will-not-do": "features/external-sync/#shared-rules-of-engagement",
+  },
+  "features/virt-proxmox/": {
+    "uplinks-filled-automatically": "features/virt-proxmox/#disks-switches-networks-and-hosts-opt-in",
+    "sync-mode-who-is-the-source-of-truth": "features/external-sync/#modes",
+    "what-each-side-owns": "features/external-sync/#shared-rules-of-engagement",
+    "see-also": "features/external-sync/",
+  },
+  "features/virt-vcenter/": {
+    "sync-mode-who-is-the-source-of-truth": "features/external-sync/#modes",
+    "what-each-side-owns": "features/external-sync/#shared-rules-of-engagement",
+    "see-also": "features/external-sync/",
+  },
+  "features/virt-vcloud/": {
+    "api-versions": "features/virt-vcloud/#limits",
+    "sync-mode-who-is-the-source-of-truth": "features/external-sync/#modes",
+    "what-each-side-owns": "features/external-sync/#shared-rules-of-engagement",
+    "large-estates": "architecture/integrations/#cloud-director",
+    "see-also": "features/external-sync/",
+  },
+  "features/virt-datalix/": {
+    "sync-mode": "features/external-sync/#modes",
+    "limits": "features/virt-datalix/#good-to-know",
+    "reporting-a-problem": "features/virt-datalix/#good-to-know",
+  },
+  "features/windows-sync/": {
+    "windows-dns": "features/windows-dns/",
+    "reconciliation-opt-in-per-zone": "features/windows-dns/#reconciliation-opt-in-per-zone",
+    "dns-zone-bulk": "features/windows-dns/",
+    "the-zone-page-and-record-cross-links": "features/windows-dns/",
+    "the-page-for-a-name": "features/windows-dns/#the-page-for-a-name",
+    "bringing-records-into-ipam": "features/windows-dns/#bringing-records-into-ipam",
+    "authoring-records": "features/windows-dns/#authoring-records",
+  },
+  "features/servicenow/": {
+    "by-hand": "features/servicenow/setup/",
+    "the-connections-overview": "features/servicenow/#connecting",
+    "columns": "features/servicenow/fields/#custom-fields",
+    "custom-fields": "features/servicenow/fields/#custom-fields",
+    "tags": "features/servicenow/fields/#tags",
+    "hardware-assets": "features/servicenow/fields/#hardware-assets",
+    "runs": "features/servicenow/#errors",
+    "on-the-device": "features/servicenow/",
+    "api": "reference/api/integrations/#servicenow",
+  },
+  "features/catalyst-center/": {
+    "modes": "features/catalyst-center/#import-setup",
+    "linked-devices": "features/catalyst-center/#review",
+    "runs": "features/catalyst-center/#if-it-doesnt-work",
+    "api": "reference/api/integrations/#catalyst-center",
+  },
+  "features/netbox-import/": {
+    "how-it-works": "architecture/integrations/#netbox",
+    "the-netbox-id-after-import": "features/netbox-import/#coverage",
+  },
 }
 
 function followMoved() {
