@@ -5,9 +5,22 @@ import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { toSetting } from "@/lib/settings-catalog"
-import type { VulnException, VulnMatch, VulnRecordRow } from "@/lib/api"
+import { api } from "@/lib/api"
+import type {
+  VulnException,
+  VulnMatch,
+  VulnRecordRow,
+  VulnSummary,
+} from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
-import { useListSearch, useSearchWriter, useUrlSearch } from "@/lib/url-filters"
+import {
+  useListSearch,
+  useSearchWriter,
+  useUrlSearch,
+  useUrlSet,
+} from "@/lib/url-filters"
+import { Button } from "@/components/ui/button"
+import { versionOnlyText } from "@/components/vulnerabilities/badges"
 import { useServerList } from "@/lib/server-list"
 import type { ServerFacetExtra } from "@/components/table-filters"
 import {
@@ -55,6 +68,12 @@ export const VULN_EXTRA_FACETS: ServerFacetExtra[] = [
   { id: "site", label: "Site", kind: "enum" },
   { id: "platform", label: "Platform", kind: "enum" },
   { id: "application", label: "Application", kind: "enum" },
+]
+
+/** Among the records, those a banner's version alone suggests. */
+const RECORD_EXTRA_FACETS: ServerFacetExtra[] = [
+  { id: "confidence", label: "Confidence", kind: "enum" },
+  ...VULN_EXTRA_FACETS,
 ]
 
 export const RECORD_FACETS = ["priority", "severity", "kev", "excepted"]
@@ -128,6 +147,30 @@ function FeatureOff({ canManage }: { canManage: boolean }) {
   )
 }
 
+/** What the list leaves out: found by a banner's version alone. */
+function VersionOnlyLine({ records = false }: { records?: boolean }) {
+  const [confidence, setConfidence] = useUrlSet("confidence")
+  const q = useQuery({
+    queryKey: ["vulnerability-summary"],
+    queryFn: () => api<VulnSummary>("/api/vulnerabilities/summary/"),
+    staleTime: 60_000,
+  })
+  const n = records ? q.data?.version_only_records : q.data?.version_only
+  if (!n || confidence.size > 0) return null
+  return (
+    <div className="mb-2 flex items-center gap-2 text-xs">
+      <span className="num">{versionOnlyText(n)}</span>
+      <Button
+        size="xs"
+        variant="outline"
+        onClick={() => setConfidence(new Set(["banner"]))}
+      >
+        Show
+      </Button>
+    </div>
+  )
+}
+
 function RecordsView({ viewSwitch }: { viewSwitch: ReactNode }) {
   const [q, setQ] = useUrlSearch()
   const facetColumns = useMemo(() => buildVulnerabilityRecordColumns(), [])
@@ -136,7 +179,7 @@ function RecordsView({ viewSwitch }: { viewSwitch: ReactNode }) {
     queryKey: "vulnerabilities",
     columns: facetColumns,
     facets: RECORD_FACETS,
-    extraFacets: VULN_EXTRA_FACETS,
+    extraFacets: RECORD_EXTRA_FACETS,
     savedViews: "vulnerability",
   })
   const { selectedValues, toggleValue } = list
@@ -158,6 +201,7 @@ function RecordsView({ viewSwitch }: { viewSwitch: ReactNode }) {
       actions={viewSwitch}
       query={list.query}
     >
+      <VersionOnlyLine records />
       {list.total === 0 && list.activeCount === 0 && !q ? (
         <NothingMatched />
       ) : (
@@ -205,6 +249,7 @@ function MatchesView({ viewSwitch }: { viewSwitch: ReactNode }) {
       actions={viewSwitch}
       query={list.query}
     >
+      <VersionOnlyLine />
       {list.total === 0 && list.activeCount === 0 && !q ? (
         <NothingMatched />
       ) : (

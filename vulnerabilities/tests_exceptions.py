@@ -586,7 +586,8 @@ class NotificationTests(Fixture, TestCase):
         matching.recompute(self.tenant)
         with mock.patch(NOTIFY) as sent:
             notifications.after_recompute(self.tenant)
-            type(crit).objects.filter(pk=crit.pk).update(kev_added=date(2024, 6, 1))
+            type(crit).objects.filter(pk=crit.pk).update(
+                kev_added=timezone.localdate())
             notifications.after_recompute(self.tenant)
             notifications.after_recompute(self.tenant)
         self.assertEqual(sent.call_count, 2)

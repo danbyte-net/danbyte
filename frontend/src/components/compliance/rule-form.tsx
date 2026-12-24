@@ -270,6 +270,9 @@ export function ComplianceRuleForm({
   const [cvssMin, setCvssMin] = useState<string>(
     rule?.cvss_min != null ? String(Number(rule.cvss_min)) : "9"
   )
+  const [versionOnly, setVersionOnly] = useState(
+    rule?.vuln_version_only ?? false
+  )
   const [minCount, setMinCount] = useState(String(rule?.min_count ?? 2))
   const [uplinkRoles, setUplinkRoles] = useState<string[]>(
     rule?.uplink_roles ?? []
@@ -362,6 +365,7 @@ export function ComplianceRuleForm({
     include_software:
       check === "eol_status" && eolFailOn !== "unknown" && includeSoftware,
     ...vulnFields(check, vulnFailOn, cvssMin),
+    vuln_version_only: check === "vulnerabilities" && versionOnly,
     min_count: check === "uplinks" ? Number(minCount) || null : null,
     uplink_roles: check === "uplinks" ? uplinkRoles : [],
     count_members: check === "uplinks" && countMembers,
@@ -401,9 +405,13 @@ export function ComplianceRuleForm({
       }
       if (
         b &&
-        ["vuln_fail_on", "cvss_min", "min_count", "uplink_roles"].some(
-          (k) => k in b
-        )
+        [
+          "vuln_fail_on",
+          "cvss_min",
+          "vuln_version_only",
+          "min_count",
+          "uplink_roles",
+        ].some((k) => k in b)
       ) {
         const msg = handleApiError(err)
         if (msg) toast.error(msg)
@@ -762,6 +770,14 @@ export function ComplianceRuleForm({
             label="Fail without a version"
             checked={failOnUnknown}
             onChange={setFailOnUnknown}
+          />
+        )}
+        {check === "vulnerabilities" && (
+          <FormCheckbox
+            label="Also by version only"
+            checked={versionOnly}
+            onChange={setVersionOnly}
+            info="Matches by the version in a banner. A distribution may have fixed them."
           />
         )}
         {check === "vulnerabilities" && (

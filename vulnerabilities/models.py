@@ -127,6 +127,9 @@ class Cve(models.Model):
     #: ``CVE-2023-20198``, or an OSV id (``GHSA-…``, ``PYSEC-…``).
     vuln_id = models.CharField(max_length=64, unique=True)
     aliases = models.JSONField(default=list, blank=True, db_default=[])
+    #: Row ids of records that were merged into this one
+    #: (:mod:`vulnerabilities.record_ids`): what the change log still names.
+    former_ids = models.JSONField(default=list, blank=True, db_default=[], editable=False)
     summary = models.TextField(blank=True, default="", db_default="")
     published = models.DateTimeField(null=True, blank=True)
     #: NVD's ``lastModified`` (or OSV's ``modified`` for an OSV-only row);
@@ -180,6 +183,13 @@ class Cve(models.Model):
 
     def __str__(self) -> str:
         return self.vuln_id
+
+    @classmethod
+    def now_at(cls, pks) -> dict:
+        """``{row id that is gone: the row it was merged into}``."""
+        gone = {str(pk) for pk in pks}
+        rows = cls.objects.filter(former_ids__has_any_keys=list(gone)).only("former_ids")
+        return {old: row.pk for row in rows for old in row.former_ids if old in gone}
 
 
 class CveProduct(models.Model):
@@ -310,7 +320,13 @@ VERSION_SCHEMES = [
 ]
 MATCH_VIAS = [("platform", "Platform"), ("application", "Application"),
               ("package", "Package"), ("os_build", "OS build")]
-CONFIDENCES = [("exact", "Exact"), ("range", "Range"), ("partial", "Partial")]
+CONFIDENCES = [("exact", "Exact"), ("range", "Range"), ("partial", "Partial"),
+               # The version is what the program says on its port: the build
+               # may hold the fix already.
+               ("banner", "Version only")]
+#: Matches by the version of a banner alone. Known to nobody: they stand beside
+#: the open ones, out of every count, priority and score.
+VERSION_ONLY = models.Q(confidence="banner")
 PRIORITIES = [
     ("fix_first", "Fix first"),
     ("high", "High"),
@@ -727,6 +743,8 @@ class VulnerabilityRecordStat(models.Model):
     matches = models.PositiveIntegerField()
     #: Open matches an exception covers.
     excepted = models.PositiveIntegerField()
+    #: Live matches by a banner's version alone, in none of the counts above.
+    version_only = models.PositiveIntegerField(default=0, db_default=0)
     #: The first and the latest ``first_seen_at`` of the live matches.
     first_seen_at = models.DateTimeField(null=True, blank=True)
     last_first_seen_at = models.DateTimeField(null=True, blank=True)
@@ -788,10 +806,13 @@ class VulnerabilityHostStat(models.Model):
     virtual_machine = models.OneToOneField(
         "api.VirtualMachine", null=True, blank=True, on_delete=models.CASCADE,
         related_name="vulnerability_stat")
-    #: The worst priority rank among the live matches (0 = fix first).
+    #: The worst priority rank among the live matches (0 = fix first; one past
+    #: the last when it only has matches by version).
     rank = models.PositiveSmallIntegerField()
     #: Records with a live match on the host.
     open_records = models.PositiveIntegerField()
+    #: Records found by a banner's version alone, in none of the others.
+    version_only = models.PositiveIntegerField(default=0, db_default=0)
     #: One of them is in CISA KEV.
     kev = models.BooleanField()
     #: The top CVSS score among them.

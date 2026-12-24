@@ -292,9 +292,12 @@ def _current(tenant_ids=None):
 def tracked_keys():
     """``products.register_provider`` hook: every package inventoried in a
     tenant with Discovery on, as the OSV key its advisories carry. One
-    query; no tenant data leaves the deployment beyond the package names."""
+    query; no tenant data leaves the deployment beyond the package names.
+    And the packages a banner named (``banner_builds``)."""
+    from .banner_builds import tracked
+
     return {("purl", "", t, name) for t, name in
-            _current().values_list("purl_type", "match_name").distinct()}
+            _current().values_list("purl_type", "match_name").distinct()} | set(tracked())
 
 
 def tracked_releases() -> dict:
@@ -304,4 +307,8 @@ def tracked_releases() -> dict:
     for t, name, eco in _current().values_list(
             "purl_type", "match_name", "ecosystem").distinct():
         out[("purl", "", t, name)].add(ecosystem_release(eco) if eco else None)
+    from .banner_builds import tracked
+
+    for key, releases in tracked().items():
+        out[key] |= releases
     return dict(out)

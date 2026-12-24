@@ -151,15 +151,38 @@ confidence:
 | Medium | a fingerprint named the product without a version, or the protocol was recognised |
 | Low | only the port number |
 
-### Why a banner never makes a CVE match
+<span id="why-a-banner-never-makes-a-cve-match"></span>
 
-A banner shows the **upstream** version (`OpenSSH_9.6p1`), not the
-distribution's patch level, so a Debian or Ubuntu build with backported fixes
-looks vulnerable when it is not. Hidden versions (`server_tokens off`),
-proxies and load balancers hide the real server. Service-scan results
-therefore **never create vulnerability matches**. For CVEs, run a [package
-inventory](discovery-packages.md) on the host. A *Map to CPE* finding you
-accept maps an application, whose installs are then matched like any other.
+### What a banner says about vulnerabilities
+
+An open port alone never makes a vulnerability. Accepted software does, once its
+application is [mapped to a product](vulnerabilities.md#map-your-products): then its
+version is compared with the records.
+
+A banner shows the version the program started from (`OpenSSH_8.4p1`). A distribution
+fixes faults without changing it. So a Debian or Ubuntu host with every update can
+look vulnerable. Danbyte therefore treats such a version differently:
+
+| What is known | What happens |
+|---|---|
+| The banner names the package, as SSH on Debian and Ubuntu does (`Debian-5+deb11u7`) | The distribution's own advisories decide for every record they name. |
+| A package inventory read the package on the host | The package decides. |
+| Only the version | The match has the confidence **Version only**: *By version from a banner, may be patched*. |
+
+- Matches by **version only** stand beside the open ones: *2 by version only*, with a
+  link to them. They are in no count, priority or score. A device with nothing else has
+  no coloured badge.
+- They never send a notification. A governance rule leaves them out unless **Also by
+  version only** is ticked in the rule. An SBOM report calls them *in triage*.
+- `OpenSSH_for_Windows` is Microsoft's own build. Its matches are by version only too.
+- When someone changes the version of the software, it is theirs and matched like any
+  other.
+- For certainty, run a [package inventory](discovery-packages.md) on the host.
+
+As an example, with NVD's data of December 2026 a Debian 11 host with `OpenSSH_8.4p1
+Debian-5+deb11u7` fits 37 records by its version alone. Debian's advisories name 35 of
+them, and none says that this package on Debian 11 is affected. Two are left, by version
+only.
 
 ### The Recog data
 
@@ -242,6 +265,41 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
 
 *Nothing to review* means there is no open proposal you may see.
 
+### Accept automatically
+
+A profile can accept findings without a person, after each run. Choose it in the
+profile as **Accept automatically**, or for the tenant under **Settings → Monitoring →
+Discovery**. It is off until someone turns it on.
+
+| Choice | Accepts |
+|---|---|
+| **Off** | nothing: every finding waits for a person |
+| **High confidence** | what named its product and version |
+| **High and medium confidence** | also what gave no version |
+| **All** | also services guessed from the port number alone. Port 53 is then recorded as `domain`, whatever answers there |
+
+- It only adds: services, software, the applications of known packages, and the link
+  between software and its service. It never changes or removes what is recorded.
+- It never sets a platform, accepts an SSH host key, or creates a device or VM. Nothing
+  that decides which login a host gets changes without a person.
+- What someone ignored, took back or deleted is not added again.
+- It uses the rights of the user who authorised the profile, as they are at that
+  moment. What they may not add waits, and the profile says so.
+- Accepting more than before needs a new authorisation of the profile. When the
+  tenant's choice gets wider, each profile says *Authorise the profile again to use
+  it*. Tick **Authorise again with this statement** in the profile and save. Until then
+  it goes on with what was authorised.
+
+The run says how many findings it accepted. The change log names the profile and who
+authorised it: *Accepted by discovery profile Office ports, authorised by maja*.
+
+### Take back what was accepted
+
+**Accepted**, beside **To review**, lists what people and profiles accepted. The
+findings of a profile or a run have it as well, so all of one run can be selected at
+once. **Take back** deletes what accepting added and leaves the findings ignored. What
+was changed since, or is used by something else, stays.
+
 ### On the page of the device or VM
 
 What was found on a device or VM also waits on its own page, for users who may
@@ -262,8 +320,8 @@ has. *Found on* in the filters shows them alone. Their services can be accepted 
 the address itself; software needs a device or VM. The page of the address has a
 **Services** tab with both.
 
-**Add as device** and **Add as VM**, on the page of the address and on the finding,
-open the form with what is known: the name from DNS or a certificate, and the site
+**Add as**, on the page of the address and on the finding, adds a device or a virtual
+machine. The form starts with what is known: the name from DNS or a certificate, and the site
 of the address or its prefix. The new device or VM gets the address as its primary
 address.
 
@@ -343,7 +401,7 @@ product and version nmap reports, its first application or OS CPE
 probed match with product and version, *Medium* for a probed match without
 them, *Low* when nmap only went by the port number. nmap results carry no TLS
 certificate facts or SSH host keys. They feed the same **Findings** and, like
-banners, never create vulnerability matches.
+banners, are [not enough for certainty](#what-a-banner-says-about-vulnerabilities).
 
 **Licence.** Nothing of nmap is bundled with Danbyte: no binary, no data
 files, no code. Danbyte runs a binary the administrator installed and reads

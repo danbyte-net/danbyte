@@ -368,6 +368,14 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         runs=("vuln-refresh", "vuln-maintenance"),
     ),
     ScheduledTask(
+        unit="danbyte-vuln-record-ids",
+        commands=("vuln_record_ids",),
+        every=5 * MINUTE,
+        title="Vulnerability records by CVE",
+        does="Files what Debian, Ubuntu and Alpine say about a CVE under that CVE.",
+        stops="Records from before 0.22 stay beside their CVE, without KEV and EPSS.",
+    ),
+    ScheduledTask(
         unit="danbyte-inventory",
         commands=("inventory_dispatch",),
         every=15 * MINUTE,

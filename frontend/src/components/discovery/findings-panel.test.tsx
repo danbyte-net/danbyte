@@ -30,6 +30,10 @@ vi.mock("@/lib/api", async () => ({
     return Promise.resolve({ results: [], count: 0, perms: [] })
   },
 }))
+vi.mock("@/lib/use-url-tab", async () => {
+  const { useState } = await import("react")
+  return { useUrlTab: (first: string) => useState(first) }
+})
 const rows = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock("@/lib/api-all", () => ({
   apiAll: () =>
@@ -93,6 +97,38 @@ const tickAll = async () => {
   await screen.findByText("ssh")
   fireEvent.click(screen.getAllByRole("checkbox")[0])
 }
+
+describe("what was accepted", () => {
+  it("is taken back after a question, and stays ignored", async () => {
+    show()
+    rows.list = [
+      {
+        id: "a1",
+        kind: "service",
+        title: "Add service http (tcp/80)",
+        confidence: "high",
+        host: { kind: "device", id: "d1", name: "pc" },
+        automatic: true,
+        profile: "Office ports",
+        accepted_by: "ed",
+        accepted_at: "2026-12-23T10:00:00Z",
+      },
+    ]
+    fireEvent.click(screen.getByRole("button", { name: "Accepted" }))
+    await screen.findByText("Office ports")
+    expect(screen.getByText("Automatically")).toBeTruthy()
+    fireEvent.click(screen.getAllByRole("checkbox")[0])
+    fireEvent.click(await screen.findByRole("button", { name: "Take back 1" }))
+    expect(calls.some((c) => c.url.includes("take-back"))).toBe(false)
+    fireEvent.click(await screen.findByRole("button", { name: "Take back" }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.url.includes("take-back"))?.body).toEqual({
+        ids: ["a1"],
+        ignore: true,
+      })
+    )
+  })
+})
 
 describe("accepting what is ticked", () => {
   it("is off until something is ticked", async () => {

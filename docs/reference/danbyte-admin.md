@@ -368,6 +368,8 @@ authenticator is enrolled.
 danbyte-admin maintenance list
 danbyte-admin maintenance reindex
 danbyte-admin maintenance prune
+danbyte-admin maintenance count-records     # what file-records would move, nothing changed
+danbyte-admin maintenance file-records      # vulnerability records under their CVE
 danbyte-admin maintenance collectstatic
 ```
 

@@ -9,7 +9,7 @@ import { toast } from "sonner"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { useObjectReportItem } from "@/components/object-report"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
-import { AddHostButtons } from "@/components/discovery/add-host"
+import { AddHostMenu } from "@/components/discovery/add-host"
 import {
   FindingsNotice,
   HostFindings,
@@ -492,7 +492,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
             {checkNow.isPending ? "Checking…" : "Check now"}
           </Button>
           {discovery.data?.active && !ip.assigned_device && !ip.assigned_vm && (
-            <AddHostButtons ipId={ip.id} />
+            <AddHostMenu ipId={ip.id} />
           )}
           <Button variant="outline" size="sm" onClick={copyIp}>
             <Copy className="h-3.5 w-3.5" /> Copy IP

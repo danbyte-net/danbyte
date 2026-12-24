@@ -253,6 +253,7 @@ class _Overview:
     def _vulnerabilities(self):
         from vulnerabilities import match_api
         from vulnerabilities.models import (
+            VERSION_ONLY,
             VulnerabilityHostStat,
             VulnerabilityMatchGroup,
             VulnerabilitySettings,
@@ -273,7 +274,7 @@ class _Overview:
 
         matches = match_api.visible_matches(self.request, self.tenant).filter(
             resolved_at__isnull=True, excepted__isnull=True,
-        ).annotate(_site=Coalesce("device__site_id", "virtual_machine__site_id"))
+        ).exclude(VERSION_ONLY).annotate(_site=Coalesce("device__site_id", "virtual_machine__site_id"))
         planned = planned_q("device__") | planned_q("virtual_machine__")
         installed = (
             (Q(device__isnull=False) & installed_q("device__"))
@@ -284,7 +285,7 @@ class _Overview:
             # only a reader who sees every match reads them.
             for r in VulnerabilityMatchGroup.objects.filter(
                 tenant=self.tenant, excepted=False,
-            ).values("site_id").annotate(**distinct()):
+            ).exclude(VERSION_ONLY).values("site_id").annotate(**distinct()):
                 self.cves[r["site_id"]] = {**r, **{f"{k}_list": r[k] for k in counted}}
             # They do not say which host: a site with a planned host that has
             # matches is counted from the matches themselves.

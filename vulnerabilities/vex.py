@@ -47,6 +47,9 @@ def default_analysis(match) -> dict:
         from .exceptions import cyclonedx_analysis
 
         return cyclonedx_analysis(match.excepted)
+    if match.confidence == "banner":
+        return {"state": "in_triage",
+                "detail": "By version from a banner, may be patched."}
     if match.cve.kev_added is not None:
         return {"state": "exploitable",
                 "detail": "Listed in CISA Known Exploited Vulnerabilities."}
