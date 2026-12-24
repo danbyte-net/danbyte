@@ -205,3 +205,18 @@ class DeleteTenantTests(_Fleet):
         self.assertFalse(Device.objects.filter(pk__in=[d.pk for d in rows]).exists())
         self.assertFalse(SearchEntry.objects.filter(tenant_id=tenant.pk).exists())
         return asked
+
+    def test_rows_of_another_tenant_are_looked_up(self):
+        """A table without rows for the tenant can have some for another one."""
+        from core import tenant_delete
+
+        other, site, kind = self.fleet("u")
+        theirs = Interface.objects.filter(device__in=self.devices(
+            2, tenant=other, site=site, kind=kind, ports=("a",)))
+        mac = MACAddress.objects.create(tenant=other, mac_address="02:00:00:00:00:02",
+                                        assigned_interface=theirs[0])
+        field = MACAddress._meta.get_field("assigned_interface")
+        collector = tenant_delete._Collector(self.tenant, using="default")
+        with mock.patch.object(tenant_delete, "MANY", 1):
+            found = collector.related_objects(MACAddress, [field], list(theirs))
+        self.assertEqual(list(found), [mac])

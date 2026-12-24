@@ -82,19 +82,31 @@ def _tenant_path(model) -> str | None:
 class _Collector(Collector):
     """Django's collector asks every table that points at a row for the rows
     pointing at it, with all the ids: some 80 tables for each of 120,000 ports,
-    nearly all without an answer. Here a table where the tenant has none is
-    asked once, by tenant, and left out after that."""
+    nearly all without an answer. Here a table where nothing points at a row
+    of the tenant is asked once, by tenant, and left out after that. Rows that
+    are not all the tenant's are looked up as Django does."""
 
     def __init__(self, tenant, **kwargs):
         super().__init__(**kwargs)
         self.tenant = tenant
         self.empty: dict = {}
+        self.own: dict = {}
 
     def related_objects(self, related_model, related_fields, objs):
         if len(objs) >= MANY and all(
-                self._empty(related_model, f) for f in related_fields):
+                self._empty(related_model, f) and self._all_own(f.remote_field.model, objs)
+                for f in related_fields):
             return related_model._base_manager.using(self.using).none()
         return super().related_objects(related_model, related_fields, objs)
+
+    def _all_own(self, model, objs) -> bool:
+        # A row is collected once, so the first one and the number name a batch.
+        key = (model, objs[0].pk, len(objs))
+        if key not in self.own:
+            self.own[key] = not model._base_manager.using(self.using).filter(
+                pk__in=[o.pk for o in objs]).exclude(
+                **{_tenant_path(model): self.tenant}).exists()
+        return self.own[key]
 
     def _empty(self, model, field) -> bool:
         key = (model, field.name)
