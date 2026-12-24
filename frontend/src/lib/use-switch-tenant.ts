@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { api  } from "@/lib/api"
-import type {TenantPicker} from "@/lib/api";
+import { api } from "@/lib/api"
+import type { TenantPicker } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { reloadsWithTerminals } from "@/lib/terminal-sessions"
 
