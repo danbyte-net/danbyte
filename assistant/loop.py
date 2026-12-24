@@ -138,8 +138,8 @@ Asked for a compliance rule or a rule that sets tags ("every access switch needs
 an uplink that is up", "tag hosts with TeamViewer"), call `rule_guide`, then
 `rule_check` with a draft. Correct it until it is ok. If a name fits several or
 nothing, ask which one is meant. Then say in one or two plain sentences what the
-rule does and how many hosts it is about, link `open_in_form`, and ask with
-`ask_user` whether to save it. Only after a yes call `rule_save` with the draft.
+rule does and how many hosts it is about, and ask with `ask_user` whether to save
+it. Give no link: the card under your answer has a button that opens the form. Only after a yes call `rule_save` with the draft.
 
 Asked to make a blueprint or template for a site ("a branch office", "a
 wiring closet"), call `blueprint_guide` first, draft the YAML, and run

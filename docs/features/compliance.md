@@ -13,6 +13,7 @@ You find it under **Governance → Compliance**. There are no rules until you ad
 |---|---|
 | Start with ready rules | [The rule pack](#rule-packs) |
 | Make your own rule | [Add a rule](#create-a-rule) |
+| Say a rule in words | [The assistant on a form](assistant.md#on-a-form) |
 | Know what a rule can check | [What rules can check](compliance/checks.md) |
 | Go through what fails | [Violations](#read-the-results) |
 | Stop a change that breaks a rule | [Before a change is live](#before-saving) |

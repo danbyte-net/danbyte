@@ -12,6 +12,7 @@ Reading needs *view* on compliance rules.
 | Call | What it does |
 |---|---|
 | `/api/compliance-rules/` | Rules. `scope` and `condition` are [trees](#expression-trees), `null` for none. `refs` names what they point at |
+| `POST /api/compliance-rules/draft/` | [A rule with names](#draft), checked and tested. Saves nothing |
 | `POST /api/compliance-rules/preview/` | Tests a rule without saving it. At most 25 objects of each type as a sample |
 | `GET /api/compliance/fields/?object_types=…` | The fields and operators for these types |
 | `POST /api/compliance/installed/` | What is on your hosts now, at most 50, with `hosts` for each. With `search` it gives names, without it versions |
@@ -128,8 +129,24 @@ Every interface named Gi1/0/* must have its link up:
 }
 ```
 
-You need *view* on interfaces, and on IP addresses for the parts about an address. In the answer of `preview/`, `notes`
+You need *view* on interfaces, and on IP addresses for the parts about an address. `peer_roles` also counts devices you
+can't see: it tells that one with that role is connected, never which. In the answer of `preview/`, `notes`
 says how old the links are, and how many hosts have no interface with that name.
+
+## A rule with names {#draft}
+
+`draft/` takes a rule that has names where a rule has ids, such as `VLAN 10 Users at Aarhus`. Send
+`{"rule": {…}, "id": null}`, with the `id` of a rule that you change. You need the right to save the rule.
+
+| In the answer | |
+|---|---|
+| `ok` | Whether it could be saved like this |
+| `body` | The rule with ids, to send to `/api/compliance-rules/` |
+| `refs` | The names and colours of those ids |
+| `problems` | `path` and `detail` of what is wrong. When a name fits several records or none, `options` has what there is |
+| `preview` | The same as `preview/`, when it is ok |
+
+Only records that you can view are found. `/api/tag-rules/draft/` does the same for a tag rule.
 
 ## Filters in the address of the page {#filters-live-in-the-url}
 

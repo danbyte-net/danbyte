@@ -187,8 +187,8 @@ def check(ctx, kind: str = "", rule=None, id: str = "", **_kw) -> dict:
             "name": got["body"].get("name") or "", "kind": slug,
             "open_in_form": form_link(slug, got.get("id") or "", pk),
             "do": "Say in plain words what the rule does and how many hosts it is about, "
-                  "with the link to open it in the form. Then ask with `ask_user` whether to "
-                  "save it. After a yes, call `rule_save` with this draft."}
+                  "and that it can be opened in the form. Then ask whether to save it. After a "
+                  "yes, call `rule_save` with this draft."}
 
 
 def save(ctx, draft: str = "", **_kw) -> dict:

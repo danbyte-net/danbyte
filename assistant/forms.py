@@ -53,6 +53,10 @@ class Stopped(Exception):
     """The person pressed Stop, or left the page."""
 
 
+class Unfit(Exception):
+    """It made the same mistake twice. Said in words for the person."""
+
+
 def may_fill(user, tenant, settings_row, form: str, ident: str = "") -> bool:
     """The person may save this form, and the assistant may see its type here."""
     entry = _forms().get(form)
@@ -144,6 +148,7 @@ def fill(conn, ctx, form: str, text: str, values, *, ident: str = "", said=(),
             transcript.assistant_text(str(turn["answer"])[:2000])
     transcript.user(text)
     out = {"text": "", "choices": [], "body": None, "refs": {}}
+    wrong: list = []
 
     for _round in range(MAX_ROUNDS):
         step("Waiting for the model")
@@ -181,7 +186,12 @@ def fill(conn, ctx, form: str, text: str, values, *, ident: str = "", said=(),
                 call["result"], call["error"] = "There is no such tool.", "unknown tool"
                 continue
             step("Counting devices" if form == "compliance-rule" else "Counting hosts")
-            call["result"], call["error"], got = _fill(ctx, entry, args.get("rule"), ident)
+            call["result"], call["error"], got, problems = _fill(
+                ctx, entry, args.get("rule"), ident)
+            if problems and problems == wrong:
+                raise Unfit(f"It couldn't fill in the form: {problems[0]} Nothing was changed. "
+                            "Try to say it differently.")
+            wrong = problems
             if got is not None:
                 out["body"], out["refs"] = got["body"], got["refs"]
         transcript.tool_round(calls, content)
@@ -190,8 +200,9 @@ def fill(conn, ctx, form: str, text: str, values, *, ident: str = "", said=(),
     return out
 
 
-def _fill(ctx, form: Form, rule, ident: str) -> tuple[str, str, dict | None]:
-    """``(what the model reads, error, the draft)``, logged like a call in the chat."""
+def _fill(ctx, form: Form, rule, ident: str) -> tuple[str, str, dict | None, list[str]]:
+    """``(what the model reads, error, the draft, what is wrong with it)``, logged like a
+    call in the chat."""
     from auth_api.people_scope import answering
 
     args = {"type": form.slug, "rule": rule}
@@ -200,9 +211,11 @@ def _fill(ctx, form: Form, rule, ident: str) -> tuple[str, str, dict | None]:
             got = rule_tools.draft(ctx, form.slug, rule, ident)
     except ToolError as exc:
         loop._record(ctx, "fill_form", args, rows=0, ms=0, wrote=False, error=str(exc))
-        return str(exc), str(exc), None
+        return str(exc), str(exc), None, [str(exc)]
     told = rule_tools.told(ctx, form.slug, got)
     ok = got["ok"] and not told.get("error")
     loop._record(ctx, "fill_form", args, rows=0, ms=0, wrote=False,
                  error="" if ok else json.dumps(told, default=str)[:2000])
-    return json.dumps(told, default=str), "", got if ok else None
+    problems = [p["problem"] for p in told.get("problems", ())] or \
+        ([str(told["error"])] if told.get("error") else [])
+    return json.dumps(told, default=str), "", got if ok else None, problems

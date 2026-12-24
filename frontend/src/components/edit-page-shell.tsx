@@ -1,5 +1,6 @@
 import { usePageTitle } from "@/lib/page-title"
-import { useEffect } from "react"
+import { createContext, useContext, useEffect, useState } from "react"
+import { createPortal } from "react-dom"
 import { Link, useRouterState } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -34,6 +35,14 @@ export interface EditPageShellProps {
   children: React.ReactNode
 }
 
+const AsideContext = createContext<HTMLElement | null>(null)
+
+/** Puts something of the form at the right of the page's title. */
+export function TitleAside({ children }: { children: React.ReactNode }) {
+  const aside = useContext(AsideContext)
+  return aside && createPortal(children, aside)
+}
+
 // Every `…/$id/edit` route announces this person as *editing* the object the
 // route names, so nobody has to remember to pass it.
 function useEditing(): string | null {
@@ -58,6 +67,7 @@ export function EditPageShell({
 }: EditPageShellProps) {
   usePageTitle(typeof title === "string" ? title : null)
   const editing = useEditing()
+  const [aside, setAside] = useState<HTMLElement | null>(null)
   // From the first key or click on, the form is theirs to finish.
   const hold = () => {
     if (editing) holdObject(editing)
@@ -103,14 +113,19 @@ export function EditPageShell({
             className
           )}
         >
-          <div className="mb-5">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-              {editing && <EditingNotice id={editing} />}
+          <div className="mb-5 flex items-start gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  {title}
+                </h1>
+                {editing && <EditingNotice id={editing} />}
+              </div>
+              {subtitle && (
+                <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
+              )}
             </div>
-            {subtitle && (
-              <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
-            )}
+            <div ref={setAside} className="shrink-0 empty:hidden" />
           </div>
           {/* Every form is plan-capable, so the "this will not be written"
               notice belongs to the shell rather than to 139 route files.
@@ -122,7 +137,9 @@ export function EditPageShell({
             onInputCapture={hold}
             onPointerDownCapture={hold}
           >
-            {children}
+            <AsideContext.Provider value={aside}>
+              {children}
+            </AsideContext.Provider>
           </div>
         </div>
       </main>

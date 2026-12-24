@@ -44,6 +44,8 @@ logger = logging.getLogger(__name__)
 CLOSE_UNAUTH = 4401
 CLOSE_DISABLED = 4403
 MAX_QUESTION = 4000
+#: One that was stopped ends when its model answers; more than this many never wait.
+MAX_FILLING = 3
 IDLE_SECONDS = 30 * 60
 
 
@@ -55,6 +57,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     _busy = False
     #: Set to stop the fill that runs.
     _stop: threading.Event | None = None
+    #: Fills that wait for a model, stopped ones too.
+    _threads = 0
 
     async def disconnect(self, code):
         self._stop_filling()
@@ -154,6 +158,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if tag == "fill":
             # Beside the socket's own turn: a stop has to come through meanwhile.
             self._stop_filling()
+            if self._threads >= MAX_FILLING:
+                await self.send_json({"t": "failed", "n": content.get("n"),
+                                      "m": "The last one is still stopping. Try again soon."})
+                return
             self._stop = threading.Event()
             self._filling = asyncio.create_task(self._fill(content, self._stop))
             return
@@ -188,6 +196,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         def step(text: str) -> None:
             asyncio.run_coroutine_threadsafe(tell({"t": "step", "m": text}), here)
 
+        self._threads += 1
         try:
             # A thread of its own: the shared one is for short questions.
             got = await database_sync_to_async(self._fill_now, thread_sensitive=False)(
@@ -196,6 +205,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         except Exception as exc:  # noqa: BLE001 - never drop the socket on one bad turn
             logger.exception("filling a form failed")
             await tell({"t": "failed", "m": _readable(exc)})
+        finally:
+            self._threads -= 1
 
     def _fill_now(self, content: dict, step, stopped) -> dict:
         from core.models import DeploymentSettings, Tenant
@@ -216,6 +227,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 said=said if isinstance(said, list) else ())
         except forms.Stopped:
             return {"m": "Stopped."}
+        except forms.Unfit as exc:
+            return {"m": str(exc)}
         except providers.ProviderError as exc:
             return {"m": str(exc)}
 

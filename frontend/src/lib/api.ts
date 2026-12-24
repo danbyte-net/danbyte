@@ -19226,6 +19226,8 @@ export interface ChatStatus {
   configured: boolean
   model: string
   writes_enabled: boolean
+  /** The forms it can fill in for this person. */
+  forms?: string[]
   conversations: number
 }
 

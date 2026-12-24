@@ -30,9 +30,25 @@ Press the chat button, or ⌘J or Ctrl+J. Below each answer you see what it look
 | Look things up | Everything you may see, up to a limit of rows. It says when there was more |
 | Show the way | "Where do I change …?" gives a link to the setting |
 | Change something | Only with **Agent access: allow writes** on, and only what you may change. The change log has your name and *Via: Assistant* |
+| Make a [compliance rule](compliance.md) or a rule for [automatic tags](automatic-tags.md) | It shows the rule and how many hosts it is about, and asks before it saves. **Open in the form** goes on by hand |
 | Write a [script](scripts.md) or a [blueprint](blueprints.md) | It saves it, or shows it to copy. You run or deploy it yourself |
 
 If assistants may only [propose](change-sets/propose.md), its changes go in a change set for you to review. It never sees stored passwords: in what it looked up, they read `•••`.
+
+## On a form {#on-a-form}
+
+The forms of a compliance rule and of an automatic tag have a sparkles icon at the top right. Press it and say what you want, such as *Gi1/0/1 must be up and in VLAN 10*.
+
+1. The assistant fills in the form. What it changed gets a ring for a moment, and is listed under the field. Click a name there to go to it.
+2. Read the form and the preview. **Undo** takes back the last answer.
+3. Say what else you want, such as *also in VLAN 20*. It goes on from the form as it is, with what you typed yourself.
+4. Save the form as always. The assistant never saves it.
+
+If a name fits several of your records, it asks which one. **Stop** ends an answer, and the form stays as it was. Press Escape or the icon to close the field.
+
+The icon is there when the assistant is on for the tenant and you may save the form. **Allow writes** isn't needed for it.
+
+## Check what it says {#check}
 
 A model can be wrong. Check what matters on the page itself.
 
@@ -41,6 +57,7 @@ A model can be wrong. Check what matters on the page itself.
 | You see | Reason |
 |---|---|
 | No chat button | It is off for the tenant |
+| No sparkles icon on a form | It is off, you may not save the form, or the assistant may not see these rules under [**Agent access**](agent-access.md) |
 | No model is configured | Step 1 is missing |
 | The provider refused the API key | The key is wrong or has expired |
 | Could not reach … | The address is wrong, or the local model isn't running |

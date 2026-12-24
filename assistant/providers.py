@@ -160,7 +160,8 @@ def _check(response) -> None:
         )
     if response.status_code == 429:
         raise ProviderError("The model provider is rate-limiting this key. Try again shortly.")
-    raise ProviderError(f"The model provider answered {response.status_code}: {body}")
+    raise ProviderError(f"The model provider answered {response.status_code}: {body}"
+                        if body else f"The model provider answered {response.status_code}.")
 
 
 def _sse_lines(response) -> Iterator[dict]:
