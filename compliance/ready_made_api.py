@@ -5,6 +5,7 @@ import re
 from datetime import date
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -14,13 +15,14 @@ from core.models import Tag
 from core.tags import find_visible_tag
 
 from . import auto_tags, eol, not_allowed
-from .installed import SUBJECTS, _read, _scanned, found, subjects_of
+from .fields import REF_MODELS
+from .installed import SUBJECTS, found, subjects_of
 from .models import ComplianceRule, Severity, TagRule
 from .places import CHOSEN, GUESS, Place, Places
 from .ready_made import BY_KEY, KEEP_VERSIONS, USES, Options, Program, Use, _older, _one_of
 
-#: Hosts named in an opened row.
-SHOWN = 5
+#: Hosts named in an opened row, and when all are asked for.
+SHOWN, ALL = 5, 500
 
 PLACES = {p.key: p for p in (
     Place("servers", "Servers", "The roles of your servers.", "devicerole",
@@ -175,12 +177,13 @@ class Page:
 
     # ── the hosts ──
 
-    def judged(self, use: Use, condition) -> tuple[dict, int, str]:
-        """``({object type: hosts it hits}, not checked, error)``."""
+    def judged(self, use: Use, condition) -> tuple[dict, int, str, bool]:
+        """``({object type: hosts it hits}, not checked, error, whether it could tell of
+        any host at all)``."""
         rule = self.rules.get(use.key)
         types = list(auto_tags.HOSTS) if rule is None else rule.object_types if isinstance(
             rule, TagRule) else rule.types
-        hits, unsure, error = {}, 0, ""
+        hits, unsure, error, any_known = {}, 0, "", False
         for t in types:
             if use.kind == "eol":
                 got = _eol_hits(self, rule, t)
@@ -193,7 +196,8 @@ class Page:
             error = error or got.error
             hits[t] = set(got.wanted)
             unsure += len(got.unknown)
-        return hits, unsure, error
+            any_known |= bool(got.wanted or got.without)
+        return hits, unsure, error, any_known
 
     def sees(self, condition) -> bool:
         return all(SUBJECTS[s].visible(self.may_view) for s in subjects_of(condition))
@@ -230,26 +234,23 @@ def _eol_hits(page: Page, rule, object_type) -> auto_tags.Found:
         page.tenant, Plan(page.tenant, [rule]), [rule],
         lambda t: base if t == object_type else auto_tags._model(t).objects.none())
     hits = set(results.get(rule.id, {}).get(object_type, ())) & page.hosts(object_type)
-    return auto_tags.Found(wanted=dict.fromkeys(hits, frozenset()), error=errors[rule.id] or "")
+    return auto_tags.Found(
+        wanted=dict.fromkeys(hits, frozenset()), error=errors[rule.id] or "",
+        without=page.hosts(object_type) - hits if rule.id in results else set())
 
 
 # ─── the list ────────────────────────────────────────────────────────────────
 
 
-def _nothing_read(page: Page, condition) -> str:
-    """``read`` or ``scan`` when nothing the condition asks for was ever collected."""
-    ways = {"port": "scan", "last_update": "read", "package": "read", "windows_role": "read"}
-    asked = {ways[s] for s in subjects_of(condition)}
-    if any(page.collected[a] for a in asked):
-        return ""
-    return "scan" if asked == {"scan"} else "read"
+def _waits(use: Use, condition) -> str:
+    """What was not collected of any host: ``read``, ``scan`` or ``platform``."""
+    if use.kind == "eol":
+        return "platform"
+    return "scan" if "port" in subjects_of(condition) else "read"
 
 
 def listing(request, tenant) -> dict:
     page = Page(request, tenant)
-    page.collected = {
-        "read": any(_read(tenant, t, page.now).exists() for t in auto_tags.HOSTS),
-        "scan": any(_scanned(tenant, t, (), page.now).exists() for t in auto_tags.HOSTS)}
     uses = []
     for use in USES:
         rule = page.rules.get(use.key)
@@ -258,10 +259,9 @@ def listing(request, tenant) -> dict:
         condition = use.condition(chosen) if not isinstance(rule, TagRule) else rule.condition
         hosts, error, waits = None, "", ""
         if not needs and (use.kind == "eol" or page.sees(condition)):
-            hits, _unsure, error = page.judged(use, condition)
+            hits, _unsure, error, any_known = page.judged(use, condition)
             hosts = sum(map(len, hits.values()))
-            if use.kind != "eol" and not hosts:
-                waits = _nothing_read(page, condition)
+            waits = "" if any_known or error else _waits(use, condition)
         tag = find_visible_tag(use.tag, tenant)
         uses.append({
             "key": use.key, "kind": use.kind, "name": use.name, "about": use.about, "info": use.info,
@@ -270,14 +270,13 @@ def listing(request, tenant) -> dict:
             "hosts": None if waits or error else hosts, "error": error,
             "tag": TagSerializer(tag).data if tag else {"name": use.tag, "color": use.color},
             "rule": page.rule(use), "may": page.may_enable(use)})
-    return {"uses": uses, "collected": page.collected,
-            "may_ban": page.may("compliancerule", "add")}
+    return {"uses": uses, "may_ban": page.may("compliancerule", "add")}
 
 
 # ─── one of them ─────────────────────────────────────────────────────────────
 
 
-def one(request, tenant, use: Use, raw=None) -> dict:
+def one(request, tenant, use: Use, raw=None, every=False) -> dict:
     """An opened row: what can be chosen, and the hosts it hits with that choice. A use
     that has its rule already shows the rule's own."""
     from .api import ref_rows
@@ -297,17 +296,18 @@ def one(request, tenant, use: Use, raw=None) -> dict:
         "programs": [_line(page, use, p, dict(chosen.versions)) for p in use.programs],
         "place": None, "hosts": [], "total": None, "not_checked": 0, "error": ""}
     if use.place:
-        place = PLACES[use.place]
+        place, ref = PLACES[use.place], REF_MODELS["devicerole"]
         out["place"] = {
+            "ref": {"model": place.kind, "api": ref.api, "badge": ref.badge, "noun": ref.noun},
             "name": place.name, "about": place.about,
             "guessed": page.places.state(place)[0] == GUESS and not ours,
             "refs": ref_rows(place.kind, chosen.roles, tenant, request.user)}
     if needs or (use.kind != "eol" and not page.sees(condition)):
         return out
-    hits, out["not_checked"], out["error"] = page.judged(use, condition)
+    hits, out["not_checked"], out["error"], _any = page.judged(use, condition)
     out["total"] = sum(map(len, hits.values()))
     for t, ids in hits.items():
-        room = SHOWN - len(out["hosts"])
+        room = (ALL if every else SHOWN) - len(out["hosts"])
         rows = list(auto_tags._model(t).objects.filter(pk__in=ids & seen[t]).order_by(
             "name", "pk")[:room]) if room > 0 else []
         out["hosts"] += [{"object_type": t, "id": str(o.pk), "name": str(o), "found": text}
@@ -322,10 +322,9 @@ def _found(page: Page, use: Use, condition, object_type, rows) -> list[str]:
     if use.kind == "eol":
         return [str(o.platform) if getattr(o, "platform", None) else "" for o in rows]
     nodes = [n for _p, n in leaves(condition) if n.get("kind") == "has"]
-    text = found(page.tenant, object_type, nodes, [o.pk for o in rows], page.now)
-    # Of ten programs only the ones that are there.
-    return ["; ".join(line for line in text.get(o.pk, "").split("; ")
-                      if use.kind == "missing" or not line.startswith("No ")) for o in rows]
+    text = found(page.tenant, object_type, nodes, [o.pk for o in rows], page.now, hits=True)
+    return ["; ".join(re.sub(r", first seen \S+$", "", line)
+                      for line in text.get(o.pk, "").split("; ")) for o in rows]
 
 
 def _line(page: Page, use: Use, program: Program, versions: dict) -> dict:
@@ -370,8 +369,9 @@ def _items(data) -> list[tuple]:
 
 def _tag(page: Page, use: Use, pk):
     if pk is not None:
-        tag = Tag.objects.filter(tenant=page.tenant, pk=pk).first() if str(
-            pk).isdigit() else None
+        tag = Tag.objects.filter(
+            Q(tenant=page.tenant) | Q(tenant__isnull=True), pk=pk,
+        ).first() if str(pk).isdigit() else None
         if tag is None:
             raise ValidationError({"items": [f"{use.name}: choose a tag."]})
         return tag

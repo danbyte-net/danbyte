@@ -395,7 +395,7 @@ class TagRuleViewSet(TenantScopedViewSet):
                 fits = [o.pk for o in shown if change[o.pk] == (
                     "tag", frozenset(t.pk for t in ts)) and o.pk not in text]
                 if nodes and fits:
-                    text |= found(rule.tenant, object_type, nodes, fits)
+                    text |= found(rule.tenant, object_type, nodes, fits, hits=True)
             for o in shown:
                 kind, ids = change[o.pk]
                 out.append({
@@ -430,7 +430,8 @@ class TagRuleViewSet(TenantScopedViewSet):
         responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
             "options, programs: [{key, label, looks_for, proposed, hosts}], condition, hosts: "
             "the first 5, total, not_checked. POST {options: {programs, versions, roles, names, "
-            "days}} asks the same with other choices and saves nothing.")))
+            "days}, all} asks the same with other choices, or for all hosts, and saves "
+            "nothing.")))
     @action(detail=False, methods=["get", "post"], url_path="ready-made/(?P<key>[a-z-]+)")
     def ready_made_one(self, request, key=None):
         from . import ready_made_api
@@ -439,8 +440,9 @@ class TagRuleViewSet(TenantScopedViewSet):
         tenant = self._tenant_or_403()
         if key not in BY_KEY:
             raise NotFound("There is no such ready-made rule.")
-        raw = request.data.get("options") if isinstance(request.data, dict) else None
-        return Response(ready_made_api.one(request, tenant, BY_KEY[key], raw))
+        data = request.data if isinstance(request.data, dict) else {}
+        return Response(ready_made_api.one(
+            request, tenant, BY_KEY[key], data.get("options"), data.get("all") is True))
 
     @extend_schema(
         summary="The hosts of a tag rule", tags=["tags"],
@@ -495,7 +497,7 @@ class TagRuleViewSet(TenantScopedViewSet):
             objects |= {o.pk: o for o in auto_tags._model(object_type).objects.filter(
                 pk__in=ids).select_related("site")}
             if nodes and state == "tagged":
-                text |= found(rule.tenant, object_type, nodes, ids)
+                text |= found(rule.tenant, object_type, nodes, ids, hits=True)
             elif nodes and state == "not_checked":
                 for version, _t in auto_tags.steps_of(rule):
                     text |= why_not(rule.tenant, object_type, [

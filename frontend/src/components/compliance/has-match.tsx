@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
 
 const ANY = "any"
 
@@ -62,7 +63,7 @@ export function HasMatchFields({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="group/version flex flex-wrap items-start gap-1.5">
         <PartControl
           part={first}
           value={match[first.key]}
@@ -78,6 +79,30 @@ export function HasMatchFields({
             onChange={(v) => set(version.key, v)}
             ask={ask}
           />
+        )}
+        {more.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 px-1.5 text-[12px] text-muted-foreground"
+              >
+                <Plus className="h-3 w-3" /> More
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {more.map((p) => (
+                <DropdownMenuItem
+                  key={p.key}
+                  onSelect={() => setOpened([...opened, p.key])}
+                >
+                  {p.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
       {shown.map((p) => (
@@ -110,30 +135,6 @@ export function HasMatchFields({
           </Button>
         </div>
       ))}
-      {more.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-[12px] text-muted-foreground"
-            >
-              <Plus className="h-3 w-3" /> More
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {more.map((p) => (
-              <DropdownMenuItem
-                key={p.key}
-                onSelect={() => setOpened([...opened, p.key])}
-              >
-                {p.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
     </div>
   )
 }
@@ -321,7 +322,10 @@ function Suggest({
   placeholder,
   className,
   listClassName = "w-[28rem]",
+  wraps = false,
 }: {
+  /** Grows with what is in it, for a list. */
+  wraps?: boolean
   listClassName?: string
   value: string
   onChange: (v: string) => void
@@ -338,24 +342,32 @@ function Suggest({
     setOpenState(o)
     onOpen(o)
   }
+  const Box: React.ElementType = wraps ? Textarea : Input
   return (
     <Popover open={open && options.length > 0} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
         <div ref={anchor} className={className}>
-          <Input
+          <Box
             value={value}
-            onChange={(e) => {
-              onChange(e.target.value)
+            onChange={(
+              e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+            ) => {
+              onChange(e.target.value.replaceAll("\n", " "))
               setOpen(true)
             }}
             onFocus={() => setOpen(true)}
-            onKeyDown={(e) => {
+            onKeyDown={(e: React.KeyboardEvent) => {
+              if (wraps && e.key === "Enter") e.preventDefault()
               if (e.key === "Escape" || e.key === "Tab") setOpen(false)
             }}
             placeholder={placeholder}
             aria-label={label}
             autoComplete="off"
-            className="h-8 w-full text-[12px]"
+            className={
+              wraps
+                ? "min-h-8 resize-none py-1.5 text-[12px] md:text-[12px]"
+                : "h-8 w-full text-[12px]"
+            }
           />
         </div>
       </PopoverAnchor>
@@ -391,7 +403,7 @@ function Suggest({
 }
 
 /** Names with the ones that are installed to pick from. */
-function NamesInput({
+export function NamesInput({
   label,
   part,
   value,
@@ -430,8 +442,13 @@ function NamesInput({
       options={q.data?.results ?? []}
       onOpen={setOpen}
       label={label}
-      placeholder="Name, such as TeamViewer*"
+      placeholder={
+        ask.field === "windows_role"
+          ? "Name, such as Web Server (IIS)"
+          : "Name, such as TeamViewer*"
+      }
       className={className}
+      wraps
     />
   )
 }
@@ -503,7 +520,9 @@ export function VersionFields({
         </>
       )}
       {hint && (
-        <p className="basis-full text-[12px] text-muted-foreground">{hint}</p>
+        <p className="hidden basis-full text-[12px] text-muted-foreground group-focus-within/version:block">
+          {hint}
+        </p>
       )}
     </>
   )

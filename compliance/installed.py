@@ -653,16 +653,20 @@ def _line(subject: Subject, row) -> str:
     return f"{text}, first seen {_day(row.first_seen)}" if subject.key == "package" else text
 
 
-def found(tenant, object_type: str, nodes, hosts, now=None) -> dict:
+def found(tenant, object_type: str, nodes, hosts, now=None, hits=False) -> dict:
     """``{host id: "TeamViewer 15.62, first seen 2026-12-21"}`` for the conditions
-    ``nodes`` on ``hosts``: what is there, or what was looked for and is not."""
+    ``nodes`` on ``hosts``: what is there, or what was looked for and is not. ``hits``:
+    the hosts fit the rule, so "one of ten programs" only names the ones that are there."""
     now = now or timezone.now()
     out: dict = {pk: [] for pk in hosts}
+    missing: dict = {pk: [] for pk in hosts}
     for node in nodes:
         subject, match = SUBJECTS[node["field"]], node["match"]
+        # What a condition asks to be there, and is not.
+        absent = missing if hits and not node["negated"] else out
         if subject.says:
             for pk, text in subject.says(tenant, object_type, match, hosts, now).items():
-                out[pk].append(text)
+                (absent if text.startswith("No ") else out)[pk].append(text)
             continue
         rows = subject.rows(tenant, object_type, match, now).filter(host__in=list(hosts))
         if subject.key == "software":
@@ -685,10 +689,11 @@ def found(tenant, object_type: str, nodes, hosts, now=None) -> dict:
                 if len(shown) > SHOWN:
                     lines.append(f"{len(shown) - SHOWN} more")
             else:
-                lines.append(f"No {subject.describe(match)}"
+                absent[pk].append(f"No {subject.describe(match)}"
                              + (f": {', '.join(_line(subject, r) for _f, r in have[:SHOWN])}"
                                 if have else ""))
-    return {pk: "; ".join(dict.fromkeys(lines)) for pk, lines in out.items() if lines}
+    return {pk: "; ".join(dict.fromkeys(shown)) for pk, lines in out.items()
+            if (shown := lines or missing[pk])}
 
 
 def _ago(at, now) -> str:

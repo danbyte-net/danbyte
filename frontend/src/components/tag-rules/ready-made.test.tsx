@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react"
+import type { ReactNode } from "react"
 import { afterEach, expect, it, vi } from "vitest"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -21,43 +22,90 @@ vi.mock("@/lib/api", async (orig) => ({
 }))
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
-  useNavigate: () => () => undefined,
+  Link: ({ children }: { children: ReactNode }) => <a href="/x">{children}</a>,
 }))
 afterEach(cleanup)
 
-const entry = (key: string, group: string, more = {}) => ({
+const use = (key: string, more = {}) => ({
   key,
-  group,
+  kind: "programs",
   name: key,
-  looks_for: [key],
-  publisher: "",
-  source: "read",
-  sure: true,
-  one_user: false,
-  tag: group,
+  about: "",
+  info: "",
+  needs: "",
+  waits: "",
   hosts: 0,
-  added: [],
+  error: "",
+  tag: { name: `tag-${key}`, color: "" },
+  rule: null,
+  may: true,
   ...more,
 })
+const rule = (more = {}) => ({
+  id: "r",
+  kind: "tag",
+  name: "Mine",
+  enabled: true,
+  changed: false,
+  keep: false,
+  tags: [{ id: 7, name: "real-tag", color: "" }],
+  tagged: 6,
+  not_allowed: null,
+  ...more,
+})
+const box = (name: string) => screen.getByLabelText<HTMLButtonElement>(name)
 
-it("makes a tag rule and a compliance rule of two ticks", async () => {
+it("switches rules on and off, and says so first", async () => {
   apiMock.mockImplementation((p, i) => {
-    if (p !== "/api/tag-rules/ready-made/") throw new Error("not asked here")
-    return i?.method === "POST"
-      ? { added: 1, compliance: 2 }
-      : {
-          groups: [
-            { key: "games", label: "Games", tag: "gaming" },
-            { key: "remote", label: "Remote access", tag: "remote-access" },
-          ],
-          tags: {},
-          entries: [
-            entry("Steam", "games", { hosts: 2 }),
-            entry("GOG", "games", { added: ["tag"] }),
-            entry("AnyDesk", "remote", { sure: false, one_user: true }),
-          ],
-          may: { tag: true, not_allowed: true },
-        }
+    if (p === "/api/tag-rules/ready-made/")
+      return i?.method === "POST"
+        ? { on: 1, off: 1 }
+        : {
+            uses: [
+              use("Remote", { hosts: 6, rule: rule() }),
+              use("Games", { hosts: 2 }),
+              use("AI", { rule: rule({ enabled: false, changed: true }) }),
+              use("Telnet", { hosts: null, waits: "scan" }),
+              use("use-missing", {
+                kind: "missing",
+                hosts: null,
+                needs: "names",
+              }),
+            ],
+            may_ban: true,
+          }
+    if (p === "/api/tag-rules/ready-made/Games/") {
+      const { options } = JSON.parse(String(i?.body)) as { options: unknown }
+      return {
+        key: "Games",
+        needs: "",
+        options: options ?? {
+          programs: ["steam", "gog"],
+          versions: {},
+          roles: [],
+          names: [],
+          days: null,
+        },
+        programs: ["steam", "gog"].map((key) => ({
+          key,
+          label: key,
+          looks_for: [key],
+          one_user: false,
+          proposed: "",
+          why: "",
+          year: false,
+          hosts: 1,
+        })),
+        place: null,
+        hosts: [
+          { object_type: "device", id: "d", name: "PC-1", found: "Steam 2" },
+        ],
+        total: 2,
+        not_checked: 3,
+        error: "",
+      }
+    }
+    throw new Error(`not asked here: ${p}`)
   })
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -66,28 +114,50 @@ it("makes a tag rule and a compliance rule of two ticks", async () => {
       </TooltipProvider>
     </QueryClientProvider>
   )
-  fireEvent.click(await screen.findByLabelText("Tag Steam"))
-  fireEvent.click(screen.getByLabelText("Steam is not allowed"))
-  fireEvent.click(screen.getByLabelText("AnyDesk is not allowed"))
-  // Added before: ticked and fixed.
-  expect(screen.getByLabelText<HTMLButtonElement>("Tag GOG").disabled).toBe(
-    true
-  )
-  fireEvent.click(screen.getByText("Add 1 tag rule and 2 compliance rules"))
+  // On, with the tag it really has; off, but changed by somebody.
   await waitFor(() =>
-    expect(
-      JSON.parse(
-        String(
-          apiMock.mock.calls.find(([, i]) => i?.method === "POST")?.[1]?.body
-        )
-      )
-    ).toEqual({
+    expect(box("Turn on Remote").dataset.state).toBe("checked")
+  )
+  expect(screen.getAllByText("real-tag")).toHaveLength(2)
+  expect(box("Turn on AI").dataset.state).toBe("unchecked")
+  screen.getByText("Changed")
+  screen.getByText("Which program?")
+  expect(box("Games is not allowed").disabled).toBe(true)
+  screen.getByText("Not known yet: the ports were not scanned")
+
+  fireEvent.click(box("Turn on Games"))
+  screen.getByText("Turn on 1 rule")
+  fireEvent.click(box("Games is not allowed"))
+  fireEvent.click(box("Turn on Remote"))
+  screen.getByText("Turn on 1, turn off 1")
+  screen.getByText("The tag real-tag goes from 6 hosts. The rule stays.")
+
+  fireEvent.click(screen.getByText("Games"))
+  await screen.findByText("Steam 2")
+  screen.getByText("Show all 2")
+  fireEvent.click(screen.getByText("gog"))
+  await waitFor(() => screen.getByText("Turn on 1, turn off 1"))
+  fireEvent.click(screen.getByText("Turn on 1, turn off 1"))
+  await waitFor(() => {
+    const sent = apiMock.mock.calls.find(
+      ([p, i]) => p === "/api/tag-rules/ready-made/" && i?.method === "POST"
+    )
+    expect(JSON.parse(String(sent?.[1]?.body))).toEqual({
       items: [
-        { key: "Steam", tag: true, not_allowed: "warning" },
-        { key: "AnyDesk", tag: false, not_allowed: "warning" },
+        {
+          key: "Games",
+          enabled: true,
+          not_allowed: "warning",
+          options: {
+            programs: ["steam"],
+            versions: {},
+            roles: [],
+            names: [],
+            days: null,
+          },
+        },
+        { key: "Remote", enabled: false, not_allowed: null },
       ],
     })
-  )
-  fireEvent.click(screen.getByText("Only what is on your hosts"))
-  expect(screen.queryByText("AnyDesk")).toBeNull()
+  })
 })

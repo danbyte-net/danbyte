@@ -39,7 +39,9 @@ export function previewColumns(tags: Map<string, Tag>): ColumnDef<Row>[] {
       accessorKey: "found",
       header: "Found",
       cell: ({ row: { original: r } }) => (
-        <span className="text-muted-foreground">{r.found || "-"}</span>
+        <span className="whitespace-normal text-muted-foreground">
+          {r.found || "-"}
+        </span>
       ),
     },
     {

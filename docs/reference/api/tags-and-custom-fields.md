@@ -14,7 +14,9 @@ The endpoints behind [tags and custom fields](../../features/tags-and-custom-fie
 | `GET /api/tags/<id>/uses/` | What the tag decides. `door: true` means it gives access, so no rule can set it |
 | `/api/tag-rules/` | The rules that set [automatic tags](../../features/automatic-tags.md) |
 | `POST /api/tag-rules/preview/` | Counts and hosts for a rule that isn't saved: `tag`, `untag`, `not_checked`. `id` names the rule being edited |
-| `GET`, `POST /api/tag-rules/ready-made/` | The ready-made list, and adding from it: `{"items": [{"key": "steam", "tag": true, "not_allowed": "warning"}]}` |
+| `GET /api/tag-rules/ready-made/` | The [ready-made rules](../../features/automatic-tags.md#turn-on-a-ready-made-rule): how many hosts each fits, and your `rule` if it was turned on. `waits` says what was not read |
+| `POST /api/tag-rules/ready-made/` | Turns rules on and off: `{"items": [{"key": "use-games", "enabled": true, "tag_id": 12, "not_allowed": "warning"}]}`. All of them or none |
+| `GET`, `POST /api/tag-rules/ready-made/<key>/` | One of them: its programs, versions and hosts. A POST with `{"options": {…}, "all": true}` tries other choices and gives up to 500 hosts. It saves nothing |
 | `GET /api/tag-rules/<id>/hosts/?state=tagged` | The hosts of a rule. `not_checked` and `exception` give the others |
 | `POST`, `DELETE /api/tag-rules/<id>/exceptions/` | Leaves a host out, or takes it in: `{"object_type": "device", "object_id": "…"}` |
 

@@ -72,7 +72,7 @@ may view.
 }
 ```
 
-- `field` is `package`, `software`, `service` or `port`.
+- `field` is `package`, `software`, `service`, `port`, `windows_role` or `last_update`.
 - `negated: true` means "is not installed", or "is not open".
 - `cmp` is `is`, `is_not`, `lt`, `lte`, `gt`, `gte`, `between` (with `to`) or `unknown`.
 
@@ -82,6 +82,8 @@ may view.
 | `software` | `names`, `version`, `applications` and `groups` as ids |
 | `service` | `names`, `ports`, `protocol`, `monitored` |
 | `port` | `ports`, `products`, `version`, `protocol`, `accepted` |
+| `windows_role` | `names`, and `else_ports` for hosts whose roles were not read. All of these must be open |
+| `last_update` | `days`, 1 to 365. Fits a host whose newest update is older |
 
 At most 20 names and 50 ports.
 

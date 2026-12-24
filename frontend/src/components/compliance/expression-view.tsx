@@ -60,9 +60,9 @@ function Node({
   if (expr.kind === "has") {
     const op = expr.negated ? "has_none" : "has"
     return (
-      <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-        <span>{label}</span>
-        <span className="font-medium">{matchText(expr.match, refs)}</span>
+      <div className="text-[13px] break-words whitespace-normal">
+        {label}{" "}
+        <span className="font-medium">{matchText(expr.match, refs)}</span>{" "}
         <span className="text-muted-foreground">
           {field?.op_labels?.[op] ?? OP_LABELS[op]}
         </span>

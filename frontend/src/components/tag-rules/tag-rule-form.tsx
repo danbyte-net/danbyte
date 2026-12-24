@@ -284,7 +284,7 @@ export function TagRuleForm({
         {steps.map((s) => (
           <div key={s.key} className="flex flex-wrap items-start gap-3">
             {s.version && versionPart && target && (
-              <div className="flex w-96 flex-wrap items-center gap-1.5">
+              <div className="group/version flex w-96 flex-wrap items-center gap-1.5">
                 <VersionFields
                   part={versionPart}
                   value={s.version}

@@ -249,7 +249,9 @@ class PageTests(Base):
         self.assertEqual({k: got["use-remote-control"][k] for k in ("hosts", "rule", "waits")},
                          {"hosts": 1, "rule": None, "waits": ""})
         self.assertEqual(got["use-games"]["hosts"], 0)
-        # Nobody scanned, so nobody knows.
+        # Nobody scanned, and no update was read, so nobody knows.
+        self.assertEqual((got["use-no-updates"]["hosts"], got["use-no-updates"]["waits"]),
+                         (None, "read"))
         self.assertEqual((got["use-plain-login"]["hosts"], got["use-plain-login"]["waits"]),
                          (None, "scan"))
         self.assertEqual({k: got[k]["needs"] for k in (
@@ -266,7 +268,7 @@ class PageTests(Base):
         got = self.one("use-remote-control")
         self.assertEqual((got["total"], got["not_checked"], [
             (h["name"], h["found"]) for h in got["hosts"]]), (1, 2, [
-                ("pc", f"TeamViewer 15.62.4, first seen {self.now.date()}")]))
+                ("pc", "TeamViewer 15.62.4")]))
         self.assertEqual({p["key"]: p["hosts"] for p in got["programs"][:2]},
                          {"teamviewer": 1, "chrome-remote-desktop": 0})
         self.assertEqual(self.one("use-remote-control", programs=["rustdesk"])["total"], 0)
@@ -350,7 +352,9 @@ class PageTests(Base):
         rule = ComplianceRule.objects.get(ready_made="use-os-eol")
         self.assertEqual((rule.check_type, rule.severity, [t.name for t in rule.fail_tags.all()]),
                          ("eol_status", "critical", ["out-of-support"]))
-        got = self.listed()["use-os-eol"]["rule"]
+        got = self.listed()["use-os-eol"]
+        self.assertEqual((got["hosts"], got["waits"]), (None, "platform"))
+        got = got["rule"]
         self.assertEqual((got["kind"], got["changed"]), ("compliance", False))
         self.post(("use-os-eol", False, {}))
         rule.refresh_from_db()
@@ -398,6 +402,13 @@ class PageTests(Base):
         for items in ([], [("nothing", True, {})], [("use-ai", True, {"not_allowed": "awful"})],
                       [("use-ai", True, {"tag_id": theirs.pk})], [("use-missing", True, {})]):
             self.assertEqual(self.post(*items).status_code, 400, items)
+
+    def test_a_tag_of_all_tenants(self):
+        self.login(self.su)
+        shared = Tag.objects.create(name="shared", slug="shared")
+        self.assertEqual(self.post(("use-ai", True, {"tag_id": shared.pk})).status_code, 200)
+        rule = TagRule.objects.get(tenant=self.tenant, ready_made="use-ai")
+        self.assertEqual(list(rule.steps.get().tags.all()), [shared])
 
     def test_who_may(self):
         rule = self.make()
