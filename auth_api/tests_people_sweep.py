@@ -160,6 +160,8 @@ class Factory:
                       object_id=str(self.get(apps.get_model("api.Device")).pk))
         if model._meta.label_lower == "api.contact":
             kw.update(id=self.zubo_contact, name="Zubo Hiddenson", email="zubo@example.com")
+        if model._meta.label_lower == "monitoring.alert":
+            kw["target_ip"] = self.get(apps.get_model("api.IPAddress"))
         if model._meta.label_lower == "monitoring.checkassignment":
             kw["prefix"] = self.get(apps.get_model("api.Prefix"))
         if model._meta.label_lower in ("profiles.deviceprofileassignment",

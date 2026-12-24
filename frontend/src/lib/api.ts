@@ -11958,6 +11958,8 @@ export interface ComplianceRule {
   blocks?: boolean
   /** Set on a device or VM while it fails the rule. */
   fail_tags?: Tag[]
+  /** The tag rule it was made from with "Also not allowed". */
+  made_from?: { id: string; name: string } | null
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -24564,6 +24566,12 @@ export interface TagRule {
   /** The tag also goes where somebody set it by hand. */
   take_over: boolean
   runs_as_name: string
+  /** The compliance rule made from it with "Also not allowed". */
+  not_allowed: {
+    id: string
+    name: string
+    severity: ComplianceSeverity
+  } | null
   /** Hosts with a tag of this rule, of those you may view. */
   hosts: number
   checked_at: string | null

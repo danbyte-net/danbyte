@@ -47,6 +47,8 @@ export function DeleteTagRule({
               : rule.keep
                 ? `Its tags stay on ${hosts}, as if set by hand.`
                 : `Its tags are removed from ${hosts}.`}
+            {rule?.not_allowed &&
+              ` The compliance rule ${rule.not_allowed.name} stays.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

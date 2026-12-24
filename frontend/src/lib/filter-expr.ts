@@ -99,6 +99,11 @@ export const asksHosts = (e: Expr | null | undefined): boolean =>
   !!e &&
   (e.kind === "has" ||
     (e.kind === "group" && e.terms.some((t) => asksHosts(t))))
+/** Whether an expression says that a program is not installed. */
+export const saysNotInstalled = (e: Expr | null | undefined): boolean =>
+  !!e &&
+  ((e.kind === "has" && e.negated && e.field === "package") ||
+    (e.kind === "group" && e.terms.some((t) => saysNotInstalled(t))))
 export const isEmptyOp = (op: string) => op === "empty" || op === "not_empty"
 
 // ─── Tokenizer ──────────────────────────────────────────────────────────

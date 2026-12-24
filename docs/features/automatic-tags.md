@@ -71,6 +71,18 @@ Two choices in the rule change this:
 
 The host has the tag until it passes the rule again.
 
+## Also not allowed
+
+A tag rule can make a compliance rule at the same time, so the host also counts as failed in **Governance → Compliance**.
+
+1. In the tag rule, tick **Also not allowed** and choose a **Severity**.
+2. Press **Create rule** or **Save rule**.
+
+The new rule is called "… not allowed" and fails on the hosts that get the tag. It follows the tag rule until you change its
+conditions. If you delete the tag rule, it stays. You need *add* on compliance rules.
+
+Use this or **While this fails, add tag**, not both.
+
 ## Tags a rule can't use
 
 A tag that gives access can't be set by a rule. Otherwise whoever installs a program on a host could decide which login Danbyte

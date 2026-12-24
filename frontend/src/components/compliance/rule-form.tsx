@@ -20,6 +20,7 @@ import type {
 import { apiAll } from "@/lib/api-all"
 import {
   asksHosts,
+  saysNotInstalled,
   blankRule,
   fromTreeWithPaths,
   nodeForPath,
@@ -53,6 +54,7 @@ import {
 import type { FieldSpec } from "@/components/filter-expression"
 import {
   OBJECT_TYPE_LABEL,
+  OneUserNote,
   countOf,
   invalidateCompliance,
 } from "@/components/compliance/compliance-shared"
@@ -140,7 +142,7 @@ const SEV_VARIANT: Record<
   "destructive" | "warning" | "secondary"
 > = { critical: "destructive", warning: "warning", info: "secondary" }
 
-const SEVERITIES: SelectOption[] = (
+export const SEVERITIES: SelectOption[] = (
   ["critical", "warning", "info"] as ComplianceSeverity[]
 ).map((s) => ({
   value: s,
@@ -807,7 +809,7 @@ export function ComplianceRuleForm({
         )}
       </FormSection>
 
-      {types.some((t) => PLATFORM_TYPES.has(t)) && (
+      {!rule?.made_from && types.some((t) => PLATFORM_TYPES.has(t)) && (
         <FormSection title="Tag" card>
           <FormTags
             label="While this fails, add tag"
@@ -941,6 +943,10 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
           <span className="text-muted-foreground">Counting…</span>
         )}
       </div>
+      {(saysNotInstalled(body.condition as Expr | null) ||
+        saysNotInstalled(body.scope as Expr | null)) && (
+        <OneUserNote className="mt-2" />
+      )}
       {showSample && q.data && !q.data.error && (
         <div className="mt-2 grid gap-3 @md:grid-cols-2">
           {byType

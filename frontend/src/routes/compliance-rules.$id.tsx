@@ -234,6 +234,22 @@ function RuleOverview({
   const rule: KvRow[] = [
     { label: "Enabled", value: r.enabled ? "Yes" : "No" },
     { label: "Blocks merging", value: r.blocks ? "Yes" : "No" },
+    ...(r.made_from
+      ? [
+          {
+            label: "Made from tag rule",
+            value: (
+              <Link
+                to="/tag-rules/$id"
+                params={{ id: r.made_from.id }}
+                className="link"
+              >
+                {r.made_from.name}
+              </Link>
+            ),
+          },
+        ]
+      : []),
     ...(r.fail_tags?.length
       ? [
           {
