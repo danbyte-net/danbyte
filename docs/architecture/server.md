@@ -69,3 +69,24 @@ The ODA File Converter also works, but its licence doesn't allow Danbyte to ship
 ## Tests
 
 `core/tests_schedule*.py` for the scheduler and `core/tests_upgrade*.py` for upgrades.
+
+## Settings {#settings}
+
+`danbyte/settings.py` reads the [variables](../reference/settings.md). A value that can't be right stops the service at start. An installation that quietly does something else than what is written is harder to find.
+
+**The database.** Only PostgreSQL: the uniqueness of addresses needs `nulls_distinct=False`.
+
+- JIT is off for Danbyte's own sessions. The full list of devices took 4 seconds to compile and 0.15 to run.
+- The limit for waiting on a row is only for the web. A few such requests would otherwise hold every web worker. It answers 409 and nothing is saved. Workers wait as long as it takes.
+- Only gunicorn keeps connections (`danbyte/wsgi.py` marks the process). Signing in to the database was most of the time of a small call: 20 ms became 7. It doesn't raise the peak.
+- `pg_stat_statements` in Danbyte's own database would be in its backup, and the role that restores may not make it.
+
+**Redis.** All parts read one connection from `danbyte/redis_conf.py`, and two settings that name different servers are refused. Before 0.20 the cache and the queues could end up on two. A password is never put in a URL that Danbyte builds, so it can't be in an error message.
+
+**The API** is closed unless a view says otherwise: without `permission_classes`, one must be signed in. There are sessions and tokens, and no JWT. `api.renderers.FastJSONRenderer` uses `orjson` if it is there, with the same bytes.
+
+- An answer has 100 rows, because 10,000 held a worker for seconds. Large pages are counted for a user over all tokens, so more tokens don't help. The count is in Redis for two minutes at most. Without Redis, they are let through.
+
+**Rendering.** Templates have a limit for time, size and loops, so one can't hold a worker until gunicorn stops it. The limits are checked from the sandbox's own hooks, without a thread. Renders at the same time are counted in a lock file, so a worker that dies gives its place back. All together are one fewer than the web workers, so that one stays free.
+
+**Patterns.** A regular expression can be written so that it takes hours. Each is stopped after a fifth of a second and all in a request after two. In the background a slow one matches nothing, is named in the log, and is left alone for a minute after five times.

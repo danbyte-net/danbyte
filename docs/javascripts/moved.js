@@ -317,6 +317,7 @@ const MOVED = {
     "local-vs-global-catalog-entries": "access/local-catalogs/",
     "rollout-notes": "access/site-separation/#turn-it-on",
     "tags-are-tenant-scoped-now-independent-of-this-mode": "features/tags-and-custom-fields/#tags",
+    "who-counts-as-site-scoped": "access/site-separation/#turn-it-on",
   },
   "access/working-site/": {
     "choosing-a-site": "access/working-site/",
@@ -1359,6 +1360,14 @@ const MOVED = {
     "expression-trees": "reference/api/compliance/#expression-trees",
     "api": "reference/api/compliance/",
     "audit-trail": "features/compliance/",
+  },
+  "reference/settings/": {
+    "peoples-pages-and-last-seen": "reference/app-settings/#people",
+    "static": "reference/settings/",
+  },
+  "getting-started/sizing/": {
+    "memory": "architecture/sizing/#memory",
+    "how-this-was-measured": "architecture/sizing/",
   },
 }
 
