@@ -381,7 +381,7 @@ over the switch. `manage.py run_scheduler --list` prints the names and marks the
 that are off, and where. Restart the scheduler
 after a change. `run_scheduler --run <name>` still runs a job that is off. An
 upgrade from a release with one timer per job adds a timer you had switched off
-here. See [Periodic jobs](../getting-started/installation.md#periodic-jobs).
+here. See [Periodic jobs](../getting-started/run-the-server.md#periodic-jobs).
 
 **To turn a job on again**, remove its name from the list in `.env`, for example
 `discover` for address discovery, and restart Danbyte. The web service reads the list
@@ -542,7 +542,7 @@ Two programs are accepted, by file name:
 
 - `dwg2dxf` from LibreDWG (GPLv3; Debian and Ubuntu do not package it). The
   release bundle ships it, see
-  [Installation](../getting-started/installation.md#dwg-converter); the Docker
+  [Installation](../getting-started/from-source.md#dwg-converter); the Docker
   image builds the same and sets `DANBYTE_CAD_CONVERTER=/usr/local/bin/dwg2dxf`.
 - `ODAFileConverter`, the ODA File Converter (free download from the Open
   Design Alliance; not redistributable, so never bundled). It runs with
@@ -815,7 +815,7 @@ Suitable for `journalctl --user -fu danbyte-backend`.
 ## Password reset (`PASSWORD_RESET_ENABLED`)
 
 `PASSWORD_RESET_ENABLED=true` turns on self-service
-[Forgot password?](../features/permissions.md#forgot-password-reset-by-email)
+[Forgot password?](../features/sign-in.md#forgot-password-reset-by-email)
 by email. Default: off. Even when on, it is offered only while deployment
 email is enabled, the deployment has a mail server of its own (an SMTP host,
 or a delivering `EMAIL_BACKEND`) and [Danbyte's address](../features/email.md#address-of-danbyte) is set: the link is
@@ -883,7 +883,7 @@ credential Danbyte keeps in its own database:
 - SSO and LDAP secrets (identity providers, user profiles), and the SMTP and
   LDAP passwords in deployment, tenant and site settings.
 
-It is also the secret [backup archives](../getting-started/backup-restore.md#the-key-rule)
+It is also the secret [backup archives](../getting-started/backup-restore.md#moving-to-a-new-host)
 are encrypted under. `DJANGO_SECRET_KEY` (sessions, signed tokens) is separate.
 
 ### A stored secret stays with its server

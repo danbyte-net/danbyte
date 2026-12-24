@@ -972,7 +972,7 @@
       "scopes": ["deployment", "tenant"],
       "tab": "ldap",
       "was": ["/settings/directory#connection"],
-      "docs": "features/permissions/#company-directory-ldap-active-directory"
+      "docs": "features/sign-in/#company-directory-ldap-active-directory"
     },
     {
       "key": "sign-in.test",
@@ -995,7 +995,7 @@
         "/settings/directory#test-sign-in"
       ],
       "tab": "ldap",
-      "docs": "features/permissions/#company-directory-ldap-active-directory"
+      "docs": "features/sign-in/#company-directory-ldap-active-directory"
     },
     {
       "key": "sign-in.ldap-groups",
@@ -1020,7 +1020,7 @@
       "scopes": ["deployment", "tenant"],
       "tab": "ldap",
       "was": ["/settings/directory#group-mappings"],
-      "docs": "features/permissions/#company-directory-ldap-active-directory"
+      "docs": "features/sign-in/#company-directory-ldap-active-directory"
     },
     {
       "key": "security.sessions",
@@ -1188,7 +1188,7 @@
         "/settings/separation#delegation",
         "/settings/separation#site-access"
       ],
-      "docs": "features/permissions/#letting-site-editors-invite-their-own-viewers"
+      "docs": "features/permissions/#site-roles-local-it-in-one-click"
     },
     {
       "key": "people.last-seen",
@@ -1989,7 +1989,7 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/updates#this-install"],
-      "docs": "getting-started/sbom/#where-to-get-it"
+      "docs": "getting-started/sbom/"
     },
     {
       "key": "install.notes",
@@ -2036,7 +2036,7 @@
         "Days"
       ],
       "scopes": ["deployment"],
-      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
+      "docs": "getting-started/upgrading/#from-danbyte"
     },
     {
       "key": "install.whats-new",
@@ -2045,7 +2045,7 @@
       "page": "updates",
       "keywords": ["highlights", "release notes", "whats new", "after update"],
       "scopes": ["deployment"],
-      "docs": "features/whats-new/#switches"
+      "docs": "features/whats-new/"
     },
     {
       "key": "install.highlights",
@@ -2054,7 +2054,7 @@
       "page": "updates",
       "keywords": ["highlights", "release notes", "whats new", "history"],
       "scopes": ["deployment"],
-      "docs": "features/whats-new/#what-you-see"
+      "docs": "features/whats-new/"
     },
     {
       "key": "install.bundle",
@@ -2071,7 +2071,7 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/updates#upgrade-from-a-bundle"],
-      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
+      "docs": "getting-started/upgrading/#from-danbyte"
     },
     {
       "key": "install.releases",
@@ -2080,7 +2080,7 @@
       "page": "updates",
       "keywords": ["changelog", "version", "upgrade", "rollback"],
       "scopes": ["deployment"],
-      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
+      "docs": "getting-started/upgrading/#from-danbyte"
     },
     {
       "key": "install.services",
@@ -2099,7 +2099,7 @@
       "page": "updates",
       "keywords": ["upgrade report", "upgrade log", "failed upgrade"],
       "scopes": ["deployment"],
-      "docs": "getting-started/upgrading/#what-an-upgrade-does"
+      "docs": "getting-started/upgrading/#when-something-goes-wrong"
     },
     {
       "key": "backups.targets",
@@ -2177,7 +2177,7 @@
       "fields": ["Components", "What to back up", "What to restore"],
       "scopes": ["deployment"],
       "tab": "backups",
-      "docs": "getting-started/backup-restore/#backups"
+      "docs": "getting-started/backup-restore/#schedules"
     },
     {
       "key": "backups.restores",
@@ -2370,7 +2370,7 @@
       "tab": "profile",
       "keywords": ["avatar", "photo", "initials", "colour"],
       "scopes": ["user"],
-      "docs": "features/permissions/#avatars"
+      "docs": "features/sign-in/#avatars"
     },
     {
       "key": "prefs.working-hours",
@@ -2414,7 +2414,7 @@
       "keywords": ["password", "sign in"],
       "fields": ["Current password", "New password", "Confirm new password"],
       "scopes": ["user"],
-      "docs": "features/permissions/#changing-your-own-password"
+      "docs": "features/sign-in/#changing-your-own-password"
     },
     {
       "key": "prefs.two-factor",
@@ -2424,7 +2424,7 @@
       "tab": "sign-in",
       "keywords": ["2fa", "totp", "authenticator", "recovery"],
       "scopes": ["user"],
-      "docs": "features/permissions/#two-factor-sign-in-mfa"
+      "docs": "features/sign-in/#two-factor-sign-in-mfa"
     },
     {
       "key": "prefs.my-logins",

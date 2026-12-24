@@ -132,7 +132,7 @@ The Dashboard link opens the first of these that applies:
 
 1. **Your own choice**: a dashboard you picked with **Open as my dashboard**,
    or else a layout you saved yourself.
-2. **Your group's**: the [starting dashboard](permissions.md#starting-dashboard)
+2. **Your group's**: the [starting dashboard](permissions.md#good-to-know)
    set on a group you are in. With several, the first group by name wins.
 3. **The tenant default**, when an admin set one.
 4. **The built-in layout.**

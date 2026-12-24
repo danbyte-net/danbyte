@@ -120,7 +120,7 @@ the contact of somebody you may not see is left out of the contact list, search
 and exports, and reads **Another user** on the objects it is attached to.
 
 Who sees the People tab is the same rule as every other people picker - see
-[Picking people outside Admin](permissions.md#picking-people-outside-admin).
+[Picking people outside Admin](../architecture/access.md#lists-of-people).
 Without it the picker shows contacts only. Attaching a person who has no
 contact yet also needs permission to add contacts. The server checks both,
 and only accepts users who can work in the active tenant.

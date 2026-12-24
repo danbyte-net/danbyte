@@ -426,7 +426,7 @@ The LDAP server or Active Directory that users sign in with.
 | **Group type** | Active Directory with nested groups, groupOfNames or POSIX groups. | Active Directory |
 | **Only members of** | DN of a group. Only its members can sign in. | Empty: all |
 
-More: [Company directory (LDAP / Active Directory)](../features/permissions.md#company-directory-ldap-active-directory).
+More: [Company directory (LDAP / Active Directory)](../features/sign-in.md#company-directory-ldap-active-directory).
 
 ### Test sign-in {#sign-in-test}
 
@@ -440,7 +440,7 @@ Shows every step of a sign-in with LDAP. Nothing is saved.
 | **Username** |  | - |
 | **Password** |  | - |
 
-More: [Company directory (LDAP / Active Directory)](../features/permissions.md#company-directory-ldap-active-directory).
+More: [Company directory (LDAP / Active Directory)](../features/sign-in.md#company-directory-ldap-active-directory).
 
 ### LDAP groups {#sign-in-ldap-groups}
 
@@ -456,7 +456,7 @@ Members of the LDAP group get the Danbyte group at each sign-in. Groups without 
 | **Danbyte group** | The group members get. On the tenant level only groups with permissions for this tenant alone. | None |
 | **Make members superusers** | For all tenants only. Stays until you turn it off on the user. | Off |
 
-More: [Company directory (LDAP / Active Directory)](../features/permissions.md#company-directory-ldap-active-directory).
+More: [Company directory (LDAP / Active Directory)](../features/sign-in.md#company-directory-ldap-active-directory).
 
 ### Identity providers {#sign-in-providers}
 
@@ -634,7 +634,7 @@ Level: all tenants, tenant. Who: administrators of all tenants; administrators o
 |---|---|---|
 | **Site administrators can give others read access to their site** | Only read access, and only to sites they can edit themselves. | Off |
 
-More: [Letting site editors invite their own viewers](../features/permissions.md#letting-site-editors-invite-their-own-viewers).
+More: [Letting site editors invite their own viewers](../features/permissions.md#site-roles-local-it-in-one-click).
 
 ### Deliveries {#people-deliveries}
 
@@ -1261,7 +1261,7 @@ Where Danbyte looks for new versions, and whether it installs them itself.
 | **Versions** | **Stable only**, or **Also pre-releases**. | Stable only |
 | **Days, From, To** | When automatic updates may run, in UTC. | Empty: any time |
 
-More: [Upgrade to a new version](../getting-started/upgrading.md#upgrade-to-a-new-version).
+More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 
 ### What's new {#install-whats-new}
 
@@ -1272,7 +1272,7 @@ Level: all tenants. Who: administrators of all tenants.
 |---|---|---|
 | **Show what's new after updates** | Off: users can still open it from the user menu. | On |
 
-More: [Switches](../features/whats-new.md#switches).
+More: [What's new](../features/whats-new.md).
 
 ### Upgrade with a release bundle {#install-bundle}
 
@@ -1285,7 +1285,7 @@ For servers without internet access.
 |---|---|---|
 | **Release bundle** | The `.tar.gz` of a release. | - |
 
-More: [Upgrade to a new version](../getting-started/upgrading.md#upgrade-to-a-new-version).
+More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 
 ### Releases {#install-releases}
 
@@ -1294,7 +1294,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 The releases there are, with **Upgrade**. Nothing is set here.
 
-More: [Upgrade to a new version](../getting-started/upgrading.md#upgrade-to-a-new-version).
+More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 
 ### Steps after the upgrade {#install-notes}
 
@@ -1312,7 +1312,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 How the last upgrade went, with its log. The card is there after the first one.
 
-More: [What an upgrade does](../getting-started/upgrading.md#what-an-upgrade-does).
+More: [When something goes wrong](../getting-started/upgrading.md#when-something-goes-wrong).
 
 ### Past highlights {#install-highlights}
 
@@ -1321,7 +1321,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 The highlights of every release.
 
-More: [What you see](../features/whats-new.md#what-you-see).
+More: [What's new](../features/whats-new.md).
 
 ### Versions {#install-version}
 
@@ -1330,7 +1330,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 The versions of Danbyte, Python, PostgreSQL and more, with **Download SBOM**.
 
-More: [Where to get it](../getting-started/sbom.md#where-to-get-it).
+More: [Danbyte's SBOM](../getting-started/sbom.md).
 
 ### Services {#install-services}
 
@@ -1402,7 +1402,7 @@ The backups there are.
 | **Protected** | A protected backup is not deleted by a schedule. | Off |
 | **What to restore** | When you restore one. | - |
 
-More: [Backups](../getting-started/backup-restore.md#backups).
+More: [Backups](../getting-started/backup-restore.md#schedules).
 
 ### Restores {#backups-restores}
 
@@ -1529,7 +1529,7 @@ Level: you. Who: every user.
 |---|---|---|
 | **Picture** | Shown beside your name. | Your initials |
 
-More: [Avatars](../features/permissions.md#avatars).
+More: [Avatars](../features/sign-in.md#avatars).
 
 ### Working hours {#prefs-working-hours}
 
@@ -1604,7 +1604,7 @@ For an account with a password in Danbyte.
 | **New password** |  | - |
 | **Confirm new password** |  | - |
 
-More: [Changing your own password](../features/permissions.md#changing-your-own-password).
+More: [Changing your own password](../features/sign-in.md#changing-your-own-password).
 
 ### Two-factor authentication {#prefs-two-factor}
 
@@ -1615,7 +1615,7 @@ Level: you. Who: every user.
 |---|---|---|
 | **Authenticator app or email code** | A second step when you sign in. | Off, unless an administrator requires it |
 
-More: [Two-factor sign-in (MFA)](../features/permissions.md#two-factor-sign-in-mfa).
+More: [Two-factor sign-in (MFA)](../features/sign-in.md#two-factor-sign-in-mfa).
 
 ### My logins {#prefs-my-logins}
 

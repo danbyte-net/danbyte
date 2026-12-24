@@ -281,7 +281,7 @@ Operators with shell access have the same lines (with history) in the
 journal (`journalctl --user -u danbyte-workers`), in `docker logs
 danbyte-workers-1` on a container install, and in
 `/var/log/danbyte/danbyte.log` when `DANBYTE_LOG_DIR` is set - see
-[Turn on /var/log/danbyte logging](../getting-started/upgrading.md#turn-on-varlogdanbyte-logging).
+[Turn on /var/log/danbyte logging](../getting-started/upgrade-notes.md#turn-on-vardanbyte-logging).
 
 ## Where synced addresses land
 

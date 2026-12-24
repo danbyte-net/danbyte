@@ -338,7 +338,7 @@ It mails the same person at most once in ten minutes; the bell has the rest. The
 mails follow the change-set preference under [**Preferences → Profile → Task emails**](../reference/app-settings.md#prefs-task-emails). Somebody
 named in an edit is told then; nobody else hears of an edit.
 
-Names follow [whose names people see](../access/local-it.md#whose-names-they-see),
+Names follow [whose names people see](../access/local-it.md#later),
 and an email address shows only to people who may view users. A set from before
 0.22.0-dev2 has no lines for its reviews, its edits and who was told up to then.
 

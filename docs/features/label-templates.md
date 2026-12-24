@@ -147,7 +147,7 @@ device page filters the menu to exactly the labels that apply to that device.
 
 ## Local and global templates
 
-With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+With [enhanced site separation](../access/local-catalogs.md)
 on, a template is **Global** or **Local - \<site\>**, shown in the list's
 **Scope** column and in the **Print label** menu. A site editor creates
 templates for their own site and changes only those; a global template offers

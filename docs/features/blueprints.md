@@ -12,7 +12,7 @@ made it.
 
 Blueprints live under **Organization → Work → Blueprints**. A blueprint is
 global to the tenant, or local to one site, like other
-[catalogs](../access/site-separation.md#local-vs-global-catalog-entries).
+[catalogs](../access/local-catalogs.md).
 
 A blueprint can also pick the next free prefix, address or VLAN ID, use
 objects already at the site (a core switch to cable to, a parent prefix),

@@ -874,7 +874,7 @@ It takes a zip as well.
 
 ### Installing by itself {#auto-install}
 
-The [setup wizard](../features/onboarding.md#the-steps)'s packs are
+The [setup wizard](../features/onboarding.md)'s packs are
 added with `auto`: after the check, a pack with **nothing to review**
 installs without anyone pressing **Install**. Nothing to review means the
 install dialog would have nothing in it to weigh:

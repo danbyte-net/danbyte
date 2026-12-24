@@ -1009,7 +1009,7 @@ Affected tab, or a row's shield button) asks for:
 | Scope | *This device* / *This VM* (or *Its device or VM*), *Its platform or application* (*This platform* / *This application* on those pages), or *Whole tenant*. Only scopes you may create are offered: a role limited to sites gets the device or VM only, and a platform or application needs `view` on it. With several rows the choice reads *N of M* when only some can take it (a match through a device type mapping has no platform). |
 | Status | *Not applicable* or *Risk accepted*. |
 | Reason | Required. |
-| Owner | A member of the tenant; required. Picked from the tenant's people when you may use the [people picker](permissions.md#picking-people-outside-admin); otherwise it is you, and an edit keeps the owner it has (the API refuses any other `owner_id`). |
+| Owner | A member of the tenant; required. Picked from the tenant's people when you may use the [people picker](../architecture/access.md#lists-of-people); otherwise it is you, and an edit keeps the owner it has (the API refuses any other `owner_id`). |
 | Expires | Required for a risk acceptance, today to 365 days ahead; optional for not applicable. |
 | Advanced | The CycloneDX analysis: state, justification (with *Not affected*) and response, starting from the status's defaults. |
 
@@ -1053,7 +1053,7 @@ plus the ones without a site. An exception for a platform, an application or
 the whole tenant has no site, so a role limited to sites cannot write one
 (the API answers with a field error). The subject must be one you may view,
 on create and when listing. Only someone who may use the
-[people picker](permissions.md#picking-people-outside-admin) names another
+[people picker](../architecture/access.md#lists-of-people) names another
 owner; anyone else owns what they add. Exceptions are in the
 [change log](change-log.md).
 

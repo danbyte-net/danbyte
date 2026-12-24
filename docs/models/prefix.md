@@ -142,7 +142,7 @@ addresses, and runs before the upgrade's migrations.
 
 0.19.0 and 0.19.1 shipped a version of this migration that deleted those
 prefixes, and with them every IP address in them (#501). See
-[Prefixes the 0.19 upgrade deleted](../getting-started/upgrading.md#prefixes-the-019-upgrade-deleted).
+[Prefixes the 0.19 upgrade deleted](../getting-started/upgrade-notes.md#prefixes-the-019-upgrade-deleted).
 
 ## API filters
 

@@ -53,7 +53,7 @@ def main() -> int:
                 errors.append(f"moved.js: {page}#{anchor} still exists, drop the entry")
     for base in APP:
         for path in (ROOT / base).rglob("*"):
-            if path.suffix not in (".ts", ".tsx", ".py") or ".test." in path.name:
+            if path.suffix not in (".ts", ".tsx", ".py", ".json") or ".test." in path.name:
                 continue
             for link in LINK.findall(path.read_text()):
                 page, _, anchor = link.partition("#")

@@ -98,7 +98,7 @@ prefixes at once in **Bulk edit**, or set the `role` column (the role's slug)
 in a CSV import. Danbyte ships no roles; each tenant makes its own.
 
 A role is **global** or **local to one site**, like the other
-[local catalogs](../access/site-separation.md#local-vs-global-catalog-entries):
+[local catalogs](../access/local-catalogs.md):
 head office makes the shared ones, and a site editor adds local ones for their
 own site ("Lab", "Building B"). Promoting a local role to global is head
 office's. A prefix may carry a global role or a role local to its **own**

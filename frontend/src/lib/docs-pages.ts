@@ -43,6 +43,10 @@ export function anchorsOf(file: string): Set<string> {
     for (const m of line.matchAll(/\bid="([^"]+)"/g)) found.add(m[1])
     // `[](){#old-name}`, an anchor of its own.
     for (const m of line.matchAll(/\[\]\(\)\s*\{\s*#([\w-]+)/g)) found.add(m[1])
+    // An anchor of a paragraph, a list or a table cell.
+    const own = /^\{ #([\w-]+) \}$/.exec(line.trim())
+    if (own) found.add(own[1])
+    for (const m of line.matchAll(/\{: #([\w-]+) \}/g)) found.add(m[1])
     const heading = /^#{1,6}\s+(.*)$/.exec(line)?.[1]
     if (!heading) continue
     const given = /\{[^}]*#([\w-]+)[^}]*\}\s*$/.exec(heading)?.[1]

@@ -71,7 +71,7 @@ done later: a daily job runs again at its next time. A job that is running now
 finishes. The [change log](change-log.md) has each change as an access entry.
 
 - **Off on the server (.env)**: the job is in
-  [`DANBYTE_SCHEDULER_OFF`](../getting-started/installation.md#switch-a-job-off).
+  [`DANBYTE_SCHEDULER_OFF`](../getting-started/run-the-server.md#switch-a-job-off).
   That wins, and the switch can't change it.
 - **Always on** or **Own setting**: Danbyte needs the job itself, or the job is set
   somewhere else:
@@ -96,7 +96,7 @@ that is off on the server. A job that is already running is not started twice.
 ### When the scheduler is not running
 
 The tab says so at the top, with how to start it. Nothing on the tab runs until
-then. [Periodic jobs](../getting-started/installation.md#periodic-jobs) has more
+then. [Periodic jobs](../getting-started/run-the-server.md#periodic-jobs) has more
 about the scheduler.
 
 ### Who sees what
@@ -149,7 +149,7 @@ worker unit isn't managed by systemd, the value is saved but must be applied by
 hand.
 
 How many your server can take, and what one worker needs, is under
-[Installation → Background workers](../getting-started/installation.md#background-workers).
+[Installation → Background workers](../getting-started/run-the-server.md#background-workers).
 
 ### Which work goes where
 

@@ -120,7 +120,7 @@ or person. *Email sent* means the mail server took it; whether it reached the
 person is not known here.
 
 People at both sites see the activity. Devices and parts you may not view are
-counted, not named; people follow [whose names people see](../access/local-it.md#whose-names-they-see).
+counted, not named; people follow [whose names people see](../access/local-it.md#later).
 An email address shows only to people who may view users, and the address of the
 shared mailbox to people who may view the site.
 
@@ -160,7 +160,7 @@ site.
 **Also tell**, in the Send to site dialog, adds people and groups for this
 delivery, say *Network admins*: their mail reads "Anna Berg sent 3 devices
 your way". The list has a **People** and a **Groups** tab; ticks on both are
-added together, and people show with their [avatar](permissions.md#avatars). It offers whoever may see deliveries at the destination, so nobody
+added together, and people show with their [avatar](sign-in.md#avatars). It offers whoever may see deliveries at the destination, so nobody
 gets a link they can't open; give someone access to the site and they are
 offered. The API lists them at `GET /api/deliveries/recipients/?site=` and
 takes `tell_user_ids` and `tell_group_ids` on send.

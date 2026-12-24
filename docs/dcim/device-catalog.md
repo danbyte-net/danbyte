@@ -726,7 +726,7 @@ report lists the photos a bundle carries in `images`.
 
 ### Local copies of global types {#local-copies}
 
-With [site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+With [site separation](../access/local-catalogs.md)
 a site's people can't change a global device or module type. They copy it to
 their site and change the copy.
 
@@ -1286,7 +1286,7 @@ A module type can carry **rear and front port templates** as well - the
 ports of a patch-panel insert. See [Patch panels with
 inserts](#patch-panels-with-inserts).
 
-With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+With [enhanced site separation](../access/local-catalogs.md)
 on, a module type is **Global** or **Local - \<site\>** like a device type
 (`owning_site` in the API, the **Scope** column and the badge on its page).
 A site-limited user sees global module types and their own sites' local
@@ -1587,7 +1587,7 @@ fallback for a device whose type and own record name none (see
 Roles also accept [custom fields](../features/tags-and-custom-fields.md) (target
 **Device roles**) - for example a service tier or an escalation team.
 
-With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+With [enhanced site separation](../access/local-catalogs.md)
 on, a role is **Global** or **Local - \<site\>** (`owning_site` in the API,
 the **Scope** column and the badge on its page). A site editor sees global
 roles and their own site's, creates local ones (their site is preselected
@@ -1619,7 +1619,7 @@ listing what runs it; the API gives both counts (`device_count`, `vm_count`).
 Like every catalog count, they count only the devices and virtual machines
 you may view, so a site-limited user's tab number matches the table under it.
 
-With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+With [enhanced site separation](../access/local-catalogs.md)
 on, a platform is **Global** or **Local - \<site\>** (`owning_site` in the API,
 the **Scope** column and the badge on its page). A site editor sees global
 platforms and their own site's, creates local ones (their site is preselected

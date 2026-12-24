@@ -834,7 +834,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "tenants or for one."
         ),
         says=_whose_timezone,
-        docs="getting-started/upgrading/#time-zones-022",
+        docs="getting-started/upgrade-notes/#time-zones-022",
     ),
     UpgradeNote(
         id="0.22.0-planned-secrets",
@@ -846,7 +846,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "upgrade removed these from the plans and the change log, but not from old "
             "assistant chats. Change the password or key if the wrong user saw it."
         ),
-        docs="getting-started/upgrading/#keys-in-planned-changes-022",
+        docs="getting-started/upgrade-notes/#keys-in-planned-changes-022",
         check=_no_plan_secrets_cleaned,
     ),
     UpgradeNote(
@@ -962,7 +962,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "then."
         ),
         snippet=_PREFIX_LOSS,
-        docs="getting-started/upgrading/#prefixes-the-019-upgrade-deleted",
+        docs="getting-started/upgrade-notes/#prefixes-the-019-upgrade-deleted",
     ),
     UpgradeNote(
         id="0.20.0-unit-sandbox",
@@ -1044,7 +1044,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "that need TLS 1.0 or 1.1 can no longer connect."
         ),
         snippet=_NGINX_TLS,
-        docs="getting-started/hardening/#tls",
+        docs="getting-started/hardening/",
         platforms=("systemd",),
         check=_tls_pinned,
         host=True,
@@ -1162,7 +1162,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "can't sign in, create an administrator on the server."
         ),
         snippet="scripts/danbyte-admin users create",
-        docs="features/permissions/#all-object-types-leaves-out-access-management",
+        docs="features/permissions/#permissions",
         check=_no_kept_access_grant,
     ),
     UpgradeNote(
