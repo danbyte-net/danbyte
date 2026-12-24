@@ -255,7 +255,7 @@ function checkSummary(r: Parameters<typeof ruleSummary>[0]): string {
             : r.vuln_fail_on === "cvss"
               ? `no open vulnerability of CVSS ${Number(r.cvss_min ?? 0).toFixed(1)} or over`
               : "no open vulnerability in CISA KEV") +
-        (r.vuln_version_only ? ", nor one by version only" : "")
+        (r.vuln_version_only ? ", nor a possible one" : "")
       )
     case "uplinks": {
       const roles = (r.uplink_roles ?? [])

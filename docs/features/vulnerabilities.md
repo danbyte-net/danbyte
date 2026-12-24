@@ -97,13 +97,13 @@ Each is told only once. A tenant administrator chooses which under
 - **Critical CVSS**: the score is 9.0 or more.
 - **CISA KEV**: it is in KEV, also when CISA adds it later.
 
-Those found [by version only](vulnerabilities/mappings.md#version-only) are never sent.
+Those that are only [possible](vulnerabilities/mappings.md#version-only) are never sent.
 
 ## Use it in compliance {#compliance-rule}
 
 The check **Known vulnerabilities** in [compliance](compliance.md) fails a device or VM that has an open vulnerability.
 You choose which count: those in KEV, those with priority Fix first, those with High or worse, or from a CVSS score.
-Those with an exception don't count, and those found [by version only](vulnerabilities/mappings.md#version-only) only if
-you tick **Also by version only**.
+Those with an exception don't count, and those that are only [possible](vulnerabilities/mappings.md#version-only) only if
+you tick **Also possible ones**.
 
 How it works inside: [Vulnerabilities: how it works](../architecture/vulnerabilities.md).

@@ -775,10 +775,10 @@ export function ComplianceRuleForm({
         )}
         {check === "vulnerabilities" && (
           <FormCheckbox
-            label="Also by version only"
+            label="Also possible ones"
             checked={versionOnly}
             onChange={setVersionOnly}
-            info="Matches by the version in a banner. A distribution may have fixed them."
+            info="Found by the version a program shows on its port. They may be fixed already."
           />
         )}
         {check === "vulnerabilities" && (

@@ -29,13 +29,13 @@ Filters. Separate several values with a comma, or repeat the parameter:
 | `excepted` | `false` (default) leaves out what has an exception, `true` gives only those, `all` both. One CVE's own page uses `all` |
 | `priority` | `fix_first`, `high`, `medium`, `low` |
 | `severity`, `kev`, `epss_min`, `cve`, `q` | |
-| `confidence` | `exact`, `range`, `partial`, `banner`. Those by version only (`banner`) are left out of all lists and counts unless you ask for them here |
+| `confidence` | `exact`, `range`, `partial`, `banner`. Possible ones (`banner`) are left out of all lists and counts unless you ask for them here |
 | `via` | `platform`, `application`, `package`, `os_build` |
 | `device`, `virtual_machine`, `platform`, `application`, `mapping`, `site` | Ids |
 
 - `ordering` takes a column, with `-` for the other way. An unknown one is a 400.
 - The filters of the page are `f_<name>`, such as `f_first_seen=7d` or `f_epss=0.5..`.
-- `version_only` counts those by version only, on lists, the summary and hosts.
+- `version_only` counts the possible ones, on lists, the summary and hosts.
 - `first_seen_at` is when a row appeared. `last_seen_at` is when Danbyte last found it.
 
 On `GET /api/devices/` and `GET /api/virtual-machines/`:
