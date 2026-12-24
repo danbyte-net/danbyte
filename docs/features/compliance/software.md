@@ -14,7 +14,7 @@ a Windows role or the last update. It then shows the hosts where something is th
 
 You need *add* on compliance rules, and *view* on installed software.
 
-1. Open **Governance → Compliance** and press **Add rule**.
+1. Open **Governance → [Rules](../rules.md)**, press **Add rule** and choose **Check that something is right**.
 2. Enter a name, such as "No TeamViewer".
 3. Under **Object types**, choose **Device** and **Virtual machine**.
 4. Under **Must match**, choose **Package or program**, then **is not installed**.

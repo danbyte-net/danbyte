@@ -13,7 +13,7 @@ To see hosts as failed in Governance as well, make a [rule on software](complian
 
 You need *change* on tags and on the hosts, and *view* on installed software.
 
-1. Open **Customize → Tags → Automatic** and press **Add rule**.
+1. Open **Governance → [Rules](rules.md)**, press **Add rule** and choose **Find hosts and tag them**.
 2. Under **Where**, type `igss` and choose the program from the list. The list shows how many hosts have it.
 3. Under **Add tag**, choose **SCADA**. If you don't have the tag yet, type its name and choose **Add tag “SCADA”**.
 4. Look at **Preview**: "Would tag 14 hosts", with the hosts and what was found on them.
@@ -30,7 +30,7 @@ A tag that a rule set is an outline. A tag that someone set is filled. Point at 
 Danbyte has 24 rules you can turn on, such as no antivirus, remote control programs, programs older than a version, or an open Telnet port.
 None is on by itself. You need the same rights as for a rule of your own.
 
-1. Open **Customize → Tags → Automatic** and press **Ready-made rules**. **Hosts** shows how many hosts each rule fits now.
+1. Open **Governance → [Rules](rules.md)** and choose **More → Ready-made rules**. **Hosts** shows how many hosts each rule fits now.
 2. Press a rule to see those hosts, what was found on them, and the programs it looks for. Untick the ones you don't want.
 3. Tick **Enabled**. To use another tag, press the pencil beside it.
 4. Tick **Not allowed** if the hosts should also count as failed in **Governance → Compliance**. You choose the severity at the
@@ -102,7 +102,7 @@ Two choices in the rule change this:
 
 A compliance rule can tag the hosts that fail it, and the hosts that pass.
 
-1. Open the rule under **Governance → Compliance** and press **Edit**.
+1. Open the rule under **Governance → [Rules](rules.md)** and press **Edit**.
 2. Under **Tags**, choose a tag for **While this fails, add**, for **While this passes, add**, or two different ones for both.
 3. Press **Save rule**.
 
@@ -116,8 +116,7 @@ A compliance rule can tag the hosts that fail it, and the hosts that pass.
 Only devices and virtual machines get tags. End-of-life, vulnerability and software target checks have no tag for passing,
 because they also pass hosts that Danbyte knows too little about.
 
-These rules are in the list under **Customize → Tags → Automatic** as well, as **Governance rule**.
-There, **Checked** has a time only for the rules about connections: uplinks, power feeds and single points of failure.
+The rule's page says how many hosts have each of the two tags.
 
 ## Also not allowed
 
@@ -127,7 +126,8 @@ A tag rule can make a compliance rule at the same time, so the host also counts 
 2. Press **Create rule** or **Save rule**.
 
 The new rule is called "… not allowed" and fails on the hosts that get the tag. It follows the tag rule until you change its
-conditions. If you delete the tag rule, it stays. You need *add* on compliance rules.
+conditions. The two are one line under **Governance → Rules**. When you delete or turn off that line, you choose whether the check goes
+too. You need *add* on compliance rules.
 
 The tag rule sets the tag of the hosts that fail. For those that pass, edit the new rule and choose one under **While this passes, add**.
 

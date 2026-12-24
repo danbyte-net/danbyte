@@ -12,6 +12,7 @@ You find it under **Governance → Compliance**. There are no rules until you ad
 | You want to | Read |
 |---|---|
 | Start with ready rules | [The rule pack](#rule-packs) |
+| See all rules, turn one off | [Rules](rules.md) |
 | Make your own rule | [Add a rule](#create-a-rule) |
 | Say a rule in words | [The assistant on a form](assistant.md#on-a-form) |
 | Know what a rule can check | [What rules can check](compliance/checks.md) |
@@ -25,7 +26,7 @@ A tenant without rules gets a list of sixteen ready rules. Each says how many of
 1. Untick those you don't want.
 2. Press **Add**.
 
-Later you find the list on the tab **Rules**, under **Rule pack**.
+Later you find the list under **Governance → [Rules](rules.md)**, in **More → Rule pack**.
 
 | Rule | Severity |
 |---|---|
@@ -66,7 +67,7 @@ you before you add it.
 
 A role can't be both an access switch and a distribution or core switch.
 
-Your answers count for every rule pack. To change them, open the tab **Rules** and press **What is what**. There you can
+Your answers count for every rule pack. To change them, open **Governance → Rules** and choose **More → What is what**. There you can
 also choose which status means *Active*, and which IP role is for loopbacks. Before you save, you see which rules change
 with it. What you have edited in a rule stays.
 
@@ -74,12 +75,12 @@ If you delete a role that a rule uses, the rule says *Broken* until you choose a
 
 ### When the pack gets better {#when-a-pack-changes}
 
-After an upgrade, **Rule pack** may show a number. Open it to see what is new and take it. What you have changed
+After an upgrade, **Rule pack** in the **More** menu may show a number. Open it to see what is new and take it. What you have changed
 yourself is kept, and what you have deleted doesn't come back.
 
 ## Add a rule {#create-a-rule}
 
-1. On the tab **Rules**, press **Add rule**.
+1. Open **Governance → [Rules](rules.md)**, press **Add rule** and choose **Check that something is right**.
 2. Give it a **Name** and a **Severity**. The severity only sorts, it stops nothing.
 3. Under **Applies to**, tick the **Object types**.
 4. Under **Only objects where**, say which of them it is about. Leave it empty for all.
@@ -103,9 +104,8 @@ Rules are checked against your data each time you open the page. **Evaluate now*
 - **Overview** has the numbers, a card for each rule, and the objects that fail most rules.
 - **Violations** lists every object that fails, the worst first. You can filter, group by rule, save the view and
   export.
-- **Rules** has all rules, also those that are off.
 
-Click a rule to see its objects under **Results**.
+**Governance → [Rules](rules.md)** has all rules, also those that are off. Click a rule to see its objects under **Results**.
 
 An object that fails has a small warning sign beside its name, in lists and on its page. On a device it opens the
 compliance page of that device.
