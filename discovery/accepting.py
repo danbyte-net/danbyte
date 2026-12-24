@@ -87,10 +87,28 @@ def service_rows(request, tenant, ids) -> tuple[dict, dict]:
 
 def inventory_rows(request, tenant, ids, hosts_q) -> dict:
     """The package inventory's findings among ``ids``, by id."""
-    if not any(i.partition(":")[0] in inventory_findings.KINDS for i in ids):
-        return {}
-    return {r["id"]: r for r in inventory_findings.build(
-        request, tenant, hosts_q, include_ignored=True)}
+    kinds, hosts = set(), {"device": set(), "virtual_machine": set()}
+    for i in ids:
+        kind, *rest = i.split(":")
+        if kind not in inventory_findings.KINDS:
+            continue
+        kinds.add(kind)
+        if kind not in ("application", "link") and len(rest) > 1 and rest[0] in hosts \
+                and is_uuid(rest[1]):
+            hosts[rest[0]].add(rest[1])
+    # Those about a host only read these hosts: a long list comes in small
+    # batches, and each would otherwise read the whole tenant.
+    of_hosts, of_packages = kinds - {"application", "link"}, kinds & {"application", "link"}
+    rows = []
+    if of_hosts:
+        rows += inventory_findings.build(
+            request, tenant, hosts_q & (Q(device__in=hosts["device"])
+                                        | Q(virtual_machine__in=hosts["virtual_machine"])),
+            include_ignored=True, only=of_hosts)
+    if of_packages:
+        rows += inventory_findings.build(request, tenant, hosts_q, include_ignored=True,
+                                         only=of_packages)
+    return {r["id"]: r for r in rows}
 
 
 # ─── who may ─────────────────────────────────────────────────────────────────

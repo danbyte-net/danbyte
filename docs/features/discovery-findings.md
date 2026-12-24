@@ -11,12 +11,19 @@ accept it, and Danbyte records it. Or you let Danbyte accept them for you.
 
 1. Open **Monitoring → Discovery → Findings**.
 2. Tick the ones you want and press **Accept**. Or press **Ignore** on a row.
+   For all pages, tick the box at the top, then press **Select all**.
 3. If you made a mistake, press **Undo** in the message.
 
 What can't be accepted stays ticked, with the reason. More than 200 at a time run in the background.
 
 Findings of one device or VM are also on its own page, on the tabs **Services** and **Software**, under
 **Found, not accepted yet**.
+
+The tab **Findings** of a profile or a run only has its own. A line there says how many more there are, with a link to
+all of them.
+
+To set a platform on many hosts at once, choose the platform under **Platform** in the filters. The page of a platform
+also says on how many more hosts it was found. **Review** opens those.
 
 | Finding | What accepting adds |
 |---|---|
@@ -113,8 +120,8 @@ Under *Found on* in the filters you find them.
 certificate and the site filled in. The services then move to it. A scan never makes a device by itself.
 
 !!! warning "A platform can bring a login"
-    When accepting **Set platform** makes a [shared login](device-access/logins.md#shared-credentials) cover the host,
-    the row names that login first. From then on, that login can be used there.
+    When accepting **Set platform** makes a [shared login](device-access/logins.md#shared-credentials) cover hosts,
+    Danbyte asks first. It names each login once, with the number of hosts. From then on, the login can be used there.
 
 ## Permissions {#permissions}
 

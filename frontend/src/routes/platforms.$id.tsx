@@ -8,6 +8,7 @@ import { QueryError } from "@/components/query-error"
 import { PlatformDeleteDialog } from "@/components/platform-delete-dialog"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { PlatformFindings } from "@/components/discovery/platform-findings"
 import { KvCard } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { EmbeddedDeviceTable } from "@/components/embedded-device-table"
@@ -184,6 +185,7 @@ function Body({ platform: p }: { platform: Platform }) {
     >
       <DetailTab value="overview">
         <div className="max-w-xl space-y-6">
+          <PlatformFindings id={p.id} />
           <KvCard title="Platform" rows={rows} />
           <LifecycleCard item={p} title="OS lifecycle" />
           <EolCard platform={p} canEdit={scope.canChange} />
