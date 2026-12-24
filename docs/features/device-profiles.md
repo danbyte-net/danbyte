@@ -54,7 +54,7 @@ When you take a profile away, only what it added goes, and only if nobody change
 A profile that is in use or has children can't be deleted. Neither can an application group or platform that a profile
 names.
 
-You can use **Device profile** and **Profile state** in [compliance](compliance.md#scope-and-conditions) rules.
+You can use **Device profile** and **Profile state** in [compliance](compliance/checks.md#scope-and-conditions) rules.
 
 ## Profiles for one site {#local-and-global-profiles}
 
