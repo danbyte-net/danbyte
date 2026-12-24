@@ -88,7 +88,7 @@ Check in this order:
 2. **Every** is more than 0, and it is inside the window.
 3. The last run has ended.
 4. Discovery is on for the installation and the tenant.
-5. **Jobs → Scheduled tasks**: *Package inventory* has run in the last 15 minutes.
+5. **Jobs → Scheduled tasks**: *Discovery profiles* has run in the last 15 minutes.
 
 ## A switch can't be changed {#a-switch-is-greyed-out}
 

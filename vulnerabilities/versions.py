@@ -30,6 +30,9 @@ Schemes:
 * ``winbuild``    a Windows build ``10.0.20348.2849`` (major, minor, build,
   UBR): ordered by the UBR within one build line (``10.0.20348``) only, so
   builds of different lines never compare. All four parts are required.
+* ``dotted``      plain numbers with dots (``7.2.5``), compared one by one; a
+  build after them (``7.2.5,build1517``) is left out. Anything else is not
+  read: a maker's suffix (``10.1.6-h3``) can mean before or after.
 * ``generic``     digits and letters as tokens; exact matches only - no range
   is evaluated under it.
 
@@ -41,7 +44,7 @@ import re
 from dataclasses import dataclass
 
 SCHEMES = ("cisco_ios", "cisco_iosxe", "cisco_nxos", "junos", "arista_eos",
-           "semver", "pep440", "dpkg", "apk", "rpm", "winbuild", "generic")
+           "semver", "pep440", "dpkg", "apk", "rpm", "winbuild", "dotted", "generic")
 #: Schemes whose order is good enough to test a version range.
 RANGE_SCHEMES = frozenset(SCHEMES) - {"generic"}
 MAX_LEN = 128
@@ -364,6 +367,18 @@ def build_line(key: Key) -> str:
     return key.group
 
 
+# ─── plain numbers ───────────────────────────────────────────────────────────
+
+_DOTTED = re.compile(r"^v?(\d{1,9}(?:\.\d{1,9}){0,5})(?:[\s,]+\(?build.*)?$", re.I)
+
+
+def _dotted(text: str) -> Key | None:
+    m = _DOTTED.match(text)
+    if not m:
+        return None
+    return Key("dotted", "", _trim(tuple(int(p) for p in m[1].split("."))), m[1])
+
+
 # ─── generic ─────────────────────────────────────────────────────────────────
 
 
@@ -388,6 +403,7 @@ _PARSERS = {
     "apk": _apk,
     "rpm": _rpm,
     "winbuild": _winbuild,
+    "dotted": _dotted,
     "generic": _generic,
 }
 
@@ -430,7 +446,9 @@ def auto_scheme(kind: str, part: str, vendor: str, product: str) -> str:
     hit = _CPE_SCHEMES.get((vendor, product))
     if hit:
         return hit
-    return "semver" if part == "a" else "generic"
+    if part == "o" and vendor == "microsoft" and product.startswith("windows"):
+        return "winbuild"
+    return "semver" if part == "a" else "dotted"
 
 
 def resolve_scheme(scheme: str, kind: str, part: str, vendor: str, product: str) -> str:

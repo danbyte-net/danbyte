@@ -73,8 +73,8 @@ Some versions are not numbers, such as "2019 SP1" or "R2". Danbyte doesn't guess
 |---|---|
 | **Package or program** | Its packages were read lately, and the login could read all programs |
 | **Software** | The same, or it has software on its **Software** tab |
-| **Service** | A service scan reached it lately, or it has a service |
-| **Open port** | A service scan of those ports reached it lately |
+| **Service** | A scan of open ports reached it lately, or it has a service |
+| **Open port** | A scan of those ports reached it lately |
 
 "Lately" is the last 30 days. For a discovery profile that runs less often than every 15 days, it is twice its interval: a host
 read every 90 days is checked for 180 days.

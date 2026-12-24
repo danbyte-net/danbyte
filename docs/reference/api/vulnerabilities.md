@@ -56,7 +56,7 @@ With `view=table`, and on one device or VM, each row has `vulnerability_summary`
 | `/api/vulnerabilities/mappings/` | List, add, change, delete. One of `platform`, `device_type` or `application`, and an `identifier`. Without one, the object's own is used |
 | `GET /api/vulnerabilities/mappings/suggestions/` | Suggestions, with where each comes from. `nvd=true` also asks NVD |
 | `POST /api/vulnerabilities/mappings/bulk-create/` | Up to 500 rows. If one is wrong, none is created |
-| `GET /api/vulnerabilities/coverage/` | For each mapping how many were compared, matched, or have a version that can't be read |
+| `GET /api/vulnerabilities/coverage/` | For each mapping how many were compared, matched, or have a version that can't be read. `not_compared` says how many records couldn't be compared, and why |
 | `GET /api/vulnerabilities/cpe/search/?q=` | Finds CPE names. 30 searches a minute for each user, then 429 |
 
 ## Exceptions {#exceptions}

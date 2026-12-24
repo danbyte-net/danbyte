@@ -81,9 +81,9 @@ function WindowsUpdatesPage() {
         <EmptyState title="No updates yet.">
           Danbyte lists them after a{" "}
           <Link to="/discovery" className="link">
-            package inventory
+            discovery profile
           </Link>{" "}
-          has read a Windows host.
+          has read the installed software of a Windows host.
         </EmptyState>
       )}
     </ListPageShell>

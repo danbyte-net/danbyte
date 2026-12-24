@@ -2,10 +2,10 @@
 icon: lucide/radar
 ---
 
-# Discovery: service scan
+# Discovery: open ports
 
-A service scan looks at which ports are open on the addresses you have in Danbyte, and which program answers. It signs
-in nowhere.
+A profile with *Open ports* looks at which ports are open on the addresses you have in Danbyte, and which program
+answers. It signs in nowhere.
 
 What it finds becomes [findings](discovery-findings.md) that you accept, and is listed under
 **Monitoring → Discovery → Open ports**.

@@ -24,9 +24,11 @@ from api.models import (
     VirtualMachine,
 )
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import proved
 from core.models import Organization, Tenant
 from danbyte_checks import inventory as inv
 from integrations.models import IntegrationSettings
+from monitoring import host_key_trust
 from monitoring.models import (
     DeviceCredential,
     EventImpact,
@@ -34,9 +36,6 @@ from monitoring.models import (
     MonitoringDenySubnet,
     SSHHostKey,
 )
-
-from auth_api.proof_testing import proved
-from monitoring import host_key_trust
 
 from . import packages, runner, scope
 from .models import (
@@ -1035,7 +1034,7 @@ class BulkRunTests(ApiBase):
         out = self.run_all(inv, scan)
         self.assertEqual([r["profile"]["name"] for r in out["started"]], ["scan"])
         self.assertEqual(out["refused"][0]["reason"],
-                         "You need permission to view device credentials.")
+                         "This reads installed software, so it needs view on Device credentials.")
 
     def test_a_limit(self):
         self.login(self.su)

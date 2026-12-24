@@ -22104,6 +22104,8 @@ export type VulnVersionScheme =
   | "dpkg"
   | "apk"
   | "rpm"
+  | "winbuild"
+  | "dotted"
   | "generic"
 
 export interface ProductMapping {
@@ -22146,6 +22148,33 @@ export interface VulnCoverageRow {
   blank_version: number
   version_not_understood: number
   records: Record<string, number>
+  /** Null when every record could be compared. */
+  not_compared: VulnNotCompared | null
+}
+
+/** Records that were neither matched nor ruled out, and why. */
+export interface VulnNotCompared {
+  records: number
+  candidates: number
+  reason: "build" | "exact_only" | "scheme" | "bounds" | "version"
+  /** `version`: how many hosts or installs have such a version. */
+  hosts?: number
+}
+
+/** What an object's vulnerability list could not tell. */
+export interface VulnComparison {
+  compared: boolean
+  not_compared: (VulnNotCompared & {
+    name: string
+    mapping: string
+    scheme: VulnVersionScheme
+  })[]
+}
+
+export interface VulnCoverage {
+  results: VulnCoverageRow[]
+  /** A platform's hosts that are matched by their Windows build. */
+  windows?: { hosts: number; loaded: boolean } | null
 }
 
 export interface CpeSearchRow {
@@ -22428,6 +22457,8 @@ export interface DiscoverySettings {
   }
   can_change: boolean
   updated_at: string
+  /** There is a login a profile could sign in with. */
+  logins: boolean
 }
 
 export type InventoryRunStatus =
@@ -22472,7 +22503,8 @@ export interface InventoryRunCounts {
   [status: string]: number | undefined
 }
 
-/** `inventory` reads packages; `service_scan` scans TCP ports (#451 B3). */
+/** `inventory` logs in and reads packages; `service_scan` scans TCP ports
+ * (#451 B3). */
 export type DiscoveryProfileKind = "inventory" | "service_scan"
 
 /** Where a profile runs: the server, one Outpost, or each host's Outpost. */
@@ -22510,7 +22542,10 @@ export interface InventoryProfile {
   name: string
   description: string
   enabled: boolean
+  /** From before a profile could do both: the first it was given. */
   kind: DiscoveryProfileKind
+  /** What it does, in the order it runs. */
+  kinds: DiscoveryProfileKind[]
   /** Service scan: ports and "a-b" ranges; empty = the default list. */
   ports: (number | string)[]
   /** Service scan: new connections per second across a run. */
@@ -22586,6 +22621,15 @@ export interface InventoryProfile {
     finished_at: string | null
     counts: InventoryRunCounts
   } | null
+  /** The last run of each of its kinds. */
+  last_runs: {
+    id: string
+    kind: DiscoveryProfileKind
+    status: InventoryRunStatus
+    created_at: string
+    finished_at: string | null
+    counts: InventoryRunCounts
+  }[]
   /** When it starts by itself; null when it doesn't. */
   next_run_at: string | null
   created_at: string

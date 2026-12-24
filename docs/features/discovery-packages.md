@@ -2,10 +2,10 @@
 icon: lucide/package-search
 ---
 
-# Discovery: package inventory
+# Discovery: installed software
 
-A package inventory signs in to a device or VM, and reads its system and all installed packages. Danbyte then knows
-which CVEs they have, without any mapping.
+A profile with *Installed software* signs in to a device or VM, and reads its system and all installed packages. Danbyte
+then knows which CVEs they have, without any mapping.
 
 To set it up, see [Getting started](discovery-getting-started.md). For Windows, see
 [Windows hosts](discovery-windows.md).

@@ -7,6 +7,7 @@ import { api } from "@/lib/api"
 import type {
   ProductMapping,
   ProductMappingWrite,
+  VulnCoverage,
   VulnCoverageRow,
   VulnVersionScheme,
 } from "@/lib/api"
@@ -39,6 +40,10 @@ import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { CpePicker } from "@/components/vulnerabilities/cpe-picker"
 import type { CpePart } from "@/components/vulnerabilities/cpe-picker"
+import {
+  isDoubtful,
+  NotCompared,
+} from "@/components/vulnerabilities/not-compared"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 
 // "Vulnerability data" on the platform, device type and application pages
@@ -62,11 +67,12 @@ export const VERSION_SCHEMES: { value: VulnVersionScheme; label: string }[] = [
   { value: "generic", label: "Exact only" },
 ]
 
-// rpm is only ever picked by Automatic (a pkg:rpm mapping), so it has a
-// label but no option.
+// Only ever picked by Automatic, so they have a label but no option.
 const SCHEME_LABEL = Object.fromEntries([
   ...VERSION_SCHEMES.map((s) => [s.value, s.label]),
   ["rpm", "RPM package"],
+  ["winbuild", "Windows build"],
+  ["dotted", "Plain numbers"],
 ]) as Record<VulnVersionScheme, string>
 
 const PARTS: Record<MappingSubject, CpePart[]> = {
@@ -87,19 +93,30 @@ export function sbomIdentifier(obj: MappingObject): string {
   return obj.purl_template || obj.cpe_template || ""
 }
 
-/** "41 of 44 matched · 3 with a version Danbyte cannot read". */
+/** "44 hosts compared, 41 affected · 3 with a version Danbyte can't read". */
 export function coverageLine(
   row: VulnCoverageRow,
   subject: MappingSubject
 ): string {
   if (subject === "device_type")
     return `Hardware context for ${row.objects} ${row.objects === 1 ? "device" : "devices"}`
-  const noun = subject === "application" ? "installs" : "hosts"
-  const parts = [`${row.matched} of ${row.objects} ${noun} matched`]
+  const noun = subject === "application" ? "install" : "host"
+  const compared = row.objects - row.blank_version - row.version_not_understood
+  const parts = [
+    !row.mapping.matched_at
+      ? "Not compared yet"
+      : !row.records.candidates
+        ? "No records for this product yet"
+        : row.not_compared && isDoubtful(row.not_compared) && !row.matched
+          ? "No match so far"
+          : `${compared} ${compared === 1 ? noun : `${noun}s`} compared, ${
+              row.matched ? `${row.matched} affected` : "nothing open"
+            }`,
+  ]
   if (row.blank_version) parts.push(`${row.blank_version} without a version`)
   if (row.version_not_understood)
     parts.push(
-      `${row.version_not_understood} with a version Danbyte cannot read`
+      `${row.version_not_understood} with a version Danbyte can't read`
     )
   const unknown = row.records.release_unknown
   if (unknown)
@@ -128,7 +145,7 @@ export function VulnerabilityMappingCard({
   const q = useQuery({
     queryKey: coverageKey(subject, object.id),
     queryFn: () =>
-      api<{ results: VulnCoverageRow[] }>(
+      api<VulnCoverage>(
         `/api/vulnerabilities/coverage/?${subject}=${object.id}`
       ),
     enabled: settings.enabled,
@@ -145,6 +162,10 @@ export function VulnerabilityMappingCard({
   })
   if (!settings.enabled) return null
   const rows = q.data?.results ?? []
+  const windows = q.data?.windows
+  // The build decides for every host, whatever the mapping could compare.
+  const byBuild =
+    !!windows?.loaded && rows.every((r) => windows.hosts >= r.objects)
   const kv: KvRow[] = rows.length
     ? rows.map((r, i) => ({
         // KvCard keys rows by label: number them when there are several.
@@ -177,6 +198,9 @@ export function VulnerabilityMappingCard({
             <span className="text-xs text-muted-foreground">
               {coverageLine(r, subject)}
             </span>
+            {r.not_compared && !byBuild && (
+              <NotCompared value={r.not_compared} scheme={r.mapping.scheme} />
+            )}
             {canEdit && (
               <span className="flex gap-1">
                 <OutsideGate type="ProductMappingViewSet">
@@ -214,6 +238,17 @@ export function VulnerabilityMappingCard({
           value: <span className="text-muted-foreground">Not mapped</span>,
         },
       ]
+  if (windows)
+    kv.push({
+      label: "Windows build",
+      value: (
+        <span className="text-xs text-muted-foreground">
+          {windows.loaded
+            ? `${windows.hosts} ${windows.hosts === 1 ? "host is" : "hosts are"} compared by build with Microsoft's data. No mapping needed.`
+            : "Microsoft's data isn't loaded, so no host is compared by its build."}
+        </span>
+      ),
+    })
 
   return (
     <section className="space-y-2">

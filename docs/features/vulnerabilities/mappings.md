@@ -35,7 +35,10 @@ A mapping that says **Automatic** was made by a discovery profile. See [Map soft
 For an application, the best match is filled in, with the reason, such as *Named by the scan rule OpenSSH*. Otherwise type a few words, such as `ios xe`, and choose from the list. With **SBOM identifier** you use the CPE or package URL
 the object already has. A version in the name is cut off.
 
-Afterwards the card says how it went: *41 of 44 hosts matched · 3 with a version Danbyte cannot read*.
+Afterwards the card says how it went: *41 hosts compared, 38 affected · 3 with a version Danbyte can't read*.
+
+When it warns that *records can't be compared with this version*, an empty list isn't an all-clear. The warning says what
+to do. The tab **Vulnerabilities** has the same warning.
 
 
 
@@ -60,6 +63,7 @@ look vulnerable.
 - These stand apart as *2 possible*, with a link. They are in no count, priority, score or message.
 - Where the text names the package, as SSH on Debian and Ubuntu does (`Debian-5+deb11u7`), the distribution's own advice
   decides instead.
+- The page says when the advice of that distribution isn't loaded. Until then its corrected CVEs are listed here too.
 - To be sure, let Discovery [read the packages](../discovery-packages.md) of the host.
 - If you enter the version yourself, it counts like any other.
 
@@ -84,10 +88,12 @@ look vulnerable.
 | **Cisco NX-OS** | `9.3(10)`, `7.0(3)I7(9)` | `cisco:nx-os` |
 | **Juniper Junos** | `21.4R3-S5` | `juniper:junos` |
 | **Arista EOS** | `4.28.3M` | `arista:eos` |
+| **Windows build** | `10.0.26100.4652`, all four parts. Compared only in the same build | Windows |
+| **Plain numbers** | `7.2.5`, `15.07`. Not `10.1.6-h3`: a maker's suffix can mean before or after | All other systems and firmware |
 | **Semantic versioning** | `1.24.0`, `16.4`, `1.1.1w`, `9.3p2` | Applications with a CPE, npm, Cargo and Go |
 | **Python PEP 440** | Python packages | `pypi` |
 | **Debian package**, **Alpine package** | `1:2.3-4+deb12u1`, `1.2.3-r0` | `deb`, `apk`. RPM packages have their own, only in *Automatic* |
-| **Exact only** | Any version with a digit. Finds only the versions a CVE names one by one | All others |
+| **Exact only** | Any version with a digit. Finds only the versions a CVE names one by one | Other packages, such as Maven |
 
 ## Linux packages {#distro-packages}
 
@@ -110,7 +116,8 @@ reported as vulnerable.
 
 ## Windows hosts {#windows-hosts-microsoft-data}
 
-Windows hosts that [Discovery](../discovery-windows.md) reads need no mapping either. Danbyte compares the host's exact
+Windows hosts that [Discovery](../discovery-windows.md) reads need no mapping either. If the platform is mapped all the
+same, the build decides, and each CVE is listed once for a host. Danbyte compares the host's exact
 build with the build in which Microsoft fixed each CVE. **Via** says *OS build*, and the CVE's page lists the KB
 numbers.
 

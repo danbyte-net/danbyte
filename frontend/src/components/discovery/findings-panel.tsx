@@ -205,8 +205,7 @@ function ReviewPanel({ scope }: { scope: Scope }) {
           )}
           {rows.length === 0 ? (
             <EmptyState title="Nothing to review">
-              {elsewhere ??
-                "Findings show here after a service scan or a package inventory."}
+              {elsewhere ?? "What a profile finds shows here."}
             </EmptyState>
           ) : (
             <DataTable
@@ -258,7 +257,7 @@ export function ObservedServicesPanel({
   if (rows.length === 0)
     return (
       <EmptyState title="No open ports">
-        Ports a service scan finds open show here.
+        Ports that a profile finds open show here.
       </EmptyState>
     )
   return (

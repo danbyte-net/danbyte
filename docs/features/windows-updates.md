@@ -7,7 +7,7 @@ icon: lucide/monitor-down
 See which hosts weren't updated for long, and which have a KB and which don't. For one host, open
 [its **Updates** tab](discovery-windows.md#updates).
 
-Danbyte reads the updates with the [package inventory](discovery-windows.md). It never installs any.
+A discovery profile with [*Installed software*](discovery-windows.md) reads the updates. It never installs any.
 
 ## Find hosts that are behind { #last-updated }
 

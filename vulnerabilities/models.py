@@ -371,7 +371,8 @@ class ProductMapping(NumIdMixin, TimestampedModel):
                                  editable=False)
     #: What the last full recompute found in the records, written by UPDATE
     #: (bookkeeping, out of the change log): candidates, unparsed_bounds,
-    #: range_not_understood, version_not_understood, release_unknown.
+    #: range_not_understood, version_not_understood, release_unknown,
+    #: other_build, and not_compared: those nobody can say no about.
     coverage = models.JSONField(default=dict, blank=True, db_default={}, editable=False)
     matched_at = models.DateTimeField(null=True, blank=True, editable=False)
 
@@ -421,6 +422,11 @@ class ProductMapping(NumIdMixin, TimestampedModel):
     @property
     def product_key(self) -> tuple[str, str, str, str]:
         return (self.kind, self.part, self.vendor, self.product)
+
+    def delete(self, *args, **kwargs):
+        # What a Windows build says stays without the mapping, and isn't new.
+        self.matches.filter(via="os_build").update(mapping=None)
+        return super().delete(*args, **kwargs)
 
     @property
     def scheme(self) -> str:
@@ -614,8 +620,9 @@ class VulnerabilityMatch(models.Model):
     installed application's (``via="application"``, the install's version)
     - or through a package discovery read from the host (``via="package"``,
     ``host_package`` set and no mapping, #451 B2) - or through the host's
-    Windows build against Microsoft's fixed builds (``via="os_build"``,
-    neither a mapping nor a package; ``version`` is the host's build).
+    Windows build against Microsoft's fixed builds (``via="os_build"``;
+    ``version`` is the host's build, and the mapping is its platform's to
+    Windows, where there is one).
 
     Machine-computed and written in bulk by the recompute, never change-
     logged. A match whose version moved off the record keeps its row with

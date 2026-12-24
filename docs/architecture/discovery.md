@@ -153,7 +153,16 @@ Some releases take the same updates (`SHARED`): a PC on 26300.10251 calls its cu
 
 A name in a certificate is often another one than the host's, so it is only used for an empty field. Serial numbers that makers leave as a filler, such as *To be filled by O.E.M.*, are dropped.
 
-## Service scan {#service-scan}
+## One profile, two runs {#two-kinds}
+
+`InventoryProfile.kinds` is what a profile does: `service_scan`, `inventory`, or both. The columns are `kind` and
+`also_kind`. A worker from before 0.22 only knows `kind`, so during an upgrade it does that one and never signs in
+because of the other.
+
+Each kind is an `InventoryRun` of its own with its own result, ports first. A profile has at most one open run of each
+kind. `last_run_at` belongs to the profile, so one interval counts for both.
+
+## Open ports {#service-scan}
 
 An ordinary TCP connection from an ordinary process: no raw packets, no SYN scan and no root.
 

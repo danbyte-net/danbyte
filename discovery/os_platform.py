@@ -232,7 +232,7 @@ def record_versions(tenant, facts, now=None) -> dict:
                 before.append(old)
         if not changed:
             continue
-        with transaction.atomic(), cause("Package inventory"):
+        with transaction.atomic(), cause("Installed software"):
             model.objects.bulk_update(changed, fields, batch_size=1000)
             audit_bulk.log_bulk_update(before, {}, {
                 o.pk: {k: getattr(o, k) for k in fields} for o in changed})

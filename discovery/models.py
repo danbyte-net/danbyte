@@ -38,7 +38,9 @@ RUN_STATUSES = [
 ]
 RUN_TRIGGERS = [("manual", "Run now"), ("schedule", "Schedule")]
 #: What a profile does: read packages over SSH/WinRM, or scan TCP ports.
-PROFILE_KINDS = [("inventory", "Package inventory"), ("service_scan", "Service scan")]
+PROFILE_KINDS = [("inventory", "Installed software"), ("service_scan", "Open ports")]
+#: The order a profile with both runs them in: a login that fails comes last.
+KIND_ORDER = ("service_scan", "inventory")
 #: A run can also follow neighbours (``discovery.follow``): started by hand
 #: from a device or a prefix, into the ranges a profile was authorised for.
 FOLLOW = "follow"
@@ -203,10 +205,13 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
     #: Whether that credential also goes to hosts outside its own scope: only
     #: when whoever chose it, or the hosts, could have widened that scope.
     login_beyond_scope = models.BooleanField(default=False, db_default=False, editable=False)
-    #: ``inventory`` (packages) or ``service_scan`` (TCP ports). Fixed once
-    #: created.
+    #: ``inventory`` (packages, logs in) or ``service_scan`` (TCP ports, no
+    #: login). One that does both has the other in ``also_kind``: a worker of
+    #: before 0.22 then still does the first. Read ``kinds``.
     kind = models.CharField(max_length=16, choices=PROFILE_KINDS, default="inventory",
                             db_default="inventory")
+    also_kind = models.CharField(max_length=16, choices=PROFILE_KINDS, blank=True, default="",
+                                 db_default="")
     #: Service scan: ports and ``"a-b"`` ranges; empty = the default list
     #: (``danbyte_checks.service_scan.DEFAULT_PORTS``). At most 1,024 ports.
     ports = models.JSONField(default=list, blank=True, db_default=[])
@@ -259,6 +264,18 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def kinds(self) -> list[str]:
+        """What it does, in the order it runs."""
+        return [k for k in KIND_ORDER if k in (self.kind, self.also_kind)]
+
+    @kinds.setter
+    def kinds(self, value) -> None:
+        want = [k for k in KIND_ORDER if k in value]
+        if self.kind not in want or self._state.adding:
+            self.kind = want[0]
+        self.also_kind = next((k for k in want if k != self.kind), "")
 
     @property
     def authorised(self) -> bool:

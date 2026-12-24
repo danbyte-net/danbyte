@@ -29,7 +29,7 @@ also says on how many more hosts it was found. **Review** opens those.
 |---|---|
 | **Add service** | A service on the device or VM, with its port |
 | **Add software** | The [installed software](applications.md#installed-software) with its version. Also the application, if you don't have it |
-| **Link to service** | Which service the software answers on |
+| **Link to service** | One more service the software answers on |
 | **Map to CPE** | The [product](vulnerabilities/mappings.md) of the application, for known vulnerabilities |
 
 Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds) too.
@@ -37,7 +37,7 @@ Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds)
 - Nothing that you recorded is changed. A version you entered stays.
 - An ignored finding comes back when the port shows something else. **Show ignored** lists them.
 - When a port is closed later, its service stays and says *Not seen since*.
-- Software that answers on several ports isn't linked. Choose the service yourself.
+- Software that answers on several ports, such as nginx on 80 and 443, is linked to the service of each.
 
 ### How sure it is {#how-a-product-is-named}
 
@@ -97,8 +97,8 @@ It is in the edit form too. **Use** fills in the field, and **Add and use** make
 
 | Field | Read by | Shown when |
 |---|---|---|
-| Platform | Package inventory | Yours doesn't fit the system |
-| Software version | Package inventory, SNMP, Oxidized, hypervisors | You typed another one |
+| Platform | Installed software | Yours doesn't fit the system |
+| Software version | Installed software, SNMP, Oxidized, hypervisors | You typed another one |
 | Serial number of a device | Zabbix, hypervisors | It is empty or another one |
 | DNS name of the primary address | The certificate on one of its ports | It is empty |
 

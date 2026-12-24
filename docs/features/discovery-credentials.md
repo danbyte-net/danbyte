@@ -5,7 +5,7 @@ icon: lucide/key-round
 # Discovery: logins and host keys {#discovery-credentials-and-host-keys}
 
 To read the packages of a host, Danbyte must sign in to it. This page says which login it uses, and how it makes sure
-that the password goes to the right host. A service scan needs none of this.
+that the password goes to the right host. Scanning open ports needs none of this.
 
 ## Give the hosts a login {#host-credentials-and-shared-credentials}
 

@@ -10,15 +10,20 @@ Danbyte knows the [vulnerabilities](vulnerabilities.md) and the [end of life](en
 It is off until you turn it on, and reads nothing until somebody has written down who allowed it.
 [Start here](discovery-getting-started.md).
 
-## Two kinds {#the-two-kinds-of-profile}
+## What a profile reads {#the-two-kinds-of-profile}
 
-| | Package inventory | Service scan |
+A profile says which hosts are read, when, and which of these two it does. One profile can do both.
+
+| | Open ports | Installed software |
 |---|---|---|
-| What it does | Signs in and reads what is installed | Connects to ports and reads what answers |
-| Reads | Devices and VMs | All addresses in the scope, also without a device |
-| Needs | A login, and the host's key accepted | Nothing |
-| Gives | The system, packages, and the CVEs in them | Open ports, programs, certificates |
-| More | [Package inventory](discovery-packages.md), [Windows](discovery-windows.md) | [Service scan](service-discovery.md) |
+| What it does | Connects to ports and reads what answers | Signs in and reads what is installed |
+| Reads | All addresses in the scope, also without a device | Devices and VMs |
+| Needs | Nothing. It doesn't sign in | A login, and the host's key accepted |
+| Gives | Open ports, programs, certificates | The system, packages, and the CVEs in them |
+| More | [Open ports](service-discovery.md) | [Installed software](discovery-packages.md), [Windows](discovery-windows.md) |
+
+A profile with both makes two runs, the ports first. Each has its own result, so when a login fails you still get the
+ports. They share the scope, the hours, where they run, and the authorisation.
 
 Both only read hosts and addresses that are already in Danbyte. To find addresses that you don't have yet, use
 [address discovery](../monitoring/address-discovery.md). To find switches, follow the
