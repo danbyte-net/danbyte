@@ -25,6 +25,7 @@ from django.db.models.signals import post_delete, post_save
 
 from core.batch_memo import remember
 from core.ssrf import safe_get, safe_post, safe_request  # SSRF-guarded outbound
+from core.tenant_delete import going
 
 logger = logging.getLogger("danbyte.webhooks")
 
@@ -156,6 +157,8 @@ def _on_save(sender, instance, created, **kwargs):
 
 
 def _on_delete(sender, instance, **kwargs):
+    if going():
+        return  # its webhooks go too
     _fire(instance, "deleted")
 
 

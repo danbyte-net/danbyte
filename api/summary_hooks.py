@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 
+from core.tenant_delete import going
+
 #: Interface fields the uplink rules of the learned Location read.
 _UPLINK_FIELDS = ("is_uplink", "never_uplink", "lag_id", "type")
 
@@ -233,6 +235,8 @@ def _port_saved(sender, instance, created, raw=False, update_fields=None, **kwar
 def _port_deleted(sender, instance, **kwargs):
     from . import port_stats
 
+    if going():
+        return
     port_stats.touch(_device_tenant(instance.device_id), [instance.device_id])
 
 

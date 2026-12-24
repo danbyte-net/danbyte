@@ -263,6 +263,8 @@ def _on_save(sender, instance, created, **kwargs):
 
 
 def _on_delete(sender, instance, **kwargs):
+    if is_suspended():
+        return  # before the row is read out for it
     _record(instance, ChangeAction.DELETE, {}, pre=_field_dict(instance))
 
 
