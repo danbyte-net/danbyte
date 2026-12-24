@@ -79,6 +79,7 @@ rows go with it; packages and open ports already read stay.
 
 | Method, path | Purpose | Needs |
 |---|---|---|
+| `POST /api/discovery/profiles/bulk-run/` | **Run now** for up to 100 profiles: `{"ids": [...]}`. Each needs what a run of its own needs. Answers `started` (the runs) and `refused` (`id`, `name`, `reason`). New host keys are never accepted here. | **scan** on each profile, and as below |
 | `POST /api/discovery/profiles/<id>/run/` | **Run now**. Body `{}` or `{"accept_new_host_keys": true}` (inventory only). 202 with the run. 409 with `detail` when it cannot run (*Discovery is off.*, *The profile is disabled.*, *Record who authorised this profile before it runs.*, *Pick the Outpost this profile runs on.*, *Outside the profile's window.*, *This profile is already running.*). 400 when the deployment forbids first use or the profile is a service scan; 403 without the permissions. | **scan** on the profile; for inventory *view* on device credentials; for first use *change* on SSH host keys |
 | `GET /api/discovery/profiles/<id>/hosts/` | The scope as it resolves now: `results` (`kind`, `id`, `name`, `address`, `status` - `ready` or a host status - `message`, `credential`, `credential_source`, `scan_exempt`, `engine`, `permissions.change` - whether you may set its `scan_exempt`; a service scan adds `ip_address`), `count`, `truncated` | *view* on the profile |
 | `GET /api/discovery/profiles/<id>/host-keys/` | Observed, not yet accepted SSH host keys of the hosts in scope | *view* on the profile and on SSH host keys |

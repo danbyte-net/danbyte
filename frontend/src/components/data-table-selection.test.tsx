@@ -108,11 +108,13 @@ function mountList(initial: Row[], { searchable = false } = {}) {
   const seen: Row[][] = []
   let setData: (rows: Row[]) => void = () => {}
   let clear: () => void = () => {}
+  let keep: (name: string) => void = () => {}
   function Page() {
     const [data, setRows] = useState(initial)
     const [selected, setSelected] = useState<Row[]>([])
     setData = setRows
     clear = () => setSelected([])
+    keep = (name) => setSelected((now) => now.filter((r) => r.name === name))
     return (
       <DataTable
         data={data}
@@ -135,6 +137,7 @@ function mountList(initial: Row[], { searchable = false } = {}) {
     last: () => (seen.at(-1) ?? []).map((r) => r.name),
     setData: (r: Row[]) => act(() => setData(r)),
     clear: () => act(() => clear()),
+    keep: (name: string) => act(() => keep(name)),
   }
 }
 
@@ -200,6 +203,20 @@ describe("DataTable selection follows the row, not its position", () => {
     // A new tick starts a new selection - the cleared rows stay cleared.
     tick("vlan 1")
     expect(list.last()).toEqual(["vlan 1"])
+  })
+})
+
+describe("a parent that keeps some of its selection", () => {
+  it("leaves only those ticked, and goes on from there", () => {
+    const list = mountList(makeRows(4))
+    tick("vlan 0")
+    tick("vlan 1")
+    tick("vlan 2")
+    list.keep("vlan 1")
+    expect(ticked()).toEqual(["vlan 1"])
+    expect(list.last()).toEqual(["vlan 1"])
+    tick("vlan 3")
+    expect(list.last()).toEqual(["vlan 1", "vlan 3"])
   })
 })
 

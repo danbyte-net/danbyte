@@ -687,6 +687,8 @@ def _nmap_rose(profile, before: tuple | None) -> bool:
         or (profile.nmap_timing or 0) > (timing or 0)
 
 
+#: Profiles in one bulk run.
+RUN_MAX = 100
 AUTHORISED = ["authorised_by", "authorised_by_name", "authorised_at", "authorised_accept",
               "authorised_map"]
 
@@ -708,7 +710,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         "device_types", "device_roles")
     serializer_class = InventoryProfileSerializer
     rbac_action_map = {**BulkEditMixin.rbac_action_map,
-                       "run": "scan", "hosts": "view", "host_keys": "view"}
+                       "run": "scan", "bulk_run": "scan", "hosts": "view", "host_keys": "view"}
     bulk_edit = BulkEditSpec(fields=("enabled",), tags=False)
 
     def initial(self, request, *args, **kwargs):
@@ -847,6 +849,44 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
 
+    def _may_log_in(self, profile) -> None:
+        """An inventory run signs in with the logins the caller may view."""
+        if profile.kind != "service_scan" and not self.request.user.is_superuser \
+                and not rbac.has_action(self.request.user, profile.tenant, "devicecredential",
+                                        "view"):
+            raise PermissionDenied("You need permission to view device credentials.")
+
+    @extend_schema(summary="Run several profiles now", tags=["discovery"],
+                   request=OpenApiTypes.OBJECT,
+                   responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+    @action(detail=False, methods=["post"], url_path="bulk-run")
+    def bulk_run(self, request):
+        """``{ids: [...]}``, at most 100: queue a run of each, with the rights
+        and checks of ``run`` for every one. Answers ``started`` (the runs)
+        and ``refused`` (``[{id, name, reason}]``); one that cannot run holds
+        up none of the others. New host keys are never accepted here."""
+        ids = bulk_ids(request, RUN_MAX)
+        rows = {str(p.pk): p for p in self.get_queryset().filter(pk__in=ids)}
+        started, refused = [], []
+        for pk in dict.fromkeys(ids):
+            profile = rows.get(pk)
+            if profile is None:
+                refused.append({"id": pk, "name": "", "reason": "Not found."})
+                continue
+            try:
+                if not self._may_scan(profile):
+                    raise PermissionDenied("You may not run this profile.")
+                self._may_log_in(profile)
+                r = runner.start(profile, user=request.user)
+            except PermissionDenied as exc:
+                refused.append({"id": pk, "name": profile.name, "reason": str(exc.detail)})
+            except runner.RunRefused as exc:
+                refused.append({"id": pk, "name": profile.name, "reason": exc.message})
+            else:
+                r.profile = profile
+                started.append(run_dict(r))
+        return Response({"started": started, "refused": refused})
+
     @extend_schema(summary="Run a profile now", tags=["discovery"], request=None,
                    responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
     @action(detail=True, methods=["post"], url_path="run")
@@ -858,9 +898,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         tenant = profile.tenant
         scan = profile.kind == "service_scan"
         # A service scan sends no credential; an inventory run logs in.
-        if not scan and not request.user.is_superuser and not rbac.has_action(
-                request.user, tenant, "devicecredential", "view"):
-            raise PermissionDenied("devicecredential.view required.")
+        self._may_log_in(profile)
         data = request.data if isinstance(request.data, dict) else {}
         first_use = data.get("accept_new_host_keys", False)
         if not isinstance(first_use, bool):

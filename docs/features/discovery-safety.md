@@ -223,6 +223,10 @@ still open, gives up runs that did not finish within six hours, expires
 Outpost work nobody picked up, and deletes packages removed more than 30
 days ago ([Settings](discovery-settings.md#queue-and-timer)).
 
+**Run now** starts a profile by hand: on its page, in its row, or for all ticked rows at once
+(at most 100). Each is checked as if it were started alone. One that can't run stays ticked and
+says why; the others start.
+
 | Limit | Value | Page |
 |---|---|---|
 | Hosts or addresses per run | 4,096 | - |

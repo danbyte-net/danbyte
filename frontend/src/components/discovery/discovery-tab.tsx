@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import { Play } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { InventoryProfile, InventoryRun } from "@/lib/api"
@@ -22,7 +23,13 @@ import {
   buildInventoryRunColumns,
 } from "@/components/columns/inventory-columns"
 import { useMonitoringCrumb } from "@/components/monitoring/monitoring-tabs"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { ProfileDialog } from "./profile-dialog"
+import { useRunProfiles } from "./run-profiles"
 import { ProfileDeleteDialog } from "./profile-delete-dialog"
 import { useDiscoveryStatus } from "./status"
 
@@ -54,6 +61,11 @@ export function DiscoveryTab() {
   const [selected, setSelected] = useState<InventoryProfile[]>([])
   const canChange = canDo("inventoryprofile", "change")
   const canDelete = canDo("inventoryprofile", "delete")
+  const canScan = canDo("inventoryprofile", "scan")
+  const { run, reasons } = useRunProfiles({
+    onDone: (refused) =>
+      setSelected((now) => now.filter((p) => refused.has(p.id))),
+  })
   const profiles = useQuery({
     queryKey: ["discovery", "profiles", q],
     queryFn: () =>
@@ -67,15 +79,25 @@ export function DiscoveryTab() {
   const columns = useMemo(
     () =>
       buildInventoryProfileColumns({
-        selection: canChange || canDelete,
+        selection: canChange || canDelete || canScan,
+        reasons,
         actions: {
+          extra: (p) =>
+            canScan ? (
+              <RunAction
+                profile={p}
+                disabled={run.isPending}
+                onRun={() => run.mutate([p])}
+              />
+            ) : null,
           onEdit: setEditing,
           canEdit: (p) => objCan(p, "change", canChange),
           onDelete,
           canDelete: (p) => objCan(p, "delete", canDelete),
         },
       }),
-    [canChange, canDelete, onDelete]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canChange, canDelete, canScan, onDelete, run.isPending, reasons]
   )
   const {
     rail,
@@ -154,19 +176,68 @@ export function DiscoveryTab() {
         onCleared={() => setSelected([])}
         canDelete={canDelete}
         actions={
-          canChange && (
-            <BulkFlagActions
-              endpoint={PROFILES}
-              field="enabled"
-              ids={selected.map((p) => p.id)}
-              noun={NOUN}
-              invalidate={[["discovery", "profiles"]]}
-              onDone={() => setSelected([])}
-            />
-          )
+          <>
+            {canScan && (
+              <Button
+                writes="POST /api/discovery/profiles/bulk-run/"
+                size="sm"
+                variant="outline"
+                disabled={run.isPending}
+                onClick={() => run.mutate(selected)}
+              >
+                <Play className="h-3.5 w-3.5" />
+                {run.isPending ? "Starting…" : "Run now"}
+              </Button>
+            )}
+            {canChange && (
+              <BulkFlagActions
+                endpoint={PROFILES}
+                field="enabled"
+                ids={selected.map((p) => p.id)}
+                noun={NOUN}
+                invalidate={[["discovery", "profiles"]]}
+                onDone={() => setSelected([])}
+              />
+            )}
+          </>
         }
       />
     </ListPageShell>
+  )
+}
+
+/** Run now in a row; why not, where it can't. */
+function RunAction({
+  profile: p,
+  disabled,
+  onRun,
+}: {
+  profile: InventoryProfile
+  disabled: boolean
+  onRun: () => void
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {/* A disabled button gets no pointer events: the span does. */}
+        <span className="inline-flex">
+          <Button
+            writes="POST /api/discovery/profiles/bulk-run/"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+            aria-label={`Run ${p.name} now`}
+            disabled={disabled || !!p.blocked_reason}
+            onClick={onRun}
+          >
+            <Play className="h-3.5 w-3.5" />
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent variant="panel">
+        {p.blocked_reason || "Run now"}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
