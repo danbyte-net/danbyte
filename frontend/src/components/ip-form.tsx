@@ -1010,7 +1010,7 @@ function RangePool({
   onPick: (addr: string) => void
 }) {
   // Only a complete address gets judged - the field starts as the network
-  // part ("192.173.199.") while the host is still being typed.
+  // part ("203.0.113.") while the host is still being typed.
   const outside =
     ipToBigInt(address.trim()) !== null &&
     !addressInRange(address, range.start_address, range.end_address)

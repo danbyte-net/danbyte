@@ -2,8 +2,8 @@
 and system information into the drift inbox - against the fake PRTG, on
 recordings from the lab's PRTG 26.3.
 
-The lab, as the recordings have it: db-zabbix (2082, 10.0.0.53: Ping v2 2092
-and HTTP 2100), db-dev01 (2081, 10.0.0.41), sw-01 (2080, 10.0.0.2), gw
+The lab, as the recordings have it: zabbix-01 (2082, 10.0.0.73: Ping v2 2092
+and HTTP 2100), web-01 (2081, 10.0.0.61), sw-01 (2080, 10.0.0.2), gw
 (2095, 10.0.0.1), Internet (46, a DNS name), the probe device (40,
 127.0.0.1, the only one with system information) and the core server (1028,
 no host).
@@ -121,7 +121,7 @@ class RecordedWritesTests(_Lab):
 
 
 class _Wired(_Lab):
-    """db-zabbix linked, a PRTG engine answering its check, one firing alert."""
+    """zabbix-01 linked, a PRTG engine answering its check, one firing alert."""
 
     def setUp(self):
         super().setUp()
@@ -130,7 +130,7 @@ class _Wired(_Lab):
             tenant=self.tenant, name="prtg", slug="prtg", kind="prtg"
         )
         self.conn.engines.add(self.engine)
-        self.zbx = self.device("db-zabbix", "10.0.0.53")
+        self.zbx = self.device("zabbix-01", "10.0.0.73")
         self.check = CheckTemplate.objects.create(
             tenant=self.tenant, name="PRTG", kind="prtg", interval_seconds=300
         )
@@ -153,7 +153,7 @@ class _Wired(_Lab):
         self.fake.set_status(
             objid, st.DOWN_ACKNOWLEDGED,
             f"{note} (Acknowledged by {who} on 10/26/2026 at 9:51:27 AM [GMT+0100]): "
-            'Device "10.0.0.53" is unreachable.',
+            'Device "10.0.0.73" is unreachable.',
         )
 
 
@@ -416,7 +416,7 @@ class MaintenanceTests(_Wired):
                 tenant=self.tenant, name="C", type=ct)
         )
         IPAddress.objects.create(
-            tenant=self.tenant, ip_address="10.0.0.41/24", prefix=self.prefix, assigned_vm=vm
+            tenant=self.tenant, ip_address="10.0.0.61/24", prefix=self.prefix, assigned_vm=vm
         )
         self.read()
         self.event(self.zbx, vm)
@@ -495,7 +495,7 @@ class AdoptionTests(_Lab):
         self.assertEqual(set(self.proposals()), {"46", "2080", "2081", "2082", "2095"})
 
     def test_what_danbyte_has_is_not_proposed(self):
-        self.device("db-dev01", "10.0.0.41")
+        self.device("web-01", "10.0.0.61")
         ct = ClusterType.objects.create(tenant=self.tenant, name="PVE", slug="pve")
         vm = VirtualMachine.objects.create(
             tenant=self.tenant, name="router-vm",
@@ -673,7 +673,7 @@ class InventoryTests(_Lab):
             '"_raw":"Bios Serial Number","":"VMW-123","_raw":"VMW-123"', 1,
         )
         self.probe = self.device("Probe Device", "10.0.0.250")
-        self.dev01 = self.device("db-dev01", "10.0.0.41")
+        self.dev01 = self.device("web-01", "10.0.0.61")
         self.read()
 
     def drift(self, device=None):

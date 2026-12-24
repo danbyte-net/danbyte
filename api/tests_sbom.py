@@ -280,12 +280,12 @@ class SbomFilterTests(_Base):
 
     def test_site_by_name_or_slug(self):
         Site.objects.create(tenant=self.other, name="Nope")
-        self.site_b.name = "DKW 01"
+        self.site_b.name = "AMS 01"
         self.site_b.save()
-        for v in ("DKW 01", "dkw%2001", "dkw-01"):
+        for v in ("AMS 01", "ams%2001", "ams-01"):
             _, doc = self.sbom(f"?site={v}")
             self.assertEqual(set(self.hosts(doc)), {"n2"}, v)
-            self.assertEqual(doc["metadata"]["component"]["name"], "DKW 01")
+            self.assertEqual(doc["metadata"]["component"]["name"], "AMS 01")
         self.assertEqual(self.names(f"?site=a,{self.site_b.id}"),
                          {"r1", "n1", "n2", "svc1"})
         # An unknown name, or another tenant's, matches nothing.

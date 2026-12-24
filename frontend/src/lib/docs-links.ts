@@ -98,7 +98,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/dependency-media": "dcim/dependencies/",
   "/port-reservations": "dcim/cabling/",
   "/port-utilization": "dcim/devices/#port-utilization",
-  "/fiber-cables": "dcim/cabling/",
+  "/fiber-cables": "dcim/fiber/",
   "/fiber": "dcim/fiber/",
   "/services": "monitoring/checks/#monitoring-a-service",
   "/service-templates": "ipam/nat/#service-templates",

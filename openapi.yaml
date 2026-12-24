@@ -102651,7 +102651,7 @@ components:
           maxLength: 32
         vault_addr:
           type: string
-          description: Vault/OpenBao base URL, e.g. https://vault.danbyte.lan:8200.
+          description: Vault/OpenBao base URL, e.g. https://vault.example.lan:8200.
           maxLength: 255
         vault_mount:
           type: string
@@ -102972,7 +102972,7 @@ components:
           maxLength: 32
         vault_addr:
           type: string
-          description: Vault/OpenBao base URL, e.g. https://vault.danbyte.lan:8200.
+          description: Vault/OpenBao base URL, e.g. https://vault.example.lan:8200.
           maxLength: 255
         vault_mount:
           type: string
@@ -114714,7 +114714,7 @@ components:
           type: string
           format: uri
           description: ACME directory URL, e.g. https://acme-v02.api.letsencrypt.org/directory
-            or https://stepca.danbyte.lan/acme/acme/directory.
+            or https://stepca.example.lan/acme/acme/directory.
           maxLength: 200
         contact_email:
           type: string
@@ -114790,7 +114790,7 @@ components:
           format: uri
           minLength: 1
           description: ACME directory URL, e.g. https://acme-v02.api.letsencrypt.org/directory
-            or https://stepca.danbyte.lan/acme/acme/directory.
+            or https://stepca.example.lan/acme/acme/directory.
           maxLength: 200
         contact_email:
           type: string
@@ -134108,7 +134108,7 @@ components:
           format: uri
           minLength: 1
           description: ACME directory URL, e.g. https://acme-v02.api.letsencrypt.org/directory
-            or https://stepca.danbyte.lan/acme/acme/directory.
+            or https://stepca.example.lan/acme/acme/directory.
           maxLength: 200
         contact_email:
           type: string

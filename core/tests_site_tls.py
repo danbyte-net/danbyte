@@ -99,10 +99,10 @@ class DropTests(APITestCase):
         self.assertTrue(full.startswith(cert.strip()[:40]))
 
     def test_self_signed_keeps_every_name(self):
-        cert, key = site_tls.make_self_signed(["db.example", "10.0.0.41"])
+        cert, key = site_tls.make_self_signed(["db.example", "10.0.0.61"])
         facts = site_tls.validate_pair(cert, key)[2]
         self.assertEqual(facts["cn"], "db.example")
-        self.assertEqual(set(facts["names"]), {"DNS:db.example", "IP:10.0.0.41", "DNS:localhost"})
+        self.assertEqual(set(facts["names"]), {"DNS:db.example", "IP:10.0.0.61", "DNS:localhost"})
         self.assertTrue(facts["self_signed"])
         with self.assertRaises(site_tls.SiteTlsError):
             site_tls.make_self_signed([])

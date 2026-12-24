@@ -146,7 +146,7 @@ describe("DataTable search box", () => {
 
 describe("matchesSearch", () => {
   it("is a trimmed, case-insensitive substring match", () => {
-    expect(matchesSearch("10.0.0.41/24", " 0.0.4 ")).toBe(true)
+    expect(matchesSearch("10.0.0.61/24", " 0.0.6 ")).toBe(true)
     expect(matchesSearch("Core", "core")).toBe(true)
     expect(matchesSearch("Core", "edge")).toBe(false)
     expect(matchesSearch("", "")).toBe(true)

@@ -88,7 +88,7 @@ class IpChecksRollupTests(TestCase):
     def test_the_endpoint_carries_the_same_rollup_the_lists_use(self):
         self._state({
             "zabbix_host": "aarhus-asw1", "hostid": "10683",
-            "zabbix_url": "http://10.0.0.53", "problem_count": 1,
+            "zabbix_url": "http://10.0.0.73", "problem_count": 1,
             "problems": [{"name": "Unavailable by ICMP ping", "severity": "4"}],
             "availability": {"snmp": {"state": "down", "error": "timed out"}},
         })

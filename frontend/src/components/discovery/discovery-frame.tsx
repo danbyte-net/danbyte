@@ -1,10 +1,9 @@
 import type { ReactNode } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
 
-import { api } from "@/lib/api"
 import { MonitoringTabs } from "@/components/monitoring/monitoring-tabs"
 import { useDiscoveryTab } from "./discovery-tab"
+import { useCount } from "./status"
 
 type DiscoveryView = "profiles" | "findings" | "ports"
 
@@ -15,17 +14,6 @@ const ROUTES: Record<
   profiles: "/discovery",
   findings: "/discovery/findings",
   ports: "/discovery/services",
-}
-
-/** A total from a paginated list, read with one row. */
-function useCount(path: string, enabled: boolean) {
-  return useQuery({
-    queryKey: ["discovery", "count", path],
-    queryFn: () => api<{ count: number }>(`${path}?page_size=1`),
-    enabled,
-    select: (d) => d.count,
-    retry: false,
-  })
 }
 
 /**

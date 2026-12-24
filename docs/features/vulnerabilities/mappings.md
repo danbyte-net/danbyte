@@ -51,13 +51,13 @@ A device is listed when its version is in the range the CVE names. The column **
 
 To turn *Partial* into a sure answer, map the device type too.
 
-### Version only {#version-only}
+### Possible vulnerabilities {#version-only}
 
 A fourth confidence, *Version only*, means that Danbyte knows the version only from what the program says on its port,
 as in `OpenSSH_8.4p1`. Debian and Ubuntu correct faults without changing that number, so a host with every update can
 look vulnerable.
 
-- These stand apart as *2 by version only*, with a link. They are in no count, priority, score or message.
+- These stand apart as *2 possible*, with a link. They are in no count, priority, score or message.
 - Where the text names the package, as SSH on Debian and Ubuntu does (`Debian-5+deb11u7`), the distribution's own advice
   decides instead.
 - To be sure, let Discovery [read the packages](../discovery-packages.md) of the host.

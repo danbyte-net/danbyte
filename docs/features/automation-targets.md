@@ -20,7 +20,7 @@ Danbyte can start a job in AWX, call a webhook or run a [script](scripts.md) for
 
 An internal address must be [allowed first](external-sync.md#turning-it-on). The token is never shown again.
 
-**Extra vars (JSON)** go along each time. **Auto-deploy on change** starts it when a device is saved.
+**Extra vars (JSON)** go along each time. **Auto-deploy on change** starts it when a device is saved. **Use for scheduled drift checks** is only for jobs that check and never change a device, see [Config drift](iac-runner.md#scheduled-drift-checks).
 
 ## Deploy {#deploy-runs-retries-and-remediate}
 

@@ -218,7 +218,7 @@ function UseButton({
       type="button"
       size="xs"
       variant="link"
-      className="h-auto p-0 text-xs text-primary"
+      className="h-auto p-0 text-xs text-foreground underline"
       {...props}
     >
       {children}

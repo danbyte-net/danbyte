@@ -326,7 +326,7 @@ def _at(ip) -> str:
 
 
 def _changes_subject(rows: list) -> str:
-    """"Down: 10.0.0.41, HTTPS, kbh-srv1 at Copenhagen", or for more than one
+    """"Down: 10.0.0.61, HTTPS, kbh-srv1 at Copenhagen", or for more than one
     "5 status changes: 2 down, 3 up"."""
     if len(rows) == 1:
         t = rows[0]

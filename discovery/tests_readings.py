@@ -232,3 +232,63 @@ class PlatformReadingTests(ApiBase):
         with CaptureQueriesContext(connection) as one:
             self.rows()
         self.assertEqual(len(five), len(one))
+
+    def test_a_long_list_reads_only_its_own_hosts(self):
+        """A background run takes ten at a time: the other hosts stay out."""
+        from unittest.mock import patch
+
+        from django.db.models import Q
+
+        from . import accepting, os_platform
+
+        self.read()
+        ids = [f"platform:virtual_machine:{v.pk}" for v in self.vms[:2]]
+        with patch.object(os_platform, "target", wraps=os_platform.target) as judged:
+            got = accepting.inventory_rows(None, self.tenant, ids, Q())
+        self.assertEqual(set(got), set(ids))
+        self.assertEqual(judged.call_count, 2)
+        # Never one the caller may not see.
+        self.assertEqual(accepting.inventory_rows(
+            None, self.tenant, ids, Q(virtual_machine=self.vms[4])), {})
+
+    def test_many_platforms_in_a_background_run(self):
+        from unittest import mock
+
+        from jobs import runs
+        from jobs.models import BackgroundRun
+
+        from . import findings_runs
+
+        self.read()
+        self.login(self.su)
+        ids = [f"platform:virtual_machine:{v.pk}" for v in self.vms]
+        with mock.patch.object(findings_runs, "DIRECT_IDS", 2), \
+                mock.patch("jobs.runs.queue_up", return_value=True), \
+                mock.patch("jobs.runs.nudge", return_value=True):
+            r = self.client.post("/api/discovery/findings/accept/",
+                                 {"ids": ids, "background": True}, format="json")
+        self.assertEqual(r.status_code, 202, r.data)
+        run = BackgroundRun.objects.get(pk=r.data["run"]["id"])
+        with self.captureOnCommitCallbacks(execute=False):
+            self.assertEqual(runs.work(str(run.pk)), "done")
+        run.refresh_from_db()
+        self.assertEqual(run.counts, {"accepted": 5, "failed": 0})
+        # One new platform for all of them.
+        made = Platform.objects.get(tenant=self.tenant)
+        self.assertEqual(VirtualMachine.objects.filter(platform=made).count(), 5)
+
+    def test_the_findings_of_one_platform(self):
+        good = Platform.objects.create(tenant=self.tenant, name="Debian 13", slug="debian-13")
+        VirtualMachine.objects.filter(pk=self.vms[0].pk).update(platform=good)
+        self.read()
+        url = "/api/discovery/findings/"
+        self.login(self.su)
+        self.assertEqual(self.client.get(url, {"platform": str(good.pk)}).data["count"], 4)
+        other = Platform.objects.create(tenant=self.tenant, name="Debian 12", slug="debian-12")
+        self.assertEqual(self.client.get(url, {"platform": str(other.pk)}).data["count"], 0)
+        self.member("looker", {"virtualmachine": ["view"], "installedsoftware": ["view"]})
+        self.assertEqual(self.client.get(url, {"platform": str(good.pk)}).data["count"], 4)
+        self.assertEqual(self.client.get(
+            url, {"platform": str(good.pk), "acceptable": "true"}).data["count"], 0)
+        self.member("no-software", {"virtualmachine": ["view"], "ipaddress": ["view"]})
+        self.assertEqual(self.client.get(url, {"platform": str(good.pk)}).data["count"], 0)

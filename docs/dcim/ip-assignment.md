@@ -14,7 +14,7 @@ Each interface on a device's **Interfaces** tab has two buttons, and so has its 
 ## Add a new address {#add-a-new-ip}
 
 1. Press **Add IP** at the interface.
-2. Pick the prefix under **Subnet**. Filter by site or VRF if the list is long.
+2. Pick the **Prefix**. Filter by site or VRF if the list is long.
 3. Type the rest of the address, or press **Next free**.
 4. Save.
 

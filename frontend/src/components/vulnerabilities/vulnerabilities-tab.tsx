@@ -96,7 +96,7 @@ export function vulnTabSearch(
 
 const STATUS_LABELS = {
   open: "Open",
-  version: "By version only",
+  version: "Possible",
   resolved: "Resolved",
 } as const
 type MatchStatus = keyof typeof STATUS_LABELS
