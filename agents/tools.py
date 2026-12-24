@@ -20,7 +20,7 @@ from django.utils import timezone
 from auth_api.people_scope import current as people_now
 from auth_api.write_modes import FULL, PROPOSE
 
-from . import dispatch
+from . import dispatch, rule_tools
 from .dispatch import ToolError
 
 STR = {"type": "string"}
@@ -867,6 +867,7 @@ def _ask_user(ctx, question: str = "", options=None, fields=None, questions=None
 # ─── write tools ────────────────────────────────────────────────────────────
 
 def _create(ctx, type: str = "", payload: dict | None = None, **_kw) -> dict:
+    rule_tools.shown_first(ctx, type)
     return dispatch.create_object(ctx.principal, type, payload or {}, settings_row=ctx.settings)
 
 
@@ -1018,6 +1019,7 @@ def _terminate(ctx, circuit: str = "", side: str = "", site: str = "",
 
 
 def _update(ctx, type: str = "", id: str = "", payload: dict | None = None, **_kw) -> dict:
+    rule_tools.shown_first(ctx, type)
     return dispatch.update_object(
         ctx.principal, type, id, payload or {}, settings_row=ctx.settings
     )
@@ -1118,6 +1120,30 @@ TOOLS: tuple[Tool, ...] = (
         "checks includes as a blueprint local to that site; leave it out for a "
         "global one. Run it until `ok` before saving or showing a blueprint.",
         {"body": STR, "site": STR}, _blueprint_check, required=("body",),
+    ),
+    Tool(
+        "rule_guide", "How to write a rule",
+        "What a compliance rule (`kind` compliance: hosts and other objects that must be "
+        "some way) or a tag rule (`kind` tag: puts tags on hosts) can ask: the fields, "
+        "operators, values and the shape of a condition, for `object_types`. With `id` "
+        "also the rule as it is now. Call it before writing or changing one.",
+        {"kind": STR, "object_types": {"type": "array", "items": STR}, "id": STR},
+        rule_tools.guide, required=("kind",),
+    ),
+    Tool(
+        "rule_check", "Try a rule",
+        "Draft a compliance or tag rule and try it on the hosts, without saving. `rule` is "
+        "as `rule_guide` says, with names. Answers with what to correct, or with how many "
+        "hosts it is about, some of them, and a `draft` to save. `id`: the rule it changes.",
+        {"kind": STR, "rule": {"type": "object"}, "id": STR},
+        rule_tools.check, required=("kind", "rule"),
+    ),
+    Tool(
+        "rule_save", "Save a rule",
+        "Save a `draft` of `rule_check`, after the person has seen what it does and said "
+        "yes. Creates the rule, or changes the one the draft was made for. Never use "
+        "`create` or `update` for these rules.",
+        {"draft": STR}, rule_tools.save, writes=True, required=("draft",),
     ),
     Tool(
         "find_setting", "Find where a setting lives",

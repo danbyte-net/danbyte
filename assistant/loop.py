@@ -19,7 +19,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from agents import redact
+from agents import redact, rule_tools
 from agents import tools as tool_registry
 from agents.dispatch import ToolError
 from agents.models import AgentCall, AgentSettings
@@ -134,6 +134,13 @@ import and the fields a script row takes - then save it with
 `create(type="script", ...)` and link to it. You cannot run a script; say
 that the person runs it from its page.
 
+Asked for a compliance rule or a rule that sets tags ("every access switch needs
+an uplink that is up", "tag hosts with TeamViewer"), call `rule_guide`, then
+`rule_check` with a draft. Correct it until it is ok. If a name fits several or
+nothing, ask which one is meant. Then say in one or two plain sentences what the
+rule does and how many hosts it is about, link `open_in_form`, and ask with
+`ask_user` whether to save it. Only after a yes call `rule_save` with the draft.
+
 Asked to make a blueprint or template for a site ("a branch office", "a
 wiring closet"), call `blueprint_guide` first, draft the YAML, and run
 `blueprint_check` until it is clean. Then save it with
@@ -220,7 +227,8 @@ def context_for(user, tenant, *, mode: str = "read", conversation=None, into=Non
     settings_row, _ = AgentSettings.objects.get_or_create(tenant=tenant)
     return Context(user=user, token=None, tenant=tenant, settings=settings_row,
                    mode=write_modes.lowest(mode, write_modes.PROPOSE) if into else mode,
-                   client="chat", proposer=assistant(user, conversation), into=into)
+                   client="chat", proposer=assistant(user, conversation), into=into,
+                   turn=uuid.uuid4().hex)
 
 
 @contextlib.contextmanager
@@ -262,6 +270,8 @@ def preview_of(payload) -> dict | None:
     """
     if not isinstance(payload, dict):
         return None
+    if payload.get("draft"):
+        return rule_tools.card(payload)
     obj = payload.get("object")
     if payload.get("proposed") == "delete":
         obj = {"id": payload.get("id"), "name": payload.get("was")}

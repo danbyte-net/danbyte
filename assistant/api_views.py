@@ -65,10 +65,38 @@ def assistant_status(request):
         "model": model,
         "writes_enabled": agent_mode(tenant) != "read",
         "mode": agent_mode(tenant),
+        # The forms it can fill in for this person.
+        "forms": _forms(request.user, tenant) if configured else [],
         "conversations": Conversation.objects.filter(
             user=request.user, tenant=tenant
         ).aggregate(n=Count("id"))["n"],
     })
+
+
+def _forms(user, tenant) -> list[str]:
+    from agents.models import AgentSettings
+
+    from . import forms
+
+    if tenant is None or not integration_enabled(tenant, "ai_chat"):
+        return []
+    settings_row = AgentSettings.objects.filter(tenant=tenant).first()
+    return [f for f in forms.FORMS if forms.may_fill(user, tenant, settings_row, f)
+            or forms.may_fill(user, tenant, settings_row, f, "any")]
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def rule_draft(request, pk):
+    """A rule the assistant drafted in this person's chat, for *Open in the form*:
+    ``{kind, id, body, refs}``. Kept for a day."""
+    from agents.rule_tools import kept
+
+    tenant = _tenant(request)
+    row = kept(request.user, tenant, pk) if tenant is not None else None
+    if row is None:
+        return Response({"detail": "This draft is gone. Ask the assistant again."}, status=404)
+    return Response({k: row[k] for k in ("kind", "id", "body", "refs")})
 
 
 @api_view(["GET", "DELETE"])

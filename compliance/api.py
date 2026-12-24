@@ -859,6 +859,21 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         ser.is_valid(raise_exception=True)
         return Response(self._try(ser))
 
+    @extend_schema(
+        summary="Read a draft of a rule that has names in it, and try it",
+        tags=["compliance"], request=OpenApiTypes.OBJECT,
+        responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
+            "ok, body (the rule with ids), refs, problems: [{path, detail, options}] and "
+            "preview.")))
+    @action(detail=False, methods=["post"], url_path="draft")
+    def draft(self, request):
+        """``{rule, id?}``: a rule whose devices roles, tags, VLANs and so on may be
+        names. Each is looked up among what the caller may view. The rule is then
+        checked as when it is saved, and tried. Nothing is saved."""
+        from .drafts import COMPLIANCE, read
+
+        return Response(read(self, COMPLIANCE, request.data, lambda ser, _old: self._try(ser)))
+
     def _try(self, ser) -> dict:
         request, tenant = self.request, self._tenant_or_403()
         fields = {k: v for k, v in ser.validated_data.items()
