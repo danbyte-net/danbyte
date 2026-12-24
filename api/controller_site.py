@@ -61,6 +61,10 @@ def _bulk(sender, rows=(), updates=None, per_row=None, **kwargs):
 
 
 def _going(sender, instance, **kwargs):
+    from core.tenant_delete import going
+
+    if going():
+        return
     instance._controls = [
         (model, list(model.objects.filter(controller=instance).values_list("pk", flat=True)))
         for model in _models()

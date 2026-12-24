@@ -33,6 +33,8 @@ An export that nobody changed imports as no change, for every type (`tests_io_ro
 
 Inside a batch, a name is looked up once (`core/batch_memo.py`). Code that is called while saving can use it: `remember(key, [Model, …], ask)`.
 
+To set the same value on many rows outside an import, use `save_many(rows, field=value)` (`api/bulk_save.py`). It writes them with one `UPDATE`, logs each row and sends `post_save` for it, so webhooks, tag rules and the search index follow. A loop of `save()` takes about 10 ms a row. While a whole tenant is deleted, delete hooks for what goes with it should ask `core.tenant_delete.going()` and do nothing.
+
 Other long work can use the same runs: subclass `jobs.runs.Handler`, do one batch in `step()`, and start it with `jobs.runs.create()`.
 
 ## Add a type {#extending-it-for-developers-plugins}

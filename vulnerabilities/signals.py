@@ -27,6 +27,8 @@ from collections import defaultdict
 from django.db import transaction
 from django.db.models.signals import post_delete, post_init, post_save
 
+from core.tenant_delete import going
+
 HOST_FIELDS = {
     "device": ("software_version", "platform_id", "device_type_id"),
     "virtualmachine": ("software_version", "platform_id"),
@@ -50,6 +52,8 @@ def _add(mutate) -> None:
     """Record a change; flush when the transaction commits (at once outside
     one). Pending changes whose transaction rolled back are dropped: their
     flush is no longer registered."""
+    if going():
+        return  # what would be counted again goes with the tenant
     conn = transaction.get_connection()
     if not conn.in_atomic_block:
         p = _fresh()

@@ -43,8 +43,12 @@ def release_macs_before_interface_delete(sender, instance, **kwargs):
     Instance-level ``delete()``/``save()`` are deliberate: they keep the audit
     trail honest about a MAC that was dropped or unassigned.
     """
+    from core.tenant_delete import going_tenant, none_left
+
     from .models import MACAddress
 
+    if none_left(MACAddress, going_tenant()):
+        return
     for mac in instance.mac_addresses.all():
         twin_exists = (
             MACAddress.objects.filter(

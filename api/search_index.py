@@ -24,6 +24,7 @@ from django.apps import apps
 from django.db import connection, transaction
 
 from core.tags import tags_of
+from core.tenant_delete import going
 
 logger = logging.getLogger(__name__)
 
@@ -824,6 +825,8 @@ def _on_save(sender, instance, **kwargs):
 
 
 def _on_delete(sender, instance, **kwargs):
+    if going():
+        return
     pending = _deferred.get()
     if pending is not None:
         pending.pop((instance._meta.label_lower, str(instance.pk)), None)
