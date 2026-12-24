@@ -11,6 +11,7 @@ import type {
   ComplianceViolation,
 } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { InfoTip } from "@/components/ui/info-tip"
 import { SortHeader, selectionColumn } from "@/components/data-table"
@@ -211,11 +212,14 @@ export function packRuleColumns({
   canPick,
   pickable,
   onPick,
+  onChoose,
 }: {
   picked: Set<string>
   canPick: (r: CompliancePackRule) => boolean
   pickable: CompliancePackRule[]
   onPick: (next: Set<string>) => void
+  /** Opens "What is what" for a rule that needs to know the user's roles. */
+  onChoose?: (r: CompliancePackRule) => void
 }): ColumnDef<CompliancePackRule>[] {
   const all = pickable.length > 0 && pickable.every((r) => picked.has(r.key))
   return [
@@ -271,12 +275,20 @@ export function packRuleColumns({
       id: "result",
       accessorFn: (r) => r.failing ?? -1,
       header: ({ column }) => <SortHeader column={column} label="Would fail" />,
-      cell: ({ row }) => <PackRuleResult rule={row.original} />,
+      cell: ({ row }) => (
+        <PackRuleResult rule={row.original} onChoose={onChoose} />
+      ),
     },
   ]
 }
 
-function PackRuleResult({ rule: r }: { rule: CompliancePackRule }) {
+function PackRuleResult({
+  rule: r,
+  onChoose,
+}: {
+  rule: CompliancePackRule
+  onChoose?: (r: CompliancePackRule) => void
+}) {
   const muted = "text-xs text-muted-foreground"
   if (r.state === "added") {
     if (!r.update) return <span className={muted}>Added</span>
@@ -293,6 +305,15 @@ function PackRuleResult({ rule: r }: { rule: CompliancePackRule }) {
       </span>
     )
   }
+  if (r.error && onChoose && r.places?.length)
+    return (
+      <span className="inline-flex items-center gap-2">
+        <Button size="xs" variant="outline" onClick={() => onChoose(r)}>
+          Choose roles
+        </Button>
+        {!r.needs?.length && <span className={muted}>{r.error}</span>}
+      </span>
+    )
   if (r.error)
     return (
       <span className="inline-flex items-center gap-2">

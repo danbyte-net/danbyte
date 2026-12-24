@@ -302,6 +302,7 @@ AUDITED_MODELS = [
     "compliance.ComplianceRule",
     "compliance.TagRule",
     "compliance.CompliancePack",
+    "compliance.CompliancePlace",
     "compliance.ComplianceTriage",
     "compliance.EolSettings",
     "compliance.EolMapping",
