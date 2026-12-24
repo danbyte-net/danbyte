@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('compliance', '0017_not_allowed'),
+        ('compliance', '0019_pass_tags'),
         ('core', '0095_taggeditem_automatic'),
     ]
 
