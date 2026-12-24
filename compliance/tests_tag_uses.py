@@ -275,6 +275,8 @@ DOOR = {
         "CredentialResolver._tag_ids", "as_set", "matching_hosts", "scope_q"},
     "monitoring/policy_scopes.py": {"filters_pass"},
     "monitoring/resolver.py": {"_policy_templates.device_tags", "policy_match.tags"},
+    # Loads the tags of a page of hosts for the resolver.
+    "monitoring/scheduler.py": {""},
     "monitoring/serializers.py": {"SharedCredentialSerializer.get_scope"},
     "monitoring/terminal_login.py": {"first_here"},
     "planning/approval_rules.py": {"Touched._look"},

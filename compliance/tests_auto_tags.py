@@ -76,9 +76,11 @@ class RuleTests(Base):
         self.assertEqual(auto_tags.run(self.tenant.pk), 2)
         self.assertEqual(self.tagged(), {"srv": ["Red*"]})
         entries = ChangeLogEntry.objects.filter(object_id=str(self.pc.pk))
-        self.assertCountEqual([e.changes for e in entries if "set_by_rule" in e.changes], [
-            {"tags": {"old": ["Red"], "new": None}, "set_by_rule": rule.name},
-            {"tags": {"old": None, "new": ["Red"]}, "set_by_rule": rule.name}])
+        self.assertCountEqual([e.changes for e in entries if "automatic_tags" in e.changes], [
+            {"tags": {"old": ["Red"], "new": None},
+             "automatic_tags": "Red removed by rule No TeamViewer"},
+            {"tags": {"old": None, "new": ["Red"]},
+             "automatic_tags": "Red added by rule No TeamViewer"}])
         rule.refresh_from_db()
         self.assertEqual((rule.error, bool(rule.checked_at)), ("", True))
 
