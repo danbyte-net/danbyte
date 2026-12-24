@@ -43,7 +43,7 @@ function packagesUrl(kind: PackageHost, id: string, pageSize?: number): string {
   return `/api/${PATH[kind]}/${id}/packages/${q}`
 }
 
-/** Whether the host has a Packages tab, and how many packages it shows. */
+/** Whether the host has a Packages and an Updates tab, and what they count. */
 export function usePackagesTab(kind: PackageHost, id: string) {
   const { canDo } = useMe()
   const status = useDiscoveryStatus()
@@ -54,7 +54,16 @@ export function usePackagesTab(kind: PackageHost, id: string) {
     enabled: on,
   })
   const count = head.data?.count ?? 0
-  return { show: on && count > 0, count }
+  const updates = head.data?.os?.updates
+  return {
+    show: on && count > 0,
+    count,
+    /** A Windows host has an Updates tab, also when they could not be read. */
+    updates: {
+      show: on && !!updates,
+      count: updates?.read_at ? updates.count : undefined,
+    },
+  }
 }
 
 /** Windows `InstallationType`: a server's variant; nothing for a client. */

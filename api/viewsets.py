@@ -5648,9 +5648,12 @@ class DeviceViewSet(
             qs = _apply_custom_field_scope(self.request, qs, "device")
             # Vulnerabilities (#451): ?vuln_priority= / ?vuln_kev= /
             # ?cve_severity=, and the table's column.
+            from discovery import host_updates
             from vulnerabilities import host_columns
 
             qs = host_columns.apply_filters(qs, self.request, "device")
+            # ?os_updated_older_than=<days>, and the day of the newest update.
+            qs = host_updates.for_list(qs, self.request)
             if self.is_table_view():
                 qs = host_columns.annotate(qs, self.request, "device")
             if self.is_table_view() or self.action == "retrieve":
@@ -8589,9 +8592,12 @@ class VirtualMachineViewSet(
             # ?software_version= / ?software_version_source= (#451).
             qs = software_versions.apply_list_filters(qs, self.request)
             # Vulnerabilities (#451), as on the device list.
+            from discovery import host_updates
             from vulnerabilities import host_columns
 
             qs = host_columns.apply_filters(qs, self.request, "virtual_machine")
+            # ?os_updated_older_than=<days>, and the day of the newest update.
+            qs = host_updates.for_list(qs, self.request)
             if self.is_table_view():
                 qs = host_columns.annotate(qs, self.request, "virtual_machine")
             if self.is_table_view() or self.action == "retrieve":

@@ -23023,11 +23023,43 @@ export interface HostOsFact {
   architecture: string
   hotfixes: WindowsHotfix[]
   features: string[]
+  /** Windows: the updates on it, and how many. */
+  updates?: HostUpdatesState & { count: number }
   /** Windows: whether each part was read. Empty for a read from before that
    * was asked. */
   windows_parts: Partial<Record<WindowsPartName, WindowsPart>>
   transport: InventoryTransport | ""
   collected_at: string
+}
+
+/** What is known about the updates of a host (discovery/host_updates.py). */
+export interface HostUpdatesState {
+  /** Of the last read of the host; `unknown` when nobody noted it. */
+  state: "read" | "refused" | "failed" | "unknown"
+  source: WindowsPart["source"]
+  /** Windows' own code, short. */
+  error: string
+  /** When the list was last read; null when it never was. */
+  read_at: string | null
+  /** The day of the newest update. */
+  last_updated_on: string | null
+}
+
+/** One row of /api/devices/<id>/updates/. */
+export interface HostUpdate {
+  id: string
+  /** Empty for a cumulative update only known by its build. */
+  kb: string
+  build: string
+  kind: string
+  installed_on: string | null
+  /** Microsoft's page of the KB. */
+  url: string
+}
+
+export interface HostUpdatePage extends Paginated<HostUpdate> {
+  /** Null for a host that is not Windows. */
+  updates: HostUpdatesState | null
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {

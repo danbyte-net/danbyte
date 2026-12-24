@@ -1,20 +1,18 @@
-import type {
-  HostOsFact,
-  WindowsHotfix,
-  WindowsPart,
-  WindowsPartName,
-} from "@/lib/api"
+import { Link } from "@tanstack/react-router"
+
+import type { HostOsFact, WindowsPart, WindowsPartName } from "@/lib/api"
 import { docsUrl } from "@/lib/docs"
+import { useListSearch } from "@/lib/url-filters"
 import { InfoTip } from "@/components/ui/info-tip"
 
-// What a read of a Windows host has of its hotfixes, roles, architecture and
+// What a read of a Windows host has of its updates, roles, architecture and
 // programs, and what the account was not allowed to read. "None" is only said
 // when Windows said so.
 
 const DOCS = "features/discovery-windows/#what-a-standard-account-can-read"
 
 const LABEL: Record<WindowsPartName, string> = {
-  hotfixes: "Hotfixes",
+  hotfixes: "Updates",
   features: "Roles and features",
   architecture: "Architecture",
   programs: "Programs",
@@ -23,14 +21,11 @@ const LABEL: Record<WindowsPartName, string> = {
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString()} ${n === 1 ? one : many}`
 
-export const hotfixName = (h: WindowsHotfix) =>
-  h.id || `${h.description} ${h.build ?? ""}`.trim()
-
 export function WindowsParts({ os }: { os: HostOsFact }) {
   const parts = os.windows_parts
   return (
     <>
-      <Hotfixes rows={os.hotfixes} part={parts.hotfixes} />
+      <Updates os={os} />
       {os.features.length > 0 ? (
         <span className="flex items-center gap-1">
           {plural(os.features.length, "role or feature", "roles and features")}
@@ -47,49 +42,30 @@ export function WindowsParts({ os }: { os: HostOsFact }) {
   )
 }
 
-function Hotfixes({
-  rows,
-  part,
-}: {
-  rows: WindowsHotfix[]
-  part?: WindowsPart
-}) {
-  if (!rows.length) {
-    if (part && part.state !== "read")
-      return <NotRead name="hotfixes" part={part} />
-    if (!part)
-      return (
-        <span className="flex items-center gap-1">
-          Hotfixes: not known
-          <InfoTip>
-            Danbyte did not note yet whether it may read them. The next read of
-            this host says it.
-          </InfoTip>
-        </span>
-      )
-  }
-  const registry = part?.source === "registry"
+/** How many updates it has, as the way to their tab. */
+function Updates({ os }: { os: HostOsFact }) {
+  const search = useListSearch()
+  const known = os.updates
+  if (!known) return null
+  const text = known.read_at
+    ? plural(known.count, "update", "updates")
+    : known.state === "refused"
+      ? "Updates: the account may not read them"
+      : known.state === "failed"
+        ? "Updates: could not be read"
+        : "Updates: not known"
   return (
-    <span className="flex items-center gap-1">
-      {rows.length ? plural(rows.length, "hotfix", "hotfixes") : "No hotfixes"}
-      {registry && " from the registry"}
-      {(rows.length > 0 || registry) && (
-        <InfoTip>
-          <div className="space-y-2">
-            {rows.length > 0 && (
-              <p className="font-mono">{rows.map(hotfixName).join(", ")}</p>
-            )}
-            {registry && (
-              <p>
-                WMI did not answer this account, so the list comes from the
-                registry. A cumulative update has its build there and no KB
-                number. <More />
-              </p>
-            )}
-          </div>
-        </InfoTip>
-      )}
-    </span>
+    <Link
+      to="."
+      search={{ ...search, tab: "updates" } as never}
+      className={
+        known.read_at
+          ? "text-foreground underline underline-offset-2"
+          : "text-amber-700 hover:underline dark:text-amber-400"
+      }
+    >
+      {text}
+    </Link>
   )
 }
 
@@ -111,7 +87,7 @@ function NotRead({ name, part }: { name: WindowsPartName; part: WindowsPart }) {
           : part.state === "refused"
             ? "Over SSH and WinRM only administrators may ask WMI by default. An administrator can give this one account the right to."
             : "Windows gave an error. The next read tries again."}{" "}
-        <More />
+        <MayReadLink />
         {part.error && (
           <span className="mt-1 block font-mono">{part.error}</span>
         )}
@@ -120,7 +96,8 @@ function NotRead({ name, part }: { name: WindowsPartName; part: WindowsPart }) {
   )
 }
 
-function More() {
+/** The page of the docs on it. */
+export function MayReadLink() {
   return (
     <a
       href={docsUrl(DOCS)}
