@@ -61,6 +61,7 @@ const ELSEWHERE: Record<string, string> = {
   change_sets_need_approval: "change-sets/rules/",
   // Read only, though not listed as such.
   document_builtin_extensions: "read only",
+  config_drift_targets: "read only",
 }
 
 describe("settings keys", () => {
