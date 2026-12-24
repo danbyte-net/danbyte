@@ -320,9 +320,7 @@ function Hosts({
             <span>And {more.toLocaleString()} more.</span>
           ))}
         {d.not_checked > 0 && (
-          <span>
-            {d.not_checked.toLocaleString()} not checked: not read lately.
-          </span>
+          <span>{d.not_checked.toLocaleString()} not checked.</span>
         )}
       </div>
     </div>
