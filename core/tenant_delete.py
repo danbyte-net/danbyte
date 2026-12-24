@@ -22,7 +22,7 @@ from collections import defaultdict
 from contextvars import ContextVar
 
 from django.db import transaction
-from django.db.models.deletion import Collector, ProtectedError
+from django.db.models.deletion import PROTECT, Collector, ProtectedError
 
 from audit.context import suspended as audit_suspended
 
@@ -124,6 +124,38 @@ def _delete(tenant, rows) -> int:
     return collector.delete()[0]
 
 
+def _own_guards(model) -> list[str]:
+    """The foreign keys of ``model`` to itself that protect their target."""
+    return [f.name for f in model._meta.concrete_fields
+            if f.is_relation and f.related_model is model
+            and f.remote_field.on_delete is PROTECT]
+
+
+def _delete_blocking(tenant, model, pks) -> int:
+    """Delete the rows ``pks`` of ``model``. Where a row protects its parent of
+    the same model, the lowest level goes first: Django refuses a parent even
+    when its children are deleted with it."""
+    rows = model._default_manager.filter(pk__in=pks)
+    guards = _own_guards(model)
+    if not guards:
+        return _delete(tenant, rows)
+    total = 0
+    while True:
+        level = rows
+        for name in guards:
+            level = level.exclude(pk__in=model._base_manager.filter(
+                **{f"{name}__isnull": False}).values(name))
+        ids = list(level.values_list("pk", flat=True))
+        if not ids:
+            return total
+        try:
+            total += _delete(tenant, model._default_manager.filter(pk__in=ids))
+        except ProtectedError:
+            if total:
+                return total  # the rest on a later pass
+            raise
+
+
 def _null_colliders():
     """Models whose rows can collide while a tenant is torn down: the tenant
     owns them, and a unique constraint includes a foreign key that is set to
@@ -207,7 +239,7 @@ def _delete_all(tenant) -> int:
                 progressed = False
                 for model, pks in by_model.items():
                     try:
-                        deleted = _delete(tenant, model._default_manager.filter(pk__in=pks))
+                        deleted = _delete_blocking(tenant, model, pks)
                         if deleted:
                             total += deleted
                             progressed = True

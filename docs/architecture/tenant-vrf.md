@@ -53,6 +53,6 @@ For PostgreSQL, two `NULL` aren't the same. Without `nulls_distinct=False`, the 
 
 ## Deleting a tenant {#deleting}
 
-Objects have `on_delete=CASCADE` for the tenant, but catalogs such as statuses, roles, VRFs and sites have `PROTECT`, so that no single line can take a customer away. The delete goes through these in order, in one transaction.
+Objects have `on_delete=CASCADE` for the tenant, but catalogs such as statuses, roles, VRFs and sites have `PROTECT`, so that no single line can take a customer away. The delete goes through these in order, in one transaction. Where a row protects its parent of the same model, such as a device profile, the lowest level goes first.
 
 `TenantGroup` belongs to the organization and not to a tenant. It can't be its own parent. A name without Latin letters gets the slug `group`, `group-2` and so on.
