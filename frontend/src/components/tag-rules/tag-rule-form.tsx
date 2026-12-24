@@ -33,7 +33,10 @@ import type {
   VersionCond,
 } from "@/lib/filter-expr"
 import { useDebounced } from "@/lib/use-debounced"
+import { useDraft } from "@/lib/use-rule-draft"
+import type { FormDraft } from "@/lib/use-form-fill"
 import { useMe } from "@/lib/use-me"
+import { FormAssistant, Marked } from "@/components/assist/form-assistant"
 import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import {
   OneUserNote,
@@ -67,6 +70,18 @@ interface Step {
   key: number
   version: VersionCond | null
   tagIds: number[]
+}
+
+const FILL_LABELS: Record<string, string> = {
+  object_types: "Object types",
+  condition: "Where",
+  steps: "Tag",
+  not_allowed_severity: "Also not allowed",
+  name: "Name",
+  description: "Description",
+  keep: "Keep the tag",
+  take_over: "Also remove by hand",
+  enabled: "On",
 }
 
 let lastKey = 0
@@ -120,10 +135,13 @@ function withoutVersion(n: TreeGroup): TreeGroup {
 
 export function TagRuleForm({
   rule,
+  draft,
   onSaved,
   onCancel,
 }: {
   rule?: TagRule
+  /** Made in the chat, to go on with here. */
+  draft?: FormDraft
   onSaved: (rule: TagRule) => void
   onCancel: () => void
 }) {
@@ -156,6 +174,8 @@ export function TagRuleForm({
     rule?.not_allowed?.severity ?? null
   )
   const [errors, setErrors] = useState<Record<string, unknown>>({})
+  const [refs, setRefs] = useState(rule?.refs ?? {})
+  const [marked, setMarked] = useState<string[]>([])
 
   const fieldsQ = useComplianceFields(types)
   const fields = useMemo(() => fieldsQ.data?.fields ?? [], [fieldsQ.data])
@@ -177,6 +197,49 @@ export function TagRuleForm({
       : {}),
     steps: steps.map((s) => ({ version: s.version, tag_ids: s.tagIds })),
   }
+
+  /** Puts what a draft changes in the form. */
+  const fill = (d: Record<string, unknown>, more: FormDraft["refs"]) => {
+    const text = (k: string, set: (v: string) => void) => {
+      if (k in d) set(String(d[k] ?? ""))
+    }
+    const flag = (k: string, set: (v: boolean) => void) => {
+      if (k in d) set(!!d[k])
+    }
+    setErrors({})
+    setRefs((was) => ({ ...was, ...more }))
+    text("name", setName)
+    text("description", setDescription)
+    flag("enabled", setEnabled)
+    flag("keep", setKeep)
+    flag("take_over", setTakeOver)
+    const to = (d.object_types ?? []) as string[]
+    if (to.length) setTypes(to)
+    if (d.condition)
+      setTree(toTree(d.condition as Expr, MAX_GROUPS) ?? firstRow())
+    if ("not_allowed_severity" in d)
+      setSeverity((d.not_allowed_severity ?? null) as ComplianceSeverity | null)
+    const rows = (d.steps ?? []) as {
+      version?: VersionCond | null
+      tag_ids?: (string | number)[]
+    }[]
+    if (rows.length)
+      setSteps(
+        rows.map((s) => step(s.version ?? null, (s.tag_ids ?? []).map(Number)))
+      )
+  }
+  const fillFrom = (d: Record<string, unknown>, more: FormDraft["refs"]) => {
+    const before = { body, name, tree, steps }
+    fill(d, more)
+    return () => {
+      fill(before.body, {})
+      setName(before.name)
+      // Also the rows that were not finished.
+      setTree(before.tree)
+      setSteps(before.steps)
+    }
+  }
+  useDraft(draft, (d) => fill(d.body, d.refs))
 
   const save = useMutation({
     mutationFn: () =>
@@ -241,84 +304,100 @@ export function TagRuleForm({
       }}
       className="@container grid gap-4"
     >
+      <FormAssistant
+        form="tag-rule"
+        id={rule?.id}
+        allowed={canDo("tag", "change")}
+        placeholder="Tag every host that has TeamViewer"
+        values={body}
+        labels={FILL_LABELS}
+        fill={fillFrom}
+        onMark={setMarked}
+      />
       <FormSection title="Which hosts" card>
-        <Field
-          label="Object types"
-          required
-          group
-          error={textOf(errors.object_types)}
-        >
-          <ToggleGroup
-            type="multiple"
-            variant="outline"
-            size="sm"
-            value={types}
-            onValueChange={(next) => next.length && setTypes(next)}
-            aria-label="Object types"
+        <Marked fields="object_types" marked={marked}>
+          <Field
+            label="Object types"
+            required
+            group
+            error={textOf(errors.object_types)}
           >
-            {TYPES.map((t) => (
-              <ToggleGroupItem
-                key={t.value}
-                value={t.value}
-                disabled={!canDo(t.value, "change")}
-                className="px-3 whitespace-nowrap"
-              >
-                {t.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </Field>
-        <Field label="Where" required group>
-          <ExpressionBuilder
-            fields={fields as FieldSpec[]}
-            value={tree}
-            onChange={(t) => {
-              setTree(t)
-              setErrors((e) => ({ ...e, condition: undefined }))
-            }}
-            types={types}
-            errors={conditionErrors}
-            refs={rule?.refs}
-          />
-        </Field>
+            <ToggleGroup
+              type="multiple"
+              variant="outline"
+              size="sm"
+              value={types}
+              onValueChange={(next) => next.length && setTypes(next)}
+              aria-label="Object types"
+            >
+              {TYPES.map((t) => (
+                <ToggleGroupItem
+                  key={t.value}
+                  value={t.value}
+                  disabled={!canDo(t.value, "change")}
+                  className="px-3 whitespace-nowrap"
+                >
+                  {t.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </Field>
+        </Marked>
+        <Marked fields="condition" marked={marked}>
+          <Field label="Where" required group>
+            <ExpressionBuilder
+              fields={fields as FieldSpec[]}
+              value={tree}
+              onChange={(t) => {
+                setTree(t)
+                setErrors((e) => ({ ...e, condition: undefined }))
+              }}
+              types={types}
+              errors={conditionErrors}
+              refs={refs}
+            />
+          </Field>
+        </Marked>
       </FormSection>
 
       <FormSection title="Which tag" card>
-        {steps.map((s) => (
-          <div key={s.key} className="flex flex-wrap items-start gap-3">
-            {s.version && versionPart && target && (
-              <div className="group/version flex w-96 flex-wrap items-center gap-1.5">
-                <VersionFields
-                  part={versionPart}
-                  value={s.version}
-                  onChange={(v) => v && setStep(s.key, { version: v })}
-                  ask={{ field: target.field, types, match: target.match }}
-                  required
+        <Marked fields="steps" marked={marked} className="space-y-3">
+          {steps.map((s) => (
+            <div key={s.key} className="flex flex-wrap items-start gap-3">
+              {s.version && versionPart && target && (
+                <div className="group/version flex w-96 flex-wrap items-center gap-1.5">
+                  <VersionFields
+                    part={versionPart}
+                    value={s.version}
+                    onChange={(v) => v && setStep(s.key, { version: v })}
+                    ask={{ field: target.field, types, match: target.match }}
+                    required
+                  />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <FormTags
+                  label={byVersion ? "Tag" : "Add tag"}
+                  value={s.tagIds}
+                  onChange={(tagIds) => setStep(s.key, { tagIds })}
+                  creatable
                 />
               </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <FormTags
-                label={byVersion ? "Tag" : "Add tag"}
-                value={s.tagIds}
-                onChange={(tagIds) => setStep(s.key, { tagIds })}
-                creatable
-              />
+              {byVersion && steps.length > 1 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                  aria-label="Remove row"
+                  onClick={() => setSteps(steps.filter((x) => x !== s))}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </div>
-            {byVersion && steps.length > 1 && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                aria-label="Remove row"
-                onClick={() => setSteps(steps.filter((x) => x !== s))}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </div>
-        ))}
+          ))}
+        </Marked>
         {!!errors.steps && (
           <p className="text-[12px] text-destructive">{textOf(errors.steps)}</p>
         )}
@@ -366,12 +445,14 @@ export function TagRuleForm({
         ? canDo("compliancerule", "change")
         : canDo("compliancerule", "add")) && (
         <FormSection title="Compliance" card>
-          <FormCheckbox
-            label="Also not allowed"
-            info="Makes a compliance rule that fails on the same hosts. It follows this rule until you change what it looks for."
-            checked={severity !== null}
-            onChange={(on) => setSeverity(on ? "warning" : null)}
-          />
+          <Marked fields="not_allowed_severity" marked={marked}>
+            <FormCheckbox
+              label="Also not allowed"
+              info="Makes a compliance rule that fails on the same hosts. It follows this rule until you change what it looks for."
+              checked={severity !== null}
+              onChange={(yes) => setSeverity(yes ? "warning" : null)}
+            />
+          </Marked>
           {severity && (
             <FormSelect
               label="Severity"
@@ -394,31 +475,41 @@ export function TagRuleForm({
       />
 
       <FormSection title="Rule" card>
-        <FormText
-          label="Name"
-          value={name}
-          onChange={setName}
-          placeholder={suggested}
-          error={textOf(errors.name)}
-        />
-        <FormTextarea
-          label="Description"
-          value={description}
-          onChange={setDescription}
-          rows={2}
-        />
-        <FormCheckbox
-          label="Keep the tag when it no longer matches"
-          checked={keep}
-          onChange={setKeep}
-        />
-        <FormCheckbox
-          label="Also remove the tag where it was set by hand"
-          info="Only from hosts the rule looked at and that don't match. The preview lists them."
-          checked={takeOver}
-          onChange={setTakeOver}
-        />
-        <FormCheckbox label="On" checked={enabled} onChange={setEnabled} />
+        <Marked fields="name" marked={marked}>
+          <FormText
+            label="Name"
+            value={name}
+            onChange={setName}
+            placeholder={suggested}
+            error={textOf(errors.name)}
+          />
+        </Marked>
+        <Marked fields="description" marked={marked}>
+          <FormTextarea
+            label="Description"
+            value={description}
+            onChange={setDescription}
+            rows={2}
+          />
+        </Marked>
+        <Marked fields="keep" marked={marked}>
+          <FormCheckbox
+            label="Keep the tag when it no longer matches"
+            checked={keep}
+            onChange={setKeep}
+          />
+        </Marked>
+        <Marked fields="take_over" marked={marked}>
+          <FormCheckbox
+            label="Also remove the tag where it was set by hand"
+            info="Only from hosts the rule looked at and that don't match. The preview lists them."
+            checked={takeOver}
+            onChange={setTakeOver}
+          />
+        </Marked>
+        <Marked fields="enabled" marked={marked}>
+          <FormCheckbox label="On" checked={enabled} onChange={setEnabled} />
+        </Marked>
       </FormSection>
 
       <FormFooter

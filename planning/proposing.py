@@ -43,11 +43,12 @@ from .models import ChangeSet, ChangeSetState
 #: until somebody has looked at it. None of them talks to another system.
 ASKS: frozenset[str] = frozenset({
     "ApplicationFlowRequirementViewSet.preview", "BlueprintViewSet.check",
-    "BlueprintViewSet.plan", "ComplianceRuleViewSet.preview", "DeviceProfileViewSet.preview",
+    "BlueprintViewSet.plan", "ComplianceRuleViewSet.draft",
+    "ComplianceRuleViewSet.preview", "DeviceProfileViewSet.preview",
     "LabelTemplateViewSet.preview", "LabelTemplateViewSet.validate_template",
     "ExportTemplateViewSet.validate_template", "ExportTemplateViewSet.lint",
     "PanelLayoutViewSet.preview", "SharedCredentialViewSet.preview",
-    "RegionViewSet.parse_boundary",
+    "RegionViewSet.parse_boundary", "TagRuleViewSet.draft", "TagRuleViewSet.preview",
     "CabinetViewSet.export_pdf", "RackViewSet.export_pdf", "FloorPlanViewSet.export_pdf",
     "FloorPlanViewSet.export_report", "FloorPlanViewSet.export_report_tables",
     "FloorPlanViewSet.cable_schedule_pdf",

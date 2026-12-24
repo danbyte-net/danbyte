@@ -119,4 +119,6 @@ A provision also has `virtual_machines` and `represents_device_ids`:
 | `where_is`, `monitoring_status`, `changes`, `lifecycle` | Place, status, history, end of support |
 | `find_setting` | Where a setting is |
 | `script_guide`, `blueprint_guide`, `blueprint_check` | For writing scripts and blueprints |
+| `rule_guide`, `rule_check` | For compliance rules and tag rules. `rule_check` tests a rule on your hosts and gives a `draft`, kept for a day |
+| `rule_save` | Saves such a draft. Only when writing is allowed |
 | `create`, `update`, `delete`, `connect`, `terminate` | Only when writing is allowed. `connect` cables two ports, `terminate` puts a circuit's end at a site |

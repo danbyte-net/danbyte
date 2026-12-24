@@ -9,17 +9,27 @@ Frames, matching the terminal's short-tag style
 (``monitoring/ssh_terminal_consumer.py``):
 
     client → {"t": "ask", "text": …, "conversation": id?}
+             {"t": "fill", "n": 1, "form": …, "text": …, "values": {…}, "id"?, "said"?}
+             {"t": "stop"}                       the fill that runs
              {"t": "ping"}
     server → {"t": "ready", "model": …, "writes": bool, "mode": str}
              {"t": "start", "conversation": id, "title": …}
              {"t": "delta", "d": "…"}            text as it arrives
              {"t": "tool", "name", "args", "rows", "error"}
              {"t": "done", "message": id}
+             {"t": "step", "n": 1, "m": "Counting devices"}
+             {"t": "filled", "n": 1, "text", "choices", "body", "refs"}
+             {"t": "failed", "n": 1, "m": "…"}
              {"t": "error", "m": "…"}
+
+``fill`` is the assistant on a form (:mod:`assistant.forms`). ``n`` is the browser's
+number for a request, so an answer to one it stopped is not taken for the next.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import threading
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
@@ -34,6 +44,8 @@ logger = logging.getLogger(__name__)
 CLOSE_UNAUTH = 4401
 CLOSE_DISABLED = 4403
 MAX_QUESTION = 4000
+#: One that was stopped ends when its model answers; more than this many never wait.
+MAX_FILLING = 3
 IDLE_SECONDS = 30 * 60
 
 
@@ -43,6 +55,18 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     channel_layer_alias = "assistant-none"
 
     _busy = False
+    #: Set to stop the fill that runs.
+    _stop: threading.Event | None = None
+    #: Fills that wait for a model, stopped ones too.
+    _threads = 0
+
+    async def disconnect(self, code):
+        self._stop_filling()
+
+    def _stop_filling(self) -> None:
+        if self._stop is not None:
+            self._stop.set()
+            self._stop = None
 
     async def connect(self):
         user = self.scope.get("user")
@@ -120,6 +144,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         return None
 
     async def receive_json(self, content, **kwargs):
+        if content.get("t") == "stop":
+            self._stop_filling()
+            return
         if over := await self._why_over():
             await self.send_json({"t": "error", "m": over[0]})
             await self.close(code=over[1])
@@ -127,6 +154,16 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         tag = content.get("t")
         if tag == "ping":
             await self.send_json({"t": "pong"})
+            return
+        if tag == "fill":
+            # Beside the socket's own turn: a stop has to come through meanwhile.
+            self._stop_filling()
+            if self._threads >= MAX_FILLING:
+                await self.send_json({"t": "failed", "n": content.get("n"),
+                                      "m": "The last one is still stopping. Try again soon."})
+                return
+            self._stop = threading.Event()
+            self._filling = asyncio.create_task(self._fill(content, self._stop))
             return
         if tag != "ask":
             return
@@ -148,6 +185,52 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.send_json({"t": "error", "m": _readable(exc)})
         finally:
             self._busy = False
+
+    async def _fill(self, content: dict, stop: threading.Event) -> None:
+        here, n = asyncio.get_running_loop(), content.get("n")
+
+        async def tell(frame: dict) -> None:
+            if not stop.is_set():
+                await self.send_json({**frame, "n": n})
+
+        def step(text: str) -> None:
+            asyncio.run_coroutine_threadsafe(tell({"t": "step", "m": text}), here)
+
+        self._threads += 1
+        try:
+            # A thread of its own: the shared one is for short questions.
+            got = await database_sync_to_async(self._fill_now, thread_sensitive=False)(
+                content, step, stop.is_set)
+            await tell({"t": "filled", **got} if "text" in got else {"t": "failed", **got})
+        except Exception as exc:  # noqa: BLE001 - never drop the socket on one bad turn
+            logger.exception("filling a form failed")
+            await tell({"t": "failed", "m": _readable(exc)})
+        finally:
+            self._threads -= 1
+
+    def _fill_now(self, content: dict, step, stopped) -> dict:
+        from core.models import DeploymentSettings, Tenant
+
+        from . import forms, loop, providers
+
+        text = str(content.get("text") or "").strip()[:MAX_QUESTION]
+        form, ident = str(content.get("form") or ""), str(content.get("id") or "")[:40]
+        tenant = Tenant.objects.get(pk=self.tenant_id)
+        ctx = loop.context_for(self.user, tenant)   # reads only: a person saves the form
+        if not text or not forms.may_fill(self.user, tenant, ctx.settings, form, ident):
+            return {"m": "The assistant can't fill in this form for you."}
+        said = content.get("said")
+        try:
+            return forms.fill(
+                providers.connection_from(DeploymentSettings.load()), ctx, form, text,
+                content.get("values"), ident=ident, step=step, stopped=stopped,
+                said=said if isinstance(said, list) else ())
+        except forms.Stopped:
+            return {"m": "Stopped."}
+        except forms.Unfit as exc:
+            return {"m": str(exc)}
+        except providers.ProviderError as exc:
+            return {"m": str(exc)}
 
     async def _answer(self, question: str, conversation_id, context=None, *,
                       into: str | None = None) -> None:
@@ -253,6 +336,10 @@ def _history(conversation: Conversation, provider: str) -> list[dict]:
     cheaper than every row it once read."""
     out: list[dict] = []
     rows = conversation.messages.exclude(role="tool").order_by("created_at")
+    # A rule that waits for a yes: which draft it was.
+    draft = conversation.messages.filter(
+        role="tool", tool__name="rule_check", tool__card__draft__isnull=False,
+    ).order_by("-created_at").values_list("tool__card__title", "tool__card__draft").first()
     for row in list(rows)[-20:]:
         if row.role == "user":
             out.append({"role": "user", "content": row.text})
@@ -262,6 +349,12 @@ def _history(conversation: Conversation, provider: str) -> list[dict]:
     # last thing stored.
     if out and out[-1]["role"] == "user":
         out.pop()
+    if draft:
+        note = f"[The person was shown the rule {draft[0]!r}, draft {draft[1]}.]"
+        if out and out[-1]["role"] == "assistant":
+            out[-1]["content"] += f"\n\n{note}"
+        else:
+            out.append({"role": "assistant", "content": note})
     return out
 
 

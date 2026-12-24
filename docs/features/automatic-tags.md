@@ -19,6 +19,8 @@ You need *change* on tags and on the hosts, and *view* on installed software.
 4. Look at **Preview**: "Would tag 14 hosts", with the hosts and what was found on them.
 5. Press **Create rule**.
 
+You can also [say it to the assistant](assistant.md#on-a-form), which fills in the form.
+
 The rule's **Hosts** tab fills within a few seconds. A new host gets the tag after Danbyte has read it.
 
 A tag that a rule set is an outline. A tag that someone set is filled. Point at an outlined one to see which rule set it, and when.

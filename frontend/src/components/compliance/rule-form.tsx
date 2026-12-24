@@ -29,6 +29,10 @@ import {
   treeId,
 } from "@/lib/filter-expr"
 import { useDebounced } from "@/lib/use-debounced"
+import { useDraft } from "@/lib/use-rule-draft"
+import type { FormDraft } from "@/lib/use-form-fill"
+import { useMe } from "@/lib/use-me"
+import { FormAssistant, Marked } from "@/components/assist/form-assistant"
 import type { Expr, TreeGroup, TreeRule } from "@/lib/filter-expr"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -176,6 +180,44 @@ const FIELD_ALIASES: Record<string, Record<string, string>> = {
   virtualmachine: { group: "vm_group", device: "host" },
 }
 
+/** What each check asks besides. */
+const CHECK_KEYS = [
+  "eol_fail_on",
+  "include_software",
+  "coverage_fail_on",
+  "min_count",
+  "uplink_roles",
+  "count_members",
+  "fail_on_unknown",
+  "vuln_fail_on",
+  "cvss_min",
+  "vuln_version_only",
+].join(" ")
+const FILL_LABELS: Record<string, string> = {
+  name: "Name",
+  severity: "Severity",
+  description: "Description",
+  enabled: "Enabled",
+  blocks: "Block merging",
+  remediation: "How to fix",
+  object_types: "Object types",
+  scope: "Only objects where",
+  check_type: "Check",
+  condition: "Must match",
+  eol_fail_on: "Fails on",
+  include_software: "Include installed software",
+  coverage_fail_on: "Fails on",
+  min_count: "At least",
+  uplink_roles: "Role",
+  count_members: "Count stack members",
+  fail_on_unknown: "Fail without a version",
+  vuln_fail_on: "Fails on",
+  cvss_min: "CVSS",
+  vuln_version_only: "Also possible ones",
+  fail_tag_ids: "Tags while this fails",
+  pass_tag_ids: "Tags while this passes",
+}
+
 interface ExprError {
   path: string
   detail: string
@@ -232,10 +274,13 @@ function errorMap(tree: TreeGroup, errors: ExprError[] | undefined) {
 
 export function ComplianceRuleForm({
   rule,
+  draft,
   onSaved,
   onCancel,
 }: {
   rule?: ComplianceRule
+  /** Made in the chat, to go on with here. */
+  draft?: FormDraft
   onSaved: () => void
   onCancel: () => void
 }) {
@@ -303,6 +348,9 @@ export function ComplianceRuleForm({
   const [condition, setConditionTree] = useState<TreeGroup>(() =>
     withRow(rootOf(rule?.condition))
   )
+  const { canDo } = useMe()
+  const [refs, setRefs] = useState(rule?.refs ?? {})
+  const [marked, setMarked] = useState<string[]>([])
   const [errors, setErrors] = useState<{
     scope?: ExprError[]
     condition?: ExprError[]
@@ -391,6 +439,57 @@ export function ComplianceRuleForm({
     uplink_roles: check === "uplinks" ? uplinkRoles : [],
     count_members: check === "uplinks" && countMembers,
   }
+
+  /** Puts what a draft changes in the form. What a rule has no value for keeps the
+   * form's own start, such as the 9 of a CVSS score. */
+  const fill = (d: Record<string, unknown>, more: FormDraft["refs"]) => {
+    const text = (k: string, set: (v: string) => void) => {
+      if (k in d) set(String(d[k] ?? ""))
+    }
+    const some = (k: string, set: (v: string) => void) => {
+      if (d[k] !== undefined && d[k] !== null && d[k] !== "") set(String(d[k]))
+    }
+    const flag = (k: string, set: (v: boolean) => void) => {
+      if (k in d) set(!!d[k])
+    }
+    const list = (k: string) => (d[k] ?? []) as (string | number)[]
+    setRefs((was) => ({ ...was, ...more }))
+    text("name", setName)
+    text("description", setDescription)
+    text("remediation", setRemediation)
+    some("severity", (v) => setSeverity(v as ComplianceSeverity))
+    flag("enabled", setEnabled)
+    flag("blocks", setBlocks)
+    if (list("object_types").length) setTypes(list("object_types").map(String))
+    some("check_type", (v) => setCheck(v as ComplianceCheck))
+    if ("scope" in d) setScope(rootOf(d.scope as ComplianceExpr | null))
+    if ("condition" in d)
+      setCondition(withRow(rootOf(d.condition as ComplianceExpr | null)))
+    some("eol_fail_on", setEolFailOn)
+    some("coverage_fail_on", setCoverageFailOn)
+    flag("include_software", setIncludeSoftware)
+    flag("fail_on_unknown", setFailOnUnknown)
+    some("vuln_fail_on", setVulnFailOn)
+    some("cvss_min", (v) => setCvssMin(String(Number(v))))
+    flag("vuln_version_only", setVersionOnly)
+    some("min_count", setMinCount)
+    if ("uplink_roles" in d) setUplinkRoles(list("uplink_roles").map(String))
+    flag("count_members", setCountMembers)
+    if ("fail_tag_ids" in d) setFailTags(list("fail_tag_ids").map(Number))
+    if ("pass_tag_ids" in d) setPassTags(list("pass_tag_ids").map(Number))
+  }
+  const fillFrom = (d: Record<string, unknown>, more: FormDraft["refs"]) => {
+    const before = { body, name, scope, condition }
+    fill(d, more)
+    return () => {
+      fill(before.body, {})
+      setName(before.name)
+      // Also the rows that were not finished.
+      setScope(before.scope)
+      setCondition(before.condition)
+    }
+  }
+  useDraft(draft, (d) => fill(d.body, d.refs))
 
   const save = useMutation({
     mutationFn: () =>
@@ -537,125 +636,153 @@ export function ComplianceRuleForm({
       }}
       className="@container grid gap-4"
     >
+      <FormAssistant
+        form="compliance-rule"
+        id={rule?.id}
+        allowed={canDo("compliancerule", isEdit ? "change" : "add")}
+        placeholder="Gi1/0/1 must be up and in VLAN 10"
+        values={body}
+        labels={FILL_LABELS}
+        fill={fillFrom}
+        onMark={setMarked}
+      />
       <FormColumns>
         <FormColumn>
           <FormSection title="Rule" card>
-            <FormText
-              label="Name"
-              required
-              autoFocus
-              value={name}
-              onChange={setName}
-              placeholder="Servers need an owner"
-            />
+            <Marked fields="name" marked={marked}>
+              <FormText
+                label="Name"
+                required
+                autoFocus
+                value={name}
+                onChange={setName}
+                placeholder="Servers need an owner"
+              />
+            </Marked>
 
-            <FormSelect
-              label="Severity"
-              value={severity}
-              onChange={(v) =>
-                setSeverity((v as ComplianceSeverity) ?? "warning")
-              }
-              options={SEVERITIES}
-            />
+            <Marked fields="severity" marked={marked}>
+              <FormSelect
+                label="Severity"
+                value={severity}
+                onChange={(v) =>
+                  setSeverity((v as ComplianceSeverity) ?? "warning")
+                }
+                options={SEVERITIES}
+              />
+            </Marked>
 
-            <FormTextarea
-              label="Description"
-              hint="Why this rule exists"
-              value={description}
-              onChange={setDescription}
-              rows={3}
-            />
+            <Marked fields="description" marked={marked}>
+              <FormTextarea
+                label="Description"
+                hint="Why this rule exists"
+                value={description}
+                onChange={setDescription}
+                rows={3}
+              />
+            </Marked>
 
-            <FormCheckbox
-              label="Enabled"
-              checked={enabled}
-              onChange={setEnabled}
-            />
+            <Marked fields="enabled" marked={marked}>
+              <FormCheckbox
+                label="Enabled"
+                checked={enabled}
+                onChange={setEnabled}
+              />
+            </Marked>
 
-            <FormCheckbox
-              label="Block merging"
-              info="A change set or planned change that would make an object newly fail this rule is not put live. What fails already never blocks, and neither does an ordinary save."
-              checked={blocks}
-              onChange={setBlocks}
-            />
+            <Marked fields="blocks" marked={marked}>
+              <FormCheckbox
+                label="Block merging"
+                info="A change set or planned change that would make an object newly fail this rule is not put live. What fails already never blocks, and neither does an ordinary save."
+                checked={blocks}
+                onChange={setBlocks}
+              />
+            </Marked>
           </FormSection>
         </FormColumn>
 
         <FormColumn>
           <FormSection title="Remediation" card>
-            <FormTextarea
-              label="How to fix"
-              hint="Markdown guide shown with this rule's violations - headings, lists, `code`, **bold**, links"
-              value={remediation}
-              onChange={setRemediation}
-              rows={6}
-              placeholder={"1. Open the device\n2. Set the missing field…"}
-            />
+            <Marked fields="remediation" marked={marked}>
+              <FormTextarea
+                label="How to fix"
+                hint="Markdown guide shown with this rule's violations - headings, lists, `code`, **bold**, links"
+                value={remediation}
+                onChange={setRemediation}
+                rows={6}
+                placeholder={"1. Open the device\n2. Set the missing field…"}
+              />
+            </Marked>{" "}
           </FormSection>
         </FormColumn>
       </FormColumns>
 
       <FormSection title="Applies to" card>
-        <Field label="Object types" required group>
-          <ToggleGroup
-            type="multiple"
-            variant="outline"
-            size="sm"
-            value={types}
-            onValueChange={toggleTypes}
-            className="flex-wrap"
-            aria-label="Object types"
-          >
-            {OBJECT_TYPES.map((t) => (
-              <ToggleGroupItem
-                key={t.value}
-                value={t.value}
-                className="px-3 whitespace-nowrap"
-              >
-                {t.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </Field>
-        <Field label="Only objects where" group>
-          <ExpressionBuilder
-            fields={fields}
-            value={scope}
-            onChange={setScope}
-            types={types}
-            errors={errorMap(scope, errors.scope)}
-            refs={rule?.refs}
-            emptyText="Every object of the chosen types."
-          />
-        </Field>
+        <Marked fields="object_types" marked={marked}>
+          <Field label="Object types" required group>
+            <ToggleGroup
+              type="multiple"
+              variant="outline"
+              size="sm"
+              value={types}
+              onValueChange={toggleTypes}
+              className="flex-wrap"
+              aria-label="Object types"
+            >
+              {OBJECT_TYPES.map((t) => (
+                <ToggleGroupItem
+                  key={t.value}
+                  value={t.value}
+                  className="px-3 whitespace-nowrap"
+                >
+                  {t.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </Field>
+        </Marked>
+        <Marked fields="scope" marked={marked}>
+          <Field label="Only objects where" group>
+            <ExpressionBuilder
+              fields={fields}
+              value={scope}
+              onChange={setScope}
+              types={types}
+              errors={errorMap(scope, errors.scope)}
+              refs={refs}
+              emptyText="Every object of the chosen types."
+            />
+          </Field>
+        </Marked>
       </FormSection>
 
       <FormSection title="Check" card>
         <div className="grid gap-3 @md:grid-cols-2">
-          <FormSelect
-            label="Check"
-            required
-            value={check}
-            onChange={(v) => {
-              const next = (v as ComplianceCheck) ?? "expression"
-              setCheck(next)
-              const only = CHECK_TYPE[next]
-              if (only && !suits(next, types)) setTypes([only])
-              // Which devices need uplinks is nearly always a role.
-              if (next === "uplinks" && scope.items.length === 0)
-                setScope(
-                  andWith(scope, {
-                    kind: "rule",
-                    id: treeId(),
-                    field: "role",
-                    cmp: "in",
-                    value: "",
-                    values: [],
-                  })
-                )
-            }}
-            options={checkOptions}
-          />
+          <Marked fields="check_type" marked={marked}>
+            <FormSelect
+              label="Check"
+              required
+              value={check}
+              onChange={(v) => {
+                const next = (v as ComplianceCheck) ?? "expression"
+                setCheck(next)
+                const only = CHECK_TYPE[next]
+                if (only && !suits(next, types)) setTypes([only])
+                // Which devices need uplinks is nearly always a role.
+                if (next === "uplinks" && scope.items.length === 0)
+                  setScope(
+                    andWith(scope, {
+                      kind: "rule",
+                      id: treeId(),
+                      field: "role",
+                      cmp: "in",
+                      value: "",
+                      values: [],
+                    })
+                  )
+              }}
+              options={checkOptions}
+            />
+          </Marked>
           {legacyRule && (
             <div className="flex items-end">
               <Button
@@ -671,16 +798,18 @@ export function ComplianceRuleForm({
         </div>
 
         {check === "expression" && (
-          <Field label="Must match" required group>
-            <ExpressionBuilder
-              fields={fields}
-              value={condition}
-              onChange={setCondition}
-              types={types}
-              errors={errorMap(condition, errors.condition)}
-              refs={rule?.refs}
-            />
-          </Field>
+          <Marked fields="condition" marked={marked}>
+            <Field label="Must match" required group>
+              <ExpressionBuilder
+                fields={fields}
+                value={condition}
+                onChange={setCondition}
+                types={types}
+                errors={errorMap(condition, errors.condition)}
+                refs={refs}
+              />
+            </Field>
+          </Marked>
         )}
 
         {legacyRule && check !== "required_tag" && check !== "required_cf" && (
@@ -724,111 +853,117 @@ export function ComplianceRuleForm({
             placeholder="owner"
           />
         )}
-        {check === "eol_status" && (
-          <>
-            <FormSelect
-              label="Fails on"
-              required
-              value={eolFailOn}
-              onChange={(v) => setEolFailOn(v ?? "eol")}
-              options={EOL_FAIL_ON}
-              hint="The platform's end-of-life status"
-            />
-            {eolFailOn !== "unknown" && (
-              <FormCheckbox
-                label="Include installed software"
-                checked={includeSoftware}
-                onChange={setIncludeSoftware}
-              />
-            )}
-          </>
-        )}
-        {check === "coverage" && (
-          <FormSelect
-            label="Fails on"
-            required
-            value={coverageFailOn}
-            onChange={(v) => setCoverageFailOn(v ?? "expired")}
-            options={COVERAGE_FAIL_ON}
-            hint="The device's support and warranty coverage"
-          />
-        )}
-        {check === "uplinks" && (
-          <>
-            <div className="grid gap-3 @md:grid-cols-[10rem_1fr]">
-              <FormText
-                label="At least"
+        <Marked
+          fields={CHECK_KEYS}
+          marked={marked}
+          className="space-y-3 empty:hidden"
+        >
+          {check === "eol_status" && (
+            <>
+              <FormSelect
+                label="Fails on"
                 required
-                type="number"
-                min={1}
-                max={32}
-                step={1}
-                value={minCount}
-                onChange={setMinCount}
-                error={fieldErrors.min_count}
+                value={eolFailOn}
+                onChange={(v) => setEolFailOn(v ?? "eol")}
+                options={EOL_FAIL_ON}
+                hint="The platform's end-of-life status"
               />
-              <Field
-                label="Different devices with role"
-                required
-                group
-                error={fieldErrors.uplink_roles}
-              >
-                <RefPills
-                  source={DEVICE_ROLES}
-                  values={uplinkRoles}
-                  onChange={setUplinkRoles}
-                  refs={rule?.refs}
+              {eolFailOn !== "unknown" && (
+                <FormCheckbox
+                  label="Include installed software"
+                  checked={includeSoftware}
+                  onChange={setIncludeSoftware}
                 />
-              </Field>
-            </div>
-            <FormCheckbox
-              label="Count stack members separately"
-              checked={countMembers}
-              onChange={setCountMembers}
-            />
-          </>
-        )}
-        {check === "software_target" && (
-          <FormCheckbox
-            label="Fail without a version"
-            checked={failOnUnknown}
-            onChange={setFailOnUnknown}
-          />
-        )}
-        {check === "vulnerabilities" && (
-          <FormCheckbox
-            label="Also possible ones"
-            checked={versionOnly}
-            onChange={setVersionOnly}
-            info="Found by the version a program shows on its port. They may be fixed already."
-          />
-        )}
-        {check === "vulnerabilities" && (
-          <div className="grid gap-3 @md:grid-cols-2">
+              )}
+            </>
+          )}
+          {check === "coverage" && (
             <FormSelect
               label="Fails on"
               required
-              value={vulnFailOn}
-              onChange={(v) => setVulnFailOn(v ?? "kev")}
-              options={VULN_FAIL_ON}
-              hint="An open match no exception covers"
-              error={fieldErrors.vuln_fail_on}
+              value={coverageFailOn}
+              onChange={(v) => setCoverageFailOn(v ?? "expired")}
+              options={COVERAGE_FAIL_ON}
+              hint="The device's support and warranty coverage"
             />
-            {vulnFailOn === "cvss" && (
-              <FormText
-                label="CVSS"
-                required
-                type="number"
-                min={0.1}
-                max={10}
-                step={0.1}
-                value={cvssMin}
-                onChange={setCvssMin}
-                error={fieldErrors.cvss_min}
+          )}
+          {check === "uplinks" && (
+            <>
+              <div className="grid gap-3 @md:grid-cols-[10rem_1fr]">
+                <FormText
+                  label="At least"
+                  required
+                  type="number"
+                  min={1}
+                  max={32}
+                  step={1}
+                  value={minCount}
+                  onChange={setMinCount}
+                  error={fieldErrors.min_count}
+                />
+                <Field
+                  label="Different devices with role"
+                  required
+                  group
+                  error={fieldErrors.uplink_roles}
+                >
+                  <RefPills
+                    source={DEVICE_ROLES}
+                    values={uplinkRoles}
+                    onChange={setUplinkRoles}
+                    refs={refs}
+                  />
+                </Field>
+              </div>
+              <FormCheckbox
+                label="Count stack members separately"
+                checked={countMembers}
+                onChange={setCountMembers}
               />
-            )}
-          </div>
-        )}
+            </>
+          )}
+          {check === "software_target" && (
+            <FormCheckbox
+              label="Fail without a version"
+              checked={failOnUnknown}
+              onChange={setFailOnUnknown}
+            />
+          )}
+          {check === "vulnerabilities" && (
+            <FormCheckbox
+              label="Also possible ones"
+              checked={versionOnly}
+              onChange={setVersionOnly}
+              info="Found by the version a program shows on its port. They may be fixed already."
+            />
+          )}
+          {check === "vulnerabilities" && (
+            <div className="grid gap-3 @md:grid-cols-2">
+              <FormSelect
+                label="Fails on"
+                required
+                value={vulnFailOn}
+                onChange={(v) => setVulnFailOn(v ?? "kev")}
+                options={VULN_FAIL_ON}
+                hint="An open match no exception covers"
+                error={fieldErrors.vuln_fail_on}
+              />
+              {vulnFailOn === "cvss" && (
+                <FormText
+                  label="CVSS"
+                  required
+                  type="number"
+                  min={0.1}
+                  max={10}
+                  step={0.1}
+                  value={cvssMin}
+                  onChange={setCvssMin}
+                  error={fieldErrors.cvss_min}
+                />
+              )}
+            </div>
+          )}
+        </Marked>
       </FormSection>
 
       {types.some((t) => PLATFORM_TYPES.has(t)) && (
@@ -848,22 +983,26 @@ export function ComplianceRuleForm({
                 </p>
               </Field>
             ) : (
-              <FormTags
-                label="While this fails, add"
-                value={failTags}
-                onChange={setFailTags}
-                creatable
-                error={fieldErrors.fail_tag_ids}
-              />
+              <Marked fields="fail_tag_ids" marked={marked}>
+                <FormTags
+                  label="While this fails, add"
+                  value={failTags}
+                  onChange={setFailTags}
+                  creatable
+                  error={fieldErrors.fail_tag_ids}
+                />
+              </Marked>
             )}
             {KNOWS_PASSED.has(check) && (
-              <FormTags
-                label="While this passes, add"
-                value={passTags}
-                onChange={setPassTags}
-                creatable
-                error={fieldErrors.pass_tag_ids}
-              />
+              <Marked fields="pass_tag_ids" marked={marked}>
+                <FormTags
+                  label="While this passes, add"
+                  value={passTags}
+                  onChange={setPassTags}
+                  creatable
+                  error={fieldErrors.pass_tag_ids}
+                />
+              </Marked>
             )}
           </div>
           <p className="text-[12px] text-muted-foreground">

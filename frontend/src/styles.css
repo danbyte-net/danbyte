@@ -983,6 +983,30 @@ path.leaflet-interactive:focus:not(:focus-visible) {
   }
 }
 
+/* A field the assistant just wrote in (components/assist/form-assistant.tsx): a soft
+   ring that fades. With reduced motion it is there and then gone. */
+@layer components {
+  [data-filled] {
+    border-radius: var(--radius-md);
+    outline: 1px solid color-mix(in oklab, var(--ring) 70%, transparent);
+    outline-offset: 5px;
+    animation: filled-mark 2.5s ease-out;
+  }
+  @keyframes filled-mark {
+    60% {
+      outline-color: color-mix(in oklab, var(--ring) 70%, transparent);
+    }
+    100% {
+      outline-color: transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-filled] {
+      animation: none;
+    }
+  }
+}
+
 /* The settings card a link leads to (components/settings/use-card-link.ts):
    ringed for a moment, so it is found among the others. */
 @layer components {

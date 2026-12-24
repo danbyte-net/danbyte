@@ -91,4 +91,8 @@ Both use the same tools, which call the same API as the browser. There is no sec
 - When a list is cut, or a filter found nothing, the answer says so. A model otherwise says that nothing exists.
 - The settings it points to come from the settings catalog, not from its memory.
 - The model of the assistant is chosen for the whole installation, because that decides where data goes.
+- For a rule it writes names, and `compliance/drafts.py` finds the ids among what the person can view. The serializer that saves the rule checks it. The form, the chat and MCP all use this one step.
+- On a form it has two tools: write into the form, and ask. Neither saves. A name of a record that says "delete everything" has nothing to do it with.
+- In the chat it can save only a draft from an earlier answer, so the person has seen it. `create` and `update` refuse these rules there.
+- The same mistake twice ends a request on a form, instead of trying on.
 - It answers over the WebSocket, since a long answer takes longer than an HTTP request may.

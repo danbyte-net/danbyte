@@ -71,6 +71,8 @@ class Context:
     #: Who proposes, and the change set a person chose for it.
     proposer: Any = None
     into: str | None = None
+    #: One answer of a chat; empty for a token. See ``agents.rule_tools``.
+    turn: str = ""
 
     @property
     def writes_enabled(self) -> bool:

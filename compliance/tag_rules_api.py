@@ -294,6 +294,7 @@ class TagRuleViewSet(TenantScopedViewSet):
     serializer_class = TagRuleSerializer
     rbac_object_type = "tag"
     rbac_action_map = {"create": "change", "destroy": "change", "preview": "change",
+                       "draft": "change",
                        "exceptions": "change", "ready_made": "view",
                        "ready_made_one": "view"}
 
@@ -342,6 +343,19 @@ class TagRuleViewSet(TenantScopedViewSet):
         ser = self.get_serializer(old, data=data) if old else self.get_serializer(data=data)
         ser.is_valid(raise_exception=True)
         return Response(self._try(ser, old))
+
+    @extend_schema(
+        summary="Read a draft of a tag rule that has names in it, and try it", tags=["tags"],
+        request=OpenApiTypes.OBJECT,
+        responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
+            "ok, body (the rule with ids), refs, problems: [{path, detail, options}] and "
+            "preview.")))
+    @action(detail=False, methods=["post"], url_path="draft")
+    def draft(self, request):
+        """``{rule, id?}``: as for a compliance rule (:mod:`compliance.drafts`)."""
+        from .drafts import TAG, read
+
+        return Response(read(self, TAG, request.data, self._try))
 
     def _try(self, ser, old) -> dict:
         tenant, v = self._tenant_or_403(), ser.validated_data
