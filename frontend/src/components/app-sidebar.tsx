@@ -112,6 +112,7 @@ import {
   Shapes,
   Cable,
   Library,
+  Spline,
 } from "lucide-react"
 
 import {
@@ -888,6 +889,12 @@ export const sections: NavSection[] = [
             title: "Cables",
             url: "/cables",
             icon: CableIcon,
+            objectType: "cable",
+          },
+          {
+            title: "Fibre cables",
+            url: "/fiber-cables",
+            icon: Spline,
             objectType: "cable",
           },
           {
