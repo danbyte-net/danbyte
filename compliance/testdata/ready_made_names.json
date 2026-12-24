@@ -1101,6 +1101,18 @@
 ],
 "other": []
 },
+"hamachi": {
+"it": [
+"Hamachi"
+],
+"other": []
+},
+"zerotier": {
+"it": [
+"ZeroTier One"
+],
+"other": []
+},
 "tor": {
 "it": [
 "tor"
