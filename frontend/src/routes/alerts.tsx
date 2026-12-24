@@ -9,6 +9,7 @@ import {
   type AlertsResponse,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { decodeText } from "@/lib/url-filters"
 import {
   Select,
   SelectContent,
@@ -60,7 +61,7 @@ export const Route = createFileRoute("/alerts")({
     ack: ["acknowledged", "unacknowledged"].includes(s.ack as string)
       ? (s.ack as AckFilter)
       : "all",
-    q: typeof s.q === "string" ? s.q : "",
+    q: decodeText(s.q),
     site: typeof s.site === "string" ? s.site : "all",
     kind: typeof s.kind === "string" ? s.kind : "",
     explained:
