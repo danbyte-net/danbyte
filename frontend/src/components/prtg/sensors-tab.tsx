@@ -216,7 +216,7 @@ export function PrtgSensorsTab({
  * PRTG's sensors for one scope, in the same shape everywhere: a strip, a
  * card per sensor, the sensor panel. On a device or VM the strip is the
  * PRTG device; on an address, interface or service it says which device the
- * sensors come from ("via db-dev01 in PRTG") and links to its Sensors tab.
+ * sensors come from ("via web01 in PRTG") and links to its Sensors tab.
  * Without `onSelect` the open panel is the section's own state.
  */
 export function PrtgSensorsSection({
@@ -431,7 +431,7 @@ export function OwnerSensorsLink({
 
 /**
  * Where an object's sensors come from: one strip per device or VM with its
- * state counts, "via db-dev01 in PRTG" linking to its Sensors tab, the PRTG
+ * state counts, "via web01 in PRTG" linking to its Sensors tab, the PRTG
  * device in PRTG, and when it was read.
  */
 function ViaStrips({ sensors }: { sensors: PrtgSensor[] }) {

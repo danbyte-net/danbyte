@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import type { PersonAccess, PersonGrant, PersonPage } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
+import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { SimpleTable } from "@/components/ui/simple-table"
 import type { SimpleColumn } from "@/components/ui/simple-table"
@@ -18,6 +19,7 @@ const SIGN_IN = { local: "Password", ldap: "LDAP", sso: "SSO" }
 
 /** For administrators: what this person may do here and how they sign in. */
 export function PersonAccessTab({ person }: { person: PersonPage }) {
+  const { me } = useMe()
   const { formatDate } = useDateFormat()
   const q = useQuery({
     queryKey: ["person-access", person.id],
@@ -72,10 +74,12 @@ export function PersonAccessTab({ person }: { person: PersonPage }) {
         />
       </Section>
       <PersonLogins person={person} />
-      <OpenTerminals
-        userId={person.id}
-        heading={(title, table) => <Section title={title}>{table}</Section>}
-      />
+      {me.ssh_terminal_enabled && (
+        <OpenTerminals
+          userId={person.id}
+          heading={(title, table) => <Section title={title}>{table}</Section>}
+        />
+      )}
     </div>
   )
 }

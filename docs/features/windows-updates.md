@@ -4,29 +4,10 @@ icon: lucide/monitor-down
 
 # Windows updates
 
-See which updates a Windows host has, when it was last updated, and which hosts have a KB and which don't.
+See which hosts weren't updated for long, and which have a KB and which don't. For one host, open
+[its **Updates** tab](discovery-windows.md#updates).
 
 Danbyte reads the updates with the [package inventory](discovery-windows.md). It never installs any.
-
-## See the updates of a host { #updates }
-
-Open the device or VM, and then **Software → Updates**. The newest update is first.
-
-![The updates of a Windows PC, with the KB, the build, the day and the source](../assets/discovery/windows-updates.png)
-
-- A KB is a link to Microsoft's page about it.
-- *Cumulative update* with a build is one that the host didn't give a KB number for.
-- **Source** is *WMI* or *Registry*. An ordinary user on the host may only read the registry.
-  [Let it read the rest](discovery-windows.md#give-one-account-the-right-to-ask-wmi) to get every KB number.
-
-### No list { #no-updates }
-
-| You see | Do this |
-|---|---|
-| *The account may not read the updates.* | [Give the user the right](discovery-windows.md#give-one-account-the-right-to-ask-wmi) |
-| *The updates could not be read.* | Read the host again. The code below it is the error of Windows |
-| *The updates are not known yet.* | Read the host again. If an Outpost reads it, update the Outpost first |
-| *The last read of this host did not get them* | The list is from an earlier read. Hover the icon for the reason |
 
 ## Find hosts that are behind { #last-updated }
 
@@ -73,4 +54,4 @@ Hosts that Danbyte has never read aren't there. For what is still open on a host
 | See **OS last updated** | *view* on the device or VM |
 
 Discovery must be on. Use the API: [Discovery API](../reference/api/discovery.md). How it works inside:
-[Discovery: how it works](../architecture/discovery.md#updates).
+[Discovery: how it works](../architecture/discovery.md#windows-updates).

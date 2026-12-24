@@ -282,6 +282,7 @@ const ROWS: Row[] = [
 
   // ─── Customize ─────────────────────────────────────────────────────────
   ["tags", "Tags", "Customize", "/api/tags/"],
+  ["tag-rules", "Automatic tags", "Customize", "/api/tag-rules/"],
   ["custom-fields", "Custom fields", "Customize", "/api/custom-fields/"],
   ["custom-field-groups", "Custom field groups", "Customize", "/api/custom-field-groups/"],
   ["sensitivity-labels", "Sensitivity labels", "Customize", "/api/sensitivity-labels/", { ioType: "sensitivitylabel" }],
@@ -428,6 +429,7 @@ const ROWS: Row[] = [
   ["inventory-host-keys", "Discovery · Host keys to review", "Integrations", null, sub],
   // Service scan (#451 B3): computed proposals and nested evidence.
   ["discovery-findings", "Discovery · Findings", "Integrations", null],
+  ["discovery-accepted", "Discovery · Accepted findings", "Integrations", null],
   ["discovery-services", "Discovery · Open ports", "Integrations", null],
   ["device-packages", "Device · Packages", "Software & lifecycle", null, sub],
   ["vm-packages", "Virtual machine · Packages", "Software & lifecycle", null, sub],

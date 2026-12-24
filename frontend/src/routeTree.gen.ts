@@ -495,6 +495,8 @@ import { Route as StatusesNewRouteImport } from './routes/statuses.new'
 import { Route as SupportContractsIndexRouteImport } from './routes/support-contracts.index'
 import { Route as SupportContractsIdRouteImport } from './routes/support-contracts.$id'
 import { Route as SupportContractsNewRouteImport } from './routes/support-contracts.new'
+import { Route as TagRulesIdRouteImport } from './routes/tag-rules.$id'
+import { Route as TagRulesNewRouteImport } from './routes/tag-rules.new'
 import { Route as TagsIndexRouteImport } from './routes/tags.index'
 import { Route as TagsIdRouteImport } from './routes/tags.$id'
 import { Route as TagsNewRouteImport } from './routes/tags.new'
@@ -661,6 +663,7 @@ import { Route as StaticRoutesIdEditRouteImport } from './routes/static-routes.$
 import { Route as StationsIdEditRouteImport } from './routes/stations.$id_.edit'
 import { Route as StatusesIdEditRouteImport } from './routes/statuses.$id_.edit'
 import { Route as SupportContractsIdEditRouteImport } from './routes/support-contracts.$id_.edit'
+import { Route as TagRulesIdEditRouteImport } from './routes/tag-rules.$id_.edit'
 import { Route as TagsIdEditRouteImport } from './routes/tags.$id_.edit'
 import { Route as TenantsIdEditRouteImport } from './routes/tenants.$id_.edit'
 import { Route as TunnelGroupsIdEditRouteImport } from './routes/tunnel-groups.$id_.edit'
@@ -3118,6 +3121,16 @@ const SupportContractsNewRoute = SupportContractsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => SupportContractsRoute,
 } as any)
+const TagRulesIdRoute = TagRulesIdRouteImport.update({
+  id: '/tag-rules/$id',
+  path: '/tag-rules/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TagRulesNewRoute = TagRulesNewRouteImport.update({
+  id: '/tag-rules/new',
+  path: '/tag-rules/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TagsIndexRoute = TagsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -3951,6 +3964,11 @@ const SupportContractsIdEditRoute = SupportContractsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => SupportContractsRoute,
 } as any)
+const TagRulesIdEditRoute = TagRulesIdEditRouteImport.update({
+  id: '/tag-rules/$id_/edit',
+  path: '/tag-rules/$id/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TagsIdEditRoute = TagsIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -4442,6 +4460,8 @@ export interface FileRoutesByFullPath {
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
   '/support-contracts/new': typeof SupportContractsNewRoute
+  '/tag-rules/$id': typeof TagRulesIdRoute
+  '/tag-rules/new': typeof TagRulesNewRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -4724,6 +4744,7 @@ export interface FileRoutesByFullPath {
   '/stations/$id/edit': typeof StationsIdEditRoute
   '/statuses/$id/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id/edit': typeof SupportContractsIdEditRoute
+  '/tag-rules/$id/edit': typeof TagRulesIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
   '/tenants/$id/edit': typeof TenantsIdEditRoute
   '/tunnel-groups/$id/edit': typeof TunnelGroupsIdEditRoute
@@ -5034,6 +5055,8 @@ export interface FileRoutesByTo {
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
   '/support-contracts/new': typeof SupportContractsNewRoute
+  '/tag-rules/$id': typeof TagRulesIdRoute
+  '/tag-rules/new': typeof TagRulesNewRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -5316,6 +5339,7 @@ export interface FileRoutesByTo {
   '/stations/$id/edit': typeof StationsIdEditRoute
   '/statuses/$id/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id/edit': typeof SupportContractsIdEditRoute
+  '/tag-rules/$id/edit': typeof TagRulesIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
   '/tenants/$id/edit': typeof TenantsIdEditRoute
   '/tunnel-groups/$id/edit': typeof TunnelGroupsIdEditRoute
@@ -5712,6 +5736,8 @@ export interface FileRoutesById {
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
   '/support-contracts/new': typeof SupportContractsNewRoute
+  '/tag-rules/$id': typeof TagRulesIdRoute
+  '/tag-rules/new': typeof TagRulesNewRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -5994,6 +6020,7 @@ export interface FileRoutesById {
   '/stations/$id_/edit': typeof StationsIdEditRoute
   '/statuses/$id_/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id_/edit': typeof SupportContractsIdEditRoute
+  '/tag-rules/$id_/edit': typeof TagRulesIdEditRoute
   '/tags/$id_/edit': typeof TagsIdEditRoute
   '/tenants/$id_/edit': typeof TenantsIdEditRoute
   '/tunnel-groups/$id_/edit': typeof TunnelGroupsIdEditRoute
@@ -6391,6 +6418,8 @@ export interface FileRouteTypes {
     | '/statuses/new'
     | '/support-contracts/$id'
     | '/support-contracts/new'
+    | '/tag-rules/$id'
+    | '/tag-rules/new'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -6673,6 +6702,7 @@ export interface FileRouteTypes {
     | '/stations/$id/edit'
     | '/statuses/$id/edit'
     | '/support-contracts/$id/edit'
+    | '/tag-rules/$id/edit'
     | '/tags/$id/edit'
     | '/tenants/$id/edit'
     | '/tunnel-groups/$id/edit'
@@ -6983,6 +7013,8 @@ export interface FileRouteTypes {
     | '/statuses/new'
     | '/support-contracts/$id'
     | '/support-contracts/new'
+    | '/tag-rules/$id'
+    | '/tag-rules/new'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -7265,6 +7297,7 @@ export interface FileRouteTypes {
     | '/stations/$id/edit'
     | '/statuses/$id/edit'
     | '/support-contracts/$id/edit'
+    | '/tag-rules/$id/edit'
     | '/tags/$id/edit'
     | '/tenants/$id/edit'
     | '/tunnel-groups/$id/edit'
@@ -7660,6 +7693,8 @@ export interface FileRouteTypes {
     | '/statuses/new'
     | '/support-contracts/$id'
     | '/support-contracts/new'
+    | '/tag-rules/$id'
+    | '/tag-rules/new'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -7942,6 +7977,7 @@ export interface FileRouteTypes {
     | '/stations/$id_/edit'
     | '/statuses/$id_/edit'
     | '/support-contracts/$id_/edit'
+    | '/tag-rules/$id_/edit'
     | '/tags/$id_/edit'
     | '/tenants/$id_/edit'
     | '/tunnel-groups/$id_/edit'
@@ -8160,6 +8196,8 @@ export interface RootRouteChildren {
   ServicenowIdRoute: typeof ServicenowIdRoute
   ServicesIdRoute: typeof ServicesIdRoute
   SilencesNewRoute: typeof SilencesNewRoute
+  TagRulesIdRoute: typeof TagRulesIdRoute
+  TagRulesNewRoute: typeof TagRulesNewRoute
   VirtualMachinesIdRoute: typeof VirtualMachinesIdRoute
   VirtualMachinesNewRoute: typeof VirtualMachinesNewRoute
   VirtualSwitchesIdRoute: typeof VirtualSwitchesIdRoute
@@ -8257,6 +8295,7 @@ export interface RootRouteChildren {
   ScriptsRunsRunIdRoute: typeof ScriptsRunsRunIdRoute
   ServiceTemplatesIdEditRoute: typeof ServiceTemplatesIdEditRoute
   SilencesIdEditRoute: typeof SilencesIdEditRoute
+  TagRulesIdEditRoute: typeof TagRulesIdEditRoute
   VirtualMachinesIdEditRoute: typeof VirtualMachinesIdEditRoute
   VmGroupsIdEditRoute: typeof VmGroupsIdEditRoute
   VulnerabilitiesExceptionsIdRoute: typeof VulnerabilitiesExceptionsIdRoute
@@ -11674,6 +11713,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SupportContractsNewRouteImport
       parentRoute: typeof SupportContractsRoute
     }
+    '/tag-rules/$id': {
+      id: '/tag-rules/$id'
+      path: '/tag-rules/$id'
+      fullPath: '/tag-rules/$id'
+      preLoaderRoute: typeof TagRulesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tag-rules/new': {
+      id: '/tag-rules/new'
+      path: '/tag-rules/new'
+      fullPath: '/tag-rules/new'
+      preLoaderRoute: typeof TagRulesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tags/': {
       id: '/tags/'
       path: '/'
@@ -12835,6 +12888,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/support-contracts/$id/edit'
       preLoaderRoute: typeof SupportContractsIdEditRouteImport
       parentRoute: typeof SupportContractsRoute
+    }
+    '/tag-rules/$id_/edit': {
+      id: '/tag-rules/$id_/edit'
+      path: '/tag-rules/$id/edit'
+      fullPath: '/tag-rules/$id/edit'
+      preLoaderRoute: typeof TagRulesIdEditRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/tags/$id_/edit': {
       id: '/tags/$id_/edit'
@@ -14768,6 +14828,8 @@ const rootRouteChildren: RootRouteChildren = {
   ServicenowIdRoute: ServicenowIdRoute,
   ServicesIdRoute: ServicesIdRoute,
   SilencesNewRoute: SilencesNewRoute,
+  TagRulesIdRoute: TagRulesIdRoute,
+  TagRulesNewRoute: TagRulesNewRoute,
   VirtualMachinesIdRoute: VirtualMachinesIdRoute,
   VirtualMachinesNewRoute: VirtualMachinesNewRoute,
   VirtualSwitchesIdRoute: VirtualSwitchesIdRoute,
@@ -14865,6 +14927,7 @@ const rootRouteChildren: RootRouteChildren = {
   ScriptsRunsRunIdRoute: ScriptsRunsRunIdRoute,
   ServiceTemplatesIdEditRoute: ServiceTemplatesIdEditRoute,
   SilencesIdEditRoute: SilencesIdEditRoute,
+  TagRulesIdEditRoute: TagRulesIdEditRoute,
   VirtualMachinesIdEditRoute: VirtualMachinesIdEditRoute,
   VmGroupsIdEditRoute: VmGroupsIdEditRoute,
   VulnerabilitiesExceptionsIdRoute: VulnerabilitiesExceptionsIdRoute,

@@ -361,7 +361,8 @@ export function DeviceForm({
       setMountIn("rack")
   }, [fieldErrors])
   const [tagIds, setTagIds] = useState<number[]>(
-    seed?.tags?.map((t) => t.id) ?? []
+    // A copy gets a rule's tag from the rule, when it has what the rule looks for.
+    seed?.tags?.filter((t) => device || !t.automatic).map((t) => t.id) ?? []
   )
   const [customFields, setCustomFields] = useState<Record<string, unknown>>(
     seed?.custom_fields ?? {}
@@ -1815,6 +1816,7 @@ export function DeviceForm({
           options={tags.data?.results ?? []}
           value={tagIds}
           onChange={setTagIds}
+          current={device?.tags}
         />{" "}
       </Field>
 

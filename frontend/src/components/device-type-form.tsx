@@ -553,7 +553,7 @@ export function DeviceTypeForm({
                 onChange={setIsFullDepth}
               />
               <FormCheckbox
-                label="Exclude from utilisation"
+                label="Exclude from utilization"
                 hint="blanking panels, cable management"
                 checked={excludeUtil}
                 onChange={setExcludeUtil}

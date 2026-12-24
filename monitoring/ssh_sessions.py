@@ -602,9 +602,12 @@ def why_not(user_id, session_key, about, login_ok=None):
     from core.models import DeploymentSettings
 
     from .ssh_terminal_consumer import may_connect
+    from .terminal_login import FORBIDDEN
 
     settings = DeploymentSettings.load()
-    if not settings.ssh_terminal_enabled:
+    if not settings.terminal_on:
+        if settings.ssh_terminal_enabled:
+            return FORBIDDEN, "off", None
         return "An administrator turned off the SSH terminal.", "off", None
     user = signed_in_user(user_id, session_key)
     if user is None:

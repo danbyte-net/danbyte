@@ -1287,9 +1287,9 @@
         "run every n minutes"
       ],
       "scopes": ["deployment"],
-      "fields": ["Check on a schedule", "Every (minutes)"],
+      "fields": ["Start on a schedule", "Every (minutes)", "Starts"],
       "tab": "checks",
-      "docs": "features/iac-runner/#the-flow"
+      "docs": "features/iac-runner/#scheduled-drift-checks"
     },
     {
       "key": "monitoring.address-discovery",
@@ -1494,6 +1494,27 @@
       ],
       "tab": "alerts",
       "docs": "monitoring/alerts/#flapping"
+    },
+    {
+      "key": "monitoring.certificates",
+      "label": "Certificates",
+      "description": "Days before a certificate alert",
+      "page": "monitoring",
+      "keywords": [
+        "certificate",
+        "expiry",
+        "expires",
+        "tls",
+        "ssl",
+        "days before",
+        "watched endpoint",
+        "renew",
+        "warning"
+      ],
+      "scopes": ["tenant"],
+      "fields": ["Warning", "Critical", "Not seen for"],
+      "tab": "alerts",
+      "docs": "monitoring/certificates/#expiry-alerting"
     },
     {
       "key": "monitoring.snmp-discovery",

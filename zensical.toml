@@ -236,6 +236,7 @@ nav = [
     { "Compliance" = [
       { "Overview" = "features/compliance.md" },
       { "What rules can check" = "features/compliance/checks.md" },
+      { "Rules on software" = "features/compliance/software.md" },
     ] },
     { "Change log" = "features/change-log.md" },
     { "Jobs" = "features/jobs.md" },
@@ -243,6 +244,7 @@ nav = [
   { "Customize" = [
     { "Statuses & roles" = "features/catalogs-and-settings.md" },
     { "Tags & custom fields" = "features/tags-and-custom-fields.md" },
+    { "Automatic tags" = "features/automatic-tags.md" },
     { "Config contexts" = "features/config-contexts.md" },
     { "Export templates" = "features/export-templates.md" },
     { "Label templates" = "features/label-templates.md" },

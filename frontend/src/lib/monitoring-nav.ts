@@ -1,6 +1,7 @@
 import type { CheckStatus } from "@/lib/api"
 import { CONFIG_TABS } from "@/components/monitoring/configuration/tabs"
 import type { ConfigTab } from "@/components/monitoring/configuration/tabs"
+import { decodeText } from "@/lib/url-filters"
 
 // Monitoring is a sidebar section of its own: Status, Checks, Performance,
 // SLAs, Policies and Settings are routes under /monitoring, each with at most
@@ -71,19 +72,29 @@ export function monitoringSearch<TView extends string>(
     const view = (s.view ?? s.tab) as TView
     return {
       ...(views.includes(view) && view !== views[0] ? { view } : {}),
-      ...(typeof s.status === "string" && s.status !== "all"
-        ? { status: s.status as CheckStatus }
-        : {}),
       ...(CONFIG_TABS.includes(s.scope as ConfigTab)
         ? { scope: s.scope as ConfigTab }
         : {}),
+      ...(typeof s.status === "string" && s.status !== "all"
+        ? { status: s.status as CheckStatus }
+        : {}),
       ...Object.fromEntries(
-        MONITORING_FILTER_KEYS.filter(
-          (k) => typeof s[k] === "string" && s[k] !== ""
-        ).map((k) => [k, String(s[k])])
+        MONITORING_FILTER_KEYS.map((k) => [k, decodeText(s[k])]).filter(
+          ([, v]) => v !== ""
+        )
       ),
     }
   }
+}
+
+/** The tab to show. The router hands a page a value its `validateSearch` left
+ * out as well, so one that doesn't exist showed an empty page. */
+export function knownTab<T extends string>(
+  value: unknown,
+  tabs: readonly T[],
+  first: T = tabs[0]
+): T {
+  return tabs.includes(value as T) ? (value as T) : first
 }
 
 /** Where each tab of the old one-page Monitoring (`/monitoring?view=…`) lives

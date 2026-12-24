@@ -17,6 +17,10 @@ from core.ssrf import safe_get, safe_post, safe_request  # SSRF-guarded outbound
 
 logger = logging.getLogger("danbyte.deploy")
 
+#: The event of the scheduled drift check. A run with it only looks: it is
+#: always a dry run, and only a target marked for it takes it.
+DRIFT = "drift"
+
 
 def _device_payload(tenant, device_ids):
     """A small, stable payload describing what to deploy."""
@@ -32,6 +36,16 @@ def _device_payload(tenant, device_ids):
 # plugin can add more (or override) via integrations.providers.
 
 
+def _awx_asks_for_job_type(url, headers, target) -> bool:
+    """Whether the job template lets a launch choose its job type (*Prompt on
+    launch*). AWX starts one that doesn't as the template says, and only lists
+    ``job_type`` under ``ignored_fields``, so it is read before."""
+    resp = safe_get(url, headers=headers, timeout=15, verify=target.ssl_verify)
+    if resp.status_code != 200:
+        raise RuntimeError(f"AWX did not show the job template ({resp.status_code}).")
+    return bool(resp.json().get("ask_job_type_on_launch"))
+
+
 def _awx_provider(target, payload, event):
     if not target.job_template_id:
         return "failed", "No job_template_id set."
@@ -39,10 +53,19 @@ def _awx_provider(target, payload, event):
         target.base_url.rstrip("/")
         + f"/api/v2/job_templates/{target.job_template_id}/launch/"
     )
+    headers = {"Authorization": f"Bearer {target.token or ''}"}
+    body = {"extra_vars": payload}
+    how = ""
+    if event == DRIFT:
+        if _awx_asks_for_job_type(url, headers, target):
+            body["job_type"] = "check"
+            how = " in check mode"
+        else:
+            how = " with the job type of its template"
     resp = safe_post(
         url,
-        json={"extra_vars": payload},
-        headers={"Authorization": f"Bearer {target.token or ''}"},
+        json=body,
+        headers=headers,
         timeout=15,
         verify=target.ssl_verify,
     )
@@ -52,7 +75,7 @@ def _awx_provider(target, payload, event):
             job = f" (job {resp.json().get('id')})"
         except Exception:  # noqa: BLE001
             pass
-        return "launched", f"AWX job launched{job}."
+        return "launched", f"AWX job launched{how}{job}."
     return "failed", f"AWX returned {resp.status_code}: {resp.text[:300]}"
 
 
@@ -157,6 +180,11 @@ def dispatch_deploy(target_id, device_ids, event="manual", run_id=None,
 
     if target is None or not target.enabled:
         return finish("failed", "Target missing or disabled.")
+    if event == DRIFT:
+        # Read now: the job may have waited, and a failed run can be retried.
+        if not target.drift_check:
+            return finish("failed", "This target is not used for drift checks.")
+        dry_run = True
 
     if object_type == "virtualmachine":
         base = _vm_payload(target.tenant, device_ids)
@@ -176,6 +204,8 @@ def dispatch_deploy(target_id, device_ids, event="manual", run_id=None,
         payload.update(pipeline)
     elif dry_run:
         payload["dry_run"] = True
+    if event == DRIFT:
+        payload["event"] = DRIFT  # not the target's extra vars' to change
 
     # Select the provider by kind; an unknown kind degrades to the generic
     # webhook rather than crashing (plugins register their own via

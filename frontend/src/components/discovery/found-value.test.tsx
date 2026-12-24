@@ -49,6 +49,7 @@ const platform = (over: Partial<DiscoveryFinding["proposal"]> = {}) =>
       platform: null,
       platform_name: "Windows 11 26H2",
       eol: { product: "windows", cycle: "11-26h2-w" },
+      manufacturer_id: "m1",
       ...over,
     },
     os: { os_id: "windows", version_id: "", pretty_name: "", collected_at: at },
@@ -170,7 +171,11 @@ describe("in the edit form", () => {
       [
         "POST",
         "/api/platforms/",
-        { owning_site_id: "s1", name: "Windows 11 26H2" },
+        {
+          owning_site_id: "s1",
+          name: "Windows 11 26H2",
+          manufacturer_id: "m1",
+        },
       ],
       [
         "PUT",

@@ -25,7 +25,7 @@ import type {
   ResolvedRackLook,
 } from "./rack-look"
 import type { FaceplateDoc } from "@/lib/faceplate-layout"
-import type { BuilderOp, Expr } from "@/lib/filter-expr"
+import type { BuilderOp, Expr, VersionCond } from "@/lib/filter-expr"
 import type { ModelPortsDoc } from "@/lib/model-ports"
 
 const CSRF_COOKIE = "csrftoken"
@@ -401,12 +401,24 @@ export function firstErrorText(value: unknown): string | null {
 
 // ─── Domain types ──────────────────────────────────────────────────────
 
+/** Which rules set a tag on an object, and since when. */
+export interface AutomaticTag {
+  since: string
+  rules: {
+    id: string
+    name: string
+    kind: "tag_rule" | "compliance_rule"
+  }[]
+}
+
 export interface Tag {
   id: number
   name: string
   slug: string
   color: string
   text_color: string
+  /** On an object: set by a rule. null = set by hand. */
+  automatic?: AutomaticTag | null
   /** Number of objects tagged. Only present from the Tags management API. */
   usage_count?: number
   /** Site this catalog entry is scoped to - null means tenant-wide (Global).
@@ -7769,6 +7781,7 @@ export interface VRF {
   rd: string
   color: string
   description: string
+  /** Has no effect; not shown anywhere. */
   enforce_unique: boolean
   import_targets: RouteTargetMini[]
   export_targets: RouteTargetMini[]
@@ -7791,7 +7804,6 @@ export interface VRFWritePayload {
   rd?: string
   color?: string
   description?: string
-  enforce_unique?: boolean
   import_target_ids?: string[]
   export_target_ids?: string[]
   tag_ids?: number[]
@@ -10425,6 +10437,12 @@ export interface MonitoringSettings {
   /** MAC tracking (#284): learned MACs listed per port before "+N more";
    * 0 = all (0-64). */
   mac_port_display_limit: number
+  /** Certificate alerts: on, days of the warning and of critical, and after
+   * how many days without seeing a certificate it counts as gone. */
+  cert_expiry_alerts_enabled: boolean
+  cert_expiry_warning_days: number
+  cert_expiry_critical_days: number
+  cert_binding_stale_days: number
   /** "Uplink above": more distinct learned MACs than this makes a port an
    * uplink; 0 turns the count rule off (0-4096). */
   mac_uplink_threshold: number
@@ -11537,7 +11555,11 @@ export type AlertLifecycle = "firing" | "resolved"
 
 export interface MonitoringAlert {
   id: string
-  target_ip: { id: string; ip_address: string }
+  /** Null for a watched endpoint, which has a host name and no address. */
+  target_ip: { id: string; ip_address: string } | null
+  watched_endpoint: string | null
+  /** The address, or the endpoint as host:port. */
+  where: string
   template: { id: string; name: string; kind: CheckKind } | null
   rule_name: string | null
   kind: CheckKind
@@ -11785,12 +11807,33 @@ export interface ComplianceRef {
   hidden?: boolean
 }
 
+/** One thing a condition on what a host has can say: its name, its version. */
+export interface HasPart {
+  key: string
+  label: string
+  kind:
+    "names" | "text" | "version" | "days" | "ports" | "choice" | "bool" | "ref"
+  ref: ComplianceField["ref"]
+  choices: { value: string; label: string }[]
+}
+
 /** One field of GET /api/compliance/fields/. */
 export interface ComplianceField {
   key: string
   label: string
   kind:
-    "string" | "number" | "date" | "bool" | "choice" | "ref" | "tags" | "type"
+    | "string"
+    | "number"
+    | "date"
+    | "bool"
+    | "choice"
+    | "ref"
+    | "tags"
+    | "type"
+    | "has"
+  /** What a `has` field can ask for, and how its two operators read. */
+  parts?: HasPart[]
+  op_labels?: Partial<Record<BuilderOp, string>>
   /** The chosen object types that have it. */
   types: string[]
   ops: BuilderOp[]
@@ -11812,7 +11855,13 @@ export interface CompliancePreview {
       failing: number
       /** Connection checks: objects too little is documented about. */
       unknown?: number
-      sample: { id: string; repr: string; site_name: string }[]
+      sample: {
+        id: string
+        repr: string
+        site_name: string
+        /** What was found on it, for a rule on software or services. */
+        detail?: string
+      }[]
     }
   >
   error: string | null
@@ -11911,6 +11960,8 @@ export interface ComplianceRule {
   checked_at?: string | null
   /** A change set that would newly fail it is not merged. */
   blocks?: boolean
+  /** Set on a device or VM while it fails the rule. */
+  fail_tags?: Tag[]
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -11963,6 +12014,8 @@ export interface ComplianceRuleResult {
   judged?: number | null
   /** Connection checks: objects too little is documented about - neither
    * failed nor passed. */
+  /** A rule on what hosts have: `unknown` counts the hosts nobody read. */
+  asks_hosts?: boolean
   unknown?: number
   /** When a connection check last ran. */
   checked_at?: string | null
@@ -12906,7 +12959,11 @@ export interface DeploymentSettings {
   config_drift_enabled: boolean
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
+  /** What a scheduled drift check starts, in every tenant. */
+  config_drift_targets: { id: string; name: string; tenant: string }[]
   ssh_terminal_enabled: boolean
+  /** `DANBYTE_TERMINAL_ALLOWED` on the server forbids it. */
+  ssh_terminal_locked: boolean
   tokens_may_read_secrets: boolean
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null
@@ -15515,6 +15572,8 @@ export interface AutomationTarget {
   ssl_verify: boolean
   extra_vars: Record<string, unknown>
   auto_on_change: boolean
+  /** The scheduled drift check starts it for every device. */
+  drift_check: boolean
   object_types: string[]
   created_at: string
   updated_at: string
@@ -15531,6 +15590,7 @@ export interface AutomationTargetWritePayload {
   ssl_verify?: boolean
   extra_vars?: Record<string, unknown>
   auto_on_change?: boolean
+  drift_check?: boolean
   object_types?: string[]
 }
 
@@ -22757,6 +22817,8 @@ export interface DiscoveryFinding {
      * in `current`, and who read it, the most trusted first. */
     value?: string
     sources?: { source: string; label: string; seen_at: string }[]
+    /** What a new platform gets. */
+    manufacturer_id?: string | null
     ip_address?: string | { id: string; ip_address: string }
   }
   /** `platform`: what the read found. */
@@ -24530,4 +24592,79 @@ export interface BlueprintStageResult {
     task: string | null
     board: string | null
   }
+}
+
+/** One row of tags of a tag rule; with a version, only for the hosts it fits. */
+export interface TagRuleStep {
+  id: string
+  version: VersionCond | null
+  tags: Tag[]
+}
+
+/** /api/tag-rules/: a rule that tags devices and VMs by what they have. */
+export interface TagRule {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  object_types: string[]
+  condition: ComplianceExpr
+  refs: Record<string, ComplianceRef>
+  steps: TagRuleStep[]
+  /** The tag stays when the rule no longer matches. */
+  keep: boolean
+  /** The tag also goes where somebody set it by hand. */
+  take_over: boolean
+  runs_as_name: string
+  /** Hosts with a tag of this rule, of those you may view. */
+  hosts: number
+  checked_at: string | null
+  /** Why it stands still, or "". */
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** What a tag decides besides being shown. */
+export interface TagUse {
+  key: string
+  label: string
+  count: number
+  /** It gives access: no rule may set the tag. */
+  door: boolean
+}
+
+/** Response of POST /api/tag-rules/preview/. */
+export interface TagRulePreview {
+  tag: number
+  untag: number
+  not_checked: number
+  error: string | null
+  hosts: {
+    object_type: string
+    id: string
+    name: string
+    site_name: string
+    change: "tag" | "untag"
+    tags: string[]
+    found: string
+  }[]
+  uses: Record<string, TagUse[]>
+}
+
+export type TagRuleHostState = "tagged" | "not_checked" | "exception"
+/** GET /api/tag-rules/<id>/hosts/: one page of one state. */
+export interface TagRuleHosts {
+  count: number
+  counts: Record<TagRuleHostState, number>
+  results: {
+    object_type: string
+    object_id: string
+    object_repr: string
+    site_name: string
+    detail: string
+    link: string
+    tags: Tag[]
+    since: string | null
+  }[]
 }

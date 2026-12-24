@@ -117,7 +117,7 @@ it("tells only an administrator of the installation what to run", () => {
   expect(off.code).toBe(restart)
   const down = show({ code: "scheduler_down", restart, services: false }, true)
   expect(down.links).toEqual([
-    "/docs/getting-started/installation/#scheduler-not-running",
+    "/docs/getting-started/run-the-server/#scheduler-not-running",
   ])
   // Tenant administrators can't: the server gives them no command.
   for (const [code, what] of [

@@ -137,6 +137,14 @@ class AutomationTarget(TimestampedModel):
     )
     # Optional opt-in: auto-dispatch when a matching object changes (P2.5).
     auto_on_change = models.BooleanField(default=False)
+    #: The scheduled drift check (integrations.dispatch_drift) starts this target
+    #: for every device. Only for a job that reads and reports: one that writes
+    #: configuration would write it to all of them at each run.
+    drift_check = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Use for scheduled drift checks. Only for jobs that check and "
+                  "never change a device.",
+    )
     object_types = models.JSONField(
         default=list,
         help_text="Object-type slugs this target can deploy (default: device).",

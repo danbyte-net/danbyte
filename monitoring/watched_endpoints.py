@@ -50,9 +50,10 @@ def _status(obs: dict, *, allow_self_signed: bool = False) -> str:
     return "up"
 
 
-def run_watched_endpoint(ep: WatchedEndpoint, now=None) -> str:
+def run_watched_endpoint(ep: WatchedEndpoint, now=None, *, evaluate: bool = True) -> str:
     """Read one endpoint's certificate now, fold it into the inventory, and
-    stamp the endpoint's last status. Returns the derived status."""
+    stamp the endpoint's last status. Returns the derived status. ``evaluate``:
+    settle the tenant's certificate alerts with it (monitoring.cert_expiry)."""
     now = now or timezone.now()
     obs, rows = observe_endpoint(
         ep.tenant, ep.host, ep.port, server_name=ep.server_name or None
@@ -73,14 +74,29 @@ def run_watched_endpoint(ep: WatchedEndpoint, now=None) -> str:
     if changed:
         ep.last_detail["fingerprint_changed"] = True
         ep.last_detail["previous_fingerprint"] = prev_fp
-    ep.last_certificate = leaf
+    if leaf is not None:
+        # Kept when a read fails: what was served last still expires.
+        ep.last_certificate = leaf
+        ep.last_read_at = now
     ep.save(
         update_fields=[
-            "last_run_at", "last_status", "last_detail",
+            "last_run_at", "last_read_at", "last_status", "last_detail",
             "last_certificate", "updated_at",
         ]
     )
+    if evaluate:
+        _alerts({ep.tenant_id}, now)
     return status
+
+
+def _alerts(tenant_ids, now) -> None:
+    """A problem raising alerts must never lose what was read."""
+    from .cert_expiry import evaluate_unbound
+
+    try:
+        evaluate_unbound(tenant_ids=tenant_ids, now=now)
+    except Exception:  # noqa: BLE001
+        log.exception("certificate alerts of watched endpoints failed")
 
 
 def run_due_watched_endpoints(now=None) -> dict:
@@ -88,6 +104,7 @@ def run_due_watched_endpoints(now=None) -> dict:
     one bad endpoint must not stop the rest (or the dispatch beat that calls us)."""
     now = now or timezone.now()
     ran = 0
+    tenants = set()
     for ep in WatchedEndpoint.objects.filter(enabled=True).select_related("tenant"):
         due = (
             ep.last_run_at is None
@@ -96,8 +113,12 @@ def run_due_watched_endpoints(now=None) -> dict:
         if not due:
             continue
         try:
-            run_watched_endpoint(ep, now=now)
+            run_watched_endpoint(ep, now=now, evaluate=False)
             ran += 1
+            tenants.add(ep.tenant_id)
         except Exception:  # noqa: BLE001 - isolate a bad endpoint
             log.exception("watched endpoint poll failed: %s", ep.pk)
+    if tenants:
+        # All of a tenant at once, so that what opens together is one message.
+        _alerts(tenants, now)
     return {"ran": ran}

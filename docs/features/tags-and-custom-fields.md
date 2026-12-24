@@ -11,6 +11,8 @@ A **tag** is a short word that you put on any object, such as `prod` or `core`. 
 | A tag | You want to find or group objects of different kinds |
 | A custom field | Every object of a kind should have a value |
 
+Danbyte can also set a tag by itself, by what is installed on a host. See [Automatic tags](automatic-tags.md).
+
 ## Tags {#tags}
 
 1. Open **Customize → Tags** and press **Add tag**.

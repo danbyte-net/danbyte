@@ -9,6 +9,7 @@ from django.db import models, transaction
 from taggit.managers import TaggableManager
 from taggit.models import GenericUUIDTaggedItemBase, TagBase
 
+from core.tag_manager import TagsManager
 from monitoring.secrets import EncryptedJSONField
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -126,6 +127,9 @@ class TaggedItem(GenericUUIDTaggedItemBase):
         on_delete=models.CASCADE,
         related_name="tagged_items",
     )
+    #: Set by a rule (``compliance.auto_tags``): ``{"since": iso time, "rules":
+    #: [{"id", "name", "kind"}]}``. None = set by hand. Only the engine writes it.
+    automatic = models.JSONField(null=True, blank=True, editable=False)
 
 
 class TimestampedModel(models.Model):
@@ -218,7 +222,7 @@ class CustomFieldsMixin(models.Model):
 class TaggableMixin(models.Model):
     """Adds tags via the custom Tag/TaggedItem models (color-aware)."""
 
-    tags = TaggableManager(blank=True, through=TaggedItem)
+    tags = TaggableManager(blank=True, through=TaggedItem, manager=TagsManager)
 
     class Meta:
         abstract = True
@@ -833,6 +837,14 @@ class DeploymentSettings(SettingsRow):
     ssh_terminal_keep_minutes = models.PositiveIntegerField(
         default=2, db_default=2, validators=[MaxValueValidator(10)],
         help_text="Keep a session this many minutes for its page to come back. 0 = end it.")
+
+    @property
+    def terminal_on(self) -> bool:
+        """Whether the terminal may be used: the setting, unless
+        ``DANBYTE_TERMINAL_ALLOWED`` forbids it. Ask this, not the field."""
+        from django.conf import settings
+
+        return bool(settings.TERMINAL_ALLOWED and self.ssh_terminal_enabled)
 
     # ─── API tokens and stored secrets (auth_api.prove) ────────────────────
     tokens_may_read_secrets = models.BooleanField(

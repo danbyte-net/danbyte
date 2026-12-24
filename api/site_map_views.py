@@ -306,7 +306,8 @@ def site_map(request):
             if d.primary_ip_id else None,
             "tags": [
                 {"id": t.id, "name": t.name, "slug": t.slug,
-                 "color": t.color, "text_color": t.text_color}
+                 "color": t.color, "text_color": t.text_color,
+                 "automatic": getattr(t, "automatic", None)}
                 for t in tags_of(d)
             ],
             "custom_fields": people_now().custom_fields(d.custom_fields or {}),

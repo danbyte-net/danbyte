@@ -6,7 +6,7 @@ from functools import cached_property
 from types import SimpleNamespace
 
 from auth_api.people_scope import current as people_now
-from core.expressions import compile_q, leaves
+from core.expressions import compile_both, compile_q, leaves, may_be_unknown
 from core.tags import TAGS, tags_of
 from danbyte_checks import patterns
 
@@ -122,7 +122,7 @@ def _software_target_violates(rule: ComplianceRule, obj) -> bool:
     return version != target_of(obj)
 
 
-def detail_for(rule: ComplianceRule, obj, eol_cfg=None, vuln=None) -> str:
+def detail_for(rule: ComplianceRule, obj, eol_cfg=None, vuln=None, may_view=None) -> str:
     """A one-line reason for a violation, where the check has one."""
     if rule.check_type == "vulnerabilities":
         from .vuln_rule import VulnIndex
@@ -135,7 +135,31 @@ def detail_for(rule: ComplianceRule, obj, eol_cfg=None, vuln=None) -> str:
     if (rule.check_type == "eol_status" and rule.include_software
             and rule.eol_fail_on in ("eol", "ending")):
         return _software_detail(rule, obj, eol_cfg)
+    if rule.check_type == "expression" and _has_nodes(rule):
+        return found_details(
+            rule.tenant, [(rule, obj._meta.model_name, obj.pk)], may_view).get(
+            (rule.id, str(obj.pk)), "")
     return ""
+
+
+def found_details(tenant, pairs, may_view=None) -> dict:
+    """``{(rule id, object id): what the host has}`` for the pairs of rules that ask
+    it: a few queries per rule and type, however many hosts. ``may_view(slug)`` leaves
+    out what the reader may not see on a host."""
+    from .installed import SUBJECTS, found
+
+    todo: dict = {}
+    for rule, object_type, pk in pairs:
+        if rule.check_type == "expression":
+            todo.setdefault((rule, object_type), []).append(pk)
+    out = {}
+    for (rule, object_type), pks in todo.items():
+        nodes = [n for n in _has_nodes(rule)
+                 if may_view is None or may_view(SUBJECTS[n["field"]].slug)]
+        if nodes and object_type in ("device", "virtualmachine"):
+            out |= {(rule.id, str(pk)): text
+                    for pk, text in found(tenant, object_type, nodes, pks).items()}
+    return out
 
 
 def _link(rule: ComplianceRule, object_type: str, obj) -> str:
@@ -149,6 +173,11 @@ def _link(rule: ComplianceRule, object_type: str, obj) -> str:
         from .connections import link_for
 
         return link_for(rule, obj.pk)
+    if rule.check_type == "expression" and _has_nodes(rule) \
+            and object_type in ("device", "virtualmachine"):
+        from .installed import link
+
+        return link(object_type, obj.pk, _has_nodes(rule))
     return ""
 
 
@@ -228,8 +257,8 @@ class Plan:
         self._children = None
         wanted: dict[str, set[str]] = {}
         for rule in rules:
-            for _path, node, field in self._ref_leaves(rule):
-                wanted.setdefault(field.ref, set()).update(node.get("values") or ())
+            for ref, value in self._refs(rule):
+                wanted.setdefault(ref, set()).add(value)
             if rule.check_type == "uplinks":
                 wanted.setdefault("devicerole", set()).update(rule.uplink_roles or ())
         self.existing: dict[str, set[str]] = {}
@@ -253,13 +282,16 @@ class Plan:
             out.append(rule.condition)
         return out
 
-    def _ref_leaves(self, rule):
+    def _refs(self, rule):
+        from .fields import refs_of
+
         union = self.registry.union(rule.types)
         for ast in self.asts(rule):
-            for path, node in leaves(ast):
+            for _path, node in leaves(ast):
                 hit = union.get(node.get("field"))
-                if hit and hit[0].ref and node.get("cmp") in ("in", "not_in"):
-                    yield path, node, hit[0]
+                if hit:
+                    for ref, value, _sub in refs_of(node, hit[0]):
+                        yield ref, value
 
     def error(self, rule) -> str | None:
         """Why the rule cannot be judged ("Broken"), or None. A reference
@@ -281,10 +313,9 @@ class Plan:
                 key = node.get("field")
                 if key not in union:
                     return f"The field {key} no longer exists on these object types."
-        for _path, node, field in self._ref_leaves(rule):
-            have = self.existing.get(field.ref, set())
-            if any(v not in have for v in node.get("values") or ()):
-                return f"A referenced {REF_MODELS[field.ref].noun} no longer exists."
+        for ref, value in self._refs(rule):
+            if value not in self.existing.get(ref, ()):
+                return f"A referenced {REF_MODELS[ref].noun} no longer exists."
         return None
 
     @cached_property
@@ -382,6 +413,45 @@ class Plan:
     def condition_q(self, rule, object_type):
         return self.q(rule.condition, rule, object_type)
 
+    def both(self, ast, object_type):
+        """``ast`` as ``(true, false)`` conditions; a row in neither is unknown."""
+        return compile_both(
+            ast, self.registry.field_on(object_type), object_type,
+            _models()[object_type].objects.filter(tenant=self.tenant), self.expand)
+
+    def split(self, rule, object_type, base):
+        """``(failing, unknown)`` rows of ``base`` under a condition rule. ``unknown``
+        is None for a rule that asks nothing a host may have to be read for."""
+        if not asks_hosts(rule):
+            return _failing_qs(base, self.scope_q(rule, object_type),
+                               self.condition_q(rule, object_type)), None
+        inside, outside = self.both(rule.scope, object_type)
+        passes, fails = self.both(rule.condition, object_type)
+        judged = base.filter(inside).filter(passes | fails)
+        return (base.filter(inside).filter(fails),
+                base.exclude(pk__in=judged.order_by().values("pk")).exclude(
+                    pk__in=base.filter(outside).order_by().values("pk")))
+
+
+def asks_hosts(rule) -> bool:
+    """Whether a condition rule asks what a host has (``compliance.installed``): then
+    a host nobody read neither passes nor fails."""
+    return rule.check_type == "expression" and (
+        may_be_unknown(rule.condition) or may_be_unknown(rule.scope))
+
+
+def _has_nodes(rule) -> list[dict]:
+    return [node for _path, node in leaves(rule.condition) if node.get("kind") == "has"]
+
+
+def why_not_read(tenant, object_type: str, rule, hosts, may_view) -> dict:
+    """``{host id: why the rule can't tell of it}``, for what the reader may see."""
+    from .installed import SUBJECTS, why_not
+
+    nodes = [node for ast in (rule.scope, rule.condition) for _path, node in leaves(ast)
+             if node.get("kind") == "has" and may_view(SUBJECTS[node["field"]].slug)]
+    return why_not(tenant, object_type, nodes, hosts)
+
 
 def valid_pk(model, value) -> bool:
     """Is ``value`` shaped like ``model``'s primary key? Tags count from 1;
@@ -417,6 +487,10 @@ def statement_timeout(ms: int = RULE_TIMEOUT_MS):
 
 
 def _query_error(exc) -> str:
+    from .installed import TooBroad
+
+    if isinstance(exc, TooBroad):
+        return str(exc)
     text = str(exc).lower()
     if "statement timeout" in text or "canceling statement" in text:
         return "The rule took too long to evaluate."
@@ -440,6 +514,8 @@ def failing_for_object(plan: Plan, rules, object_type: str, obj) -> tuple[set, s
         if plan.error(rule):
             continue
         scope_q = plan.scope_q(rule, object_type)
+        if asks_hosts(rule):
+            continue
         if rule.check_type == "expression":
             fails = Case(
                 When(plan.condition_q(rule, object_type), then=Value(False)),
@@ -453,10 +529,13 @@ def failing_for_object(plan: Plan, rules, object_type: str, obj) -> tuple[set, s
         elif scope_q is not None:
             exprs[f"s{i}"] = Case(When(scope_q, then=Value(True)), default=Value(False),
                                   output_field=BooleanField())
+    base = type(obj).objects.filter(pk=obj.pk)
+    found = {r.id for r in rules if asks_hosts(r) and not plan.error(r)
+             and plan.split(r, object_type, base)[0].exists()}
     if not exprs:
-        return set(), set()
+        return found, set()
     row = type(obj).objects.filter(pk=obj.pk).values(**exprs).first() or {}
-    failed = {rules[int(k[1:])].id for k, v in row.items() if k[0] == "f" and v}
+    failed = found | {rules[int(k[1:])].id for k, v in row.items() if k[0] == "f" and v}
     outside = {rules[int(k[1:])].id for k, v in row.items() if k[0] == "s" and not v}
     return failed, outside
 
@@ -506,6 +585,21 @@ def evaluate_for_object(tenant, object_type: str, obj) -> list[ComplianceRule]:
                      plan.coverage_days if rule.check_type == "coverage" else None, vuln):
             failed.append(rule)
     return failed
+
+
+def not_read_for(tenant, object_type: str, obj) -> list[ComplianceRule]:
+    """The enabled rules that ask what a host has and can't tell of ``obj``: it was
+    not read or scanned lately."""
+    from django.db.models import Q
+
+    rules = [r for r in ComplianceRule.objects.filter(
+        tenant=tenant, enabled=True, check_type="expression").filter(
+        Q(object_types__contains=[object_type]) | Q(object_types=[], object_type=object_type))
+        if asks_hosts(r)]
+    plan = Plan(tenant, rules)
+    base = type(obj).objects.filter(pk=obj.pk)
+    return [r for r in rules
+            if not plan.error(r) and plan.split(r, object_type, base)[1].exists()]
 
 
 def _stored_states(rules, object_id) -> dict:
@@ -964,6 +1058,8 @@ def _judge(tenant, plan, rules, base_of, cap=None):
     (a preview) is worked out here."""
     from django.db import DatabaseError
 
+    from .installed import TooBroad
+
     models = _models()
     errors = {rule.id: plan.error(rule) for rule in rules}
     results: dict = {}
@@ -991,13 +1087,16 @@ def _judge(tenant, plan, rules, base_of, cap=None):
         # any of its types reports the error and nothing else.
         try:
             for t in types:
-                failing = _failing_qs(
-                    base_of(t), plan.scope_q(rule, t), plan.condition_q(rule, t))
                 with statement_timeout():
+                    failing, unsure = plan.split(rule, t, base_of(t))
                     results[rule.id][t] = list(failing.values_list("pk", flat=True))
-        except DatabaseError as exc:
+                    if unsure is not None:
+                        unknown[rule.id, t] = list(unsure.values_list("pk", flat=True))
+        except (DatabaseError, TooBroad) as exc:
             errors[rule.id] = _query_error(exc)
             del results[rule.id]
+            for t in types:
+                unknown.pop((rule.id, t), None)
     if live:
         from .connections import compute
         from .models import CONNECTION_OBJECT_TYPE
@@ -1019,7 +1118,7 @@ def _judge(tenant, plan, rules, base_of, cap=None):
     for t, type_rules in scans.items():
         try:
             failing, stopped = _scan(plan, t, base_of(t), type_rules, cap)
-        except DatabaseError as exc:
+        except (DatabaseError, TooBroad) as exc:
             for rule in type_rules:
                 errors[rule.id] = _query_error(exc)
                 results.pop(rule.id, None)
@@ -1158,7 +1257,8 @@ def evaluate(tenant, rules=None, cap: int | None = None, scope=None, triage=None
                 pk for _r, rt, pk in pairs if rt == t})
         }
 
-    connected = connection_details(tenant, pairs, scope)
+    connected = connection_details(tenant, pairs, scope) | found_details(
+        tenant, pairs, getattr(scope, "may_view", None))
     tag_info: dict[str, dict] = {}
     violations = []
     for rule, object_type, pk in pairs:
@@ -1182,7 +1282,8 @@ def evaluate(tenant, rules=None, cap: int | None = None, scope=None, triage=None
                 "object_route": _ROUTES.get(object_type),
                 "object_id": str(pk),
                 "object_repr": str(obj)[:120],
-                "detail": connected.get((rule.id, str(pk))) or detail_for(
+                "detail": connected[rule.id, str(pk)] if (rule.id, str(pk)) in connected
+                else "" if rule.check_type == "expression" else detail_for(
                     rule, obj, plan.eol if rule.check_type == "eol_status" else None,
                     plan.vuln if rule.check_type == "vulnerabilities" else None),
                 "link": _link(rule, object_type, obj),
@@ -1244,6 +1345,7 @@ def evaluate(tenant, rules=None, cap: int | None = None, scope=None, triage=None
                 "error": errors[rule.id],
                 "not_checked": None if errors[rule.id] else plan.not_checked(rule),
                 "judged": min(short) if short else None,
+                "asks_hosts": asks_hosts(rule),
                 "unknown": sum(len(unknown.get((rule.id, t), ())) for t in types),
                 "checked_at": (
                     rule.checked_at.isoformat()
@@ -1277,6 +1379,8 @@ def open_by_site(tenant, rules, scope, planned) -> tuple[dict, int]:
     from django.db import DatabaseError
     from django.db.models import BooleanField, Count, ExpressionWrapper, Q, Value
 
+    from .installed import TooBroad
+
     triage = triage_index(tenant)
     models = _models()
     out: dict[str, list[int]] = {}
@@ -1306,9 +1410,8 @@ def open_by_site(tenant, rules, scope, planned) -> tuple[dict, int]:
                 if model is None or site_path(object_type) is None:
                     continue
                 path = site_path(object_type)
-                failing = _failing_qs(
-                    model.objects.filter(tenant=tenant), plan.scope_q(rule, object_type),
-                    plan.condition_q(rule, object_type))
+                failing, _unsure = plan.split(
+                    rule, object_type, model.objects.filter(tenant=tenant))
                 viewable = scope(object_type, failing)
                 failing = failing if viewable is None else viewable
                 open_q = ~Q(pk__in=handled) if handled else Q(pk__isnull=False)
@@ -1318,7 +1421,7 @@ def open_by_site(tenant, rules, scope, planned) -> tuple[dict, int]:
                         installed_=Count("pk", filter=kept),
                         open_=Count("pk", filter=open_q), all_=Count("pk"),
                     ).values_list(path, "installed_", "open_", "all_")
-        except DatabaseError:
+        except (DatabaseError, TooBroad):
             continue  # the Compliance page shows the rule's error
         for site_id, installed, whole, every in got:
             total += every
@@ -1365,6 +1468,8 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
     the caller's own. Nothing is written, triage included."""
     from django.db import DatabaseError
 
+    from .installed import TooBroad
+
     models = _models()
     plan = Plan(tenant, [rule])
     error = plan.error(rule)
@@ -1377,7 +1482,7 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
             t: {"in_scope": n, "failing": 0, "sample": []}
             for t, n in _in_scope(plan, rule, universe).items()
         }
-    except DatabaseError as exc:
+    except (DatabaseError, TooBroad) as exc:
         return {"by_type": {}, "error": _query_error(exc), "not_checked": not_checked}
     if not_checked:
         return {"by_type": by_type, "error": None, "not_checked": not_checked}
@@ -1390,10 +1495,11 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
         if row and row["error"]:
             return {"by_type": by_type, "error": row["error"], "not_checked": None}
         by_type[t]["failing"] = row["violations"] if row else 0
-        if rule.check_type in CONNECTION_CHECKS:
+        if rule.check_type in CONNECTION_CHECKS or asks_hosts(rule):
             by_type[t]["unknown"] = row["unknown"] if row else 0
         by_type[t]["sample"] = [
             {"id": v["object_id"], "repr": v["object_repr"], "site_name": v["site_name"]}
+            | ({"detail": v["detail"]} if v["detail"] else {})
             for v in result["violations"] if v["object_type"] == t
         ]
     return {"by_type": by_type, "error": None, "not_checked": None}
@@ -1419,6 +1525,8 @@ def preview_rules(tenant, rules, universe) -> dict:
     Nothing is written."""
     from django.db import DatabaseError
 
+    from .installed import TooBroad
+
     plan = Plan(tenant, rules)
     result = evaluate(tenant, rules=rules, triage={}, universe=universe, list_cap=0)
     rows = {r["id"]: r for r in result["rules"]}
@@ -1430,7 +1538,7 @@ def preview_rules(tenant, rules, universe) -> dict:
         if not error:
             try:
                 in_scope = sum(_in_scope(plan, rule, universe).values())
-            except DatabaseError as exc:
+            except (DatabaseError, TooBroad) as exc:
                 error = _query_error(exc)
         out[rule.id] = {
             "in_scope": in_scope,

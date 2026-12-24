@@ -16,7 +16,7 @@ All but `status/` answer 404 while Discovery is off for the installation or the 
 |---|---|
 | `GET status/` | Whether Discovery is on, for the installation and the tenant |
 | `PATCH deployment/` | `enabled`, for all tenants. 409 while `DANBYTE_DISCOVERY_ENABLED` is set |
-| `GET settings/`, `PATCH settings/` | `deny_subnets` (at most 500), `transports` (`ssh_key`, `ssh_password`, `winrm`), `nmap` and `auto_accept` |
+| `GET settings/`, `PATCH settings/` | `deny_subnets` (at most 500), `transports` (`ssh_key`, `ssh_password`, `winrm`), `nmap`, `auto_accept` and `auto_map` (`off`, `named`, `name`) |
 
 The switch of the tenant is `discovery_enabled` on `/api/integrations/settings/`.
 
@@ -26,6 +26,7 @@ The switch of the tenant is `discovery_enabled` on `/api/integrations/settings/`
 |---|---|
 | `profiles/` | `kind` is `inventory` or `service_scan`, and can't be changed |
 | `POST profiles/<id>/run/` | **Run now**. 202 with the run, 409 with the reason when it can't. `accept_new_host_keys` for one run |
+| `POST profiles/bulk-run/` | **Run now** for up to 100 `ids`. Answers `started`, and `refused` with a `reason`. Never accepts new host keys |
 | `GET profiles/<id>/hosts/` | What it would read, and why not. Contacts nothing |
 | `GET profiles/<id>/host-keys/` | Keys that wait to be accepted |
 | `POST profiles/bulk-update/`, `POST profiles/bulk-delete/` | Only `enabled` can be changed for many |
@@ -41,6 +42,7 @@ The switch of the tenant is `discovery_enabled` on `/api/integrations/settings/`
 | `scan_engine`, `nmap_version_intensity`, `nmap_timing` | `builtin` or `nmap`, 0 to 5, 2 to 4 |
 | `runs_on`, `outpost_id` | `server`, `outpost` or `host` |
 | `auto_accept` | `off`, `high`, `medium`, `all`, or empty for the tenant's. `accepts` says what the next run accepts, and `accept_note` why it is less |
+| `auto_map` | `off`, `named`, `name`, or empty for the tenant's. `maps` says what the next run maps |
 | `authorisation` | Writing it saves your name and the time. A change that [needs it again](../../features/discovery-safety.md#authorisation) empties it unless you send it in the same call |
 | `blocked_reason`, `next_run_at` | Why it can't run, and when it runs next |
 
@@ -73,7 +75,7 @@ Following neighbours is on the [SNMP page](snmp.md#neighbours). `POST runs/<id>/
 | `GET /api/windows-updates/<KB or build>/` | One update: the `builds` that brought it and the number of hosts for each `verdict` |
 | `GET /api/windows-updates/<KB or build>/hosts/` | Every Windows host with its `verdict`: `installed`, `newer`, `missing`, `not_listed`, `unknown` or `other_release`. Filter with `f_verdict` |
 | `GET services/` | Open ports. `current=false` also gives closed ones |
-| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept |
+| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept. For `version`, `serial` and `dns_name`, `proposal` has `value`, `current` and `sources` |
 | `POST findings/accept/` | `ids`, 1 to 500. With `background: true` up to 50,000, and 202 above 200 |
 | `POST findings/ignore/` | `ids`, and `ignore` |
 | `GET findings/accepted/` | What was accepted. Filters: `run`, `profile`, `automatic` |

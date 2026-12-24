@@ -1,0 +1,98 @@
+---
+icon: lucide/sparkles
+---
+
+# Automatic tags
+
+A rule adds a tag to the devices and virtual machines that match, and takes it off when they no longer do. It can look at the
+programs, software, services and open ports on a host, and at every other field, such as the site or the role.
+
+To see hosts as failed in Governance as well, make a [rule on software](compliance/software.md).
+
+## A host with IGSS is a SCADA host
+
+You need *change* on tags and on the hosts, and *view* on installed software.
+
+1. Open **Customize → Tags → Automatic** and press **Add rule**.
+2. Under **Where**, type `igss` and choose the program from the list. The list shows how many hosts have it.
+3. Under **Add tag**, choose **SCADA**. If you don't have the tag yet, type its name and choose **Add tag “SCADA”**.
+4. Look at **Preview**: "Would tag 14 hosts", with the hosts and what was found on them.
+5. Press **Create rule**.
+
+The rule's **Hosts** tab fills within a few seconds. A new host gets the tag after Danbyte has read it.
+
+A tag that a rule set has a small square with sparkles before its name. Point at it to see which rule set it, and when.
+
+## Different tags by version
+
+Use this to mark what is too old: IGSS 11 or older gets OBSOLETE, 12 to 14 gets "Upgrade needed".
+
+1. In the rule, press **Different tags by version**.
+2. In the first row, choose **This or older** and enter `11`. Choose the tag OBSOLETE.
+3. In the second row, choose **Between** and enter `12` and `14`. Choose the tag "Upgrade needed".
+4. Press **Version** to add a row, or **Create rule**.
+
+The first row that fits is used. A host with version 15 fits no row and gets no tag. How versions are compared is in
+[Rules on software](compliance/software.md#versions).
+
+## Leave a host out
+
+1. Open the rule and its **Hosts** tab.
+2. Press **Don't tag this host** beside the host. The tag goes at once.
+
+The host is then under **Exceptions**. Press **Check again** there to take it back in.
+
+In the form of a device you can't take off a tag that a rule set. The form has a link to the rule instead.
+
+## When a tag comes and goes
+
+| What happens | The tag |
+|---|---|
+| Danbyte reads a host | Is added or removed on that host, within a minute |
+| The program is gone from a host | Is removed |
+| Danbyte could not read the host, or not everything on it | Stays as it is |
+| You change or switch off the rule, or delete it | Is removed from the hosts the rule set it on |
+| Two rules set the same tag | Stays until neither of them matches |
+
+Danbyte also looks at all hosts once a night. The host's **Change log** has one line for each change, with the name of the rule.
+
+Two choices in the rule change this:
+
+- **Keep the tag when it no longer matches** leaves the tag on the host. If you then delete the rule, it stays as if you had set
+  it by hand.
+- **Also remove the tag where it was set by hand** makes the rule decide alone. Without it, a tag that you set by hand stays.
+  The preview lists the hosts that would lose it.
+
+## Tag what fails a compliance rule
+
+1. Open the rule under **Governance → Compliance** and press **Edit**.
+2. Under **While this fails, add tag**, choose the tag.
+3. Press **Save rule**.
+
+The host has the tag until it passes the rule again.
+
+## Tags a rule can't use
+
+A tag that gives access can't be set by a rule. Otherwise whoever installs a program on a host could decide which login Danbyte
+uses there. This is refused both ways: such a tag in a rule, and a tag of a rule in one of these places:
+
+- a shared login or a personal login
+- a permission that is limited to a tag
+- an approval rule
+- a monitoring policy with checks that sign in, and a PRTG policy
+
+Other places can use the tag, such as alert rules, SLAs and config contexts. The preview says which ones do.
+
+A rule also can't ask for a tag that another rule sets. Use what the first rule asks for instead.
+
+## Who may do it
+
+| To | You need |
+|---|---|
+| See the rules | *view* on tags |
+| Add, change or delete a rule, or leave a host out | *change* on tags, and *change* on the hosts |
+
+A rule reaches the hosts that the person who saved it may change. If that person is limited to one site, so is the rule. When
+they lose the right, the rule shows **Stopped** and its tags stay. Save the rule again to run it with your own rights.
+
+Use the API: [Tags and custom fields API](../reference/api/tags-and-custom-fields.md#a-tag-rule).

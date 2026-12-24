@@ -227,19 +227,26 @@ export function buildAlertColumns(
       "ip",
       {
         id: "ip",
-        accessorFn: (a) => a.target_ip.ip_address,
-        header: ({ column }) => (
-          <SortHeader column={column} label="IP address" />
-        ),
-        cell: ({ row }) => (
-          <Link
-            to="/ips/$id"
-            params={{ id: row.original.target_ip.id }}
-            className="link font-mono font-medium"
-          >
-            {row.original.target_ip.ip_address}
-          </Link>
-        ),
+        accessorFn: (a) => a.where,
+        header: ({ column }) => <SortHeader column={column} label="Where" />,
+        cell: ({ row: { original: a } }) =>
+          a.target_ip ? (
+            <Link
+              to="/ips/$id"
+              params={{ id: a.target_ip.id }}
+              className="link font-mono font-medium"
+            >
+              {a.where}
+            </Link>
+          ) : (
+            <Link
+              to="/watched-endpoints"
+              search={{ q: a.where.split(":")[0] } as never}
+              className="link font-mono font-medium"
+            >
+              {a.where}
+            </Link>
+          ),
       },
     ],
     [
