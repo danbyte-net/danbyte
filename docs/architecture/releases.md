@@ -20,8 +20,8 @@ to. Admins see it after upgrading until they mark it done - see
 Pushing a `v*` tag runs `.github/workflows/release.yml`:
 
 ```text
-test (tests.yml) ─┬─ bundle ─ smoke ─ publish   GitHub Release + offline bundle
-                  └─ images (container.yml)      ghcr.io images
+test (tests.yml) ─┬─ bundle ─ smoke ─ publish ─ docs   GitHub Release + offline bundle, docs of every version
+                  └─ images (container.yml)             ghcr.io images
 ```
 
 `tests.yml` is the one test gate: the backend suite, migrations and
@@ -82,7 +82,7 @@ stale: the gate keeps comparing with the older release.
 
 ## Docs of every version {#docs-versions}
 
-The docs are in git with the code, so each tag has those that fit it. An installation serves its own under `/docs/` and needs no switch. For the public site, `scripts/docs_versions.py` builds one version for each 0.x:
+The docs are in git with the code, so each tag has those that fit it. An installation serves its own under `/docs/` and needs no switch, only a link at the bottom (`copyright` in `zensical.toml`). For the public site, `scripts/docs_versions.py` builds one version for each 0.x:
 
 ```bash
 .venv/bin/python scripts/docs_versions.py --out ~/docs-out --next HEAD
@@ -93,6 +93,8 @@ The docs are in git with the code, so each tag has those that fit it. An install
 - What didn't change isn't built again. After a new release all are, because their line at the top names the latest.
 - Old pages name the one in `latest/` as canonical, where there is one. `next/` has `noindex`.
 - It fails when a version has no switch, or a link in it leads nowhere.
+
+The job `docs` in `release.yml` does this for each tag and adds `docs-versions.tar.gz` to the GitHub release, about 45 MB. For a test release it has `next/`. It runs after *publish*, so a fault in it never holds back a release: correct the cause and run that job again. The website takes the file from there. Nothing is pushed to it, and the job uses only the token GitHub gives every run.
 
 ## Highlights {#highlights}
 

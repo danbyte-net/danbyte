@@ -38,6 +38,9 @@ remove the old entries of syncs, see [Change log](../features/change-log.md#sync
 **.NET on Windows** is listed by its own version after the next read of a host. Before, a rule compared the number of the installer, such as 44.11 for .NET SDK 11. Look at rules on the version of a .NET program again.
 { #dotnet-022 }
 
+**Config drift on a schedule** started every enabled automation target for all devices, also one whose job writes config. Now it starts only targets with **Use for scheduled drift checks**. Where the schedule is on, the upgrade turned that on for all of them, and **After an upgrade** lists them. Look at what each job does, and turn it off for those that write. See [Config drift](../features/iac-runner.md#scheduled-drift-checks).
+{ #drift-targets-022 }
+
 **Vulnerabilities of Debian, Ubuntu and Alpine** move to their CVE, with their matches and exceptions. This runs in the background after the upgrade, and nobody gets a message about it twice. **Jobs → Scheduled → Vulnerability records by CVE** says how many are left. Afterwards some matches turn out to be only [possible](../features/vulnerabilities/mappings.md#version-only), and leave the counts.
 { #records-by-cve }
 
@@ -83,7 +86,7 @@ It could happen with Docker, and when `migrate` was run by hand.
     .venv/bin/python manage.py prefix_loss_report --dump danbyte.dump
     ```
 
-    With Docker, copy the dump in first: `docker compose cp danbyte.dump backend:/tmp/danbyte.dump`.
+    With Docker, copy the dump in first: `docker compose -f docker-compose.prod.yml cp danbyte.dump backend:/tmp/danbyte.dump`.
 
 3. Make them again by hand or by import, or restore that backup. A restore loses everything changed since.
 

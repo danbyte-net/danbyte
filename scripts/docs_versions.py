@@ -13,7 +13,8 @@ one version for each 0.x, from its last final release. The newest is ``latest``.
 - ``index.html``: sends a visitor to ``latest/``.
 
 A version is built again only when its docs, the tool or this script changed.
-An installation serves its own docs, which always fit. It has no switch.
+An installation serves its own docs, which always fit. It has no switch, only a
+link at the bottom to the public ones.
 """
 from __future__ import annotations
 
@@ -83,6 +84,7 @@ def configure(src: Path, folder: str, name: str, newest: str, site: str) -> None
     path = src / "zensical.toml"
     text = path.read_text()
     text = text.replace("[project]\n", f'[project]\nsite_url = "{site}/{folder}/"\n', 1)
+    text = re.sub(r" <a [^>]*>Docs of other versions</a>", "", text)
     text = text.replace("[project.theme]\n", '[project.theme]\ncustom_dir = "overrides"\n', 1)
     path.write_text(text + '\n[project.extra.version]\nprovider = "mike"\ndefault = "latest"\n')
     page = '{% extends "base.html" %}'

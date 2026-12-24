@@ -51,7 +51,8 @@ its certificate once a day, or as often as you set. **Accept self-signed certifi
 It alerts before the certificate expires, like a certificate on one of your addresses. The alert is on the name, such as
 `shop.example.com:443`. When Danbyte can't read the certificate for a week, you get an alert for that too.
 
-A silence or a channel for one address, device, tag or prefix doesn't cover it, since it has none of them.
+A silence for one address, device or tag doesn't cover it, since it has none of them. One for the check type
+*TLS certificate*, or for everything, does.
 
 ## The list {#viewing-certificates}
 

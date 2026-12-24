@@ -1651,7 +1651,7 @@ The logins you save for the SSH terminal. The card is there while users can save
 | **Username** |  | Empty |
 | **Port** |  | 22 |
 | **Password** | Or a **Private key** with its **Passphrase**. | Empty |
-| **Which hosts** | By site, location, role, type, platform, status, tag or cluster. | All hosts you may connect to |
+| **Use first on** | Where this login is offered first: devices, VMs, tags, device roles, device types or sites. | Empty |
 
 More: [Saving one](../features/personal-logins.md#saving-one).
 
