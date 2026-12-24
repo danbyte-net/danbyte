@@ -8,7 +8,8 @@ Build first (``make docs-build``), then run this from the repo root. It reads
   or whose old #anchor still exists on the old page (then it does nothing);
 - a docs link in the app (frontend and Python) whose page or #anchor is missing
   and that ``moved.js`` does not send on;
-- a page in the menu without an icon, or with one that Zensical doesn't have.
+- a page in the menu without an icon, or with one that Zensical doesn't have,
+  and icons of groups that are of an older menu (``scripts/docs_menu_icons.py``).
 """
 from __future__ import annotations
 
@@ -17,6 +18,8 @@ import sys
 import tomllib
 from importlib.util import find_spec
 from pathlib import Path
+
+import docs_menu_icons
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
@@ -61,6 +64,8 @@ def bad_icons() -> list[str]:
             errors.append(f"{page}: has no icon, every page in the menu needs one")
         elif icons and not (icons / f"{icon[1]}.svg").exists():
             errors.append(f"{page}: Zensical has no icon {icon[1]}")
+    if icons and docs_menu_icons.CSS.read_text() != docs_menu_icons.css():
+        errors.append("The menu has changed: run scripts/docs_menu_icons.py")
     return errors
 
 

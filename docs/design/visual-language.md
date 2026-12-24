@@ -642,7 +642,7 @@ There are four kinds of page. Don't mix them.
 | **Reference** (`reference/`) | Tables: settings, commands, calls, limits. No reasons | As long as the table |
 | **How it works** (`architecture/`) | For developers of Danbyte: how it is built, the numbers and the reasons | As long as needed |
 
-1. **Say what it is, then how to start.** The first screen has both. Every page in the menu has an `icon:`, the same as its subject has in Danbyte.
+1. **Say what it is, then how to start.** The first screen has both. Every page in the menu has an `icon:`, the same as its subject has in Danbyte. For a group, see `scripts/docs_menu_icons.py`.
 
     | Before | After |
     |---|---|

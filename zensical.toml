@@ -10,7 +10,7 @@ copyright = "Copyright &copy; 2026 Danbyte"
 docs_dir = "docs"
 site_dir = "site"
 
-extra_css = ["stylesheets/extra.css"]
+extra_css = ["stylesheets/extra.css", "stylesheets/menu-icons.css"]
 # Client-side secret generator for the install guide - fills [data-secret]
 # placeholders with crypto-random values in the reader's browser.
 # moved.js sends old #anchors of a page that was split to the new page.
