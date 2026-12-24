@@ -65,7 +65,7 @@ LOOKS_EVERY = timedelta(minutes=15)
 
 def next_run_at(profile, now: datetime | None = None) -> datetime | None:
     """When :func:`dispatch` starts the profile by itself; None when it doesn't."""
-    if not profile.interval_hours or can_run(profile):
+    if not profile.interval_hours or can_run(profile) not in ("", OUTSIDE_WINDOW):
         return None
     now = now or timezone.now()
     due = now
