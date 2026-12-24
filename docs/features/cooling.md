@@ -1,3 +1,7 @@
+---
+icon: lucide/snowflake
+---
+
 # Cooling
 
 Danbyte compares the heat of the devices in a rack with what the rack's cooling takes away, and refuses a liquid-cooled device in a rack that has no liquid cooling. You can also record the cooling units and the pipes to each device.

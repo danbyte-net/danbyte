@@ -1,3 +1,7 @@
+---
+icon: lucide/printer
+---
+
 # Label templates
 
 A label template prints a label for a device, rack, cable, address or another object, with a QR code if you like.

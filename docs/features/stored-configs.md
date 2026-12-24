@@ -1,3 +1,7 @@
+---
+icon: lucide/file-text
+---
+
 # Stored configurations
 
 Save a device's configuration in Danbyte by pasting it or uploading a file. Each save is a new version. If you have

@@ -1,3 +1,7 @@
+---
+icon: lucide/layout-dashboard
+---
+
 # Dashboard
 
 The dashboard is the first page. You choose the widgets on it: numbers, charts, maps, alerts and your own tasks. Click a number or a part of a chart to open the list behind it.

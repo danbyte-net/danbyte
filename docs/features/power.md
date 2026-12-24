@@ -1,3 +1,7 @@
+---
+icon: lucide/zap
+---
+
 # Power
 
 Danbyte can show how power gets from the panel to each device, how much a rack uses, and what goes down when a panel or feed is turned off.

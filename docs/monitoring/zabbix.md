@@ -1,3 +1,7 @@
+---
+icon: lucide/activity
+---
+
 # Zabbix
 
 Use the Zabbix you have together with Danbyte. Zabbix's problems show on your devices and can raise Danbyte's alerts. If

@@ -1,3 +1,7 @@
+---
+icon: lucide/file-stack
+---
+
 # Change sets
 
 A change set collects changes without making them live. You work on the normal pages for a day or a week, then review everything and merge it in one step.

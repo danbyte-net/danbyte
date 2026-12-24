@@ -1,3 +1,7 @@
+---
+icon: lucide/history
+---
+
 # Change log
 
 Danbyte writes down every change by itself: who, when, and each value before and after.

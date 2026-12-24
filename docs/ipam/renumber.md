@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-right-left
+---
+
 # Renumber a prefix
 
 Renumbering moves a network with everything in it to a new network of the same size. Use it when your provider gives you another range.

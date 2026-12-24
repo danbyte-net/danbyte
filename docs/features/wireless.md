@@ -1,3 +1,7 @@
+---
+icon: lucide/wifi
+---
+
 # Wireless
 
 A wireless LAN is a Wi-Fi network (SSID) with its security settings and the VLAN it leads to. Find them under **Wireless → Wireless LANs**.

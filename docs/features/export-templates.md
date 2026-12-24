@@ -1,3 +1,7 @@
+---
+icon: lucide/file-code
+---
+
 # Export templates
 
 An export template makes a text file from your objects: a list for another program, a DNS zone, a report. For the config of a device, see [Config templates](config-templates.md), which are made the same way.

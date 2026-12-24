@@ -1,3 +1,7 @@
+---
+icon: lucide/shuffle
+---
+
 # NAT, FHRP groups and services
 
 These describe what stands behind an address: a translation in a firewall, a gateway shared by two routers, or a service on a port.

@@ -1,3 +1,7 @@
+---
+icon: lucide/play
+---
+
 # Deploy with your own runner
 
 Danbyte can start a job in AWX, call a webhook or run a [script](scripts.md) for a device. That job then changes the device, with logins that only it has.

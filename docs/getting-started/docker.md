@@ -1,3 +1,7 @@
+---
+icon: lucide/container
+---
+
 # Docker and Podman
 
 Runs Danbyte in containers. It has everything in it: PostgreSQL, Redis and nginx too. On a server that only runs Danbyte, the [installer](installation.md) is simpler, and there the upgrade is one button.

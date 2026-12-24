@@ -1,3 +1,7 @@
+---
+icon: lucide/panel-top
+---
+
 # Tabs on a page
 
 The page of an object starts on **Overview**. Objects with many tabs, such as devices and sites, have them in groups.

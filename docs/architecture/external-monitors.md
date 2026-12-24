@@ -1,3 +1,7 @@
+---
+icon: lucide/plug
+---
+
 # External monitor internals
 
 How Danbyte reads from monitoring systems it does not run, and what a new one

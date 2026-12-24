@@ -1,3 +1,7 @@
+---
+icon: lucide/radar
+---
+
 # Discovery: service scan
 
 A service scan looks at which ports are open on the addresses you have in Danbyte, and which program answers. It signs

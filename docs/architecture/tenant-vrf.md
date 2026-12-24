@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-check
+---
+
 # Tenants and VRFs: how it works
 
 What keeps the data of tenants apart, and how the same network can exist twice.

@@ -1,3 +1,7 @@
+---
+icon: lucide/radar
+---
+
 # SNMP
 
 Danbyte can read your switches, routers and servers over SNMP: name, interfaces, VLANs, neighbours and MAC addresses. It

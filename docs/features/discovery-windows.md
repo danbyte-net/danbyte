@@ -1,3 +1,7 @@
+---
+icon: lucide/monitor
+---
+
 # Discovery: Windows hosts
 
 Danbyte reads the build, hotfixes, programs and server roles of a Windows host, over SSH or WinRM. It then knows exactly

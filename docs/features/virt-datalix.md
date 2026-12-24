@@ -1,3 +1,7 @@
+---
+icon: lucide/server-cog
+---
+
 # Datalix
 
 Danbyte reads the servers you rent at [Datalix](https://datalix.de). KVM servers become VMs and dedicated servers become devices, with their addresses and networks. It can't change, start or stop anything there. How syncs and reviews work is on [Integrations](external-sync.md).

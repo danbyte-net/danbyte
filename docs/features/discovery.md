@@ -1,3 +1,7 @@
+---
+icon: lucide/scan-search
+---
+
 # Discovery
 
 Discovery finds out what runs on the hosts you have in Danbyte: the system, its packages and its open ports. With that,

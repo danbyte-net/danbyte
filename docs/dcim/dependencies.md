@@ -1,3 +1,7 @@
+---
+icon: lucide/git-fork
+---
+
 # Device dependencies
 
 A dependency says that one device needs another to work: an access switch needs its distribution switch, a remote router its radio link. A cable only says that two devices are connected.

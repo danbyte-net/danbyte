@@ -1,3 +1,7 @@
+---
+icon: lucide/route
+---
+
 # Dev proxy
 
 In development, each part has its own port. An nginx in front puts them on one address with HTTPS, as in production. You don't need it for most work.

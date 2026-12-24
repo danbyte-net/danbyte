@@ -1,3 +1,7 @@
+---
+icon: lucide/import
+---
+
 # Import from NetBox
 
 Copy the data of a NetBox into one tenant in Danbyte. You can run it again: what is already here is left alone unless you say otherwise.

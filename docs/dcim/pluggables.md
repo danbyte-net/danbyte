@@ -1,3 +1,7 @@
+---
+icon: lucide/plug
+---
+
 # Pluggables
 
 Pluggables are the models of what goes in a port: transceivers, plugs, cords and DAC cables. Danbyte draws them in 3D. They come with [model packs](model-packs.md). Find them under **DCIM → Catalog →

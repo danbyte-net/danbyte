@@ -1,3 +1,7 @@
+---
+icon: lucide/map-pin
+---
+
 # Sites
 
 A site is a place where you have equipment: a data center, an office, a building. Devices, prefixes, VLANs and racks belong to a site, and a user can be limited to some sites. Find them under **Organization → Sites

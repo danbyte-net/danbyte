@@ -1,3 +1,7 @@
+---
+icon: lucide/circle
+---
+
 # IP addresses
 
 An IP address is always in a prefix, and gets its VRF from it. It can be on an interface of a device or a VM. All of them are under

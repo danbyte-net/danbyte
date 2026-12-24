@@ -1,3 +1,7 @@
+---
+icon: lucide/circuit-board
+---
+
 # Stations
 
 A station is a PLC and its modules in the order of their slots: the CPU, the power supply and the I/O modules. Each module stays a [device](devices.md) with its own serial number, firmware and place in a

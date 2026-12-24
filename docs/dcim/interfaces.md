@@ -1,3 +1,7 @@
+---
+icon: lucide/ethernet-port
+---
+
 # Interfaces
 
 Interfaces are the network ports of a device. They have addresses, VLANs and cables. You find them on the **Interfaces** tab of a device, and all of them under **DCIM → Connections → Interfaces**.

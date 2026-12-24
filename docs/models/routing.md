@@ -1,3 +1,7 @@
+---
+icon: lucide/route
+---
+
 # Routing: its models
 
 The `routing` app. Catalogs are tenant-wide and named; rule rows belong to

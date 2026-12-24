@@ -1,3 +1,7 @@
+---
+icon: lucide/badge-check
+---
+
 # SLAs
 
 An SLA says which availability you promise, for which equipment and hours. Danbyte measures it from your checks and

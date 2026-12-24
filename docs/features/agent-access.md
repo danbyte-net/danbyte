@@ -1,3 +1,7 @@
+---
+icon: lucide/bot
+---
+
 # Agent access
 
 Lets an AI tool of your own, such as Claude Code, Cursor or VS Code, read Danbyte. It uses the Model Context Protocol (MCP) and an API token, and can do only what the token may. For a chat inside Danbyte, see [Assistant](assistant.md).

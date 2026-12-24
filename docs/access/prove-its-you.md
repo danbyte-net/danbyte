@@ -1,3 +1,7 @@
+---
+icon: lucide/fingerprint
+---
+
 # Confirm it's you {#prove-its-you}
 
 Danbyte asks for your password, a code or a new sign-in before it shows a stored password or key, or sends one to a new place. Somebody else may be using a browser that you left signed in.

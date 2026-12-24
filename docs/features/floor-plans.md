@@ -1,3 +1,7 @@
+---
+icon: lucide/layout-grid
+---
+
 # Floor plans
 
 A floor plan shows where racks, cabinets and devices stand in a room, a hall or on a whole site, with

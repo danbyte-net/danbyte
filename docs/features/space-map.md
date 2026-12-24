@@ -1,3 +1,7 @@
+---
+icon: lucide/grid-3x3
+---
+
 # Space map
 
 The space map draws the room in a prefix: which networks are taken, what they are for, and where a new one fits. Open a prefix and its **Map**

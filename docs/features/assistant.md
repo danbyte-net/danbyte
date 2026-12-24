@@ -1,3 +1,7 @@
+---
+icon: lucide/messages-square
+---
+
 # Assistant
 
 A chat in the top bar that answers questions about your network, such as "which devices in Aarhus are down?" or "what changed on this switch yesterday?" It sees only what you may see.

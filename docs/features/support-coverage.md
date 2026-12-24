@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-check
+---
+
 # Support contracts and warranties
 
 Enter your support contracts, and see which devices are covered and which contract ends next.

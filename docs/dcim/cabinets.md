@@ -1,3 +1,7 @@
+---
+icon: lucide/rows-4
+---
+
 # Cabinets
 
 A cabinet holds devices on DIN rails: a control cabinet with a PLC, a distribution board, a small switch box on a wall. Its places are measured in

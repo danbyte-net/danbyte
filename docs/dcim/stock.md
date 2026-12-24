@@ -1,3 +1,7 @@
+---
+icon: lucide/boxes
+---
+
 # Inventory & stock
 
 The inventory has every part with a serial number: transceivers, disks, processors, memory, power supplies, fans and modules. A part is in a device, or in stock at a site. It keeps its serial number and history when it moves. Find it under **DCIM →

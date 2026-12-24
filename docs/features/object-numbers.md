@@ -1,3 +1,7 @@
+---
+icon: lucide/hash
+---
+
 # Object numbers
 
 Every object has a short number, such as cable **#27**. You can say it on the phone or print it on a [label](label-templates.md), and type it in the

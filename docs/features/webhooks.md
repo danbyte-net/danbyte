@@ -1,3 +1,7 @@
+---
+icon: lucide/webhook
+---
+
 # Webhooks
 
 A webhook tells another system when something changes in Danbyte. It sends an HTTP request to an address of yours when an object is added, changed or deleted.

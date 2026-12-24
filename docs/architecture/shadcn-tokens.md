@@ -1,3 +1,7 @@
+---
+icon: lucide/palette
+---
+
 # Design tokens and icons
 
 Where the colors of the app are kept, and which icons to use. The rules for pages are in [Visual language](../design/visual-language.md).

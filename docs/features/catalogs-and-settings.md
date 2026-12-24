@@ -1,3 +1,7 @@
+---
+icon: lucide/list-checks
+---
+
 # Statuses and roles
 
 A status says where an object is in its life, such as *Active* or *Planned*. A role says what it is for. You can change both to fit your network.

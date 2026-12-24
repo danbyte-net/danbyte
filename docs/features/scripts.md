@@ -1,3 +1,7 @@
+---
+icon: lucide/file-code
+---
+
 # Scripts
 
 A script is Python that you write in Danbyte, to change many things at once or to make a report. It runs when you press a button or at set times, and can do only what the person may do that it runs as.

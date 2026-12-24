@@ -1,3 +1,7 @@
+---
+icon: lucide/git-branch
+---
+
 # VRFs and route targets
 
 A VRF is a routing table of its own. The same network can exist in two VRFs, for example for two customers. Prefixes and addresses without a VRF

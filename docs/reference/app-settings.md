@@ -1,3 +1,7 @@
+---
+icon: lucide/settings
+---
+
 # Settings in Danbyte
 
 Every setting you change in Danbyte itself, in the order of the menu. What is set

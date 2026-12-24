@@ -1,3 +1,7 @@
+---
+icon: lucide/cloud
+---
+
 # VMware Cloud Director
 
 Danbyte reads the VMs of a Cloud Director organization. It never changes anything there. How syncs, reviews and sites work is on [Integrations](external-sync.md).

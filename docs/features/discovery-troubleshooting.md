@@ -1,3 +1,7 @@
+---
+icon: lucide/life-buoy
+---
+
 # Discovery: when it doesn't work
 
 Look at the run first. **Overview** says how many hosts weren't read and why. The tab **Hosts** or **Addresses** has the

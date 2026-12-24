@@ -1,3 +1,7 @@
+---
+icon: lucide/route
+---
+
 # Routing
 
 Here you write down how your routers and firewalls forward: static routes, BGP, OSPF, IS-IS, EIGRP and EVPN. Danbyte can then

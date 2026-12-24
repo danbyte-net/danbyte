@@ -1,3 +1,7 @@
+---
+icon: lucide/users
+---
+
 # Tenants
 
 A tenant is a world of its own: its sites, addresses, devices and settings are never mixed with those of another. A company mostly has one. A service provider has one for each customer.

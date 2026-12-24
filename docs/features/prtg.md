@@ -1,3 +1,7 @@
+---
+icon: lucide/activity
+---
+
 # PRTG
 
 Danbyte reads the devices and sensors of your PRTG server and shows them on the same devices and VMs in Danbyte. PRTG's

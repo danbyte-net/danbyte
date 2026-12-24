@@ -1,3 +1,7 @@
+---
+icon: lucide/puzzle
+---
+
 # Plugins
 
 A plugin adds something to Danbyte, such as pages, checks or another place for alerts. You install it on the server and turn it on for each tenant.

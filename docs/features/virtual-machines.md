@@ -1,3 +1,7 @@
+---
+icon: lucide/server-cog
+---
+
 # Virtual machines
 
 A virtual machine (VM) has interfaces, addresses, disks and services, and is monitored as a device is. Find them under

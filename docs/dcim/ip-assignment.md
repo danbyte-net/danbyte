@@ -1,3 +1,7 @@
+---
+icon: lucide/link
+---
+
 # IP addresses on interfaces
 
 Each interface on a device's **Interfaces** tab has two buttons, and so has its **IP addresses** tab.

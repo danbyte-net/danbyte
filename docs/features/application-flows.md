@@ -1,3 +1,7 @@
+---
+icon: lucide/workflow
+---
+
 # Application flows
 
 A flow says which traffic an [application](applications.md) needs, such as *web servers to the database on TCP 5432*. It

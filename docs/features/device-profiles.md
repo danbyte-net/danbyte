@@ -1,3 +1,7 @@
+---
+icon: lucide/layers
+---
+
 # Device profiles
 
 A device profile says what a server or switch is used for, such as *RDS server HR*. Give it to a device or VM, and it

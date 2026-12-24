@@ -1,3 +1,7 @@
+---
+icon: lucide/chart-bar-stacked
+---
+
 # Address plan of a site
 
 The address plan shows what a site's networks are split into, what each part is for and where there is room. Open the site, then

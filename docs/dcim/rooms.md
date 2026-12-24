@@ -1,3 +1,7 @@
+---
+icon: lucide/door-closed
+---
+
 # Rooms
 
 A room is a place in a [location](../features/regions-locations.md#add-a-location), such as *Comms room* or *Room 210*. Devices, racks and cabinets say in which room they stand. Find rooms under

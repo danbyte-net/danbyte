@@ -1,3 +1,7 @@
+---
+icon: lucide/sparkles
+---
+
 # What's new
 
 After an upgrade, everybody gets a short list once of what has changed, with links to the pages. It works without internet access.

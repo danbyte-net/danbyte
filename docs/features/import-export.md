@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-down-up
+---
+
 # Import & export
 
 Every list can be saved as a file, changed in a spreadsheet and imported again. You can also bring in your own lists.

@@ -1,3 +1,7 @@
+---
+icon: lucide/boxes
+---
+
 # Proxmox VE
 
 Danbyte reads clusters, VMs and containers from Proxmox® Virtual Environment. It never changes anything there. How syncs, reviews and sites work is on [Integrations](external-sync.md).

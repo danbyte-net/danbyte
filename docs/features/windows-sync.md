@@ -1,3 +1,7 @@
+---
+icon: lucide/server
+---
+
 # Windows DHCP
 
 Danbyte reads scopes, reservations and leases from Windows DHCP, and can add reservations and scopes there. Nothing is installed on the server: it uses WinRM. For DNS on the same connection, see [Windows DNS](windows-dns.md).

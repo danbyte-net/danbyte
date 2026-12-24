@@ -1,3 +1,7 @@
+---
+icon: lucide/columns-3
+---
+
 # Racks
 
 A rack shows which device is in which unit, and how much space, power, cooling and ports are left. Find racks under

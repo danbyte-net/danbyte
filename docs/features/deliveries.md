@@ -1,3 +1,7 @@
+---
+icon: lucide/truck
+---
+
 # Deliveries
 
 A delivery moves devices and stock parts from one of your sites to another. The other site sees them as arriving and confirms what came. Find deliveries under **Organization → Work → Deliveries**.

@@ -1,3 +1,7 @@
+---
+icon: lucide/users-round
+---
+
 # Editing together
 
 Several users can open the same object. Danbyte shows who else is there, and asks before one of you overwrites the other. Nothing is ever locked.

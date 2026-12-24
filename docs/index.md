@@ -1,3 +1,7 @@
+---
+icon: lucide/home
+---
+
 # Danbyte
 
 Danbyte holds what you know about your network: sites, racks, devices, cables, addresses and circuits. It can also check that they answer, and

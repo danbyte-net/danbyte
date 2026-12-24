@@ -1,3 +1,7 @@
+---
+icon: lucide/file-cog
+---
+
 # Config contexts
 
 A config context gives many devices and VMs the same values, such as DNS and NTP servers. You write them once and say for which sites, roles or platforms they are. [Config templates](config-templates.md) and [Ansible](iac-runner.md) then use them.

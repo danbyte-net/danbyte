@@ -1,3 +1,7 @@
+---
+icon: lucide/lock
+---
+
 # Dependencies and the scanner gate
 
 Danbyte pins every Python package it runs, with a sha256 for each file, and

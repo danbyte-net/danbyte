@@ -1,3 +1,7 @@
+---
+icon: lucide/network
+---
+
 # Data model
 
 The whole shape on one page. Boxes are models, arrows are FKs.

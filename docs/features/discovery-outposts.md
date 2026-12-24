@@ -1,3 +1,7 @@
+---
+icon: lucide/radio-tower
+---
+
 # Discovery on an Outpost
 
 If the Danbyte server can't reach a host, let an [Outpost](../monitoring/outposts.md) at that site read it. Both reading

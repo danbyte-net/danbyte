@@ -1,3 +1,7 @@
+---
+icon: lucide/calendar-x
+---
+
 # End-of-life data
 
 Danbyte can get the end-of-life dates of operating systems and software from [endoflife.date](https://endoflife.date).

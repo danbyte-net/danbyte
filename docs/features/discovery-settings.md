@@ -1,3 +1,7 @@
+---
+icon: lucide/sliders-horizontal
+---
+
 # Discovery: settings
 
 ## In Danbyte {#switches-in-danbyte}

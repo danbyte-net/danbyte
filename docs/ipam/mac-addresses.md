@@ -1,3 +1,7 @@
+---
+icon: lucide/fingerprint
+---
+
 # MAC addresses
 
 Danbyte shows where each MAC address is recorded, and on which switch port it is connected. Find them under **IPAM → MAC addresses**.

@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-check
+---
+
 # Compliance
 
 With compliance rules you say what must be right in your data, such as *every active device has a site*. Danbyte then

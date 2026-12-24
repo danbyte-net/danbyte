@@ -1,3 +1,7 @@
+---
+icon: lucide/vault
+---
+
 # Secret store
 
 The secret store is where Danbyte keeps passwords and private keys. An administrator of all tenants chooses it under

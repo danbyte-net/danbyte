@@ -1,3 +1,7 @@
+---
+icon: lucide/network
+---
+
 # Cisco Catalyst Center
 
 Danbyte reads switches, routers, wireless controllers and access points from Cisco Catalyst Center, earlier called DNA Center, and shows what it found for you to accept. It never changes anything there.

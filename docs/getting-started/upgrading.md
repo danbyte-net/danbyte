@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-up-circle
+---
+
 # Upgrading
 
 An upgrade keeps your data and `.env`. The site shows a maintenance page while the database is changed, usually for a few minutes. If something fails, everything is put back.

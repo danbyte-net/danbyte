@@ -1,3 +1,7 @@
+---
+icon: lucide/gauge
+---
+
 # Sizing
 
 How big a server Danbyte needs. Everything runs on one server, also the database.

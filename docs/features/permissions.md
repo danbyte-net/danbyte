@@ -1,3 +1,7 @@
+---
+icon: lucide/shield
+---
+
 # Permissions
 
 Permissions decide who can see and change what. A person can do what you give to them or to one of their groups, and nothing else.

@@ -1,3 +1,7 @@
+---
+icon: lucide/plug
+---
+
 # Connect to a device
 
 **Connect** on a device or VM takes you there: in an app on your own computer, or in a terminal in the browser.
