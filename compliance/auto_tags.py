@@ -20,7 +20,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
 from django.utils import timezone
 
 from core.expressions import leaves
@@ -220,20 +220,87 @@ def judge_compliance(rule: ComplianceRule, object_type: str, hosts=None) -> Foun
     return out
 
 
-def tagged_hosts(request, rule) -> int:
-    """How many hosts have a tag of ``rule``, of those the reader may view."""
+def tagged_counts(request, tenant, rules) -> dict:
+    """``{rule id: (hosts, hosts that pass)}``: how many hosts have a tag of each rule, of
+    those the reader may view. ``hosts`` of a compliance rule are the ones that fail it.
+    The number of queries does not grow with the rules."""
     from auth_api import rbac
 
-    own = {"tag_rule": rule} if isinstance(rule, TagRule) else {"compliance_rule": rule}
-    n = 0
+    out = {r.pk: [0, 0] for r in rules}
+    passes = ComplianceRule.pass_tags.through.objects.filter(
+        compliancerule_id=OuterRef("compliance_rule"), tag_id=OuterRef("tag"))
+    kinds = (("tag_rule", [r.pk for r in rules if isinstance(r, TagRule)],
+              Value(False, output_field=BooleanField())),
+             ("compliance_rule", [r.pk for r in rules if isinstance(r, ComplianceRule)],
+              Exists(passes)))
     for object_type, column in HOSTS.items():
-        rows = AutomaticTag.objects.filter(**own, **{f"{column}__isnull": False})
-        if rbac.row_filter(request.user, rule.tenant, object_type, "view") is not True:
+        mine = None
+        if rbac.row_filter(request.user, tenant, object_type, "view") is not True:
             mine = rbac.restrict_queryset(_model(object_type).objects.filter(
-                tenant=rule.tenant), request.user, rule.tenant, object_type, "view")
-            rows = rows.filter(**{f"{column}__in": mine.order_by().values("pk")})
-        n += rows.order_by().values(column).distinct().count()
-    return n
+                tenant=tenant), request.user, tenant, object_type, "view")
+        for own, ids, passed in kinds:
+            if not ids:
+                continue
+            rows = AutomaticTag.objects.filter(
+                **{f"{own}__in": ids, f"{column}__isnull": False})
+            if mine is not None:
+                rows = rows.filter(**{f"{column}__in": mine.order_by().values("pk")})
+            for pk, good, n in rows.annotate(good=passed).values(own, "good").annotate(
+                    n=Count(column, distinct=True)).order_by().values_list(own, "good", "n"):
+                out[pk][good] += n
+    return {pk: tuple(v) for pk, v in out.items()}
+
+
+def tagged_hosts(request, rule) -> int:
+    """How many hosts have a tag of ``rule``, of those the reader may view; of a
+    compliance rule the ones that fail it."""
+    return tagged_counts(request, rule.tenant, [rule])[rule.pk][0]
+
+
+def not_checked(request, tenant, rules) -> dict:
+    """``{rule id: hosts nobody can tell of}`` for the tag rules that are on, of the hosts
+    the reader may view: the ones :func:`judge` calls unknown. A rule that can't be judged
+    is left out."""
+    from django.db import DatabaseError
+
+    from auth_api import rbac
+    from core.expressions import may_be_unknown
+
+    from .engine import Plan, statement_timeout
+    from .installed import TooBroad
+
+    out = {r.pk: 0 for r in rules if r.enabled}
+    asked = [r for r in rules if r.enabled and may_be_unknown(r.condition)]
+    shells = {r.pk: ComplianceRule(tenant=tenant, name=r.name, check_type="expression",
+                                   object_types=r.object_types, condition=r.condition)
+              for r in asked}
+    plan = Plan(tenant, list(shells.values()))
+    alone = {column: defaultdict(list) for column in HOSTS.values()}
+    for e in TagRuleException.objects.filter(rule__in=asked):
+        for column, hosts in alone.items():
+            if getattr(e, column):
+                hosts[e.rule_id].append(getattr(e, column))
+    for rule in asked:
+        if plan.error(shells[rule.pk]):
+            del out[rule.pk]
+            continue
+        try:
+            with statement_timeout():
+                for object_type in rule.object_types:
+                    known = None
+                    # As in judge(): only a host a step surely does not fit gets to the next.
+                    for version, _tags in reversed(steps_of(rule)):
+                        yes, no = plan.both(with_version(rule.condition, version), object_type)
+                        known = yes | (no if known is None else no & known)
+                    rows = _model(object_type).objects.filter(tenant=tenant)
+                    base = rbac.restrict_queryset(
+                        reach(tenant, rule.runs_as, object_type), request.user, tenant,
+                        object_type, "view").exclude(pk__in=alone[HOSTS[object_type]][rule.pk])
+                    out[rule.pk] += base.exclude(
+                        pk__in=rows.filter(known).order_by().values("pk")).count()
+        except (DatabaseError, TooBroad):
+            del out[rule.pk]
+    return out
 
 
 def exceptions(rule: TagRule, object_type: str) -> set:
