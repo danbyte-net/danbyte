@@ -520,7 +520,8 @@ export function interfaceSentence(
       : negated
         ? "Has no interface"
         : "Has an interface"
-  const some = n > 1 ? what.replace(/that is (?=enabled|disabled)/, "that are ") : what
+  const some =
+    n > 1 ? what.replace(/that is (?=enabled|disabled)/, "that are ") : what
   return `${head} ${some}`.trim()
 }
 
