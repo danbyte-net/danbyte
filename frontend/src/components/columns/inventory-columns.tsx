@@ -75,6 +75,8 @@ export function scopeLabel(p: InventoryProfile): string {
 
 export function buildInventoryProfileColumns(
   opts: {
+    /** Why a profile did not start, by its id. */
+    reasons?: ReadonlyMap<string, string>
     /** A leading checkbox column, for the list's bulk bar. */
     selection?: boolean
     /** The trailing Edit/Delete column. */
@@ -87,13 +89,20 @@ export function buildInventoryProfileColumns(
       accessorKey: "name",
       header: ({ column }) => <SortHeader column={column} label="Name" />,
       cell: ({ row }) => (
-        <Link
-          to="/discovery/$id"
-          params={{ id: row.original.id }}
-          className="font-medium hover:underline"
-        >
-          {row.original.name}
-        </Link>
+        <>
+          <Link
+            to="/discovery/$id"
+            params={{ id: row.original.id }}
+            className="font-medium hover:underline"
+          >
+            {row.original.name}
+          </Link>
+          {opts.reasons?.has(row.original.id) && (
+            <span className="block text-xs whitespace-normal text-destructive">
+              {opts.reasons.get(row.original.id)}
+            </span>
+          )}
+        </>
       ),
       meta: { label: "Name" },
     },

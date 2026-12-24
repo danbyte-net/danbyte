@@ -9,10 +9,15 @@ devices the caller may see), each with candidate products, best first:
 source     where from                                             confidence
 =========  =====================================================  ==========
 ``sbom``   the subject's own package URL or CPE template          high
+``scan``   the rule that recognised it on an open port             high
 ``known``  :mod:`vulnerabilities.known_products`                  high/medium
 ``local``  products the CVE store already holds, by name words    medium/low
 ``nvd``    NVD's CPE dictionary, server mode only, on ``nvd=1``   medium/low
 =========  =====================================================  ==========
+
+A row's ``clear`` is the one candidate nothing speaks against, with why
+(:func:`clear`): what the Map product dialog starts with, and what a discovery
+profile maps without a person (``discovery.automatic``).
 
 Nothing is created here. ``POST …/mappings/bulk-create/`` creates the
 chosen ones (``match_api.ProductMappingViewSet.bulk_create``).
@@ -30,6 +35,7 @@ import time
 
 from django.core.cache import cache
 from django.db.models import Count, Q
+from django.utils.text import slugify
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import viewsets
@@ -45,6 +51,7 @@ from .match_api import (
     _restricted,
     _subject_template,
     _tenant,
+    _uuids,
     _values,
     parse_identifier,
 )
@@ -56,7 +63,7 @@ _SLUG = {"platform": "platform", "application": "application", "device_type": "d
 PARTS = {"platform": ("o", "a"), "application": ("a", "o"), "device_type": ("h",)}
 CONFIDENCES = ("high", "medium", "low", "none")
 _CONF_RANK = {c: i for i, c in enumerate(CONFIDENCES)}
-_SOURCE_RANK = {"sbom": 0, "known": 1, "local": 2, "nvd": 3}
+_SOURCE_RANK = {"sbom": 0, "scan": 1, "known": 2, "local": 3, "nvd": 4}
 MAX_SUBJECTS = 5000
 MAX_CANDIDATES = 5
 #: Distinct store products read for the ``local`` source.
@@ -98,6 +105,74 @@ def known_candidates(names, manufacturer, subject_type) -> list[dict]:
             for h in known_products.lookup(names, manufacturer, PARTS[subject_type])]
 
 
+def scan_candidates(request, tenant, apps) -> dict:
+    """``{application id: [candidate]}``: the product a scan rule named for
+    software of that name, on addresses the caller may view."""
+    from discovery import findings, gate
+
+    if not gate.active(tenant) or not (request.user.is_superuser or rbac.has_action(
+            request.user, tenant, "ipaddress", "view")):
+        return {}
+    by_name: dict = {}
+    for a in apps:
+        by_name.setdefault(a.name.strip().lower(), a.pk)
+        by_name.setdefault(a.slug, a.pk)
+    out: dict = {}
+    for product, cpe, rule, source in findings.visible_observations(request, tenant).exclude(
+            cpe="").select_related(None).order_by().values_list(
+            "product", "cpe", "rule", "source").distinct()[:5000]:
+        pk = by_name.get(product.strip().lower()) or by_name.get(slugify(product))
+        parts = cpe.split(":")
+        if pk is None or len(parts) < 5 or parts[2] not in PARTS["application"]:
+            continue
+        out.setdefault(pk, []).append(_candidate(
+            "cpe", parts[2], parts[3], parts[4], "scan", "high", rule or product,
+            # Danbyte's own rules name products that were checked.
+            checked=source == "danbyte"))
+    return out
+
+
+def _vetted(c: dict) -> bool:
+    """The product is one the vulnerability data uses: not a name NVD gave up,
+    as an old fingerprint may still say."""
+    if c["source"] == "sbom" or c.get("checked"):
+        return True
+    key = (c["part"], c["vendor"], c["product"])
+    return any((e.part, e.vendor, e.product) == key for e in known_products.KNOWN) \
+        or CveProduct.objects.filter(kind=c["kind"], part=c["part"], vendor=c["vendor"],
+                                     product=c["product"]).exists()
+
+
+def clear(row: dict, *, by_name: bool) -> dict | None:
+    """The candidate to take without asking, as ``{identifier, why}``, or None
+    when a person should look.
+
+    One the source named (the object's own package URL or CPE, a scan rule)
+    counts when it is the only one named, is in use by the data, and the table
+    of known products does not say another for that name. ``by_name``: also one
+    found by name, when vendor and product both fit and no other is near."""
+    cands = row["candidates"]
+    named = {c["identifier"]: c for c in cands if c["source"] in ("sbom", "scan")}
+    if named:
+        [c, *others] = named.values()
+        known = {k["identifier"] for k in cands
+                 if k["source"] == "known" and k["confidence"] == "high"}
+        if others or (known and c["identifier"] not in known) or not _vetted(c):
+            return None
+        why = ("From its package URL or CPE" if c["source"] == "sbom"
+               else f"Named by the scan rule {c['title']}")
+        return {"identifier": c["identifier"], "why": why}
+    if not by_name:
+        return None
+    near = [c for c in cands if c["confidence"] in ("high", "medium")]
+    if len(near) != 1:
+        return None
+    [c] = near
+    if c["source"] == "known" and c["confidence"] != "high":
+        return None  # a bare word that needed its maker
+    return {"identifier": c["identifier"], "why": "By name, the only one that fits"}
+
+
 class LocalIndex:
     """The store's CPE products, read once per request, found by name words:
     a product whose name is a run of the subject's words (``ios xe`` ->
@@ -131,7 +206,7 @@ class LocalIndex:
         return out
 
 
-def rank(candidates: list[dict]) -> list[dict]:
+def rank(candidates: list[dict], most: int | None = MAX_CANDIDATES) -> list[dict]:
     """Best first, one per identifier (the best source keeps it)."""
     ordered = sorted(candidates, key=lambda c: (
         _CONF_RANK[c["confidence"]], _SOURCE_RANK[c["source"]], -(c.get("records") or 0),
@@ -143,7 +218,7 @@ def rank(candidates: list[dict]) -> list[dict]:
             continue
         seen.add(c["identifier"])
         out.append(c)
-    return out[:MAX_CANDIDATES]
+    return out[:most]
 
 
 def best_confidence(row: dict) -> str:
@@ -191,7 +266,7 @@ def _usage(request, tenant) -> dict[str, dict]:
     return use
 
 
-def _subjects(request, tenant, types):
+def _subjects(request, tenant, types, pks=None):
     """The unmapped, in-use subjects of ``types`` the caller may change."""
     from api.models import Application, DeviceType, Platform
 
@@ -201,7 +276,7 @@ def _subjects(request, tenant, types):
     for t in types:
         if not rbac.has_action(request.user, tenant, _SLUG[t], "change"):
             continue
-        ids = list(use[t])
+        ids = [pk for pk in use[t] if pks is None or pk in pks]
         if not ids:
             continue
         qs = (_restricted(models[t], request, tenant, _SLUG[t], "change")
@@ -222,16 +297,20 @@ def _names(obj, t) -> list[str]:
     return [n for n in names if n]
 
 
-def _row(t, obj, n, blank, local: LocalIndex) -> dict:
+def _row(t, obj, n, blank, local: LocalIndex, scanned=()) -> dict:
     maker = obj.manufacturer.name if obj.manufacturer_id else ""
     names = _names(obj, t)
     cands = []
     sbom = None if t == "device_type" else sbom_candidate(obj, t)
     if sbom:
         cands.append(sbom)
+    cands += scanned
     if t != "device_type":
         cands += known_candidates(names, maker, t)
     cands += local.find(names, maker, t)
+    every = rank(cands, None)
+    # Before the best source of each is kept: the table must be heard too.
+    pick = clear({"candidates": cands}, by_name=True)
     return {
         "subject_type": t,
         "id": str(obj.pk),
@@ -241,8 +320,26 @@ def _row(t, obj, n, blank, local: LocalIndex) -> dict:
         "cpe_template": getattr(obj, "cpe_template", "") or "",
         "in_use": n,
         "without_version": blank,
-        "candidates": rank(cands),
+        "candidates": every[:MAX_CANDIDATES],
+        "clear": pick,
+        "all": cands,
     }
+
+
+def rows_for(request, tenant, types, pks=None) -> list[dict]:
+    """The suggestions for the unmapped subjects of ``types`` in use that the
+    caller may change (``pks``: only these). ``all`` holds every candidate."""
+    return _rows(request, tenant, _subjects(request, tenant, types, pks), types)
+
+
+def _rows(request, tenant, subjects, types) -> list[dict]:
+    if not subjects:
+        return []
+    local = LocalIndex({p for t in types for p in PARTS[t]})
+    scanned = scan_candidates(request, tenant,
+                              [obj for t, obj, *_n in subjects if t == "application"])
+    return [_row(t, obj, n, blank, local, scanned.get(obj.pk, ()) if t == "application" else ())
+            for t, obj, n, blank in subjects]
 
 
 # ─── NVD ─────────────────────────────────────────────────────────────────────
@@ -334,7 +431,7 @@ class MappingSuggestionViewSet(viewsets.ViewSet):
     """Candidate products for the unmapped, in-use platforms, applications
     and device types the caller may change. Filters: ``subject_type``
     (``platform``, ``application``, ``device_type``), ``confidence`` of the
-    best candidate (``high``, ``medium``, ``low``, ``none``), ``q`` (name)
+    best candidate (``high``, ``medium``, ``low``, ``none``), ``id``, ``q`` (name)
     and ``nvd`` (``true``: look the page's rows without a candidate up in
     NVD's CPE dictionary, server mode only). Best confidence first, then the
     most used. ``totals`` counts what every filtered row would cover."""
@@ -354,11 +451,10 @@ class MappingSuggestionViewSet(viewsets.ViewSet):
             raise ValidationError({"confidence": f"One of: {', '.join(CONFIDENCES)}."})
         q = (request.query_params.get("q") or "").strip().lower()
         nvd = _bool(request, "nvd") or False
-        subjects = _subjects(request, tenant, types)
+        subjects = _subjects(request, tenant, types, _uuids(request, "id"))
         if q:
             subjects = [s for s in subjects if q in s[1].name.lower()]
-        local = LocalIndex({p for t in types for p in PARTS[t]} if subjects else set())
-        rows = [_row(t, obj, n, blank, local) for t, obj, n, blank in subjects]
+        rows = _rows(request, tenant, subjects, types)
         if confidences:
             rows = [r for r in rows if best_confidence(r) in confidences]
         rows.sort(key=lambda r: (_CONF_RANK[best_confidence(r)], -r["in_use"],
@@ -370,7 +466,7 @@ class MappingSuggestionViewSet(viewsets.ViewSet):
 
         def page_rows(page):
             nonlocal extra
-            page = list(page)
+            page = [{k: v for k, v in r.items() if k != "all"} for r in page]
             if nvd:
                 extra = add_nvd(request, page)
             elif fetch.server_mode():

@@ -3,6 +3,7 @@ tenant isolation and RBAC on every endpoint."""
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import time, timedelta
 from pathlib import Path
 from unittest import mock
@@ -995,4 +996,49 @@ class CredentialsForVmsTests(ApiBase):
         r = self.client.post("/api/monitoring/ssh-host-keys/", {
             "virtual_machine": str(theirs.pk), "public_key_line": f"ssh-ed25519 {KEY} v"},
             format="json")
+        self.assertEqual(r.status_code, 400)
+
+
+class BulkRunTests(ApiBase):
+    URL = "/api/discovery/profiles/bulk-run/"
+
+    def run_all(self, *profiles, code=200):
+        with mock.patch("discovery.runner.enqueue"):
+            r = self.client.post(self.URL, {"ids": [str(p.pk) for p in profiles]}, format="json")
+        self.assertEqual(r.status_code, code, r.data)
+        return r.data
+
+    def test_each_that_may_run_starts_and_the_others_say_why(self):
+        self.login(self.su)
+        ok = self.profile(name="ok")
+        scan = self.profile(name="scan", kind="service_scan")
+        off = self.profile(name="off", enabled=False)
+        busy = self.profile(name="busy")
+        InventoryRun.objects.create(tenant=self.tenant, profile=busy, status="running")
+        now = timezone.localtime()
+        late = self.profile(name="late", window_start=(now + timedelta(hours=2)).time(),
+                            window_end=(now + timedelta(hours=3)).time())
+        theirs = self.profile(tenant=self.other, name="theirs")
+        out = self.run_all(ok, scan, off, busy, late, theirs, ok)
+        self.assertEqual([r["profile"]["name"] for r in out["started"]], ["ok", "scan"])
+        self.assertEqual({r["name"]: r["reason"] for r in out["refused"]}, {
+            "off": "The profile is disabled.", "busy": "This profile is already running.",
+            "late": "Outside the profile's window.", "": "Not found."})
+        self.assertEqual(InventoryRun.objects.filter(profile=ok).get().started_by, self.su)
+        self.assertFalse(InventoryRun.objects.filter(profile=theirs).exists())
+
+    def test_the_rights_of_a_single_run(self):
+        inv, scan = self.profile(name="inv"), self.profile(name="scan", kind="service_scan")
+        self.member("look", {"inventoryprofile": ["view"]})
+        self.run_all(scan, code=403)
+        self.member("runs", {"inventoryprofile": ["view", "scan"]})
+        out = self.run_all(inv, scan)
+        self.assertEqual([r["profile"]["name"] for r in out["started"]], ["scan"])
+        self.assertEqual(out["refused"][0]["reason"],
+                         "You need permission to view device credentials.")
+
+    def test_a_limit(self):
+        self.login(self.su)
+        r = self.client.post(self.URL, {"ids": [str(uuid.uuid4()) for _ in range(101)]},
+                             format="json")
         self.assertEqual(r.status_code, 400)

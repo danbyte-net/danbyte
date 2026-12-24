@@ -251,6 +251,17 @@ class VersionOnlyCountTests(BannerBase):
                          if r["vuln_id"] == "CVE-2023-0001"]
                 self.assertEqual((row["matches"], row["version_only"]), (1, 1))
 
+    def test_it_says_that_the_advisories_are_not_there(self):
+        self.install(purl=DEBIAN)
+        matching.recompute(self.tenant)
+        url = f"/api/devices/{self.host.pk}/vulnerabilities/"
+        clients = dict(self.readers())
+        for who, c in clients.items():
+            with self.subTest(who):
+                self.assertEqual(c.get(url).data["advisories_missing"], ["Debian"])
+        make_cve("CVE-2023-0077", osv=debian("11", "1:1"))
+        self.assertEqual(clients["root"].get(url).data["advisories_missing"], [])
+
     def test_a_governance_rule_has_to_ask_for_them(self):
         self.install()
         matching.recompute(self.tenant)

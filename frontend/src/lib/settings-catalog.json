@@ -1343,7 +1343,8 @@
         "Deny subnets",
         "All tenants",
         "Never scan these prefixes",
-        "Accept findings automatically"
+        "Accept findings automatically",
+        "Map software to its product"
       ],
       "tab": "discovery",
       "docs": "features/discovery-settings/#switches-in-danbyte"

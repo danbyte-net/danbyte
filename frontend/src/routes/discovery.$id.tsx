@@ -28,7 +28,10 @@ import {
   runsOnLabel,
   scheduleLabel,
 } from "@/components/columns/inventory-columns"
-import { AUTO_ACCEPT_LABELS } from "@/components/discovery/auto-accept"
+import {
+  AUTO_ACCEPT_LABELS,
+  AUTO_MAP_LABELS,
+} from "@/components/discovery/auto-accept"
 import { ProfileDialog } from "@/components/discovery/profile-dialog"
 import { ProfileDeleteDialog } from "@/components/discovery/profile-delete-dialog"
 import { ScopeHostsPanel } from "@/components/discovery/scope-hosts-panel"
@@ -301,6 +304,9 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
       label: "Next run",
       value: p.next_run_at ? <TimeCell iso={p.next_run_at} /> : null,
     },
+    ...(p.accepts !== "off"
+      ? [{ label: "Map software", value: AUTO_MAP_LABELS[p.maps] }]
+      : []),
     {
       label: "Follow neighbours",
       value: p.follow_neighbours ? "Allowed" : "Not allowed",
