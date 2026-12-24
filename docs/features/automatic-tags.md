@@ -21,7 +21,7 @@ You need *change* on tags and on the hosts, and *view* on installed software.
 
 The rule's **Hosts** tab fills within a few seconds. A new host gets the tag after Danbyte has read it.
 
-A tag that a rule set has a small square with sparkles before its name. Point at it to see which rule set it, and when.
+A tag that a rule set is an outline. A tag that someone set is filled. Point at an outlined one to see which rule set it, and when.
 
 ## Different tags by version
 
