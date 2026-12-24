@@ -297,10 +297,10 @@ click **Site role**:
   cables between them and the rest - and can **read everything elsewhere**
   except users, groups and permissions. This is the local-IT recipe: full control of their own site,
   look-but-don't-touch everywhere else.
-- **Site viewer** - read-only access to the chosen site(s), and **nothing
+- **Site viewer** - read-only access to the chosen sites, and **nothing
   outside them**. Use this when someone should only see their own site.
 
-Pick the role, the site(s), and the users or groups to grant it to. Danbyte
+Pick the role, the sites, and the users or groups to grant it to. Danbyte
 assembles the underlying permissions for you (a site-scoped edit grant plus an
 unscoped read grant for the editor; a single site-scoped read grant for the
 viewer). You can fine-tune or delete those permissions afterwards like any other.
