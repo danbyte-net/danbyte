@@ -80,6 +80,20 @@ release's processes keep inserting rows without it while an upgrade runs.
 Use final releases only, not `-devN` tags. Skipping the step is safe but
 stale: the gate keeps comparing with the older release.
 
+## Docs of every version {#docs-versions}
+
+The docs are in git with the code, so each tag has those that fit it. An installation serves its own under `/docs/` and needs no switch. For the public site, `scripts/docs_versions.py` builds one version for each 0.x:
+
+```bash
+.venv/bin/python scripts/docs_versions.py --out ~/docs-out --next HEAD
+```
+
+- `latest/` is the newest **final** release. A pre-release is only in `next/`, from `--next`, with a line at the top that it isn't out yet.
+- Every version is built with today's Zensical. The script turns on the theme's own switch in a copy, so nothing in the docs of a release is changed. The switch reads `versions.json`, and finds the same page through `sitemap.xml`.
+- What didn't change isn't built again. After a new release all are, because their line at the top names the latest.
+- Old pages name the one in `latest/` as canonical, where there is one. `next/` has `noindex`.
+- It fails when a version has no switch, or a link in it leads nowhere.
+
 ## Highlights {#highlights}
 
 After an upgrade everybody sees a short list of [what is new](../features/whats-new.md). It is in `core/whats_new/`, one file for each release, such as `core/whats_new/0.21.0.json`. Keep it to a handful of lines.

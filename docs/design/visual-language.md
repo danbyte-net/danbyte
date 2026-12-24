@@ -654,7 +654,7 @@ There are four kinds of page. Don't mix them.
     |---|---|
     | "With the floor-plan add permission, **+** beside the switcher adds a floor. **Above** adds a floor (on top, or below a chosen floor above ground)…" | "1. Open the plan and press **+** beside the floor's name. 2. Choose **Above** for a floor, or **Below** for a basement." |
 
-3. **No design talk on a user's page.** Ask of each sentence: does it help the reader decide or do something? If it says why, or how it was found out, it goes to the developers' page. How it is built, why it was decided and pixel sizes go on the developers' page, see rule 11. A release's change goes in the release notes.
+3. **No design talk on a user's page.** Ask of each sentence: does it help the reader decide or do something? If it says why, or how it was found out, it goes to the developers' page. How it is built, why it was decided and pixel sizes go on the developers' page, see rule 11. A release's change goes in the release notes. Only where a part is newer than 0.22, half a line says so: "Since 0.23".
 
     | Before | After |
     |---|---|
