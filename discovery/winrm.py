@@ -30,10 +30,12 @@ from __future__ import annotations
 import asyncio
 import os
 import ssl
+import time
 from contextlib import contextmanager
 
 from danbyte_checks import inventory as inv
 from danbyte_checks import inventory_windows as win
+from danbyte_checks import windows_facts
 
 DEFAULT_PORT = 5986
 TRANSPORT = "certificate"
@@ -129,17 +131,54 @@ def protocol_for(address: str, *, port: int, server_name: str, cert_path: str,
     return p
 
 
-def _run(protocol) -> tuple[int, bytes]:
+def _run(protocol, deadline: float):
+    """The inventory, then the second script in the same shell: ``(exit code, output,
+    windows_facts.Facts or None)``."""
     shell = protocol.open_shell()
+    more = None
     try:
         command = protocol.run_command(shell, "powershell", list(win.POWERSHELL_ARGS))
         try:
             out, _err, code = protocol.get_command_output(shell, command)
         finally:
             protocol.cleanup_command(shell, command)
+        if code == 0:
+            more = _facts(protocol, shell, min(deadline - 2,
+                                               time.monotonic() + windows_facts.TIMEOUT))
     finally:
         protocol.close_shell(shell)
-    return code, out
+    return code, out, more
+
+
+def _facts(protocol, shell, deadline: float) -> windows_facts.Facts:
+    """What the second script gives before ``deadline``. The programs are read by now:
+    nothing that goes wrong here loses them."""
+    from winrm.exceptions import WinRMOperationTimeoutError
+
+    if time.monotonic() >= deadline:
+        return windows_facts.failed("Timeout")
+    try:
+        # One wait for output must not outlast the deadline.
+        protocol.operation_timeout_sec = max(1, min(
+            protocol.operation_timeout_sec, int(deadline - time.monotonic())))
+        command = protocol.run_command(shell, "powershell", list(windows_facts.POWERSHELL_ARGS))
+        try:
+            out, done, code = b"", False, None
+            while not done:
+                if time.monotonic() >= deadline:
+                    return windows_facts.failed("Timeout")
+                try:
+                    chunk, _err, code, done = protocol.get_command_output_raw(shell, command)
+                except WinRMOperationTimeoutError:
+                    continue
+                out += chunk
+                if len(out) > inv.MAX_OUTPUT:
+                    return windows_facts.failed("TooLarge")
+        finally:
+            protocol.cleanup_command(shell, command)
+    except Exception as exc:  # noqa: BLE001
+        return windows_facts.failed(type(exc).__name__)
+    return windows_facts.parse(out.decode("utf-8", errors="replace") if code == 0 else "")
 
 
 def collect_sync(address: str, *, port: int | None = None, timeout: float = 60.0,
@@ -160,12 +199,13 @@ def collect_sync(address: str, *, port: int | None = None, timeout: float = 60.0
         key = _plain_key(private_key, passphrase)
     except inv.InventoryError as exc:
         return inv.InventoryResult(exc.status, exc.message)
+    deadline = time.monotonic() + timeout
     try:
         with _memfiles(certificate.encode(), key) as (cert_path, key_path):
             protocol = protocol_for(address, port=port or DEFAULT_PORT,
                                     server_name=server_name or address, cert_path=cert_path,
                                     key_path=key_path, timeout=timeout)
-            code, out = _run(protocol)
+            code, out, more = _run(protocol, deadline)
     except wexc.InvalidCredentialsError:
         return inv.InventoryResult(inv.AUTH_FAILED, "The host refused the client certificate.")
     except requests.exceptions.SSLError:
@@ -185,7 +225,7 @@ def collect_sync(address: str, *, port: int | None = None, timeout: float = 60.0
     if code != 0 or not (out or b"").strip():
         return inv.InventoryResult(inv.FAILED, "PowerShell could not read the inventory.",
                                    os={"id": "windows"}, manager="windows")
-    return inv.windows_result(out.decode("utf-8", errors="replace"))
+    return inv.windows_result(out.decode("utf-8", errors="replace"), more)
 
 
 #: A host whose TLS certificate does not verify (WinRM).

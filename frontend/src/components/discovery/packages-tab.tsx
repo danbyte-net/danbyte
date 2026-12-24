@@ -16,6 +16,7 @@ import {
   TRANSPORT_LABELS,
   useDiscoveryStatus,
 } from "@/components/discovery/status"
+import { AntivirusLine } from "@/components/discovery/antivirus-line"
 import { WindowsParts } from "@/components/discovery/windows-parts"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Badge } from "@/components/ui/badge"
@@ -168,6 +169,7 @@ export function PackagesTab({ kind, id }: { kind: PackageHost; id: string }) {
               <OsBuildNote value={head.data?.os_build} />
             </p>
           )}
+          {os && <AntivirusLine os={os} />}
           <AdvisoryNote value={head.data?.advisories} />
 
           <DataTable

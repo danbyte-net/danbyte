@@ -34,7 +34,9 @@ export function updateKey(text: string): string | null {
   return /^\d{4,6}\.\d{1,7}$/.test(t) ? t : null
 }
 
-export const UPDATE_SOURCE_LABELS: Record<WindowsPart["source"], string> = {
+export const UPDATE_SOURCE_LABELS: Partial<
+  Record<WindowsPart["source"], string>
+> = {
   cim: "WMI",
   registry: "Registry",
   "": "",

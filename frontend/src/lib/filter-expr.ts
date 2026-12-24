@@ -368,6 +368,7 @@ export function matchText(
       (v) => refs[v]?.name ?? String(v)
     )
   const out = [
+    match.kind ? DOTNET_KINDS[String(match.kind)] : "",
     [
       ...list("names"),
       ...list("products"),
@@ -385,7 +386,34 @@ export function matchText(
     out.push(match.monitored ? "monitored" : "not monitored")
   if (match.accepted !== undefined)
     out.push(match.accepted ? "with a service" : "without a service")
+  if ("on" in match) out.push(match.on ? "on" : "off")
+  if (match.signatures)
+    out.push(`with signatures older than ${match.signatures as number} days`)
   return out.filter(Boolean).join(" ")
+}
+
+const HAS_WORD: Record<string, string> = {
+  antivirus: "antivirus",
+  dotnet: ".NET",
+}
+
+/** The same with what is looked for, where its field isn't beside it: "antivirus
+ * on", ".NET Runtime older than 8". */
+export function hasText(
+  e: { field: string; match: HasMatch },
+  refs?: Parameters<typeof matchText>[1]
+): string {
+  const text = matchText(e.match, refs)
+  const word = text.startsWith("ASP.NET") ? "" : HAS_WORD[e.field]
+  return [word, text].filter(Boolean).join(" ")
+}
+
+const DOTNET_KINDS: Record<string, string> = {
+  framework: "Framework",
+  runtime: "Runtime",
+  aspnet: "ASP.NET Core Runtime",
+  desktop: "Desktop Runtime",
+  sdk: "SDK",
 }
 
 export function format(expr: Expr | null, parent?: "and" | "or"): string {

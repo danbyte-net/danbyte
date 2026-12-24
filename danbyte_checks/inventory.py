@@ -458,34 +458,53 @@ def _text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-async def read_windows(conn, timeout: float) -> InventoryResult:
-    """The fixed PowerShell inventory (``inventory_windows``) over ``conn``."""
+async def read_windows(conn, timeout: float, deadline: float | None = None) -> InventoryResult:
+    """The fixed PowerShell inventory (``inventory_windows``) over ``conn``, then the
+    second script (``windows_facts``) on the same connection. What the first gave is
+    kept whatever becomes of the second."""
     from . import inventory_windows as win
+    from . import windows_facts
 
+    loop = asyncio.get_running_loop()
+    deadline = deadline or loop.time() + timeout
     status, out, errors = await _run_all(conn, win.COMMANDS["powershell"], timeout)
     if status != 0 or not out.strip():
         return InventoryResult(FAILED, "PowerShell could not read the inventory. "
                                        + _said(status, out, errors),
                                os={"id": "windows"}, manager="windows")
-    return windows_result(_text(out))
+    left = min(windows_facts.TIMEOUT, deadline - loop.time() - 2)
+    if left < 1:
+        return windows_result(_text(out), windows_facts.failed("Timeout"))
+    try:
+        # Bounded as a whole: a command waits for its output and then for its end.
+        status, more = await asyncio.wait_for(_run(conn, win.COMMANDS["facts"], left), left)
+        facts = windows_facts.parse(_text(more) if status in (0, None) else "")
+    except TimeoutError:
+        facts = windows_facts.failed("Timeout")
+    except Exception as exc:  # noqa: BLE001 - the programs are read, keep them
+        facts = windows_facts.failed(type(exc).__name__)
+    return windows_result(_text(out), facts)
 
 
-def windows_result(text: str) -> InventoryResult:
+def windows_result(text: str, more=None) -> InventoryResult:
     """A result from the Windows script's output: the programs as
-    ``generic`` packages (inventory, not matched against OSV)."""
+    ``generic`` packages (inventory, not matched against OSV). ``more`` is what the
+    second script gave (``windows_facts.Facts``)."""
     from . import inventory_windows as win
 
     try:
         facts = win.parse_inventory(text)
     except win.WindowsParseError as exc:
         return InventoryResult(FAILED, str(exc), os={"id": "windows"}, manager="windows")
+    if more is not None:
+        win.add_facts(facts, more)
     packages = [Package("generic", p.name, p.version, p.arch, publisher=p.publisher)
                 for p in facts.programs]
     return InventoryResult(OK, "", os=win.os_facts(facts), manager="windows",
                            packages=packages, truncated=facts.truncated)
 
 
-async def read_host(conn, timeout: float) -> InventoryResult:
+async def read_host(conn, timeout: float, deadline: float | None = None) -> InventoryResult:
     """os-release, then the package list of the host's package manager. A
     host whose SSH server is OpenSSH for Windows, or that has no os-release and
     answers ``cmd /c ver`` as Windows, is read with the Windows script instead."""
@@ -494,14 +513,14 @@ async def read_host(conn, timeout: float) -> InventoryResult:
     # First: it is the same in every language, and a Windows host whose shell is
     # Git Bash or WSL has an os-release that isn't the host's.
     if win.is_windows_ssh(conn.get_extra_info("server_version")):
-        return await read_windows(conn, timeout)
+        return await read_windows(conn, timeout, deadline)
     status, out = await _run(conn, COMMANDS["os_release"], timeout)
     if status != 0 or not out.strip():
         status, out = await _run(conn, COMMANDS["os_release_fallback"], timeout)
     if status != 0 or not out.strip():
         status, out, errors = await _run_all(conn, win.COMMANDS["ver"], timeout)
         if win.parse_ver(_text(out)):
-            return await read_windows(conn, timeout)
+            return await read_windows(conn, timeout, deadline)
         raise InventoryError(UNSUPPORTED, "Neither a Linux host with an os-release nor "
                                           "Windows. Asked for its Windows version: "
                                           + _said(status, out, errors))
@@ -548,9 +567,10 @@ async def collect(host: str, *, port: int = 22, timeout: float = 60.0,
         return _key_dict(key) if key is not None else None
 
     async def go():
+        deadline = asyncio.get_running_loop().time() + timeout
         async with asyncssh.connect(host, port=port, connect_timeout=min(timeout, 15),
                                     login_timeout=min(timeout, 30), **opts) as conn:
-            return await read_host(conn, timeout)
+            return await read_host(conn, timeout, deadline)
 
     def done(r: InventoryResult) -> InventoryResult:
         if first_use:
@@ -799,11 +819,34 @@ def _parts_from(value) -> dict:
         if part is None:
             continue
         if not isinstance(part, dict) or part.get("state") not in win.PART_STATES \
-                or part.get("source") not in ("", win.CIM, win.REGISTRY):
+                or part.get("source") not in win.SOURCES:
             raise WireError("os.windows.parts does not parse.")
         out[name] = {"state": part["state"], "source": part["source"],
                      "error": _s(part.get("error"), 64)}
     return out
+
+
+def _antivirus_from(value) -> list[dict]:
+    from . import inventory_windows as win
+    from . import windows_facts as wf
+
+    if value in (None, []):
+        return []
+    if not isinstance(value, list) or len(value) > wf.MAX_ANTIVIRUS + 1:
+        raise WireError("os.windows.antivirus is not a list.")
+    out = {}
+    for a in value:
+        sources = a.get("sources") if isinstance(a, dict) else None
+        name = _s(a.get("name"), 128).strip() if isinstance(a, dict) else ""
+        if not name or a.get("state") not in wf.STATES or not isinstance(a.get("builtin"), bool) \
+                or not isinstance(sources, dict) \
+                or any(sources.get(k, "") not in win.SOURCES for k in wf.SOURCE_KEYS):
+            raise WireError("os.windows.antivirus does not parse.")
+        out[name.lower()] = {
+            "name": name, "builtin": a["builtin"], "state": a["state"],
+            "signatures_at": wf.time_from(a.get("signatures_at")),
+            "sources": {k: sources[k] for k in wf.SOURCE_KEYS if sources.get(k)}}
+    return list(out.values())
 
 
 def _os_from(value) -> dict:
@@ -852,6 +895,7 @@ def _os_from(value) -> dict:
                          for h in hotfixes],
             "features": [_s(f, 64) for f in features],
             "parts": _parts_from(win.get("parts")),
+            "antivirus": _antivirus_from(win.get("antivirus")),
         }
     return out
 
