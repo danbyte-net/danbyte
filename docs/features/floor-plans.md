@@ -8,8 +8,7 @@ A floor plan shows where racks, cabinets and devices stand in a room, a hall or 
 the walls, trays and cables around them. It uses the objects you already have in Danbyte, so their
 status and capacity show on the plan. Find it under **Maps → Floor plans**.
 
-![The editor with a floor of a building: rooms, doors, two trays and the cables in them](../assets/screens/floor-plan-light.webp#only-light)
-![The editor with a floor of a building: rooms, doors, two trays and the cables in them](../assets/screens/floor-plan-dark.webp#only-dark)
+![The editor with a floor of a building: rooms, racks, trays and the cables in them. The tools are on the left](../assets/floor-plans/editor.png)
 
 | To | See |
 |---|---|
@@ -92,8 +91,8 @@ how full it is.
 
 ### Color racks by capacity {#color-by}
 
-**Display → Color by** colours the racks by **Space**, **Power**, **Cooling**, **Ports**, **Panel ports**,
-**Rack role** or **Status**. The colours are green, amber from 80 % and red from 95 %, unless the tenant
+**Display → Color by** colors the racks by **Space**, **Power**, **Cooling**, **Ports**, **Panel ports**,
+**Rack role** or **Status**. The colors are green, amber from 80 % and red from 95 %, unless the tenant
 has other levels. Grey means that there is nothing to measure, such as a rack without a power feed. A
 table of the racks opens under the plan.
 

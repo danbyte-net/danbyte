@@ -690,7 +690,7 @@ There are four kinds of page. Don't mix them.
     |---|---|
     | Three pages of tables at the end of a feature page | "Use the API: [Floor plans API](../reference/api/floor-plans.md)" |
 
-9. **One picture where a reader would otherwise have to imagine the screen.** Light and dark, from the demo data, in `docs/assets/screens/`.
+9. **One picture where a reader would otherwise have to imagine the screen.** From demo data, light, 1440 pixels wide, under 300 kB, in `docs/assets/<area>/`.
 
     | Before | After |
     |---|---|

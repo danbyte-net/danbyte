@@ -30,6 +30,8 @@ servers and need no internet access.
 A check on an address runs within a minute. A check on a prefix covers every address in it, and starts within
 five minutes. Press **Check now** to run it at once.
 
+![The form for a new check on a prefix](../assets/monitoring/add-check.png){ width="480" }
+
 To cover all switches, or a whole site, use a [policy](../monitoring/checks.md#where-checks-apply) instead.
 
 ## What the statuses mean {#check-states}
@@ -47,7 +49,7 @@ A check changes to down after a number of failures in a row (**Fall**), and to u
 (**Rise**). Degraded shows at once. A down check becomes stale after 10 failed checks, unless you change it under
 **Monitoring → Settings**.
 
-You can give a status another name and colour. See
+You can give a status another name and color. See
 [Naming a monitoring check state](catalogs-and-settings.md#naming-a-monitoring-check-state).
 
 ## Where you see it {#reading-results}
@@ -61,8 +63,7 @@ You can give a status another name and colour. See
 | **Device → Checks** | One row for each monitored address, and the history |
 | The lists of prefixes and devices | The worst status in the **Monitoring** column |
 
-![The Monitoring tab of a prefix: two problems, a square for each address, and the table of addresses](../assets/screens/prefix-monitoring-light.webp#only-light)
-![The Monitoring tab of a prefix: two problems, a square for each address, and the table of addresses](../assets/screens/prefix-monitoring-dark.webp#only-dark)
+![The Monitoring tab of a prefix: two problems, a square for each address, and the table of addresses](../assets/monitoring/prefix.png)
 
 While you look at an address its results update as they arrive.
 

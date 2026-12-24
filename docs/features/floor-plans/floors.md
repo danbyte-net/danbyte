@@ -67,6 +67,8 @@ The level picker chooses what is drawn:
 | **Up to** | This level and those below |
 | **Only** | This level |
 
+![A building with five levels in 3D. The ground floor is complete, those above are outlines](../../assets/floor-plans/levels-3d.png)
+
 **Explode** pulls the levels apart, to see the cables between them.
 
 ## Cables between floors {#risers}

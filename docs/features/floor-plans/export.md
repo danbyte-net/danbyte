@@ -47,6 +47,8 @@ Anyone who may see the plan can export it. **Export** has:
 3. Tick what to include: **Plan drawing**, **Cable schedule**, **Inventory**, **Ports summary**.
 4. With the cable schedule, pick cables under **Trace pages** to give each its own page.
 
+![The Export dialog: what to print, the paper and what to include](../../assets/floor-plans/report.png){ width="480" }
+
 **CSV** and **XLSX** hold the tables without the drawing.
 
 What you may not see is counted but not named. What you have hidden on the plan is left out.

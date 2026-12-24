@@ -64,6 +64,8 @@ type, role, status, site and region. A region includes the regions in it.
 
 ## The device's page {#the-device-page}
 
+![The page of a switch: facts on the left, its panel, port use and cables on the right](../assets/devices/device.png)
+
 | Tab | What it has |
 |---|---|
 | **Overview** | Facts, the panel, port use, software and place in the rack. Problems from monitoring come first |
