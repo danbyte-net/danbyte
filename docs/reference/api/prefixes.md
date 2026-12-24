@@ -36,6 +36,7 @@ in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rul
 - `vrf` can't be written. It is always the prefix's.
 - `device` and `virtual_machine` find every address it uses. `assigned_interface` and `assigned_vm` only look at the address's own assignment.
 - The names of objects you can't view are `null`.
+- `POST /api/ips/<id>/set-gateway/` makes it the gateway of its prefix, and answers with the address. It needs *change* on both.
 - `monitoring_excluded` and `availability_since` are read only. They have [calls of their own](monitoring.md).
 
 ## The tree {#tree}

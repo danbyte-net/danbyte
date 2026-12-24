@@ -22,7 +22,15 @@ Runs Danbyte in containers. It has everything in it: PostgreSQL, Redis and nginx
     python3 -c "import secrets; print(secrets.token_urlsafe(64))"
     ```
 
-3. Put the server's name in `ALLOWED_HOSTS`, and `https://` and the name in `CSRF_TRUSTED_ORIGINS`.
+3. Add the server's name to `ALLOWED_HOSTS`, and set `CSRF_TRUSTED_ORIGINS` to the address you will open, with the port:
+
+    ```ini
+    ALLOWED_HOSTS=localhost,127.0.0.1,danbyte.example.com
+    CSRF_TRUSTED_ORIGINS=https://danbyte.example.com:8443
+    ```
+
+    !!! warning "Keep `localhost` and `127.0.0.1`"
+        Docker asks the backend at `127.0.0.1` whether it runs. Without that address it never counts as started, and the workers and the scheduler wait for it.
 4. Start it. This builds the images, which takes a while the first time:
 
     ```bash
@@ -49,7 +57,7 @@ docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d --no-build
 ```
 
-The images are public. The tag is the release without `v`, and `latest` is the newest.
+The images are public. The tag is the release without `v`. Always name one: without it you get `latest`, which can also be a test release.
 
 ## Settings {#environment}
 
@@ -59,7 +67,7 @@ The images are public. The tag is the release without `v`, and `latest` is the n
 | `MONITORING_SECRET_KEY` | Encrypts stored passwords. Never replace it, [rotate it](../reference/settings.md#rotating-the-monitoring-key) |
 | `DB_PASSWORD` | The database password |
 | `REDIS_PASSWORD` | Blank for none. See [Redis](hardening.md#redis-authentication) |
-| `ALLOWED_HOSTS` | The names and addresses it answers on |
+| `ALLOWED_HOSTS` | The names and addresses it answers on. Always with `localhost` and `127.0.0.1` |
 | `CSRF_TRUSTED_ORIGINS` | The same with `https://` in front, and the port if there is one |
 | `DANBYTE_HTTPS` | `True` when TLS is in front |
 | `DANBYTE_TRUSTED_PROXY_DEPTH` | How many proxies there are, with the stack's own. 1, or 2 with one in front |
@@ -138,7 +146,7 @@ server {
 In `.env`:
 
 ```ini
-ALLOWED_HOSTS=danbyte.example.com
+ALLOWED_HOSTS=localhost,127.0.0.1,danbyte.example.com
 CSRF_TRUSTED_ORIGINS=https://danbyte.example.com
 DANBYTE_HTTPS=True
 DANBYTE_TRUSTED_PROXY_DEPTH=2
@@ -153,29 +161,72 @@ For uploads of [backups](backup-restore.md#reverse-proxy) through this proxy, al
 
 The button under [**Settings → Updates**](../reference/app-settings.md#updates) is turned off here, because a container can't replace itself. Do it from the server.
 
-1. Take a backup: **Back up now** under [**Settings → Backups & retention**](../reference/app-settings.md#backups-list). The upgrade doesn't take one.
-2. Get the new release, build it, stop what uses the database and start:
+Do everything in the folder with `docker-compose.prod.yml`. Nobody can use Danbyte from the moment it stops until it has started again.
+
+1. Get the new release and build it. Danbyte runs meanwhile:
 
     ```bash
     git fetch --tags --force
-    git checkout v0.21.1
-    docker compose -f docker-compose.prod.yml --env-file .env build
-    docker compose -f docker-compose.prod.yml --env-file .env stop scheduler workers fastlane ws
-    docker compose -f docker-compose.prod.yml --env-file .env up -d
+    git checkout vX.Y.Z
+    docker compose -f docker-compose.prod.yml build
     ```
 
-    With ready images, change `DANBYTE_IMAGE_TAG` and run `pull` and `up` as above instead.
+2. Stop what uses the database, and save it. Without this file you can't go back:
 
-3. Check that every service runs and that the release is the new one:
+    ```bash
+    docker compose -f docker-compose.prod.yml stop scheduler workers fastlane ws backend
+    docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/danbyte-before.dump
+    ls -lh ~/danbyte-before.dump
+    ```
+
+    An empty file means that it failed. Then start the old release again as under [Go back](#go-back), without the restore.
+
+3. Start the new release. `backend` changes the database first, which can take up to 30 minutes, and the others wait for it:
+
+    ```bash
+    docker compose -f docker-compose.prod.yml up -d
+    ```
+
+4. Check that every service runs, and that `version` is the new one:
 
     ```bash
     docker compose -f docker-compose.prod.yml ps
     curl -s http://localhost:8080/api/health/
     ```
 
-The database is changed when `backend` starts, which can take up to 30 minutes. The other services wait for it. If some aren't running afterwards, run `up -d` again.
+If some don't run afterwards, run `up -d` again.
 
-**To go back**, the database has to go back too. Restore the backup from before the upgrade in an installation of the old release: check out its tag, or put it in `DANBYTE_IMAGE_TAG`. The old code doesn't work with a database that the new one changed.
+**With ready images**, write `-f docker-compose.prod.yml -f docker-compose.ghcr.yml` in every command. In step 1, also change `DANBYTE_IMAGE_TAG` in `.env`, and run `pull` instead of `build`. In step 3, add `--no-build`.
+
+### Go back {#go-back}
+
+The old release doesn't work with a database that the new one changed, so both go back. What was changed in Danbyte after the upgrade is lost.
+
+1. Stop the new release:
+
+    ```bash
+    docker compose -f docker-compose.prod.yml stop scheduler workers fastlane ws backend
+    ```
+
+2. Put the database back, and empty the queue of the new release:
+
+    ```bash
+    docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+    docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ~/danbyte-before.dump
+    docker compose -f docker-compose.prod.yml exec -T redis sh -c '[ -z "$REDIS_PASSWORD" ] || export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli FLUSHALL'
+    ```
+
+3. Start the old release, here 0.21.1:
+
+    ```bash
+    git checkout v0.21.1
+    docker compose -f docker-compose.prod.yml build
+    docker compose -f docker-compose.prod.yml up -d
+    ```
+
+    With ready images, set `DANBYTE_IMAGE_TAG` back, then `pull` and `up -d --no-build`.
+
+Uploaded files aren't touched by an upgrade, so they need nothing.
 
 If the backend stops with a list of prefixes, see [Prefixes the upgrade can't repair](upgrading.md#prefixes-the-upgrade-cant-repair).
 
@@ -183,14 +234,14 @@ If the backend stops with a list of prefixes, see [Prefixes the upgrade can't re
 
 | You see | Reason |
 |---|---|
-| Checks have never run | `scheduler` isn't running |
+| Checks have never run | `scheduler` isn't running. If `backend` is *unhealthy*, `127.0.0.1` is missing in `ALLOWED_HOSTS` |
 | Ping checks are **unknown** | The host is an unprivileged LXC container, which can't allow ping. Use a VM or a privileged container, or a TCP check {: #icmp } |
 | Changes are refused (403) | The address in the browser isn't in `CSRF_TRUSTED_ORIGINS`, with `https://` and port |
 | Endless redirects | Your proxy sends to port 8080 instead of 8443 |
 | DWG files are refused | See [Scripts and DWG files](#script-sandbox) |
 | Pages don't update by themselves | See below {: #websocket-troubleshooting } |
 
-For live pages, read `docker compose logs ws`:
+For live pages, read `docker compose -f docker-compose.prod.yml logs ws`:
 
 | The log says | Reason |
 |---|---|

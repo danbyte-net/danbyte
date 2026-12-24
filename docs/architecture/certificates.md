@@ -67,8 +67,9 @@ answer after a renewal closes it.
 - Another certificate than the assigned one is `cert_mismatch`. It is read only. *Accept served* is the only thing that
   writes.
 
-A watched endpoint has no `IPAddress`, and an alert needs one. So it makes a certificate row, but no binding and no
-alert.
+A watched endpoint has no `IPAddress`, so it makes a certificate row but no binding. Its alert hangs on the endpoint
+(`Alert.watched_endpoint`, `target_ip` is null). When a check on an address reads the same certificate at the same port
+and name, only that check alerts. A read that fails keeps the last certificate, so its expiry isn't missed.
 
 ## ACME {#the-issuance-flow}
 

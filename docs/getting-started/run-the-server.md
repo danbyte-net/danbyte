@@ -94,7 +94,7 @@ Jobs run by the server's clock. A job that was missed while the scheduler was st
 Add some when jobs wait under **Jobs → Queue** and the CPU isn't full. When the CPU is full, add vCPU instead. How many to begin with is in [Sizing](sizing.md).
 
 Change the number (1 to 64) under [**Settings → Updates → Services → Background workers**](../reference/app-settings.md#install-services). With Docker, set `RQ_WORKERS` in `.env` and run
-`docker compose up -d`.
+`docker compose -f docker-compose.prod.yml up -d`.
 
 Each one needs up to 200 MB of memory.
 

@@ -53,6 +53,13 @@ This works for a prefix with at most 4,096 addresses that has no smaller prefixe
 
 Addresses that exist are left as they are. The network and broadcast addresses are never added. A pool has at most 1,024 addresses.
 
+## Make it the gateway {#set-as-gateway}
+
+Open the address and choose **More → Set as gateway**. It is then the **Gateway** of its prefix, and gets the gateway role if it has no role. The one that had that role
+loses it. You need *change* on the address and on the prefix.
+
+Giving an address the gateway role in its form changes only the role, not the prefix.
+
 ## Move an address {#move}
 
 An address gets its VRF from its prefix. To move it to another VRF, edit it and pick a prefix there. When you change the VRF of a prefix, its

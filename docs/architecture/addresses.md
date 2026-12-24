@@ -79,6 +79,8 @@ The addresses of a device come from `api/ip_usage.py`: assigned to it, to one of
 
 An address that exists moves into the new prefix only from a larger one. With `10.0.10.0/30` already there, `10.0.10.1` belongs to it. A new `10.0.10.0/24` then only notes `10.0.10.1` in its **Gateway** field and leaves the address, and its role, as they are.
 
+**Set as gateway** on an address is `api/gateway.py`. It takes the gateway role only from addresses that the user may change, and leaves another role, such as *VIP*, on the new one. Changing `role` alone never touches `prefix.gateway`.
+
 IPv6 is left out, because a `/64` has no obvious first host that is the gateway. A prefix that allocates only from its ranges is left out when the address is outside them, because it is then the provider's gateway.
 
 ## Free space {#free-space}

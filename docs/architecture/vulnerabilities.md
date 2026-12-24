@@ -95,6 +95,11 @@ so.
 The calls are `POST /api/vulnerabilities/sync/` and, for a run, `nvd/`, `epss-plan/`, `epss/`, `osv-ids/`, `osv/` and
 `finish/`.
 
+## Messages {#messages}
+
+Each match is told once (`notified_at`), so a run that is repeated sends nothing again. One that joins KEV later is told again, but
+only when the KEV date is at most 30 days before that first message. An older date is a record that got its KEV data late, and no news.
+
 ## Matching {#how-matching-works}
 
 `matching.recompute(tenant)` builds all matches in memory and compares them with the open rows. New ones are inserted,

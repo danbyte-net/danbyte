@@ -54,7 +54,6 @@ The device's **Config** tab shows what a runner sees of it. The calls are on [Au
 { #groups-and-interfaces-network-automation }
 
 ## Let Danbyte start the check {#scheduled-drift-checks}
-{ #scheduled }
 
 Instead of a timer on the runner, Danbyte can start your [automation targets](automation-targets.md) on a schedule, for every device of their tenant.
 

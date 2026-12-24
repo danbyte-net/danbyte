@@ -26,7 +26,7 @@ A line on the card names the tenants that have their own. With one tenant only, 
 
 ## The bell {#bell}
 
-The bell at the top shows what is meant for you, from all your tenants. Click a line to open its page.
+The bell at the top shows what is meant for you, from all your tenants: tasks, comments, @mentions, and changes that wait for you. Click a line to open its page.
 
 A line from another tenant has the name of that tenant. Danbyte then asks before it switches to it and opens the page.
 

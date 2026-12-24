@@ -174,7 +174,7 @@ The registry of Windows 11 still says *Windows 10*. A client with build 22000 or
 
 ### Which platform {#windows-platform}
 
-`os_windows.py` takes the release from the same table as the CVEs, so that the two never call a host two things. The editions of a client with longer support have a platform of their own, because a platform has one date for the end of support. Desktop and Server Core share one. A build that isn't in the table gets what the host itself says. If that contradicts the build, only *Windows 11* is left, or nothing.
+`os_windows.py` takes the release from the same table as the CVEs, so that the two never call a host two things. The editions of a client with longer support have a platform of their own, because a platform has one date for the end of support. Desktop and Server Core share one. The end-of-life cycle follows from both, such as `11-26h2-w` for Pro and `11-24h2-e` for Enterprise. A build that isn't in the table gets what the host itself says. If that contradicts the build, only *Windows 11* is left, or nothing.
 
 ### Updates {#windows-updates}
 

@@ -20,17 +20,30 @@ Read [Notes for some releases](upgrade-notes.md) first when you come from an old
 You need to be an administrator of the installation.
 
 1. Open [**Settings → Updates**](../reference/app-settings.md#updates). A blue **Update available** badge at the top leads there.
-2. Read what is new, and press **Upgrade**.
+2. Under **Releases**, read what is new, and press **Upgrade to this**.
 3. Wait. The page shows each step and says when it is done. Closing it stops nothing.
 4. Do the [steps after the upgrade](#after-an-upgrade), if there are any.
 
-From a terminal, `danbyte upgrade online` does the same.
+### Take a test release {#test-releases}
+
+A test release, such as `v0.22.0-dev5`, is only for an installation you can lose, and can't be taken back without a backup. The page doesn't list them. Use the [command](#terminal) or the [bundle](#with-a-bundle) of that release. It goes the same way from the last finished release and from an earlier test release.
+
+To have them in the list and installed by themselves, see [Automatic updates](#automatic-updates).
+
+### From a terminal {#terminal}
+
+| Installed | Command |
+|---|---|
+| As a git checkout | `danbyte upgrade online`, or `danbyte upgrade online --tag v0.22.0-dev5` for a certain release |
+| With the installer | `danbyte upgrade bundle danbyte-<version>-linux-x86_64.tar.gz`, with the [bundle](#with-a-bundle) you downloaded |
+
+Without `--tag` it takes the newest finished release, never a test release.
 
 ### Automatic updates
 
 Turn them on on the same page, with days and times. The times are in UTC, and without any an update begins as soon as a release is out.
 
-- *Stable* takes finished releases. *Any* also takes test releases.
+- **Stable only** takes finished releases. **Also pre-releases** takes test releases too.
 - A release that was rolled back isn't tried again by itself. Install it with the button when you have solved the problem.
 - You get a mail about each update, at the addresses of the [summary email](../features/email.md#email-digest).
 
@@ -56,16 +69,15 @@ When the server has no internet access at all, tick **This server has no interne
 
 ## A git checkout {#git}
 
-The button under **Settings → Updates** works for a checkout too, and is the best way. By hand, as the service account:
+Use the button under [**Settings → Updates**](#from-danbyte), or the [command](#terminal). Both make a backup, build the pages, change the services and put everything back if a step fails.
+
+The checkout must be on `main` or on a release, without changes of your own. If it isn't, the upgrade says so and changes nothing.
+
+When the button doesn't work, start it as the service account:
 
 ```bash
 cd ~/danbyte
-pg_dump -Fc danbyte > ~/danbyte-before.dump
-git fetch --tags --force && git checkout vX.Y.Z
-VIRTUAL_ENV=$PWD/.venv uv pip install --require-hashes -r requirements.lock
-.venv/bin/python manage.py migrate
-make collectstatic frontend-build
-systemctl --user restart danbyte-web danbyte-ws danbyte-workers danbyte-fastlane danbyte-scheduler danbyte-frontend-prod
+.venv/bin/python manage.py start_upgrade --tag vX.Y.Z
 ```
 
 ## After an upgrade {#after-an-upgrade}
@@ -140,9 +152,9 @@ When the upgrade lists prefixes with an address that isn't valid, such as `10.0.
 - **With Docker:**
 
     ```bash
-    docker compose run --rm -e MIGRATE_ON_START=0 backend python manage.py prefix_cidrs
-    docker compose run --rm -e MIGRATE_ON_START=0 backend python manage.py prefix_cidrs --set <id> 10.0.99.0/24
-    docker compose up -d
+    docker compose -f docker-compose.prod.yml run --rm -e MIGRATE_ON_START=0 backend python manage.py prefix_cidrs
+    docker compose -f docker-compose.prod.yml run --rm -e MIGRATE_ON_START=0 backend python manage.py prefix_cidrs --set <id> 10.0.99.0/24
+    docker compose -f docker-compose.prod.yml up -d
     ```
 
 - **By hand:** `manage.py prefix_cidrs --set <id> <cidr>` for each, then `migrate`.
