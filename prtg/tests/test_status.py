@@ -1,9 +1,9 @@
 """PRTG Mode 1: the state map, matching, the status read, the beat and the
 ``prtg`` check - against the fake server, on recordings from PRTG 26.3.
 
-The lab's devices: db-dev01 (2081, host 10.0.0.41: Ping v2, HTTP v2, HTTPS
-v2, SSL security, and an SSL certificate sensor in Warning), db-zabbix (2082,
-10.0.0.53: Ping v2 and HTTP), sw-01 (2080, 10.0.0.2, no sensors), plus the
+The lab's devices: web-01 (2081, host 10.0.0.61: Ping v2, HTTP v2, HTTPS
+v2, SSL security, and an SSL certificate sensor in Warning), zabbix-01 (2082,
+10.0.0.73: Ping v2 and HTTP), sw-01 (2080, 10.0.0.2, no sensors), plus the
 probe device, the core server, "Internet" and "gw 10.0.0.0".
 """
 from __future__ import annotations
@@ -147,7 +147,7 @@ class MatchingTests(_Lab):
         self.assertEqual((m.how, m.remote["objid"]), ("tag", "2082"))
 
     def test_address(self):
-        m = self._match(self.device("anything", "10.0.0.53"))
+        m = self._match(self.device("anything", "10.0.0.73"))
         self.assertEqual((m.how, m.remote["objid"]), ("address", "2082"))
 
     def test_any_assigned_address_counts(self):
@@ -156,12 +156,12 @@ class MatchingTests(_Lab):
 
     def test_dns_name(self):
         row = next(r for r in self.fake.tables["devices"] if r["objid"] == 2080)
-        row["host"] = row["host_raw"] = "SW-01.danbyte.lan"
-        m = self._match(self.device("other-name", "10.0.0.77", dns="sw-01.danbyte.lan"))
+        row["host"] = row["host_raw"] = "SW-01.example.lan"
+        m = self._match(self.device("other-name", "10.0.0.77", dns="sw-01.example.lan"))
         self.assertEqual((m.how, m.remote["objid"]), ("dns", "2080"))
 
     def test_exact_name(self):
-        m = self._match(self.device("DB-ZABBIX", "10.0.5.1"))
+        m = self._match(self.device("ZABBIX-01", "10.0.5.1"))
         self.assertEqual((m.how, m.remote["objid"]), ("name", "2082"))
 
     def test_two_prtg_devices_at_one_level_is_no_match(self):
@@ -171,10 +171,10 @@ class MatchingTests(_Lab):
         m = self._match(self.device("x", "10.0.0.99"))
         self.assertEqual(m.how, "ambiguous")
         self.assertIn("sw-01", m.reason)
-        self.assertIn("db-zabbix", m.reason)
+        self.assertIn("zabbix-01", m.reason)
 
     def test_the_stored_link_wins(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         link = PrtgDeviceLink(objid="2080")
         m = self._match(d, link)
         self.assertEqual((m.how, m.remote["objid"]), ("link", "2080"))
@@ -186,12 +186,12 @@ class MatchingTests(_Lab):
 
 class StatusReadTests(_Lab):
     def test_links_writes_sensors_and_rolls_up(self):
-        dev01 = self.device("db-dev01", "10.0.0.41")
-        zbx = self.device("db-zabbix", "10.0.0.53")
+        dev01 = self.device("web-01", "10.0.0.61")
+        zbx = self.device("zabbix-01", "10.0.0.73")
         counts = self.read()
         self.assertEqual(counts["linked"], 2)
         link = PrtgDeviceLink.objects.get(device=dev01)
-        self.assertEqual((link.objid, link.matched_by, link.host), ("2081", "address", "10.0.0.41"))
+        self.assertEqual((link.objid, link.matched_by, link.host), ("2081", "address", "10.0.0.61"))
         # The SSL certificate sensor is in Warning in the recording.
         self.assertEqual(link.state, "degraded")
         self.assertEqual(link.sensor_counts, {"total": 5, "paused": 0, "up": 4, "degraded": 1})
@@ -202,30 +202,30 @@ class StatusReadTests(_Lab):
                          ("Ping v2", "up", ["icmp", "ping", "pingsensor"]))
 
     def test_a_shared_address_goes_to_the_object_named_like_prtg(self):
-        """The lab's case: db-dev01 is a VM at 10.0.0.41, and kbh-srv1 is a
-        device recorded on the same address. PRTG's db-dev01 must not be
+        """The lab's case: web-01 is a VM at 10.0.0.61, and kbh-srv1 is a
+        device recorded on the same address. PRTG's web-01 must not be
         linked to kbh-srv1 because they share it: the VM named like it
         takes it, and nothing is asked."""
         # As in the demo tenant: the address row is kbh-srv1's, and the VM
         # names it as its primary address.
-        kbh = self.device("kbh-srv1", "10.0.0.41")
+        kbh = self.device("kbh-srv1", "10.0.0.61")
         ct = ClusterType.objects.create(tenant=self.tenant, name="PVE", slug="pve")
         cluster = Cluster.objects.create(tenant=self.tenant, name="C", type=ct)
         VirtualMachine.objects.create(
-            tenant=self.tenant, name="db-dev01", cluster=cluster,
+            tenant=self.tenant, name="web-01", cluster=cluster,
             primary_ip=kbh.primary_ip,
         )
         counts = self.read()
         self.assertEqual(counts["linked"], 1)
         link = PrtgDeviceLink.objects.get()
         self.assertIsNone(link.device_id)
-        self.assertEqual(link.virtual_machine.name, "db-dev01")
+        self.assertEqual(link.virtual_machine.name, "web-01")
         self.assertFalse(PrtgDeviceLink.objects.filter(device=kbh).exists())
         self.assertFalse(PrtgChange.objects.filter(kind=PrtgChange.AMBIGUOUS).exists())
 
     def test_two_danbyte_devices_on_one_prtg_device_is_a_question(self):
-        self.device("db-zabbix", "10.0.5.1")
-        self.device("db-zabbix ", "10.0.5.2")   # same name once trimmed
+        self.device("zabbix-01", "10.0.5.1")
+        self.device("zabbix-01 ", "10.0.5.2")   # same name once trimmed
         self.read()
         self.assertFalse(PrtgDeviceLink.objects.exists())
         self.assertEqual(PrtgChange.objects.filter(kind=PrtgChange.AMBIGUOUS).count(), 2)
@@ -233,7 +233,7 @@ class StatusReadTests(_Lab):
     def test_review_mode_proposes_and_apply_links(self):
         self.conn.link_mode = PrtgConnection.LINK_REVIEW
         self.conn.save()
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         counts = self.read()
         self.assertEqual(counts["proposed"], 1)
         self.assertFalse(PrtgDeviceLink.objects.exists())
@@ -251,7 +251,7 @@ class StatusReadTests(_Lab):
     def test_a_stale_proposal_is_dropped(self):
         self.conn.link_mode = PrtgConnection.LINK_REVIEW
         self.conn.save()
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.assertTrue(PrtgChange.objects.exists())
         d.name = "elsewhere"
@@ -261,7 +261,7 @@ class StatusReadTests(_Lab):
         self.assertFalse(PrtgChange.objects.exists())
 
     def test_a_sensor_gone_from_prtg_is_deleted(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.fake.tables["sensors"] = [
             r for r in self.fake.tables["sensors"] if r["objid"] != 2100
@@ -273,7 +273,7 @@ class StatusReadTests(_Lab):
         )
 
     def test_a_device_gone_from_prtg_reads_unknown(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.fake.tables["devices"] = [
             r for r in self.fake.tables["devices"] if r["objid"] != 2082
@@ -286,7 +286,7 @@ class StatusReadTests(_Lab):
     def test_an_edited_map_reaches_the_stored_rows(self):
         from prtg.reader import remap
 
-        d = self.device("db-dev01", "10.0.0.41")
+        d = self.device("web-01", "10.0.0.61")
         self.read()
         self.conn.state_map = {"4": "up"}
         self.conn.save()
@@ -295,7 +295,7 @@ class StatusReadTests(_Lab):
 
     def test_cross_tenant_devices_are_never_linked(self):
         other = Tenant.objects.create(org=self.tenant.org, name="U", slug="u")
-        Device.objects.create(tenant=other, name="db-zabbix")
+        Device.objects.create(tenant=other, name="zabbix-01")
         self.read()
         self.assertFalse(PrtgDeviceLink.objects.exists())
 
@@ -338,7 +338,7 @@ class BeatTests(_Lab):
         self.assertEqual(run_status_read(str(self.conn.id)), {"skipped": "connection off"})
 
     def test_a_run_stamps_the_connection(self):
-        self.device("db-zabbix", "10.0.0.53")
+        self.device("zabbix-01", "10.0.0.73")
         with mock.patch("prtg.client.PAGE_GAP_SECONDS", 0):
             out = run_status_read(str(self.conn.id))
         self.assertEqual(out["linked"], 1)
@@ -348,7 +348,7 @@ class BeatTests(_Lab):
         self.assertEqual(self.conn.last_error, "")
 
     def test_a_failed_read_writes_nothing_and_stamps_the_error(self):
-        self.device("db-zabbix", "10.0.0.53")
+        self.device("zabbix-01", "10.0.0.73")
         self.fake.fail = (500, '<div class="errormsg">Internal error</div>')
         out = run_status_read(str(self.conn.id))
         self.assertIn("Internal error", out["error"])
@@ -399,8 +399,8 @@ class DriverTests(_Lab):
         self.assertFalse(engine_usable(self.engine))
 
     def test_answers_from_the_read(self):
-        dev01 = self.device("db-dev01", "10.0.0.41")
-        zbx = self.device("db-zabbix", "10.0.0.53")
+        dev01 = self.device("web-01", "10.0.0.61")
+        zbx = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.stamp()
         a, b = self.state(dev01), self.state(zbx)
@@ -414,7 +414,7 @@ class DriverTests(_Lab):
         self.assertEqual(a.last_detail["problems"][0]["name"], "SSL Certificate Sensor (Port 443)")
 
     def test_down_flows_through_and_not_licensed_does_not(self):
-        zbx = self.device("db-zabbix", "10.0.0.53")
+        zbx = self.device("zabbix-01", "10.0.0.73")
         self.fake.set_status(2092, st.DOWN)
         self.fake.set_status(2100, st.NOT_LICENSED)
         self.read()
@@ -439,7 +439,7 @@ class DriverTests(_Lab):
             "target_ip", "template").get(pk=s.pk)])[0][str(s.id)]
 
     def test_narrowed_to_a_sensor_type(self):
-        dev01 = self.device("db-dev01", "10.0.0.41")
+        dev01 = self.device("web-01", "10.0.0.61")
         self.read()
         self.stamp()
         ping = CheckTemplate.objects.create(
@@ -469,7 +469,7 @@ class DriverTests(_Lab):
         self.assertIn("no device for this address", out.detail["error"])
 
     def test_a_paused_prtg_device_is_unknown(self):
-        zbx = self.device("db-zabbix", "10.0.0.53")
+        zbx = self.device("zabbix-01", "10.0.0.73")
         row = next(r for r in self.fake.tables["devices"] if r["objid"] == 2082)
         row["status_raw"], row["status"] = st.PAUSED_USER, "Paused by User"
         self.read()
@@ -479,7 +479,7 @@ class DriverTests(_Lab):
         self.assertIn("Paused", out.detail["state"])
 
     def test_a_stale_read_answers_unknown(self):
-        zbx = self.device("db-zabbix", "10.0.0.53")
+        zbx = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.conn.last_status_at = timezone.now() - timedelta(hours=1)
         self.conn.save()
@@ -493,7 +493,7 @@ class DriverTests(_Lab):
         self.assertIn("refused", out.detail["error"])
 
     def test_a_push_reread_hurries_the_check(self):
-        zbx = self.device("db-zabbix", "10.0.0.53")
+        zbx = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.conn.push_enabled = True
         self.conn.save()

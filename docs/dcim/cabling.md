@@ -75,7 +75,7 @@ When a cable is in a port but not yet in Danbyte, choose **Mark connected**.
 
 ## Length {#length}
 
-A length that you fill in stays. An empty one is filled in from the [route on the floor plan](../features/floor-plans/cables.md#lengths), and kept up to date. In a rack, the [way of the cable](racks/cables.md#cable-ways) counts too.
+A length that you fill in stays. An empty one is filled in from the [route on the floor plan](../features/floor-plans/cables.md#lengths), and kept up to date. In a rack, the [route of the cable](racks/cables.md#cable-ways) counts too.
 **Replace measured length** lets the route replace yours.
 
 ## Other fields {#cable-status-color}

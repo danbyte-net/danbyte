@@ -48,7 +48,7 @@ You need *add* on device types.
 | **Airflow**, **Cooling** | A device can have its own. See [Cooling](../features/cooling.md) |
 | **Heat output (W)** | Empty uses the power draw |
 | **Icon** | Shown on floor plans. A device's own icon wins, then the type's, then the role's {: #icon-picker } |
-| **Exclude from utilisation** | For blanking panels and cable managers. They don't count as used units |
+| **Exclude from utilization** | For blanking panels and cable managers. They don't count as used units |
 | **Generate 3D model** | Draws a simple model from the ports when there is no other |
 | **I/O**, **Voltage** | For the modules of a PLC, see [Stations](stations.md) |
 

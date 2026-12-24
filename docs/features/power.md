@@ -34,7 +34,7 @@ You need *add* on power panels, power feeds and cables.
 | **Type** | **Primary** or **Redundant**. Only primary feeds count as the supply of the rack |
 | **Side** | A or B. Used by the [compliance rule](compliance/checks.md#power-feeds) for power on two feeds |
 | **Phase** | **Single phase** or **Three phase** |
-| **Max utilisation (%)** | How much of the feed you want to use at most |
+| **Max utilization (%)** | How much of the feed you want to use at most |
 
 On an outlet, name the inlet that feeds it, and the phase. On a power port, fill in the maximum and the allocated draw in watts.
 

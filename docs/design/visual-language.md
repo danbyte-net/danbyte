@@ -29,7 +29,7 @@ a lot of data fast - typography and spacing serve that, not decoration.
   stale side and has been corrected here rather than the token. Blue is for
   *primary action and selection only* - it is not decoration, and it never
   carries meaning that belongs to a status colour.
-- **One selection colour.** Anything meaning "this is the selected thing" uses
+- **One selection color.** Anything meaning "this is the selected thing" uses
   `--primary`. Canvas surfaces (3D, floor plan, site map, topology) can't read
   CSS variables today and hard-code `#0ea5e9` in ~19 places, which is a
   *different* blue - so selection currently reads as two colours depending on

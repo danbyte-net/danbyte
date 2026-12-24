@@ -15,7 +15,7 @@ In development, each part has its own port. An nginx in front puts them on one a
 ## Install {#install}
 
 ```bash
-make proxy-install PROXY_HOST=danbyte.lan
+make proxy-install PROXY_HOST=danbyte.example.lan
 make backend-up docs-up
 make frontend-dev
 ```

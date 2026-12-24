@@ -44,7 +44,7 @@ class _Base(APITestCase):
             tenant=tenant, ip_address="10.0.0.5/24", prefix=prefix, assigned_device=device,
         )
         link = PrtgDeviceLink.objects.create(
-            tenant=tenant, connection=conn, device=device, objid="2081", name="db-dev01",
+            tenant=tenant, connection=conn, device=device, objid="2081", name="web-01",
             host="10.0.0.5", matched_by="address", state="degraded",
             sensor_counts={"total": 2, "up": 1, "degraded": 1, "paused": 0},
         )
@@ -157,10 +157,10 @@ class QueueTests(_Base):
         amb = PrtgChange.objects.get(connection=self.conn)
         r = self.client.post(f"/api/prtg/changes/{amb.id}/apply/")
         self.assertEqual(r.status_code, 400)
-        d = Device.objects.create(tenant=self.tenant, name="db-zabbix")
+        d = Device.objects.create(tenant=self.tenant, name="zabbix-01")
         link = PrtgChange.objects.create(
             tenant=self.tenant, connection=self.conn, device=d, kind=PrtgChange.LINK,
-            key="2082", detail={"objid": "2082", "name": "db-zabbix", "matched_by": "name"},
+            key="2082", detail={"objid": "2082", "name": "zabbix-01", "matched_by": "name"},
         )
         r = self.client.post(f"/api/prtg/changes/{link.id}/apply/")
         self.assertEqual(r.status_code, 200, r.content)
@@ -180,7 +180,7 @@ class QueueTests(_Base):
 
     def test_apply_all_skips_ambiguity(self):
         self.login()
-        d = Device.objects.create(tenant=self.tenant, name="db-zabbix")
+        d = Device.objects.create(tenant=self.tenant, name="zabbix-01")
         PrtgChange.objects.create(
             tenant=self.tenant, connection=self.conn, device=d, kind=PrtgChange.LINK,
             key="2082", detail={"objid": "2082"},

@@ -348,7 +348,7 @@ Which rack pathways a cable goes through.
 |---|---|---|
 | **When Danbyte finds a route** | **Suggest**: the route counts after someone accepts it. **Save**: it is saved when both ends are set. A route you set yourself is never changed. | Suggest |
 
-More: [Cable ways](../dcim/racks/cables.md#cable-ways).
+More: [Cable routes](../dcim/racks/cables.md#cable-ways).
 
 ### Card lines {#devices-card-lines}
 
@@ -746,9 +746,8 @@ More: [Reverse-DNS enrichment](../monitoring/checks.md#reverse-dns).
 **Settings → Monitoring → Checks → Config drift**  
 Level: all tenants. Who: administrators of all tenants.
 
-Starts the [automation targets](../features/iac-runner.md#scheduled-drift-checks) marked
-**Use for scheduled drift checks**, for every device of their tenant. The card lists them.
-If none is marked, nothing starts.
+Starts the automation targets marked **Use for scheduled drift checks**, for every device of
+their tenant. If none is marked, nothing starts.
 
 | Setting | What it does | Default |
 |---|---|---|
@@ -756,7 +755,7 @@ If none is marked, nothing starts.
 | **Every (minutes)** | 1 to 10080 (one week). | 60 |
 | **Starts** | The marked targets, with their tenant. To add one, edit the target. | None |
 
-More: [Scheduled drift checks](../features/iac-runner.md#scheduled-drift-checks).
+More: [Let Danbyte start the check](../features/iac-runner.md#scheduled-drift-checks).
 
 ### Alerting {#monitoring-alerting}
 

@@ -14,7 +14,7 @@ const ROUTER = {
   steps: [
     { target: "Proxmox VNets", stop_on_failure: true },
     { target: "Proxmox VNets (os-deploy)", wait_for_result: true },
-    { target: "DKW01 deploy runner (os-deploy)", wait_for_result: true },
+    { target: "AMS01 deploy runner (os-deploy)", wait_for_result: true },
   ],
 }
 
@@ -29,7 +29,7 @@ describe("pipeline as code", () => {
         "  - target: Proxmox VNets",
         "  - target: Proxmox VNets (os-deploy)",
         "    wait_for_result: true",
-        "  - target: DKW01 deploy runner (os-deploy)",
+        "  - target: AMS01 deploy runner (os-deploy)",
         "    wait_for_result: true",
         "",
       ].join("\n")

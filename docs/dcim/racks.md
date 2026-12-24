@@ -101,7 +101,7 @@ The **Capacity** card has the used and free units, ports, power, cooling and wei
 
 | | How it is counted |
 |---|---|
-| **Used** | Units with a device. Vertical PDUs and devices with **Exclude from utilisation** don't count |
+| **Used** | Units with a device. Vertical PDUs and devices with **Exclude from utilization** don't count |
 | **Power** | What the devices draw, of what the rack has |
 | **Cooling** | The heat of the devices, of what the cooling takes away. See [Cooling](../features/cooling.md) |
 | **Ports**, **Panel ports** | [Ports in use](devices.md#what-counts-as-a-port), with patch panels apart |

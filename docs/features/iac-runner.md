@@ -54,22 +54,21 @@ The device's **Config** tab shows what a runner sees of it. The calls are on [Au
 { #groups-and-interfaces-network-automation }
 
 ## Let Danbyte start the check {#scheduled-drift-checks}
+{ #scheduled }
 
-Instead of a timer on the runner, Danbyte can start [automation targets](automation-targets.md) on a schedule, for every device of the tenant.
+Instead of a timer on the runner, Danbyte can start your [automation targets](automation-targets.md) on a schedule, for every device of their tenant.
 
-1. Make sure the target's job only reads the devices and reports. A job that writes config would write it to every device, each time.
+1. Make sure the target's job only reads the devices and reports.
 2. Edit the target and turn on **Use for scheduled drift checks**.
 3. Turn on [**Settings → Monitoring → Checks → Config drift**](../reference/app-settings.md#monitoring-drift). The card lists the targets it starts.
 
-The job is told that it is a check: it gets `"event": "drift"` and `"dry_run": true`. A webhook also gets the header
-`X-Danbyte-Event: deploy.drift`.
+!!! warning "Never for a job that writes config"
+    It would write to every device at each run.
 
-!!! warning "AWX: set the template to Check"
-    Danbyte asks AWX for the job type **Check**, but only a template with **Prompt on launch** for the job type accepts that. Otherwise the
-    template's own type runs. The deploy run says which one it was.
+The job gets `"event": "drift"` and `"dry_run": true`. A webhook also gets the header `X-Danbyte-Event: deploy.drift`. A script must run as its owner, since no person starts it.
 
-    In check mode Ansible also skips the `uri` tasks that report to Danbyte. Give those `check_mode: false`.
+AWX starts the job in check mode when the template has **Prompt on launch** for the job type. If not, the type of the template counts, so set it to **Check**. The deploy run says which one it was.
 
-A script that runs as "the person who runs it" fails here, since there is no person.
+In check mode Ansible skips `uri` tasks, and with them the report to Danbyte. Give those tasks `check_mode: false`.
 
 How it works inside: [Automation: how it works](../architecture/automation.md#config-drift).

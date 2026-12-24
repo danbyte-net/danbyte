@@ -29,7 +29,7 @@ function pin(id: string, channel: string, display = "auto"): PrtgSensorPin {
     channel_id: channel,
     display: display as PrtgSensorPin["display"],
     position: 0,
-    device: { id: "d1", name: "db-dev01" },
+    device: { id: "d1", name: "web-01" },
     virtual_machine: null,
     ip_address: null,
     interface: null,

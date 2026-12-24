@@ -30,10 +30,10 @@ class IssuerApiTests(APITestCase):
             "/api/monitoring/issuers/",
             {
                 "name": "Internal step-ca",
-                "directory_url": "https://stepca.danbyte.lan/acme/acme/directory",
+                "directory_url": "https://stepca.example.lan/acme/acme/directory",
                 "eab_kid": "kid-123",
                 "eab_hmac": "super-secret-hmac",
-                "contact_email": "pki@danbyte.lan",
+                "contact_email": "pki@example.lan",
             },
             format="json",
         )
@@ -99,7 +99,7 @@ class AcmeOrderApiTests(APITestCase):
     def test_orders_are_read_only_and_scoped(self):
         AcmeOrder.objects.create(
             tenant=self.tenant, issuer=self.issuer,
-            identifiers=["svc.danbyte.lan"], status="pending",
+            identifiers=["svc.example.lan"], status="pending",
         )
         r = self.client.get("/api/monitoring/acme-orders/")
         self.assertEqual(r.status_code, 200)

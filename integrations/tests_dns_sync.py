@@ -16,7 +16,7 @@ from integrations.models import (
 )
 
 ZONES = [
-    {"ZoneName": "danbyte.lan", "zone_type": "Primary",
+    {"ZoneName": "example.lan", "zone_type": "Primary",
      "IsReverseLookupZone": False},
     {"ZoneName": "0.77.10.in-addr.arpa", "zone_type": "Primary",
      "IsReverseLookupZone": True},
@@ -28,7 +28,7 @@ ZONES = [
 def records(rows):
     return {
         "records": rows,
-        "counts": [{"zone": "danbyte.lan", "n": len(rows)}],
+        "counts": [{"zone": "example.lan", "n": len(rows)}],
     }
 
 
@@ -59,133 +59,133 @@ class DnsSyncTests(TestCase):
         counts = self.sync()
         self.assertEqual(counts["zones"], 2)
         names = set(DnsZone.objects.values_list("name", flat=True))
-        self.assertEqual(names, {"danbyte.lan", "0.77.10.in-addr.arpa"})
+        self.assertEqual(names, {"example.lan", "0.77.10.in-addr.arpa"})
 
     def test_blank_dns_name_filled_from_a_record(self):
         row = self.ip("10.77.0.60")
         self.sync()
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
         counts = self.sync(record_payload=records([
-            {"zone": "danbyte.lan", "HostName": "printer-1", "rtype": "A",
+            {"zone": "example.lan", "HostName": "printer-1", "rtype": "A",
              "data": "10.77.0.60"},
         ]))
         row.refresh_from_db()
-        self.assertEqual(row.dns_name, "printer-1.danbyte.lan")
+        self.assertEqual(row.dns_name, "printer-1.example.lan")
         self.assertEqual(counts["filled"], 1)
         self.assertEqual(counts["drift"], 0)
 
     def test_mismatch_becomes_drift_not_overwrite(self):
-        row = self.ip("10.77.0.60", dns_name="mine.danbyte.lan")
+        row = self.ip("10.77.0.60", dns_name="mine.example.lan")
         self.sync()
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
         counts = self.sync(record_payload=records([
-            {"zone": "danbyte.lan", "HostName": "theirs", "rtype": "A",
+            {"zone": "example.lan", "HostName": "theirs", "rtype": "A",
              "data": "10.77.0.60"},
         ]))
         row.refresh_from_db()
-        self.assertEqual(row.dns_name, "mine.danbyte.lan")  # untouched
+        self.assertEqual(row.dns_name, "mine.example.lan")  # untouched
         d = DnsDrift.objects.get()
         self.assertEqual(d.kind, "mismatch")
-        self.assertEqual(d.server_name, "theirs.danbyte.lan")
+        self.assertEqual(d.server_name, "theirs.example.lan")
         self.assertEqual(counts["drift"], 1)
 
     def test_missing_record_detected_for_zone_names(self):
-        self.ip("10.77.0.61", dns_name="ghost.danbyte.lan")
+        self.ip("10.77.0.61", dns_name="ghost.example.lan")
         self.sync()
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
         self.sync(record_payload=records([]))
         d = DnsDrift.objects.get()
         self.assertEqual(d.kind, "missing_record")
         self.assertEqual(d.record_type, "A")
-        self.assertEqual(d.danbyte_name, "ghost.danbyte.lan")
+        self.assertEqual(d.danbyte_name, "ghost.example.lan")
 
     def test_settled_drift_rows_pruned(self):
-        row = self.ip("10.77.0.60", dns_name="mine.danbyte.lan")
+        row = self.ip("10.77.0.60", dns_name="mine.example.lan")
         self.sync()
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
         mismatch = records([
-            {"zone": "danbyte.lan", "HostName": "theirs", "rtype": "A",
+            {"zone": "example.lan", "HostName": "theirs", "rtype": "A",
              "data": "10.77.0.60"},
         ])
         self.sync(record_payload=mismatch)
         self.assertEqual(DnsDrift.objects.count(), 1)
-        row.dns_name = "theirs.danbyte.lan"  # operator settled it by hand
+        row.dns_name = "theirs.example.lan"  # operator settled it by hand
         row.save(update_fields=["dns_name"])
         self.sync(record_payload=mismatch)
         self.assertEqual(DnsDrift.objects.count(), 0)
 
     def test_ptr_reconciles_against_dns_name(self):
-        self.ip("10.77.0.60", dns_name="mine.danbyte.lan")
+        self.ip("10.77.0.60", dns_name="mine.example.lan")
         self.sync()
         DnsZone.objects.filter(name="0.77.10.in-addr.arpa").update(sync=True)
         self.sync(record_payload={
             "records": [{"zone": "0.77.10.in-addr.arpa", "HostName": "60",
-                         "rtype": "PTR", "data": "theirs.danbyte.lan."}],
+                         "rtype": "PTR", "data": "theirs.example.lan."}],
             "counts": [{"zone": "0.77.10.in-addr.arpa", "n": 1}],
         })
         d = DnsDrift.objects.get()
         self.assertEqual(d.record_type, "PTR")
         self.assertEqual(d.ip, "10.77.0.60")
-        self.assertEqual(d.server_name, "theirs.danbyte.lan")
+        self.assertEqual(d.server_name, "theirs.example.lan")
 
     def test_ip_with_multiple_names_matches_any(self):
         """AD apex + ForestDnsZones both point at the DC - matching the apex
         is in sync, not drift."""
-        row = self.ip("10.0.0.45", dns_name="danbyte.lan")
+        row = self.ip("10.0.0.65", dns_name="example.lan")
         self.sync()
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
         counts = self.sync(record_payload=records([
-            {"zone": "danbyte.lan", "HostName": "@", "rtype": "A",
-             "data": "10.0.0.45"},
-            {"zone": "danbyte.lan", "HostName": "ForestDnsZones", "rtype": "A",
-             "data": "10.0.0.45"},
-            {"zone": "danbyte.lan", "HostName": "DomainDnsZones", "rtype": "A",
-             "data": "10.0.0.45"},
+            {"zone": "example.lan", "HostName": "@", "rtype": "A",
+             "data": "10.0.0.65"},
+            {"zone": "example.lan", "HostName": "ForestDnsZones", "rtype": "A",
+             "data": "10.0.0.65"},
+            {"zone": "example.lan", "HostName": "DomainDnsZones", "rtype": "A",
+             "data": "10.0.0.65"},
         ]))
         row.refresh_from_db()
-        self.assertEqual(row.dns_name, "danbyte.lan")
+        self.assertEqual(row.dns_name, "example.lan")
         self.assertEqual(counts["drift"], 0)
         self.assertEqual(DnsDrift.objects.count(), 0)
 
     def test_blank_fill_prefers_real_host_over_ad_helpers(self):
-        row = self.ip("10.0.0.45")
+        row = self.ip("10.0.0.65")
         self.sync()
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
         self.sync(record_payload=records([
-            {"zone": "danbyte.lan", "HostName": "ForestDnsZones", "rtype": "A",
-             "data": "10.0.0.45"},
-            {"zone": "danbyte.lan", "HostName": "db-dc", "rtype": "A",
-             "data": "10.0.0.45"},
-            {"zone": "danbyte.lan", "HostName": "@", "rtype": "A",
-             "data": "10.0.0.45"},
+            {"zone": "example.lan", "HostName": "ForestDnsZones", "rtype": "A",
+             "data": "10.0.0.65"},
+            {"zone": "example.lan", "HostName": "dc-01", "rtype": "A",
+             "data": "10.0.0.65"},
+            {"zone": "example.lan", "HostName": "@", "rtype": "A",
+             "data": "10.0.0.65"},
         ]))
         row.refresh_from_db()
-        self.assertEqual(row.dns_name, "db-dc.danbyte.lan")
+        self.assertEqual(row.dns_name, "dc-01.example.lan")
 
     def test_mismatch_only_when_no_server_name_matches(self):
-        row = self.ip("10.0.0.45", dns_name="wrong.danbyte.lan")
+        row = self.ip("10.0.0.65", dns_name="wrong.example.lan")
         self.sync()
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
         counts = self.sync(record_payload=records([
-            {"zone": "danbyte.lan", "HostName": "db-dc", "rtype": "A",
-             "data": "10.0.0.45"},
-            {"zone": "danbyte.lan", "HostName": "@", "rtype": "A",
-             "data": "10.0.0.45"},
+            {"zone": "example.lan", "HostName": "dc-01", "rtype": "A",
+             "data": "10.0.0.65"},
+            {"zone": "example.lan", "HostName": "@", "rtype": "A",
+             "data": "10.0.0.65"},
         ]))
         self.assertEqual(counts["drift"], 1)
         d = DnsDrift.objects.get()
-        self.assertIn("db-dc.danbyte.lan", d.server_name)
-        self.assertIn("danbyte.lan", d.server_name)
+        self.assertIn("dc-01.example.lan", d.server_name)
+        self.assertIn("example.lan", d.server_name)
 
     def test_push_script_for_mismatch_rewrites_record(self):
         zone = DnsZone.objects.create(
-            connection=self.conn, name="danbyte.lan", sync=True
+            connection=self.conn, name="example.lan", sync=True
         )
-        row = self.ip("10.77.0.60", dns_name="mine.danbyte.lan")
+        row = self.ip("10.77.0.60", dns_name="mine.example.lan")
         drift = DnsDrift.objects.create(
             zone=zone, kind="mismatch", record_type="A", ip="10.77.0.60",
-            ip_address=row, danbyte_name="mine.danbyte.lan",
-            server_name="theirs.danbyte.lan",
+            ip_address=row, danbyte_name="mine.example.lan",
+            server_name="theirs.example.lan",
         )
         with mock.patch.object(dns_sync, "run_ps") as run:
             dns_sync.push_record(self.conn, zone, drift)
@@ -198,7 +198,7 @@ class DnsSyncTests(TestCase):
 
     def test_push_refuses_name_outside_zone(self):
         zone = DnsZone.objects.create(
-            connection=self.conn, name="danbyte.lan", sync=True
+            connection=self.conn, name="example.lan", sync=True
         )
         row = self.ip("10.77.0.60", dns_name="mine.other.zone")
         drift = DnsDrift.objects.create(
@@ -213,25 +213,25 @@ class DnsSyncTests(TestCase):
             connection=self.conn, name="0.77.10.in-addr.arpa", sync=True,
             is_reverse=True,
         )
-        row = self.ip("10.77.0.60", dns_name="mine.danbyte.lan")
+        row = self.ip("10.77.0.60", dns_name="mine.example.lan")
         drift = DnsDrift.objects.create(
             zone=zone, kind="mismatch", record_type="PTR", ip="10.77.0.60",
-            ip_address=row, danbyte_name="mine.danbyte.lan",
-            server_name="theirs.danbyte.lan",
+            ip_address=row, danbyte_name="mine.example.lan",
+            server_name="theirs.example.lan",
         )
         with mock.patch.object(dns_sync, "run_ps") as run:
             dns_sync.push_record(self.conn, zone, drift)
         script = run.call_args[0][1]
         self.assertIn("Add-DnsServerResourceRecordPtr", script)
         self.assertIn("-Name '60'", script)
-        self.assertIn("-PtrDomainName 'mine.danbyte.lan.'", script)
+        self.assertIn("-PtrDomainName 'mine.example.lan.'", script)
 
     def test_zone_gone_on_server_removed(self):
         self.sync()
         self.assertEqual(DnsZone.objects.count(), 2)
         self.sync(zone_payload=[ZONES[0]])
         names = set(DnsZone.objects.values_list("name", flat=True))
-        self.assertEqual(names, {"danbyte.lan"})
+        self.assertEqual(names, {"example.lan"})
 
 
 class DnsRecordStoreTests(TestCase):
@@ -253,7 +253,7 @@ class DnsRecordStoreTests(TestCase):
         )
 
     def sync(self, record_payload):
-        zones = [{"ZoneName": "danbyte.lan", "zone_type": "Primary",
+        zones = [{"ZoneName": "example.lan", "zone_type": "Primary",
                   "IsReverseLookupZone": False}]
         with mock.patch.object(dns_sync, "run_json", side_effect=[zones, record_payload]):
             return dns_sync.sync_dns(self.conn)
@@ -262,67 +262,67 @@ class DnsRecordStoreTests(TestCase):
         # First pass lists the zone; enable reconcile, then records land.
         with mock.patch.object(
             dns_sync, "run_json",
-            return_value=[{"ZoneName": "danbyte.lan", "zone_type": "Primary",
+            return_value=[{"ZoneName": "example.lan", "zone_type": "Primary",
                            "IsReverseLookupZone": False}],
         ):
             dns_sync.sync_dns(self.conn)
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=True)
+        DnsZone.objects.filter(name="example.lan").update(sync=True)
 
     def test_records_persisted_and_linked(self):
         row = self.ip("10.77.0.60")
         self._enable()
         self.sync({
             "records": [
-                {"zone": "danbyte.lan", "HostName": "printer-1", "rtype": "A",
+                {"zone": "example.lan", "HostName": "printer-1", "rtype": "A",
                  "data": "10.77.0.60"},
-                {"zone": "danbyte.lan", "HostName": "unknown", "rtype": "A",
+                {"zone": "example.lan", "HostName": "unknown", "rtype": "A",
                  "data": "10.77.0.250"},
             ],
-            "counts": [{"zone": "danbyte.lan", "n": 2}],
+            "counts": [{"zone": "example.lan", "n": 2}],
         })
         recs = DnsRecord.objects.order_by("name")
         self.assertEqual(recs.count(), 2)
-        linked = DnsRecord.objects.get(name="printer-1.danbyte.lan")
+        linked = DnsRecord.objects.get(name="printer-1.example.lan")
         self.assertEqual(linked.ip, "10.77.0.60")
         self.assertEqual(linked.ip_address, row)
         # A record for an address not in IPAM is stored but unlinked.
-        unlinked = DnsRecord.objects.get(name="unknown.danbyte.lan")
+        unlinked = DnsRecord.objects.get(name="unknown.example.lan")
         self.assertIsNone(unlinked.ip_address)
 
     def test_records_pruned_when_gone(self):
         self._enable()
         payload_two = {
             "records": [
-                {"zone": "danbyte.lan", "HostName": "a", "rtype": "A",
+                {"zone": "example.lan", "HostName": "a", "rtype": "A",
                  "data": "10.77.0.1"},
-                {"zone": "danbyte.lan", "HostName": "b", "rtype": "A",
+                {"zone": "example.lan", "HostName": "b", "rtype": "A",
                  "data": "10.77.0.2"},
             ],
-            "counts": [{"zone": "danbyte.lan", "n": 2}],
+            "counts": [{"zone": "example.lan", "n": 2}],
         }
         self.sync(payload_two)
         self.assertEqual(DnsRecord.objects.count(), 2)
         # b removed on the server → pruned locally.
         self.sync({
-            "records": [{"zone": "danbyte.lan", "HostName": "a", "rtype": "A",
+            "records": [{"zone": "example.lan", "HostName": "a", "rtype": "A",
                          "data": "10.77.0.1"}],
-            "counts": [{"zone": "danbyte.lan", "n": 1}],
+            "counts": [{"zone": "example.lan", "n": 1}],
         })
         self.assertEqual(DnsRecord.objects.count(), 1)
-        self.assertEqual(DnsRecord.objects.get().name, "a.danbyte.lan")
+        self.assertEqual(DnsRecord.objects.get().name, "a.example.lan")
 
     def test_records_cleared_when_reconcile_disabled(self):
         self._enable()
         self.sync({
-            "records": [{"zone": "danbyte.lan", "HostName": "a", "rtype": "A",
+            "records": [{"zone": "example.lan", "HostName": "a", "rtype": "A",
                          "data": "10.77.0.1"}],
-            "counts": [{"zone": "danbyte.lan", "n": 1}],
+            "counts": [{"zone": "example.lan", "n": 1}],
         })
         self.assertEqual(DnsRecord.objects.count(), 1)
-        DnsZone.objects.filter(name="danbyte.lan").update(sync=False)
+        DnsZone.objects.filter(name="example.lan").update(sync=False)
         with mock.patch.object(
             dns_sync, "run_json",
-            return_value=[{"ZoneName": "danbyte.lan", "zone_type": "Primary",
+            return_value=[{"ZoneName": "example.lan", "zone_type": "Primary",
                            "IsReverseLookupZone": False}],
         ):
             dns_sync.sync_dns(self.conn)
@@ -341,10 +341,10 @@ class DnsImportTests(TestCase):
         )
         self.prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.77.0.0/24")
         self.zone = DnsZone.objects.create(
-            connection=self.conn, name="danbyte.lan", sync=True
+            connection=self.conn, name="example.lan", sync=True
         )
 
-    def _record(self, ip, name="host.danbyte.lan", rtype="A"):
+    def _record(self, ip, name="host.example.lan", rtype="A"):
         return DnsRecord.objects.create(
             zone=self.zone, name=name, record_type=rtype, data=ip, ip=ip,
         )
@@ -353,7 +353,7 @@ class DnsImportTests(TestCase):
         rec = self._record("10.77.0.80")
         row = dns_sync.import_record(rec)
         self.assertEqual(row.ip_address, "10.77.0.80")
-        self.assertEqual(row.dns_name, "host.danbyte.lan")
+        self.assertEqual(row.dns_name, "host.example.lan")
         self.assertEqual(row.prefix, self.prefix)
         rec.refresh_from_db()
         self.assertEqual(rec.ip_address, row)
@@ -372,7 +372,7 @@ class DnsImportTests(TestCase):
         self.assertEqual(row, existing)
         self.assertEqual(IPAddress.objects.filter(ip_address="10.77.0.80").count(), 1)
         row.refresh_from_db()
-        self.assertEqual(row.dns_name, "host.danbyte.lan")  # blank-filled
+        self.assertEqual(row.dns_name, "host.example.lan")  # blank-filled
 
     def test_auto_create_on_reconcile(self):
         self.zone.auto_create = True
@@ -380,14 +380,14 @@ class DnsImportTests(TestCase):
         with mock.patch.object(
             dns_sync, "run_json",
             side_effect=[
-                [{"ZoneName": "danbyte.lan", "zone_type": "Primary",
+                [{"ZoneName": "example.lan", "zone_type": "Primary",
                   "IsReverseLookupZone": False}],
                 {"records": [
-                    {"zone": "danbyte.lan", "HostName": "new-host", "rtype": "A",
+                    {"zone": "example.lan", "HostName": "new-host", "rtype": "A",
                      "data": "10.77.0.90"},
-                    {"zone": "danbyte.lan", "HostName": "off-net", "rtype": "A",
+                    {"zone": "example.lan", "HostName": "off-net", "rtype": "A",
                      "data": "192.0.99.9"},  # no prefix → stays unlinked
-                ], "counts": [{"zone": "danbyte.lan", "n": 2}]},
+                ], "counts": [{"zone": "example.lan", "n": 2}]},
             ],
         ):
             dns_sync.sync_dns(self.conn)
