@@ -29,7 +29,7 @@ export function previewColumns(tags: Map<string, Tag>): ColumnDef<Row>[] {
           </Badge>
           {r.tags.map((id) => {
             const tag = tags.get(id)
-            return tag && <TagBadge key={id} tag={tag} />
+            return tag && <TagBadge key={id} tag={tag} byRule />
           })}
         </span>
       ),

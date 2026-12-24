@@ -23,6 +23,22 @@ The rule's **Hosts** tab fills within a few seconds. A new host gets the tag aft
 
 A tag that a rule set is an outline. A tag that someone set is filled. Point at an outlined one to see which rule set it, and when.
 
+## Start from the ready-made rules
+
+Danbyte has a list of common programs and ports, such as TeamViewer, Steam, PostgreSQL or an open Telnet port. Nothing in it is
+on by itself.
+
+1. Open **Customize → Tags → Automatic** and press **Ready-made rules**.
+2. Choose a group, or tick **Only what is on your hosts**. **On your hosts** shows how many have the program.
+3. Tick **Tag it**, **Not allowed**, or both. **Not allowed** makes a compliance rule.
+4. Press **Add …**.
+
+Each one becomes a rule of yours. Change it or delete it like any other. Danbyte adds a tag of the list if you don't have it.
+
+A name marked *likely* was found in a package list, not in Windows' own list of programs. If a program is on a host and the list
+doesn't find it, compare the name on the host's **Packages** tab. For SCADA programs there are no entries yet, because their
+exact names are not published.
+
 ## Different tags by version
 
 Use this to mark what is too old: IGSS 11 or older gets OBSOLETE, 12 to 14 gets "Upgrade needed".
@@ -63,13 +79,25 @@ Two choices in the rule change this:
 - **Also remove the tag where it was set by hand** makes the rule decide alone. Without it, a tag that you set by hand stays.
   The preview lists the hosts that would lose it.
 
-## Tag what fails a compliance rule
+## Tags from a compliance rule
+
+A compliance rule can tag the hosts that fail it, and the hosts that pass.
 
 1. Open the rule under **Governance → Compliance** and press **Edit**.
-2. Under **While this fails, add tag**, choose the tag.
+2. Under **Tags**, choose a tag for **While this fails, add**, for **While this passes, add**, or two different ones for both.
 3. Press **Save rule**.
 
-The host has the tag until it passes the rule again.
+| The host | Tag for failing | Tag for passing |
+|---|---|---|
+| Fails, also when it is acknowledged or snoozed | Is added | Is removed |
+| Was checked and passes | Is removed | Is added |
+| Is no longer checked | Stays until the next check | Is removed |
+| Isn't one the rule is about | Is removed | Is removed |
+
+Only devices and virtual machines get tags. End-of-life, vulnerability and software target checks have no tag for passing,
+because they also pass hosts that Danbyte knows too little about.
+
+These rules are in the list under **Customize → Tags → Automatic** as well, as **Governance rule**.
 
 ## Also not allowed
 
@@ -81,7 +109,7 @@ A tag rule can make a compliance rule at the same time, so the host also counts 
 The new rule is called "… not allowed" and fails on the hosts that get the tag. It follows the tag rule until you change its
 conditions. If you delete the tag rule, it stays. You need *add* on compliance rules.
 
-Use this or **While this fails, add tag**, not both.
+Use this or a tag in the compliance rule, not both.
 
 ## Tags a rule can't use
 

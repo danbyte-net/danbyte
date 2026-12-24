@@ -85,6 +85,18 @@ const CHECK_TYPE: Partial<Record<ComplianceCheck, string>> = {
   power_feeds: "device",
   single_point: "site",
 }
+/** Checks that tell a host that passes from one nobody knows of. */
+const KNOWS_PASSED = new Set<ComplianceCheck>([
+  "expression",
+  "required",
+  "forbidden",
+  "regex",
+  "required_tag",
+  "required_cf",
+  "coverage",
+  "uplinks",
+  "power_feeds",
+])
 const DEVICE_ROLES = {
   model: "devicerole",
   api: "/api/device-roles/",
@@ -249,6 +261,9 @@ export function ComplianceRuleForm({
   const [failTags, setFailTags] = useState<number[]>(
     rule?.fail_tags?.map((t) => t.id) ?? []
   )
+  const [passTags, setPassTags] = useState<number[]>(
+    rule?.pass_tags?.map((t) => t.id) ?? []
+  )
   const [field, setField] = useState(rule?.field ?? "")
   const [pattern, setPattern] = useState(rule?.pattern ?? "")
   const [tag, setTag] = useState(rule?.tag ?? "")
@@ -355,6 +370,10 @@ export function ComplianceRuleForm({
     enabled,
     blocks,
     fail_tag_ids: types.some((t) => PLATFORM_TYPES.has(t)) ? failTags : [],
+    pass_tag_ids:
+      types.some((t) => PLATFORM_TYPES.has(t)) && KNOWS_PASSED.has(check)
+        ? passTags
+        : [],
     field: LEGACY.has(check) ? field : "",
     pattern: check === "regex" ? pattern : "",
     tag: check === "required_tag" || check === "coverage" ? tag : "",
@@ -412,6 +431,7 @@ export function ComplianceRuleForm({
           "min_count",
           "uplink_roles",
           "fail_tag_ids",
+          "pass_tag_ids",
         ].some((k) => k in b)
       ) {
         const msg = handleApiError(err)
@@ -810,15 +830,30 @@ export function ComplianceRuleForm({
       </FormSection>
 
       {!rule?.made_from && types.some((t) => PLATFORM_TYPES.has(t)) && (
-        <FormSection title="Tag" card>
-          <FormTags
-            label="While this fails, add tag"
-            hint="On devices and virtual machines"
-            value={failTags}
-            onChange={setFailTags}
-            creatable
-            error={fieldErrors.fail_tag_ids}
-          />
+        <FormSection title="Tags" card>
+          <div className="grid gap-3 @md:grid-cols-2">
+            <FormTags
+              label="While this fails, add"
+              value={failTags}
+              onChange={setFailTags}
+              creatable
+              error={fieldErrors.fail_tag_ids}
+            />
+            {KNOWS_PASSED.has(check) && (
+              <FormTags
+                label="While this passes, add"
+                value={passTags}
+                onChange={setPassTags}
+                creatable
+                error={fieldErrors.pass_tag_ids}
+              />
+            )}
+          </div>
+          <p className="text-[12px] text-muted-foreground">
+            {types.every((t) => PLATFORM_TYPES.has(t))
+              ? "A host that is not checked doesn't count as passed."
+              : "Only devices and virtual machines get tags. A host that is not checked doesn't count as passed."}
+          </p>
         </FormSection>
       )}
 
@@ -859,6 +894,7 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
     ...body,
     name: undefined,
     fail_tag_ids: undefined,
+    pass_tag_ids: undefined,
   })
   const debounced = useDebounced(key, 500)
   const [showSample, setShowSample] = useState(false)

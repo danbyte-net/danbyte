@@ -131,7 +131,8 @@ class BothWaysTests(Base):
                 self.assertEqual([u["key"] for u in tag_uses.uses_of(self.plain)], [key])
                 for call, given in ((self.step.tags.add, self.plain),
                                     (self.step.tags.set, [self.plain]),
-                                    (compliance.fail_tags.add, self.plain)):
+                                    (compliance.fail_tags.add, self.plain),
+                                    (compliance.pass_tags.add, self.plain)):
                     self.assertIn("Plain can't be set by a rule", self.refused(call, given))
                 self.assertIn("Plain", self.refused(self.plain.rule_steps.add, self.step))
                 transaction.set_rollback(True)
@@ -266,7 +267,7 @@ NOT_TAGS = {
 }
 #: The assignment itself, and what rules set.
 RULES = {"core.TaggedItem.tag", "compliance.TagRuleStep.tags",
-         "compliance.ComplianceRule.fail_tags", "compliance.AutomaticTag.tag"}
+         "compliance.ComplianceRule.fail_tags", "compliance.ComplianceRule.pass_tags", "compliance.AutomaticTag.tag"}
 
 #: Every place that reads the tags of an object, and what for. Only the ones under
 #: ``DOOR`` decide access, and each of those is a Use in ``compliance.tag_uses``.

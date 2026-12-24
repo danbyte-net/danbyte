@@ -117,15 +117,7 @@ class TagRuleSerializer(serializers.ModelSerializer):
         return {"id": str(row.pk), "name": row.name, "severity": row.severity}
 
     def get_hosts(self, obj) -> int:
-        request = self.context["request"]
-        n = 0
-        for object_type, column in auto_tags.HOSTS.items():
-            rows = AutomaticTag.objects.filter(tag_rule=obj, **{f"{column}__isnull": False})
-            mine = _viewed(request, obj.tenant, object_type)
-            if mine is not None:
-                rows = rows.filter(**{f"{column}__in": mine.order_by().values("pk")})
-            n += rows.order_by().values(column).distinct().count()
-        return n
+        return auto_tags.tagged_hosts(self.context["request"], obj)
 
     # ── writing ──
 
@@ -301,7 +293,7 @@ class TagRuleViewSet(TenantScopedViewSet):
     serializer_class = TagRuleSerializer
     rbac_object_type = "tag"
     rbac_action_map = {"create": "change", "destroy": "change", "preview": "change",
-                       "exceptions": "change"}
+                       "exceptions": "change", "ready_made": "view"}
 
     def get_queryset(self):
         # Not cut like tags are: a rule has no site, its hosts do.
@@ -411,6 +403,23 @@ class TagRuleViewSet(TenantScopedViewSet):
                     "tags": [str(i) for i in tags if i in ids], "found": text.get(o.pk, "")})
         return sorted(out, key=lambda r: r["change"] == "tag")[:SAMPLE] \
             if any(r["change"] == "untag" for r in out) else out[:SAMPLE]
+
+    @extend_schema(
+        summary="Ready-made rules to pick from, and adding them", tags=["tags"],
+        request=OpenApiTypes.OBJECT,
+        responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
+            "groups and entries, each with hosts: how many of yours have it. POST {items: "
+            "[{key, tag, not_allowed}]} adds rules and answers {added, compliance}.")))
+    @action(detail=False, methods=["get", "post"], url_path="ready-made")
+    def ready_made(self, request):
+        """``tag`` true makes a tag rule, ``not_allowed`` a severity makes a compliance
+        rule; both give a tag rule with its compliance rule beside it."""
+        from . import ready_made_api
+
+        tenant = self._tenant_or_403()
+        if request.method == "GET":
+            return Response(ready_made_api.listing(request, tenant))
+        return Response(ready_made_api.add(request, tenant, self.get_serializer), status=201)
 
     @extend_schema(
         summary="The hosts of a tag rule", tags=["tags"],

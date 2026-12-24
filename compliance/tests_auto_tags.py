@@ -16,7 +16,14 @@ from discovery.models import HostOsFact, HostPackage
 from monitoring.models import SharedCredential
 
 from . import auto_tags
-from .models import AutomaticTag, ComplianceRule, TagCheckDue, TagRule, TagRuleException
+from .models import (
+    AutomaticTag,
+    ComplianceRule,
+    ComplianceTriage,
+    TagCheckDue,
+    TagRule,
+    TagRuleException,
+)
 from .tests_installed import Base as InstalledBase
 
 
@@ -387,6 +394,45 @@ class FailTagTests(Base):
         self.forget(self.pc, "TeamViewer")
         auto_tags.run(self.tenant.pk)
         self.assertEqual(self.tagged(), {})
+
+    def test_while_it_passes(self):
+        """Checked and passed: not one nobody read, nor one the rule isn't about."""
+        r = self.fail_rule(pass_tag_ids=[self.blue.pk], scope={
+            "kind": "cmp", "field": "name", "cmp": "!=", "value": "old"})
+        self.assertEqual(r.status_code, 201, r.content)
+        self.read(self.old, ("Chrome", "1"))
+        self.never.tags.add(self.mine)
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged(), {"pc": ["Red*"], "srv": ["Blue*"], "never": ["Mine"]})
+        # Acknowledged or not, it fails: the tag stays.
+        ComplianceTriage.objects.create(
+            tenant=self.tenant, rule=ComplianceRule.objects.get(), object_type="device",
+            object_id=self.pc.pk, acknowledged_at=self.now)
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged()["pc"], ["Red*"])
+        # Too long ago to know: "passes" would be a claim, "fails" waits for a check.
+        HostOsFact.objects.update(collected_at=self.now - timedelta(days=90))
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged(), {"pc": ["Red*"], "never": ["Mine"]})
+        HostOsFact.objects.update(collected_at=self.now)
+        self.forget(self.pc, "TeamViewer")
+        auto_tags.run(self.tenant.pk)
+        self.assertEqual(self.tagged()["pc"], ["Blue*"])
+        listed = self.client.get(self.COMPLIANCE).json()["results"][0]
+        self.assertEqual((listed["tagged_hosts"], [t["name"] for t in listed["pass_tags"]]),
+                         (2, ["Blue"]))
+
+    def test_tags_for_passing_that_are_refused(self):
+        for body, field in (
+                ({"pass_tag_ids": [self.red.pk]}, "pass_tag_ids"),
+                ({"pass_tag_ids": [self.blue.pk], "check_type": "eol_status",
+                  "eol_fail_on": "eol", "condition": None}, "pass_tag_ids")):
+            r = self.fail_rule(**body)
+            self.assertEqual((r.status_code, list(r.json())), (400, [field]), r.content)
+        SharedCredential.objects.create(
+            tenant=self.tenant, name="W", kind="ssh_password").tags.add(self.blue)
+        r = self.fail_rule(fail_tag_ids=[], pass_tag_ids=[self.blue.pk])
+        self.assertIn("a shared login", str(r.json()["pass_tag_ids"]))
 
     def test_other_checks_too(self):
         r = self.fail_rule(check_type="required", field="serial_number", condition=None)

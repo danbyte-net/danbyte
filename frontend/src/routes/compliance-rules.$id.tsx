@@ -26,7 +26,7 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
-import { TagList } from "@/components/cells/tag-list"
+import { TagBadge } from "@/components/cells/tag-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -250,14 +250,27 @@ function RuleOverview({
           },
         ]
       : []),
-    ...(r.fail_tags?.length
-      ? [
-          {
-            label: "Tag while failing",
-            value: <TagList tags={r.fail_tags} />,
-          },
-        ]
-      : []),
+    ...(
+      [
+        ["Tag while failing", r.fail_tags],
+        ["Tag while passing", r.pass_tags],
+      ] as const
+    ).flatMap(([label, tags]) =>
+      tags?.length
+        ? [
+            {
+              label,
+              value: (
+                <span className="inline-flex flex-wrap gap-1">
+                  {tags.map((t) => (
+                    <TagBadge key={t.id} tag={t} byRule />
+                  ))}
+                </span>
+              ),
+            },
+          ]
+        : []
+    ),
     {
       label: "Severity",
       value: <SeverityBadge severity={r.severity} />,

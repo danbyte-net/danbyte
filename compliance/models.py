@@ -216,6 +216,8 @@ class ComplianceRule(TimestampedModel):
     #: Tags a device or VM carries while it fails the rule (#616), put there with
     #: what ``fail_tags_by`` may change.
     fail_tags = models.ManyToManyField("core.Tag", blank=True, related_name="failing_rules")
+    #: And while it passes: only where that was checked, never where nobody knows.
+    pass_tags = models.ManyToManyField("core.Tag", blank=True, related_name="passing_rules")
     fail_tags_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", editable=False)
@@ -224,6 +226,9 @@ class ComplianceRule(TimestampedModel):
     tag_rule = models.OneToOneField(
         "compliance.TagRule", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="not_allowed", editable=False)
+    #: The entry of :mod:`compliance.ready_made` it was added from.
+    ready_made = models.CharField(max_length=32, blank=True, default="", db_default="",
+                                  editable=False)
 
     class Meta:
         ordering = ["object_type", "name"]
@@ -554,6 +559,9 @@ class TagRule(TimestampedModel):
     runs_as = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", editable=False)
+    #: The entry of :mod:`compliance.ready_made` it was added from.
+    ready_made = models.CharField(max_length=32, blank=True, default="", db_default="",
+                                  editable=False)
     #: Bookkeeping, by UPDATE (out of the change log).
     checked_at = models.DateTimeField(null=True, blank=True, editable=False)
     error = models.CharField(max_length=300, blank=True, default="", db_default="",
