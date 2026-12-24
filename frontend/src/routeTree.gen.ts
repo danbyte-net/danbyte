@@ -497,6 +497,7 @@ import { Route as SupportContractsIdRouteImport } from './routes/support-contrac
 import { Route as SupportContractsNewRouteImport } from './routes/support-contracts.new'
 import { Route as TagRulesIdRouteImport } from './routes/tag-rules.$id'
 import { Route as TagRulesNewRouteImport } from './routes/tag-rules.new'
+import { Route as TagRulesReadyMadeRouteImport } from './routes/tag-rules.ready-made'
 import { Route as TagsIndexRouteImport } from './routes/tags.index'
 import { Route as TagsIdRouteImport } from './routes/tags.$id'
 import { Route as TagsNewRouteImport } from './routes/tags.new'
@@ -3131,6 +3132,11 @@ const TagRulesNewRoute = TagRulesNewRouteImport.update({
   path: '/tag-rules/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TagRulesReadyMadeRoute = TagRulesReadyMadeRouteImport.update({
+  id: '/tag-rules/ready-made',
+  path: '/tag-rules/ready-made',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TagsIndexRoute = TagsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -4462,6 +4468,7 @@ export interface FileRoutesByFullPath {
   '/support-contracts/new': typeof SupportContractsNewRoute
   '/tag-rules/$id': typeof TagRulesIdRoute
   '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -5057,6 +5064,7 @@ export interface FileRoutesByTo {
   '/support-contracts/new': typeof SupportContractsNewRoute
   '/tag-rules/$id': typeof TagRulesIdRoute
   '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -5738,6 +5746,7 @@ export interface FileRoutesById {
   '/support-contracts/new': typeof SupportContractsNewRoute
   '/tag-rules/$id': typeof TagRulesIdRoute
   '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -6420,6 +6429,7 @@ export interface FileRouteTypes {
     | '/support-contracts/new'
     | '/tag-rules/$id'
     | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -7015,6 +7025,7 @@ export interface FileRouteTypes {
     | '/support-contracts/new'
     | '/tag-rules/$id'
     | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -7695,6 +7706,7 @@ export interface FileRouteTypes {
     | '/support-contracts/new'
     | '/tag-rules/$id'
     | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -8198,6 +8210,7 @@ export interface RootRouteChildren {
   SilencesNewRoute: typeof SilencesNewRoute
   TagRulesIdRoute: typeof TagRulesIdRoute
   TagRulesNewRoute: typeof TagRulesNewRoute
+  TagRulesReadyMadeRoute: typeof TagRulesReadyMadeRoute
   VirtualMachinesIdRoute: typeof VirtualMachinesIdRoute
   VirtualMachinesNewRoute: typeof VirtualMachinesNewRoute
   VirtualSwitchesIdRoute: typeof VirtualSwitchesIdRoute
@@ -11727,6 +11740,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TagRulesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tag-rules/ready-made': {
+      id: '/tag-rules/ready-made'
+      path: '/tag-rules/ready-made'
+      fullPath: '/tag-rules/ready-made'
+      preLoaderRoute: typeof TagRulesReadyMadeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tags/': {
       id: '/tags/'
       path: '/'
@@ -14830,6 +14850,7 @@ const rootRouteChildren: RootRouteChildren = {
   SilencesNewRoute: SilencesNewRoute,
   TagRulesIdRoute: TagRulesIdRoute,
   TagRulesNewRoute: TagRulesNewRoute,
+  TagRulesReadyMadeRoute: TagRulesReadyMadeRoute,
   VirtualMachinesIdRoute: VirtualMachinesIdRoute,
   VirtualMachinesNewRoute: VirtualMachinesNewRoute,
   VirtualSwitchesIdRoute: VirtualSwitchesIdRoute,

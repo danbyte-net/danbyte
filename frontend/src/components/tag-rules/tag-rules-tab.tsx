@@ -52,7 +52,7 @@ export function TagRuleSteps({ rule }: { rule: TagRule }) {
             </span>
           )}
           {s.tags.map((t) => (
-            <TagBadge key={t.id} tag={t} />
+            <TagBadge key={t.id} tag={t} byRule />
           ))}
         </span>
       ))}
@@ -181,12 +181,17 @@ export function TagRulesTab({
           </Button>
         )
       }
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/tag-rules/ready-made">Ready-made rules</Link>
+        </Button>
+      }
       query={query}
     >
       {query.data?.count === 0 ? (
         <EmptyState title="No automatic tags yet.">
           A rule tags devices and virtual machines by what is on them, such as
-          TeamViewer.
+          TeamViewer. Add one, or pick from the ready-made rules.
         </EmptyState>
       ) : (
         <DataTable

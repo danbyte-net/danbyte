@@ -24679,3 +24679,29 @@ export interface TagRuleHosts {
     since: string | null
   }[]
 }
+
+/** GET /api/tag-rules/ready-made/: common programs and ports to make rules from. */
+export interface ReadyMadeEntry {
+  key: string
+  group: string
+  name: string
+  looks_for: string[]
+  publisher: string
+  source: string
+  /** The name was seen in Windows' own list, not only derived. */
+  sure: boolean
+  /** Often installed for one user only: not seen then. */
+  one_user: boolean
+  tag: string
+  /** Hosts of yours that have it; null when you may not see that. */
+  hosts: number | null
+  /** What was added from it already. */
+  added: ("tag" | "not_allowed")[]
+}
+export interface ReadyMade {
+  groups: { key: string; label: string; tag: string }[]
+  /** The tags that exist, by name. */
+  tags: Record<string, Tag>
+  entries: ReadyMadeEntry[]
+  may: { tag: boolean; not_allowed: boolean }
+}

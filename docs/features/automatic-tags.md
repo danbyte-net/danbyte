@@ -23,6 +23,22 @@ The rule's **Hosts** tab fills within a few seconds. A new host gets the tag aft
 
 A tag that a rule set is an outline. A tag that someone set is filled. Point at an outlined one to see which rule set it, and when.
 
+## Start from the ready-made rules
+
+Danbyte has a list of common programs and ports, such as TeamViewer, Steam, PostgreSQL or an open Telnet port. Nothing in it is
+on by itself.
+
+1. Open **Customize → Tags → Automatic** and press **Ready-made rules**.
+2. Choose a group, or tick **Only what is on your hosts**. **On your hosts** shows how many have the program.
+3. Tick **Tag it**, **Not allowed**, or both. **Not allowed** makes a compliance rule.
+4. Press **Add …**.
+
+Each one becomes a rule of yours. Change it or delete it like any other. Danbyte adds a tag of the list if you don't have it.
+
+A name marked *likely* was found in a package list, not in Windows' own list of programs. If a program is on a host and the list
+doesn't find it, compare the name on the host's **Packages** tab. For SCADA programs there are no entries yet, because their
+exact names are not published.
+
 ## Different tags by version
 
 Use this to mark what is too old: IGSS 11 or older gets OBSOLETE, 12 to 14 gets "Upgrade needed".

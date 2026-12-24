@@ -26,7 +26,7 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
-import { TagList } from "@/components/cells/tag-list"
+import { TagBadge } from "@/components/cells/tag-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -254,7 +254,13 @@ function RuleOverview({
       ? [
           {
             label: "Tag while failing",
-            value: <TagList tags={r.fail_tags} />,
+            value: (
+              <span className="inline-flex flex-wrap gap-1">
+                {r.fail_tags.map((t) => (
+                  <TagBadge key={t.id} tag={t} byRule />
+                ))}
+              </span>
+            ),
           },
         ]
       : []),

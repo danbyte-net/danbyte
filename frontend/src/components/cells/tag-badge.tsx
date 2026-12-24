@@ -35,6 +35,7 @@ function outlined(color: string | undefined): React.CSSProperties {
  * on hover. `asChild` with a link as the only child draws the badge as that link. */
 export function TagBadge({
   tag,
+  byRule = false,
   link,
   suffix,
   className,
@@ -45,6 +46,8 @@ export function TagBadge({
 > & {
   tag: Pick<Tag, "name" | "color"> &
     Partial<Pick<Tag, "text_color" | "automatic">>
+  /** Drawn as a rule's tag, where a rule will set it. */
+  byRule?: boolean
   /** An empty link element the badge becomes. */
   link?: React.ReactElement
   /** After the name: the × of a form. */
@@ -64,10 +67,10 @@ export function TagBadge({
     <Badge
       variant="secondary"
       asChild={!!link}
-      data-automatic={automatic ? "" : undefined}
+      data-automatic={automatic || byRule ? "" : undefined}
       className={className}
       style={
-        automatic
+        automatic || byRule
           ? outlined(tag.color)
           : tag.color
             ? {
