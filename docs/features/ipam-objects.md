@@ -23,11 +23,13 @@ A VRF carries:
 |---|---|
 | **Name** | The VRF's label. |
 | **Route distinguisher** | Optional RD value, e.g. `65001:100`. |
-| **Enforce unique** | Reject duplicate addresses within this VRF. |
 | **Color** | Shown as a colored badge wherever the VRF appears. |
 | **Description, tags** | Free-form notes and labels. |
 
 Prefixes and IPs that aren't in any VRF live in the **Global** table.
+
+The same prefix or address can't be in one VRF twice. A prefix inside another is
+always allowed.
 
 ## Route targets
 

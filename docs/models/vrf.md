@@ -16,7 +16,7 @@ VRFs are valid and distinct.
 | `name` | char(100) | required | e.g. `production`, `guest`, `customer-A` |
 | `rd` | char(21) | `""` | Route Distinguisher, e.g. `65001:100` |
 | `description` | text | `""` | |
-| `enforce_unique` | bool | `True` | Reject overlapping child prefixes within this VRF |
+| `enforce_unique` | bool | `True` | Has no effect. Kept in the API for existing scripts: a prefix or address is always unique in its VRF |
 | `color` | char(7) | `""` | Optional `#xxxxxx` - shown as the section-header accent |
 
 ## Constraints

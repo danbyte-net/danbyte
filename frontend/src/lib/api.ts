@@ -7764,6 +7764,7 @@ export interface VRF {
   rd: string
   color: string
   description: string
+  /** Has no effect; not shown anywhere. */
   enforce_unique: boolean
   import_targets: RouteTargetMini[]
   export_targets: RouteTargetMini[]
@@ -7786,7 +7787,6 @@ export interface VRFWritePayload {
   rd?: string
   color?: string
   description?: string
-  enforce_unique?: boolean
   import_target_ids?: string[]
   export_target_ids?: string[]
   tag_ids?: number[]

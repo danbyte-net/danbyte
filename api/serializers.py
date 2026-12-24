@@ -1583,6 +1583,12 @@ class VRFSerializer(DocumentCountSerializerMixin, OwningSiteSerializerMixin, Obj
         write_only=True, required=False, many=True,
     )
 
+    enforce_unique = serializers.BooleanField(
+        required=False,
+        help_text="Has no effect: a prefix or address is always unique in its VRF. "
+                  "Kept for existing scripts.",
+    )
+
     # The list viewset annotates these once per page (#196); a lone instance
     # (create/update responses) falls back to a live count. Either way only
     # the rows the reader may view: a VRF spans sites (#448).

@@ -37,7 +37,7 @@ separation.
 |---|---|
 | **Model** | `api.VRF` |
 | **PK** | UUID |
-| **Fields** | `name`, `rd` (route distinguisher), `description`, `enforce_unique`, `color` |
+| **Fields** | `name`, `rd` (route distinguisher), `description`, `color`, `enforce_unique` (has no effect) |
 | **Parent** | `Tenant` |
 
 `Prefix.vrf`, `IPAddress.vrf` and `IPRange.vrf` are nullable; `NULL` means the
