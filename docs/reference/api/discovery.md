@@ -70,9 +70,10 @@ Following neighbours is on the [SNMP page](snmp.md#neighbours). `POST runs/<id>/
 | Call | What it does |
 |---|---|
 | `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The packages. `os` has the system, and `windows_parts` what could be read |
-| `GET /api/devices/<id>/updates/`, `GET /api/virtual-machines/<id>/updates/` | The updates of a Windows host, newest first. `updates.state` is `read`, `refused`, `failed` or `unknown`, and `last_updated_on` the day |
-| `GET /api/windows-updates/`, `<KB or build>/` | All updates that some host has, or one of them, with the number of hosts |
-| `GET /api/windows-updates/<KB or build>/hosts/` | Each Windows host with `verdict`: `installed`, `newer`, `missing`, `unknown` or `other_release` |
+| `GET /api/devices/<id>/updates/`, `GET /api/virtual-machines/<id>/updates/` | The updates, the newest first. `updates` has the `state` of the last read (`read`, `refused`, `failed` or `unknown`), `read_at` and `last_updated_on` |
+| `GET /api/windows-updates/` | Every update that some host has, with the number of `hosts` |
+| `GET /api/windows-updates/<KB or build>/` | One update: the `builds` that brought it and the number of hosts for each `verdict` |
+| `GET /api/windows-updates/<KB or build>/hosts/` | Every Windows host with its `verdict`: `installed`, `newer`, `missing`, `not_listed`, `unknown` or `other_release`. Filter with `f_verdict` |
 | `GET services/` | Open ports. `current=false` also gives closed ones |
 | `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept. For `version`, `serial` and `dns_name`, `proposal` has `value`, `current` and `sources` |
 | `POST findings/accept/` | `ids`, 1 to 500. With `background: true` up to 50,000, and 202 above 200 |

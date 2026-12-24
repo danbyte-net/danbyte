@@ -139,6 +139,14 @@ The registry of Windows 11 still says *Windows 10*. A client with build 22000 or
 
 The build of a cumulative update gets its KB number only when Microsoft's document names one for it. A month with two of each says nothing about which is whose.
 
+`HostOsFact` has the day of the newest update and when the list was last read. The two fields belong to no OS: a package
+manager can fill them later.
+
+`windows_updates.known` reads from Microsoft's monthly documents which build a KB brought on each release. It is cached
+until another document is stored. `verdicts` is one SQL expression over the hosts, so lists filter and count it in the database.
+
+Some releases take the same updates (`SHARED`): a PC on 26300.10251 calls its cumulative update 26100.10251.
+
 ## What sources read {#readings}
 
 `HostReading` has a row for each host, field and source, written when the source reads (`core.host_reads.report`), and whether it differed then. A list asks only for rows that differ or whose record has changed since, so opening a page compares nothing for the whole fleet.

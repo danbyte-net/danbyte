@@ -98,7 +98,7 @@ import {
   PackagesTab,
   usePackagesTab,
 } from "@/components/discovery/packages-tab"
-import { UpdatesTab } from "@/components/discovery/updates-tab"
+import { OsUpdated, UpdatesTab } from "@/components/discovery/updates-tab"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
 import {
   ProviderFactsCard,
@@ -684,6 +684,14 @@ function VmOverview({
           {
             label: "OS support",
             value: <LifecycleBar item={vm.platform} />,
+          } satisfies KvRow,
+        ]
+      : []),
+    ...(vm.os_updated_on
+      ? [
+          {
+            label: "OS last updated",
+            value: <OsUpdated day={vm.os_updated_on} />,
           } satisfies KvRow,
         ]
       : []),

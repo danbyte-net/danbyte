@@ -132,6 +132,7 @@ nav = [
     { "Applications" = "features/applications.md" },
     { "Application flows" = "features/application-flows.md" },
     { "Lifecycle" = "features/lifecycle-overview.md" },
+    { "Windows updates" = "features/windows-updates.md" },
     { "End-of-life dates" = "features/lifecycle.md" },
     { "End-of-life products" = "features/end-of-life-data.md" },
     { "Support contracts" = "features/support-coverage.md" },

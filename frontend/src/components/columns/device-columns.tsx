@@ -51,6 +51,7 @@ import {
   vulnKevColumn,
   vulnScoreColumn,
 } from "@/components/columns/vulnerability-columns"
+import { osUpdatedColumn } from "@/components/columns/update-columns"
 import { coverageColumn } from "@/components/cells/coverage-cell"
 import { cabinetColumn } from "@/components/cells/cabinet-cell"
 import { coolingMethodColumn } from "@/components/cells/cooling-cell"
@@ -94,6 +95,7 @@ export type DeviceColumnId =
   | "software_version"
   | "software_target"
   | "expected_on"
+  | "os_updated"
   | "vulnerabilities"
   | "vuln_kev"
   | "vuln_score"
@@ -132,6 +134,7 @@ const CANONICAL_ORDER: DeviceColumnId[] = [
   "software_version",
   "software_target",
   "expected_on",
+  "os_updated",
   "vulnerabilities",
   "vuln_kev",
   "vuln_score",
@@ -185,6 +188,8 @@ export interface DeviceColumnOpts<T extends Device = Device> {
   /** Vulnerabilities and its KEV facet column (#451) - pass
    * `useVulnSettings().enabled`; the server fills them on table rows. */
   vulns?: boolean
+  /** Discovery is on: the OS last updated column, hidden until ticked. */
+  updates?: boolean
   /** Wire tag chips to a page-level tag filter (defaults to inert). */
   tagFilter?: { activeSlugs: Set<string>; onToggle: (slug: string) => void }
   /** Trailing RowActions column. */
@@ -226,6 +231,7 @@ export function buildDeviceColumns<T extends Device = Device>(
   }
   if (!opts.portUtil) omit.add("ports")
   if (!opts.eol) omit.add("eol")
+  if (!opts.updates) omit.add("os_updated")
   if (!opts.vulns) {
     omit.add("vulnerabilities")
     omit.add("vuln_kev")
@@ -369,6 +375,8 @@ export function buildDeviceColumns<T extends Device = Device>(
     }),
     eol: () => eolColumn<T>({ get: (r) => r.platform?.eol }),
     // Open vulnerability records (#451), annotated on the table row.
+    os_updated: () =>
+      osUpdatedColumn<T>({ get: (r) => r.os_updated_on, hidden: true }),
     vulnerabilities: () => vulnHostColumn<T>((r) => r.vulnerabilities),
     vuln_kev: () => vulnKevColumn<T>((r) => r.vulnerabilities),
     // The top open score, coloured by its severity (#451).
