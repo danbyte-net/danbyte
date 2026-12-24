@@ -2,350 +2,115 @@
 icon: lucide/table
 ---
 
-# Table columns
+# Lists and columns
 
-Every list in Danbyte lets you choose which columns to show and in what order.
-Your layout is remembered per table, and an administrator can publish a shared
-default for everyone.
+Every list in Danbyte works the same way. Here is how to choose the columns, filter, sort and tick rows.
 
-## Customizing a table
-
-Open the **Columns** menu in the table's toolbar. It has two parts:
-
-- **Shown** - the columns on screen, in table order. Drag a column by its grip
-  to move it; untick it to hide it.
-- **Available** - everything else the table can show, in sections, each sorted
-  alphabetically. Tick one and it joins the end of **Shown**.
-
-Press **Save** to keep the layout. Closing the menu without saving discards
-your changes. **Reset** (when you have a saved layout) goes back to the tenant
-default. A long list gets a search box at the top; while you type, dragging is
-off.
-
-!!! note
-    A few columns (like the row-select checkbox and the row-actions menu) always
-    stay in place and can't be moved or hidden.
-
-## Pinned columns
-
-Click the pin beside a column under **Shown** to pin it, then **Save**. A
-pinned column stays in its place in the table; it only sticks to the left
-edge once you scroll sideways past it, and scrolling back sets it down in its
-place again. Pin **Name** and **Coverage** on Devices: both sit where they
-always do, Name sticks with the first scroll, and Coverage sticks next to it
-once you scroll past it. Several pins stack up at the left in table order. On
-a table with checkboxes the checkbox column sticks too whenever anything is
-pinned. A thin line marks the edge of the stuck columns while they are stuck.
-Click the pin again to unpin. Tables on detail tabs have the same pin in
-their **Columns** menu; a table that keeps no saved layout keeps its pins
-until you leave the page.
-
-- Pins are saved with the rest of your layout, per table, and a published
-  tenant default carries them too.
-- Stuck columns take at most 60% of the table's width. A pin that would go
-  past that scrolls like any other column, so there is always something left
-  to scroll.
-- On a phone-width window (a table under 640 px wide) pins are ignored.
-- Pinning never moves a column. Hiding a column drops its pin.
-
-## Wide tables
-
-A table with more columns than fit the window scrolls sideways. Its
-horizontal scrollbar floats at the bottom of the window while the table is
-on screen, so you can scroll sideways without first scrolling to the last
-row, and a soft shadow on the left or right edge shows there are more
-columns that way. Shift + mouse wheel and sideways trackpad scrolling work
-too.
-
-## Every field is a column
-
-A table is not limited to the columns its page was designed with. The
-**Available** part lists:
-
-| Section | What is in it |
+| To | See |
 |---|---|
-| **Columns** | The table's own columns you have hidden. |
-| **Fields** | Every other field the list's rows carry - a device's asset tag, airflow, rack position, created date. |
-| **Related** | Linked objects, including one step further out: a device's **Region** (its site's region), location, rack, platform, primary / secondary / OOB IP, config template. An interface's **Link peer** reads as the far device and port (`sw1 · Gi1/0/1`). |
-| **Custom fields** | Every custom field defined for that object type. |
+| Save a set of filters under a name | [Saved views](saved-views.md) |
+| Save the list as a file | [Import & export](import-export.md#download-a-table) |
+| Change many rows in a spreadsheet | [Import & export](import-export.md) |
+| Give your colleagues a layout | [Layouts for others](#shared-defaults-administrators) |
 
-These columns start hidden, so a table looks the same until you tick one. They
-sort when you click their header (numbers by value, text in natural order,
-empty cells last), and they are included in [exports](exporting-tables.md).
+## Choose the columns {#customizing-a-table}
 
-The list is built from what the list's rows actually contain (see
-`GET /api/list-fields/` in the [API reference](../reference/api.md)), so a field
-added to a list later appears here on its own - nobody maintains a list of
-columns per table. It never adds data: you only see fields the list already
-sends to you. Device fields an administrator has switched off ([**Settings →
-Devices & maps → Devices → Device fields**](../reference/app-settings.md#devices-fields), e.g. airflow and cluster) are not offered, and neither are
-fields with nothing to show in a cell - internal flags, sets of figures, and
-counts the detail page computes for one object only.
+1. Press **Columns** above the table.
+2. Tick the columns you want under **Available**, and untick the others under **Shown**.
+3. Drag a column to move it.
+4. Press **Save**.
 
-!!! tip "Filtering by one of these columns"
-    The filter rail keeps its designed facets. To filter on any other field,
-    use the advanced filter expression (for example `location.name = "Hall A"`,
-    `site.region = "Nordics"` or `custom_fields.owner = "noc"`).
+**Reset** goes back to the layout you had from the start. Your layout is only for you, in all browsers.
 
-## Filter rail
+**Available** has every field of the object, those of related objects such as the region of a site, and your
+[custom fields](tags-and-custom-fields.md).
 
-The filter rail beside a list has one group per facet - status, role,
-manufacturer, tags - each counting the rows in every value.
 
-- **Long facets.** A facet with more than 10 values gets a search box and
-  shows its 8 most common values; **Show all** lists the rest. A ticked value
-  always stays in sight.
-- **Hiding a facet.** Hover a facet's name and click the eye to hide it on
-  that list - **Advanced** included. Hidden facets are listed under **Hidden
-  filters** at the foot of the rail; click one to bring it back. A hidden
-  facet with a selection keeps showing, so no filter applies out of sight.
+Press the pin beside a column to keep it at the left when you scroll sideways.
 
-### Hiding the rail {#hide-filters}
 
-The **Filters** button, first in the row above every list, hides the rail and
-shows it again; so do the « at the top of the rail and ++shift+f++. The table
-takes the space and keeps its scroll position.
+## Filter {#filter-rail}
 
-- **A number on the button** says how many filters are on. While the rail is
-  hidden, **Clear** next to it switches them all off, so a link or a
-  [saved view](saved-views.md) never filters a list without saying so. With the
-  rail shown, **clear** beside its heading does the same.
-- **One choice for every list**, tabs with a table and the
-  [prefix tree](prefix-crud.md#browse-by-tree) included. It holds for this
-  browser tab.
-- **Show filters when a list opens** under **Preferences → Display → Tables** decides how a new
-  tab starts. It is on until you change it, and saved to your account.
-- In a window too narrow for the rail, the button opens it over the list.
+The filters are at the left. The number beside a value is how many rows have it.
 
-++shift+f++ does nothing while you type, or with a menu or dialog open.
+- Tick several values of one filter to find rows with one of them.
+- Click a status, role or tag in the table to filter by it.
+- Point at the name of a filter and click the eye to hide it. **Hidden filters** at the bottom brings it back.
+- **Advanced** makes [filters of your own](saved-views.md#advanced-filter-expressions), for any field.
+- The search box above the table searches the whole list.
 
-### Floating filters
+### Hide the filters {#hide-filters}
 
-**Show filters over the table** under **Preferences → Display → Tables** opens the filters over the
-table instead of beside it, so the table always has its full width. The
-**Filters** button and ++shift+f++ open them under the row of controls; the
-same button or key, ++escape++ or a click elsewhere closes them. Rows follow
-each tick at once and the filters stay open, so you can tick several values.
-The number on the button and **Clear** work as above.
+The **Filters** button or ++shift+f++ hides the filters and shows them again. While they are hidden, its number says how many are on, and
+**Clear** turns them off. To have them over the table, turn on **Show filters over the table** under
+[**Preferences → Display → Tables**](../reference/app-settings.md#prefs-tables).
 
-A floating rail starts closed on every page, so *Show filters when a list opens* is
-not used and is greyed out. In a narrow window nothing changes.
 
-### Where hidden facets are kept
+### Send a filtered list {#filters-and-links}
 
-Hidden facets are saved per list for you, like a column layout (stored as the
-`facets-<list>` layout, e.g. `facets-devices`), and do not affect anyone else.
+The filters are in the address of the page. Copy it to send the list, or save it as a bookmark:
 
-## Filters and links
+```
+/devices?status=active,planned&role=leaf&tag=core&q=sw-01
+```
 
-A list's filters live in its address, so a reload, **Back** from an object, a
-bookmark or a pasted link all show the same filtered list:
+Several values have a comma between them. `util=80..` means 80 or more. Values that don't exist are ignored.
 
-    /devices?status=active,planned&role=leaf&tag=core&q=sw-01
+### Tags {#tags}
 
-- **One parameter per facet**, named after it: `status`, `role`, `site`,
-  `type`, … The Tags facet is `tag`. Values are ids and slugs, not display
-  names.
-- **Several values** are comma-separated and match any of them. A value that
-  contains a comma is written with a backslash before it (`a\,b`).
-- **Ranges** read `min..max`, either side optional: `util=80..`.
-- **The search box** is `q`, written once typing pauses. **The advanced
-  filter** is `expr`.
-- **Nothing selected** means no parameter. A value the list does not have (a
-  deleted tag, a typo) is ignored rather than emptying the list.
+Click a tag in a list to filter by it. On the page of an object, it opens the list of all objects of that kind with the tag. The arrow beside a ticked tag shows
+objects of every kind.
 
-Changing a filter replaces the current history entry instead of adding one, so
-**Back** leaves the list instead of undoing filters one by one.
+## Sort {#sorting}
 
-Dashboard and cross-object links (*Devices by status*, a rack's port
-utilisation, a certificate-health tile) use the same parameters, so the filter
-they open with shows in the rail and can be cleared there. A
-[saved view](saved-views.md) writes its filters into the address when applied.
+Click the head of a column, and click again to turn it round. Names are sorted as you count: `Ethernet1/2` comes before `Ethernet1/10`. Columns such as
+**Monitoring** and **SLA** can't be sorted in the large lists.
 
-### Tags
+## Tick rows {#selecting-rows}
 
-- **In a list,** click a tag chip to filter the list by that tag; click it
-  again to clear it. Active tags get a ring, and several tags match any of
-  them.
-- **All objects with a tag:** beside a ticked tag in the Tags facet, the arrow
-  opens the tag's **Tagged objects** tab, across every object type.
-- **On an object's page,** a tag links to its list filtered by that tag, for
-  example a device's `core` tag opens `/devices?tag=core`.
+Tick rows to get a bar with **Edit**, **Export**, **Delete** and more. The box at the top ticks the page. **Select all** then takes everything the filters show, at
+most 50,000 rows. A row that you filter out loses its tick.
 
-## Searching a table
+### Many rows {#large-selections}
 
-A list page searches with the box above its table. A table on a detail tab - a
-rack's devices, a device's interfaces, a site's prefixes, a virtualization
-source's VMs, an object's change log - has its own search box above the rows
-when it can run long. It matches the words a row shows in its shown columns,
-ignoring case: names, addresses, statuses, related objects by name. Hidden
-columns are not searched.
+More than 1,000 rows are changed or deleted in the background. You can close the page, and the bell tells you when it is done. **Integrations → Import** lists it, with
+**Cancel**. If something is refused, it stops there. What was done stays, and the rest is still ticked.
 
-The box filters the rows the tab has loaded. A tab that loads only the first
-part of a long list says so under the table - *Searching the first 500 of
-1,234* - and the full list page searches the rest.
+**Rename** and **Clone** for ports take at most 1,000 at a time.
 
-## Very long lists
+## Large lists {#very-long-lists}
 
-The biggest lists - devices, interfaces, cables, virtual machines, prefixes,
-VLANs, circuits, racks, MAC addresses, port utilization and the lifecycle
-view - load one page at a time. The server sorts them, counts the filter
-rail over every row and answers **Select all N** with every matching id (up
-to 50,000), so
-a page costs the same at 50 rows or 50,000, and **Download** walks every
-matching row. A column whose figure comes from another request for the
-page's rows (monitoring, SLA, a rack's power, cooling and ports) shows on
-the page but does not sort or filter.
+Most lists load one page at a time, and search all rows. Some smaller ones load at most 10,000 rows, and IP addresses 1,000. A line above the table then says *Showing the
+first 1,000 of 40,960*. Filter counts and downloads have only these. Use the search to reach the others.
 
-Other list pages load up to 10,000 rows, 1,000 a request, and 1,000 in all
-for IP addresses. When the tenant holds more, the page says so:
+## Layouts for others {#shared-defaults-administrators}
 
-- the count beside the title reads *1,000 of 40,960*, in amber;
-- a notice over the table reads *Showing the first 1,000 of 40,960 - search to
-  narrow the list*;
-- the filter rail notes that its counts cover the loaded rows only;
-- **Download** names the rows it holds - *First 1,000 of 40,960 rows* - in its
-  menu and on the HTML and print page.
+You can give your colleagues a layout under **Settings → Tables & menu**.
 
-The header search runs on the server, so it reaches every row; the filter rail
-and the advanced filter refine the rows that arrived.
-
-!!! note "Changed in 0.21"
-    Prefixes, VLANs, circuits and racks page on the server too (#549). They
-    loaded the first 10,000 rows, and their rail counted only those.
-
-## Sorting
-
-Click a column header to sort by it; click it again to reverse. Text sorts in
-natural order, the way you count: `DIMM 1, DIMM 2 … DIMM 10, DIMM 11`, and
-`Ethernet1/2` before `Ethernet1/10`, with case ignored. Numbers and dates sort
-by value. The order is the same whatever language your browser uses. Before
-you click anything, a list shows rows in the order the server sends them,
-which is the same natural order by name.
-
-## Selecting rows
-
-On a list with checkboxes, the header checkbox ticks the rows on the current
-page. When the list runs to more pages, **Select all N** appears beside the
-count above the table and ticks every row the filters show; **Clear** undoes
-it. A tick belongs to the object, not to its row position, so sorting,
-filtering or a refresh never moves it onto another row. A row that leaves the
-list - filtered out, hidden by the table's own search box, or deleted -
-leaves the selection too, and stays unticked when it comes back, so a bulk
-action never reaches a row you can't find. Ticked rows on other pages stay
-ticked; that is what **Select all N** is for.
-
-### Large selections {#large-selections}
-
-An edit or delete of more than 1000 rows becomes a background run: the button
-counts along (*Deleting… 2 / 3*, in thousands), and it finishes even when you
-close the page. The bell says when it is done, and **Integrations → Import**
-lists it, with a **Cancel** button. Without a job queue, on the DHCP lists and
-on the MAC list (2000 rows a time) the page sends the rows in batches itself,
-one after another, and has to stay open.
-
-Where the confirmation first counts what would happen - what a delete removes,
-releases and keeps, or what a MAC removal reaches - it adds the batches up into
-one answer.
-
-If something is refused part-way, it stops there. What was done stays, and the
-message says how many rows went through and why the rest did not. What is left stays selected, so pressing the button again
-finishes the job - a delete, an edit or an add is safe to repeat.
-
-**Rename** and **Clone** on a component table check every new name against the
-whole selection, so they take at most 1000 rows at a time and say so before
-anything runs.
-
-## Where your settings live
-
-**Preferences → Display → Table layouts** lists the tables whose columns you
-changed, each with **Reset**. Tabs on detail pages remember their layout too, but
-are left out of that list.
-
-## Shared defaults (administrators)
-
-If you can manage users, you can also publish a single table's starting
-layout for your whole tenant under **Settings → Tables & menu → Table layouts**. These defaults from before presets keep working: they apply
-after every preset (and a locked one still wins over everything).
-
-| Action | Effect |
+| Card | Does |
 |---|---|
-| **Publish my columns** | Gives everyone the columns you have in that table now. |
-| **Lock** | Everyone uses the published columns and can't change them. |
-| **Unlock** | Users can choose their own again, starting from the published ones. |
-| **Remove** | The table has the columns it came with again. |
+| **Table layouts** | **Publish my columns** gives everyone in the tenant your columns of one table. **Lock** doesn't let them change it |
+| **Layout presets** | A named set of layouts for everyone, for groups or for users |
 
-The card lists only the tables with published columns; choose another at its foot.
+### Add a preset
 
-## Layout presets (administrators)
+1. Set your own tables the way they should be.
+2. Press **Add preset**, type a **Name** and pick the tables.
+3. Choose who gets it.
+4. Save.
 
-A **layout preset** is a named set of table layouts - columns, order,
-hidden and pinned - that you share as the default for other people. Make
-one under **Settings → Tables & menu → Layout presets** with **Add preset**: it copies your own saved layout of every table (or only
-the tables you tick), so set your tables up the way you want first.
+A preset is only where someone starts. Who has saved a layout of their own keeps it. **Delete the users' own layouts** removes theirs, and first says how many.
 
-In the preset you choose who gets it: **Everyone** in the tenant, any
-**groups**, and any **users**. **Weight** settles a tie between two presets
-that reach someone at the same level - the lower weight wins, then the name.
-The preset lists its tables with what each shows (*8 shown · 3 hidden · 1
-pinned*); remove a table there, or **Copy my layouts again** to copy in
-your current layouts again. Saving a preset, editing it and deleting it are
-recorded in the change log.
+If several layouts reach someone, the first of these is used:
 
-A preset is a default. Someone who has saved their own layout of a table
-keeps it. To bring people onto the preset anyway, use **Delete the users' own layouts** in the preset: it first says how many saved layouts of how many
-users across how many tables it would drop, and only then drops them - for
-the preset's tables and the people it reaches, nothing else. The reset is
-recorded in the change log on the preset.
+1. a locked layout
+2. their own
+3. a preset for them
+4. a preset for one of their groups, the lowest **Weight** first
+5. a preset for everyone
+6. a layout you published
+7. the one from Danbyte
 
-Everyone keeps **Reset** in the **Columns** menu, which goes back to the
-default that applies to them; the menu names the preset that supplies it
-(*Default: NOC view*).
+Only an administrator of all tenants can make presets. A tenant administrator can publish and lock.
 
-Only deployment administrators can create, change, assign or reset presets, and
-see the card; everyone else only receives them. The two other cards on
-[**Settings → Tables & menu**](../reference/app-settings.md#tables), *Table layouts* and *Menu*, are for
-tenant administrators too. A preset belongs to its tenant: it can only be given to
-that tenant's users, and it never applies in another tenant.
-
-For scripts: `GET /api/prefs/presets/` lists the tenant's presets and `POST`
-makes one (`name`, `description`, `everyone`, `weight`, `user_ids`,
-`group_ids`, and `capture` - `"all"` or a list of table ids); `PATCH
-/api/prefs/presets/<id>/` changes one (the same fields, plus
-`remove_tables`), `DELETE` removes it, and `POST
-/api/prefs/presets/<id>/reset/` with `{"dry_run": true}` counts what a reset
-would drop. A table's layout, `GET /api/prefs/columns/<table>/`, says where it
-came from (`source`: `user`, `preset`, `default`, `tenant_forced` or `none`)
-and names the preset behind the default (`preset`). The Preferences page reads all
-tables at once from `GET /api/prefs/columns/`, which gives the same
-`source` and `preset` per table, and shows a preset-supplied layout as
-*Preset: <name>*.
-
-!!! note "How a layout is chosen"
-    Danbyte shows the most specific layout that applies, in this order:
-
-    1. a **locked** tenant default - it wins over everything;
-    2. **your own** saved layout;
-    3. a layout preset given to **you**;
-    4. a layout preset given to one of **your groups** (lowest weight first,
-       then name);
-    5. a layout preset given to **everyone**;
-    6. a tenant default published with **Publish** (above);
-    7. the table's natural order.
-
-    When a table is locked, its column controls are disabled and a lock icon
-    appears. A column added to Danbyte since a layout was saved takes its
-    default, as in any saved layout: a new built-in column is shown, fields
-    and custom fields stay hidden until a layout shows them. A preset's
-    columns that a table no longer has are ignored.
-
-!!! note "What a saved layout records"
-    A layout remembers the columns it knew about and which of them were
-    hidden. A column you ticked stays shown; a column added to Danbyte after
-    you saved takes its default - shown for new built-in columns (in their
-    designed place), hidden for fields and custom fields.
-
-## Related
-
-- [Exporting tables](exporting-tables.md) - exports follow your visible columns.
-- [Tags & custom fields](tags-and-custom-fields.md) - custom fields as columns.
+Use the API: [Lists API](../reference/api/lists.md). How it works inside: [Lists: how it works](../architecture/lists.md).

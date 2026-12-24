@@ -15,7 +15,7 @@ Each card below says three things:
 - **Where it is:** page → tab → card, as on the screen.
 - **Level:** whom it is for. With *all tenants, tenant* the value for all tenants is
   the default, and a tenant can turn on **Own settings**. See
-  [Levels](../features/catalogs-and-settings.md#levels).
+  [Levels](../features/preferences.md#levels).
 - **Who** may change it. An *administrator of all tenants* may manage users in every
   tenant; an *administrator of the tenant* only in that one. See
   [Permissions](../features/permissions.md).
@@ -51,7 +51,7 @@ How dates and times are shown. Users can choose their own in [Preferences](#pref
 | **Display time zone** | **Each user's own**, or **One for everyone**. | Each user's own |
 | **Time zone** | With **One for everyone**: the zone of every time. Otherwise called **Time zone for reports**: the zone of reports and emails. | The zone of the server |
 
-More: [Whose time zone](../features/catalogs-and-settings.md#time-zones).
+More: [Whose time zone](../features/preferences.md#time-zones).
 
 ### Object numbers {#general-object-numbers}
 
@@ -186,7 +186,7 @@ Your columns as the default for some users, groups or everyone.
 | **Assigned to** | Users, groups or everyone. | Nobody |
 | **Tables** | Copies the columns, order and pinned columns of each table you choose. | None |
 
-More: [Layout presets (administrators)](../features/table-preferences.md#layout-presets-administrators).
+More: [Layout presets (administrators)](../features/table-preferences.md#shared-defaults-administrators).
 
 ### Menu {#tables-menu}
 
@@ -200,7 +200,7 @@ The menu of everyone in the tenant who has not arranged their own.
 | **Use my sidebar** | Makes your own menu the default. | Not set |
 | **Delete** | The menu is as Danbyte ships it again. | - |
 
-More: [Sidebar](../features/catalogs-and-settings.md#sidebar).
+More: [Sidebar](../features/preferences.md#sidebar).
 
 ## Devices & maps {#devices}
 
@@ -676,7 +676,7 @@ Which change sets need approval, and by whom. Each rule is a row.
 | **Technical approval** | How many approvals, and from which group. | Not needed |
 | **Business approval** | How many approvals, and from which group. | Not needed |
 
-More: [Approval rules](../features/change-sets.md#approval-rules).
+More: [Approval rules](../features/change-sets/approval.md#approval-rules).
 
 ### Changes by tokens, scripts and assistants {#changes-write-mode}
 
@@ -691,7 +691,7 @@ The most they can do in this tenant: **Write live**, **Propose only** or **Read 
 | **Scripts** | Scripts marked as trusted run only with Write live. | Write live |
 | **Assistants** | The assistant in Danbyte and outside assistants. Writing must also be on under [Integrations](#integrations-agent-writes). | Write live |
 
-More: [Propose only](../features/change-sets.md#propose-only).
+More: [Propose only](../features/change-sets/propose.md).
 
 ## Monitoring {#monitoring}
 
@@ -885,7 +885,7 @@ Shows the vendor of a MAC address.
 | **Upload CSV** | Reads the list from a file. | - |
 | **Download with my browser** | For a server without internet access. | On when update checks are off |
 
-More: [Vendors](../features/search-and-macs.md#vendors).
+More: [Vendors](../ipam/mac-addresses.md#vendors).
 
 ## Vulnerabilities & lifecycle {#lifecycle}
 
@@ -1461,7 +1461,7 @@ Only for this browser. Saved right away.
 | **Show an icon after links** |  | Off |
 | **Link color** |  | Empty: the text color |
 
-More: [Display preferences](../features/catalogs-and-settings.md#display-preferences).
+More: [Display preferences](../features/preferences.md#display-preferences).
 
 ### Tables {#prefs-tables}
 
@@ -1492,7 +1492,7 @@ Level: you. Who: every user.
 | **Clock** |  | Auto |
 | **Time zone** | Only needed to see times in another time zone. Not there when the tenant has one zone for everyone. | The zone of your computer |
 
-More: [Whose time zone](../features/catalogs-and-settings.md#time-zones).
+More: [Whose time zone](../features/preferences.md#time-zones).
 
 ### Maps {#prefs-site-map}
 
@@ -1518,7 +1518,7 @@ The tables whose columns you changed.
 |---|---|---|
 | **Reset** | The table has the default columns again. | - |
 
-More: [Where your settings live](../features/table-preferences.md#where-your-settings-live).
+More: [Where your settings live](../features/table-preferences.md#customizing-a-table).
 
 ### Picture {#prefs-picture}
 
@@ -1563,7 +1563,7 @@ Which emails you get about tasks.
 | **Site changes** | Sites you look after, all sites you can change, or never. | Sites you look after |
 | **Deliveries** | To or from a site you look after, also when late. | On |
 
-More: [Personal emails, the bell & @mentions](../features/planning.md#personal-emails-the-bell-mentions).
+More: [Personal emails, the bell & @mentions](../features/planning/boards.md#personal-emails-the-bell-mentions).
 
 ### Navigation {#prefs-navigation}
 
@@ -1578,7 +1578,7 @@ Level: you. Who: every user.
 | **Keep only one menu section open** |  | Off |
 | **Ask before deleting** |  | On |
 
-More: [Display preferences](../features/catalogs-and-settings.md#display-preferences).
+More: [Display preferences](../features/preferences.md#display-preferences).
 
 ### Sidebar {#prefs-sidebar}
 
@@ -1589,7 +1589,7 @@ Level: you. Who: every user.
 |---|---|---|
 | **Sections and pages** | Hide pages and change the order. Hidden pages still open from a link. | The menu of the tenant |
 
-More: [Sidebar](../features/catalogs-and-settings.md#sidebar).
+More: [Sidebar](../features/preferences.md#sidebar).
 
 ### Password {#prefs-password}
 

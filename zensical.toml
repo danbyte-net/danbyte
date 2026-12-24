@@ -32,8 +32,17 @@ nav = [
   ] },
   { "Dashboard" = "features/dashboard.md" },
   { "Organization" = [
-    { "Planning" = "features/planning.md" },
-    { "Change sets" = "features/change-sets.md" },
+    { "Planning" = [
+      "features/planning.md",
+      { "Planned changes" = "features/planning/changes.md" },
+      { "Boards and tasks" = "features/planning/boards.md" },
+    ] },
+    { "Change sets" = [
+      "features/change-sets.md",
+      { "Approval" = "features/change-sets/approval.md" },
+      { "Undo a merge" = "features/change-sets/undo.md" },
+      { "Propose only" = "features/change-sets/propose.md" },
+    ] },
     { "Maintenance" = "features/maintenance.md" },
     { "Deliveries" = "features/deliveries.md" },
     { "Blueprints" = "features/blueprints.md" },
@@ -173,7 +182,6 @@ nav = [
   { "Customize" = [
     { "Statuses & roles" = "features/catalogs-and-settings.md" },
     { "Tags & custom fields" = "features/tags-and-custom-fields.md" },
-    { "Sensitivity labels" = "features/sensitivity-labels.md" },
     { "Config contexts" = "features/config-contexts.md" },
     { "Export templates" = "features/export-templates.md" },
     { "Label templates" = "features/label-templates.md" },
@@ -210,13 +218,13 @@ nav = [
     { "Saved views" = "features/saved-views.md" },
     { "Tabs on a page" = "features/detail-tabs.md" },
     { "Import & export" = "features/import-export.md" },
-    { "PDF reports" = "features/reports.md" },
-    { "Spec sheets" = "features/spec-sheets.md" },
+    { "PDF reports and spec sheets" = "features/reports.md" },
     { "Documents" = "features/documents.md" },
     { "Journals" = "features/journals.md" },
     { "Editing together" = "features/editing-together.md" },
     { "Object numbers" = "features/object-numbers.md" },
     { "Working site" = "access/working-site.md" },
+    { "Settings and preferences" = "features/preferences.md" },
   ] },
   { "Admin" = [
     { "Permissions" = "features/permissions.md" },
@@ -233,13 +241,19 @@ nav = [
   { "Reference" = [
     { "REST API" = "reference/api.md" },
     { "API by area" = [
+      { "Change sets" = "reference/api/change-sets.md" },
+      { "Dashboard" = "reference/api/dashboard.md" },
       { "Devices" = "reference/api/devices.md" },
       { "Discovery" = "features/discovery-api.md" },
       { "Floor plans" = "reference/api/floor-plans.md" },
+      { "Maintenance" = "reference/api/maintenance.md" },
       { "Monitoring" = "reference/api/monitoring.md" },
+      { "Planning" = "reference/api/planning.md" },
       { "Import and export" = "reference/api/import-export.md" },
+      { "Lists" = "reference/api/lists.md" },
       { "MAC addresses and search" = "reference/api/macs.md" },
       { "Prefixes and addresses" = "reference/api/prefixes.md" },
+      { "Reports" = "reference/api/reports.md" },
       { "Routing" = "reference/api/routing.md" },
       { "Virtual machines" = "reference/api/virtual-machines.md" },
       { "VPN" = "reference/api/vpn.md" },
@@ -254,18 +268,22 @@ nav = [
     { "Overview" = "architecture/overview.md" },
     { "Stack" = "architecture/stack.md" },
     { "How it works" = [
+      { "Change log" = "architecture/change-log.md" },
       { "Devices" = "architecture/devices.md" },
       { "Fibre strands" = "architecture/fiber-strands.md" },
       { "Floor plans" = "architecture/floor-plans.md" },
       { "Import and export" = "architecture/import-export.md" },
       { "Interface and cable types" = "architecture/media-types.md" },
+      { "Lists" = "architecture/lists.md" },
       { "Monitoring" = "architecture/monitoring.md" },
       { "Monitoring a service" = "architecture/service-monitoring.md" },
       { "External monitors" = "architecture/external-monitors.md" },
       { "Routing" = "architecture/routing.md" },
       { "Search and MAC addresses" = "architecture/search.md" },
       { "Synced objects" = "architecture/synced-objects.md" },
+      { "Planning and change sets" = "architecture/planning.md" },
       { "Prefixes and addresses" = "architecture/addresses.md" },
+      { "Reports" = "architecture/reports.md" },
       { "Tenants and VRFs" = "architecture/tenant-vrf.md" },
       { "Tenant settings" = "architecture/tenant-settings.md" },
       { "Virtual machines" = "architecture/virtual-machines.md" },
@@ -373,4 +391,4 @@ custom_checkbox = true
 # page and keeps its #anchor. A single section that moved goes in
 # docs/javascripts/moved.js.
 [project.plugins.redirects]
-redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md", "features/tree-and-sections.md" = "features/prefix-crud.md#the-list", "features/gateway-autospawn.md" = "features/prefix-crud.md#gateway", "models/prefix.md" = "architecture/addresses.md", "models/ip-address.md" = "ipam/ip-addresses.md", "models/vrf.md" = "architecture/addresses.md", "models/vlan.md" = "architecture/addresses.md", "features/ipam-objects.md" = "ipam/vlans.md", "features/search-and-macs.md" = "ipam/mac-addresses.md", "features/vm-groups.md" = "features/clusters.md#vm-groups", "features/exporting-tables.md" = "features/import-export.md#download-a-table" }
+redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md", "features/tree-and-sections.md" = "features/prefix-crud.md#the-list", "features/gateway-autospawn.md" = "features/prefix-crud.md#gateway", "models/prefix.md" = "architecture/addresses.md", "models/ip-address.md" = "ipam/ip-addresses.md", "models/vrf.md" = "architecture/addresses.md", "models/vlan.md" = "architecture/addresses.md", "features/ipam-objects.md" = "ipam/vlans.md", "features/search-and-macs.md" = "ipam/mac-addresses.md", "features/vm-groups.md" = "features/clusters.md#vm-groups", "features/exporting-tables.md" = "features/import-export.md#download-a-table", "features/spec-sheets.md" = "features/reports.md#spec-sheets", "features/sensitivity-labels.md" = "features/reports.md#sensitivity-label" }

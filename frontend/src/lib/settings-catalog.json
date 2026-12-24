@@ -357,7 +357,7 @@
         "/settings/admin#date-and-time",
         "/settings/tenant#date-and-time"
       ],
-      "docs": "features/catalogs-and-settings/#time-zones"
+      "docs": "features/preferences/#time-zones"
     },
     {
       "key": "general.object-numbers",
@@ -543,7 +543,7 @@
       "fields": ["Weight", "Assigned to"],
       "was": ["/settings/table-defaults#layout-presets"],
       "level": "tenant",
-      "docs": "features/table-preferences/#layout-presets-administrators"
+      "docs": "features/table-preferences/#shared-defaults-administrators"
     },
     {
       "key": "tables.menu",
@@ -562,7 +562,7 @@
       ],
       "scopes": ["tenant"],
       "was": ["/settings/table-defaults#sidebar-default"],
-      "docs": "features/catalogs-and-settings/#sidebar"
+      "docs": "features/preferences/#sidebar"
     },
     {
       "key": "devices.faceplates",
@@ -1230,7 +1230,7 @@
       ],
       "scopes": ["tenant"],
       "was": ["/settings/tenant#change-sets"],
-      "docs": "features/change-sets/#approval-rules"
+      "docs": "features/change-sets/approval/#approval-rules"
     },
     {
       "key": "changes.write-mode",
@@ -1252,7 +1252,7 @@
         "/settings/tenant#changes-by-tokens-scripts-and-assistants",
         "/settings/tenant#tokens-scripts-and-assistants"
       ],
-      "docs": "features/change-sets/#propose-only"
+      "docs": "features/change-sets/propose/"
     },
     {
       "key": "monitoring.mac-vendors",
@@ -1271,7 +1271,7 @@
       "scopes": ["deployment"],
       "was": ["/settings/admin#mac-vendors"],
       "tab": "snmp",
-      "docs": "features/search-and-macs/#vendors"
+      "docs": "ipam/mac-addresses/#vendors"
     },
     {
       "key": "monitoring.drift",
@@ -2226,7 +2226,7 @@
       ],
       "fields": ["Theme", "Show an icon after links", "Link color"],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#display-preferences"
+      "docs": "features/preferences/#display-preferences"
     },
     {
       "key": "prefs.tables",
@@ -2276,7 +2276,7 @@
       ],
       "fields": ["Timestamps", "Date format", "Clock", "Time zone"],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#time-zones"
+      "docs": "features/preferences/#time-zones"
     },
     {
       "key": "prefs.navigation",
@@ -2305,7 +2305,7 @@
         "Ask before deleting"
       ],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#display-preferences"
+      "docs": "features/preferences/#display-preferences"
     },
     {
       "key": "prefs.task-emails",
@@ -2333,7 +2333,7 @@
         "Site changes"
       ],
       "scopes": ["user"],
-      "docs": "features/planning/#personal-emails-the-bell-mentions"
+      "docs": "features/planning/boards/#personal-emails-the-bell-mentions"
     },
     {
       "key": "prefs.sidebar",
@@ -2350,7 +2350,7 @@
         "navigation"
       ],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#sidebar"
+      "docs": "features/preferences/#sidebar"
     },
     {
       "key": "prefs.table-layouts",
@@ -2360,7 +2360,7 @@
       "tab": "display",
       "keywords": ["columns", "reset", "layout"],
       "scopes": ["user"],
-      "docs": "features/table-preferences/#where-your-settings-live"
+      "docs": "features/table-preferences/#customizing-a-table"
     },
     {
       "key": "prefs.picture",
