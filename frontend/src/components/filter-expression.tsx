@@ -643,7 +643,7 @@ function RuleRow({
           width - a field beside the operator was too narrow to read (#505). */}
       <div
         className={cn(
-          "grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[10rem_8.5rem_minmax(0,1fr)_auto_2rem]",
+          "grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[11.5rem_8.5rem_minmax(0,1fr)_auto_2rem]",
           isHasOp(rule.cmp) && "items-start"
         )}
       >
