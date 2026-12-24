@@ -22753,6 +22753,8 @@ export interface DiscoveryFinding {
      * in `current`, and who read it, the most trusted first. */
     value?: string
     sources?: { source: string; label: string; seen_at: string }[]
+    /** What a new platform gets. */
+    manufacturer_id?: string | null
     ip_address?: string | { id: string; ip_address: string }
   }
   /** `platform`: what the read found. */
