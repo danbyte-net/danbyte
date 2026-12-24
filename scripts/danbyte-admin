@@ -710,10 +710,9 @@ def stage_bundle(ctx: Ctx, bundle: Path) -> Path:
     return scratch
 
 
-DOCKER_UPGRADE = ("a container install is upgraded from the host - rebuild, stop what\n"
-                  "  depends on the backend, then start it all on the new image:\n"
-                  "  docker compose build && docker compose stop scheduler workers fastlane ws"
-                  " && docker compose up -d")
+DOCKER_UPGRADE = ("a container install is upgraded from the host. The steps, with a copy of the\n"
+                  "  database to go back to, are in the docs under Docker, Upgrade:\n"
+                  "  docs/getting-started/docker.md")
 
 
 def _upgrade_roots(ctx: Ctx) -> list[Path]:

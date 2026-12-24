@@ -104,12 +104,12 @@ class AdminUpgradeTests(SimpleTestCase):
         argv = sh.call_args.args[0]
         self.assertEqual(argv, ["/bin/sh", str(root / "recover" / "recover.sh"), "--retry"])
 
-    def test_docker_gets_the_host_sequence(self):
+    def test_docker_is_sent_to_the_steps(self):
         ctx = ADMIN.Ctx(app=self.app, shape="docker")
         with mock.patch.object(ADMIN, "die", side_effect=SystemExit) as die:
             with self.assertRaises(SystemExit):
                 ADMIN.cmd_upgrade(ctx, self.args())
-        self.assertIn("docker compose stop scheduler workers fastlane ws", die.call_args.args[0])
+        self.assertIn("getting-started/docker.md", die.call_args.args[0])
 
 
 class AdminStatusTests(SimpleTestCase):

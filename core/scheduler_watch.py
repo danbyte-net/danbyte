@@ -219,7 +219,7 @@ def back_words(since, now) -> tuple[str, str]:
 def start_command() -> str:
     from .version import deployment_method
 
-    return ("docker compose up -d scheduler" if deployment_method() == "docker"
+    return ("docker compose -f docker-compose.prod.yml up -d scheduler" if deployment_method() == "docker"
             else "systemctl --user restart danbyte-scheduler")
 
 

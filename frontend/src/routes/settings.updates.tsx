@@ -320,14 +320,15 @@ function UpdatesSettingsPage() {
               {`git -C /opt/danbyte fetch --tags --force
 git -C /opt/danbyte checkout <version>
 docker compose -f docker-compose.prod.yml build
-docker compose -f docker-compose.prod.yml stop scheduler workers fastlane ws
+docker compose -f docker-compose.prod.yml stop scheduler workers fastlane ws backend
+docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/danbyte-before.dump
 docker compose -f docker-compose.prod.yml up -d`}
             </pre>
             <p className="mt-2 text-muted-foreground">
               See{" "}
               <a
                 className="link"
-                href="/docs/deployment/docker/"
+                href="/docs/getting-started/docker/#upgrading"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -449,6 +450,15 @@ docker compose -f docker-compose.prod.yml up -d`}
             </div>
 
             <div className="space-y-3 border-t border-border pt-3">
+              <FormSelect
+                label="Versions"
+                value={channel}
+                onChange={(v) => setChannel(v as "stable" | "any")}
+                options={[
+                  { value: "stable", label: "Stable only" },
+                  { value: "any", label: "Also pre-releases" },
+                ]}
+              />
               <FormCheckbox
                 label="Install updates automatically"
                 checked={auto}
@@ -465,15 +475,6 @@ docker compose -f docker-compose.prod.yml up -d`}
               </p>
               {auto && !airgapped && (
                 <div className="space-y-2 pl-6">
-                  <FormSelect
-                    label="Versions"
-                    value={channel}
-                    onChange={(v) => setChannel(v as "stable" | "any")}
-                    options={[
-                      { value: "stable", label: "Stable only" },
-                      { value: "any", label: "Also pre-releases" },
-                    ]}
-                  />
                   <div className="grid grid-cols-3 gap-2">
                     <Field label="Days">
                       <Input

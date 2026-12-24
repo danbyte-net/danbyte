@@ -4,6 +4,7 @@ Docker fills a named volume from the image only when the volume is created,
 so one mounted over a code folder serves that folder's first copy forever and
 hides every later release's code."""
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -71,6 +72,19 @@ class ComposeBackendStartTests(SimpleTestCase):
     def seconds(value: str) -> int:
         units = {"s": 1, "m": 60, "h": 3600}
         return sum(int(n) * units[u] for n, u in re.findall(r"(\d+)([smh])", value))
+
+    def test_the_check_uses_a_name_that_is_always_allowed(self):
+        """With only the public name in ALLOWED_HOSTS the answer was a 400."""
+        doc = yaml.safe_load((ROOT / "docker-compose.prod.yml").read_text())
+        kind, command = doc["services"]["backend"]["healthcheck"]["test"]
+        self.assertEqual(kind, "CMD-SHELL")
+        for url, host in (("http://backend:8000", "backend:8000"),
+                          ("https://ipam.example.com/", "ipam.example.com")):
+            out = subprocess.run(
+                ["sh", "-c", command.replace("$$", "$").replace("curl ", "echo ")],
+                env={"DANBYTE_INTERNAL_URL": url, "PATH": "/usr/bin:/bin"},
+                capture_output=True, text=True, check=True).stdout
+            self.assertIn(f"Host: {host} http://127.0.0.1:8000/api/health/", out)
 
     def test_start_period_outlasts_a_long_migration(self):
         doc = yaml.safe_load((ROOT / "docker-compose.prod.yml").read_text())

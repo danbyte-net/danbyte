@@ -29,8 +29,7 @@ Runs Danbyte in containers. It has everything in it: PostgreSQL, Redis and nginx
     CSRF_TRUSTED_ORIGINS=https://danbyte.example.com:8443
     ```
 
-    !!! warning "Keep `localhost` and `127.0.0.1`"
-        Docker asks the backend at `127.0.0.1` whether it runs. Without that address it never counts as started, and the workers and the scheduler wait for it.
+    Keep `localhost` and `127.0.0.1`, so that you can test on the server itself.
 4. Start it. This builds the images, which takes a while the first time:
 
     ```bash
@@ -57,7 +56,7 @@ docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d --no-build
 ```
 
-The images are public. The tag is the release without `v`. Always name one: without it you get `latest`, which can also be a test release.
+The images are public. The tag is the release without `v`. Always name one: without it you get `latest`, the newest final release, also when you did not mean to upgrade.
 
 ## Settings {#environment}
 
@@ -67,7 +66,7 @@ The images are public. The tag is the release without `v`. Always name one: with
 | `MONITORING_SECRET_KEY` | Encrypts stored passwords. Never replace it, [rotate it](../reference/settings.md#rotating-the-monitoring-key) |
 | `DB_PASSWORD` | The database password |
 | `REDIS_PASSWORD` | Blank for none. See [Redis](hardening.md#redis-authentication) |
-| `ALLOWED_HOSTS` | The names and addresses it answers on. Always with `localhost` and `127.0.0.1` |
+| `ALLOWED_HOSTS` | The names and addresses it answers on |
 | `CSRF_TRUSTED_ORIGINS` | The same with `https://` in front, and the port if there is one |
 | `DANBYTE_HTTPS` | `True` when TLS is in front |
 | `DANBYTE_TRUSTED_PROXY_DEPTH` | How many proxies there are, with the stack's own. 1, or 2 with one in front |
@@ -234,7 +233,7 @@ If the backend stops with a list of prefixes, see [Prefixes the upgrade can't re
 
 | You see | Reason |
 |---|---|
-| Checks have never run | `scheduler` isn't running. If `backend` is *unhealthy*, `127.0.0.1` is missing in `ALLOWED_HOSTS` |
+| Checks have never run | `scheduler` isn't running. If `backend` is *unhealthy*, read `docker compose -f docker-compose.prod.yml logs backend` |
 | Ping checks are **unknown** | The host is an unprivileged LXC container, which can't allow ping. Use a VM or a privileged container, or a TCP check {: #icmp } |
 | Changes are refused (403) | The address in the browser isn't in `CSRF_TRUSTED_ORIGINS`, with `https://` and port |
 | Endless redirects | Your proxy sends to port 8080 instead of 8443 |

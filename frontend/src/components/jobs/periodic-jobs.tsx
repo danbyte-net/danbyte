@@ -317,7 +317,7 @@ function SchedulerDown({
         <code className="font-mono">
           {bareMetal
             ? "systemctl --user restart danbyte-scheduler"
-            : "docker compose up -d scheduler"}
+            : "docker compose -f docker-compose.prod.yml up -d scheduler"}
         </code>
         {me.is_superuser && bareMetal && (
           <>

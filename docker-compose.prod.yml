@@ -115,7 +115,9 @@ services:
     # left them Created - never started (#441). A check that passes ends the
     # start period at once, so a quick start is not held back.
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health/"]
+      # By the internal host name, which is always allowed: with only the public
+      # name in ALLOWED_HOSTS, 127.0.0.1 got a 400 and nothing else started.
+      test: ["CMD-SHELL", "h=$${DANBYTE_INTERNAL_URL#*://}; curl -fsS -H \"Host: $${h%%/*}\" http://127.0.0.1:8000/api/health/"]
       interval: 15s
       timeout: 5s
       retries: 5
