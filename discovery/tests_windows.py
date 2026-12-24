@@ -361,7 +361,8 @@ class SshDetectionTests(SimpleTestCase):
         self.assertEqual({p.type for p in r.packages}, {"generic"})
         self.assertEqual(conn.ran, [inv.COMMANDS["os_release"],
                                     inv.COMMANDS["os_release_fallback"],
-                                    win.COMMANDS["ver"], win.COMMANDS["powershell"]])
+                                    win.COMMANDS["ver"], win.COMMANDS["powershell"],
+                                    win.COMMANDS["facts"]])
 
     def test_windows_by_its_ssh_server(self):
         # Git Bash as the shell: it has an os-release of its own.
@@ -371,7 +372,7 @@ class SshDetectionTests(SimpleTestCase):
                      banner="SSH-2.0-OpenSSH_for_Windows_9.5")
         r = asyncio.run(inv.read_host(conn, 10))
         self.assertEqual((r.status, r.manager), (inv.OK, "windows"))
-        self.assertEqual(conn.ran, [win.COMMANDS["powershell"]])
+        self.assertEqual(conn.ran, [win.COMMANDS["powershell"], win.COMMANDS["facts"]])
 
     def test_linux_never_gets_the_windows_probe(self):
         conn = _Conn({inv.COMMANDS["os_release"]: (text("debian12-os-release.txt").encode(), 0),
@@ -661,7 +662,7 @@ class WinRMTests(SimpleTestCase):
 
         out = text("windows2022-inventory.json").encode()
         with mock.patch.object(winrm, "_plain_key", return_value=b"k"), \
-                mock.patch.object(winrm, "_run", return_value=(0, out)):
+                mock.patch.object(winrm, "_run", return_value=(0, out, None)):
             r = winrm.collect_sync("10.0.0.5", certificate=CERT, private_key=KEY_PEM)
         self.assertEqual(r.status, inv.OK)
         self.assertEqual(r.os["windows"]["ubr"], 2849)

@@ -74,7 +74,18 @@ from monitoring.models import (
 from monitoring.policy_scopes import BY_VALUE as POLICY_SCOPES
 from monitoring.serializers import shared_credential_site_limit
 
-from . import automatic, follow, gate, host_updates, outposts, runner, scope, services, shared_scope
+from . import (
+    automatic,
+    follow,
+    gate,
+    host_antivirus,
+    host_updates,
+    outposts,
+    runner,
+    scope,
+    services,
+    shared_scope,
+)
 from . import nmap as nmap_engine
 from .models import (
     PROFILE_KINDS,
@@ -1636,6 +1647,7 @@ def os_dict(f: HostOsFact | None) -> dict | None:
             "installation_type": f.installation_type, "architecture": f.architecture,
             "hotfixes": f.hotfixes or [], "features": f.features or [],
             "windows_parts": f.windows_parts or {},
+            "antivirus": f.antivirus, "antivirus_programs": host_antivirus.as_dict(f),
             "transport": f.transport, "collected_at": f.collected_at}
 
 

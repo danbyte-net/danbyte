@@ -397,6 +397,13 @@ class InventoryHostResult(models.Model):
         ]
 
 
+ANTIVIRUS = [
+    ("found", "Found"),
+    ("none", "None found"),
+    ("unknown", "Could not look"),
+]
+
+
 class HostOsFact(models.Model):
     """The distro a host reported (``/etc/os-release``) at its last read.
     One row per host; machine data."""
@@ -443,6 +450,11 @@ class HostOsFact(models.Model):
     installation_type = models.CharField(max_length=32, blank=True, default="",
                                          db_default="")
     architecture = models.CharField(max_length=8, blank=True, default="", db_default="")
+    #: Windows: whether the last read found an antivirus (:data:`ANTIVIRUS`,
+    #: ``danbyte_checks.windows_facts.summary``). "none" and "unknown" are answers of
+    #: their own; blank is a read that didn't ask.
+    antivirus = models.CharField(max_length=8, blank=True, default="", db_default="",
+                                 choices=ANTIVIRUS)
     #: How it was read (an InventoryHostResult transport).
     transport = models.CharField(max_length=16, blank=True, default="", db_default="")
     collected_at = models.DateTimeField()
@@ -458,6 +470,48 @@ class HostOsFact(models.Model):
         ]
         indexes = [models.Index(fields=["tenant", "last_updated_on"],
                                 name="disc_osfact_updated")]
+
+
+ANTIVIRUS_STATES = [("on", "On"), ("off", "Off"), ("passive", "Passive")]
+
+
+class HostAntivirus(models.Model):
+    """One antivirus program on a Windows device or VM, as the last read found it
+    (``discovery.host_antivirus``). Machine data, never change-logged. That there is
+    none, or that nobody could look, is on ``HostOsFact.antivirus``."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True,
+                               blank=True, related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    name = models.CharField(max_length=128)
+    #: Part of Windows (Defender): being there says nothing about being on.
+    builtin = models.BooleanField(default=False, db_default=False)
+    #: Blank: not known.
+    state = models.CharField(max_length=8, blank=True, default="", db_default="",
+                             choices=ANTIVIRUS_STATES)
+    #: When its signatures were last updated; None when not known.
+    signatures_at = models.DateTimeField(null=True, blank=True)
+    #: Where each value was read: ``{"name": "registry", "state": "process",
+    #: "signatures": "cim"}``.
+    sources = models.JSONField(default=dict, blank=True, db_default={})
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_hostav_one_host"),
+            models.UniqueConstraint(fields=["device", "virtual_machine", "name"],
+                                    name="uniq_disc_hostav", nulls_distinct=False),
+        ]
+        indexes = [models.Index(fields=["tenant", "name"], name="disc_hostav_name")]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 READING_FIELDS = [

@@ -72,7 +72,7 @@ may view.
 }
 ```
 
-- `field` is `package`, `software`, `service` or `port`.
+- `field` is `package`, `software`, `service`, `port`, `antivirus` or `dotnet`.
 - `negated: true` means "is not installed", or "is not open".
 - `cmp` is `is`, `is_not`, `lt`, `lte`, `gt`, `gte`, `between` (with `to`) or `unknown`.
 
@@ -82,6 +82,8 @@ may view.
 | `software` | `names`, `version`, `applications` and `groups` as ids |
 | `service` | `names`, `ports`, `protocol`, `monitored` |
 | `port` | `ports`, `products`, `version`, `protocol`, `accepted` |
+| `antivirus` | `names`, `on`, `signatures`: older than this many days. An empty `match` is any antivirus |
+| `dotnet` | `kind` (`framework`, `runtime`, `aspnet`, `desktop` or `sdk`), `version` |
 
 At most 20 names and 50 ports.
 
