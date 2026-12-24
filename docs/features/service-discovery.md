@@ -294,6 +294,29 @@ Discovery**. It is off until someone turns it on.
 The run says how many findings it accepted. The change log names the profile and who
 authorised it: *Accepted by discovery profile Office ports, authorised by maja*.
 
+### Map software to its product
+
+Software is compared with vulnerability records once its application is [mapped to a
+product](vulnerabilities.md#map-your-products). Where findings are accepted
+automatically, the mapping can come with them: **Map software to its product**, beside
+**Accept automatically**.
+
+| Choice | Maps |
+|---|---|
+| **Off** | nothing |
+| **When the source names the product** | what the scan rule named, such as `openbsd:openssh`, or the application's own package URL or CPE. The tenant's setting to begin with |
+| **Also by name, with one clear match** | also by the name of the application, when vendor and product both fit and nothing else comes near |
+
+- A product name the vulnerability data does not use, as an old rule may still say, is
+  left for a person. So is one where two rules, or a rule and the list of known
+  products, do not agree.
+- A mapping someone made, switched off, took back or ignored is never changed.
+- The mapping says **Automatic**, with how it was chosen. The change log says the same.
+  It is among the accepted findings and can be taken back there.
+- It needs *change* on applications, for the user who authorised the profile.
+- Packages an inventory read, and Windows itself, need no mapping: they are compared
+  with their own advisories.
+
 ### Take back what was accepted
 
 **Accepted**, beside **To review**, lists what people and profiles accepted. The

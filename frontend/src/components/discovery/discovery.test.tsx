@@ -54,6 +54,8 @@ function profile(over: Partial<InventoryProfile> = {}): InventoryProfile {
     follow_neighbours: false,
     auto_accept: "",
     accepts: "off",
+    auto_map: "",
+    maps: "off",
     accept_note: "",
     outpost_id: null,
     outpost: null,

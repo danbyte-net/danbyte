@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil, Plus, Unlink } from "lucide-react"
 import { toast } from "sonner"
@@ -12,6 +12,12 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Badge } from "@/components/ui/badge"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import type { SuggestionsPage } from "@/lib/vuln-suggestions"
 import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
@@ -155,6 +161,18 @@ export function VulnerabilityMappingCard({
                 </Badge>
               )}
               {!r.mapping.enabled && <Badge variant="outline">Off</Badge>}
+              {r.mapping.automatic && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge variant="secondary" tabIndex={0}>
+                      Automatic
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent variant="panel">
+                    {r.mapping.automatic}
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </span>
             <span className="text-xs text-muted-foreground">
               {coverageLine(r, subject)}
@@ -279,6 +297,25 @@ export function MappingDialog({
   )
   const [enabled, setEnabled] = useState(mapping?.enabled ?? true)
 
+  // The best match, chosen already when nothing speaks against it.
+  const hint = useQuery({
+    queryKey: ["vulnerability-suggestion", subject, object.id],
+    queryFn: () =>
+      api<SuggestionsPage>(
+        `/api/vulnerabilities/mappings/suggestions/?subject_type=${subject}&id=${object.id}`
+      ),
+    enabled: first && !mapping && !sbom,
+    staleTime: 60_000,
+  }).data?.results.at(0)?.clear
+  const [touched, setTouched] = useState(false)
+  useEffect(() => {
+    if (!hint || touched) return
+    const purlHint = hint.identifier.startsWith("pkg:")
+    setSource(purlHint ? "purl" : "cpe")
+    if (purlHint) setPurl(hint.identifier)
+    else setCpe(hint.identifier)
+  }, [hint, touched])
+
   const identifier =
     source === "sbom" ? null : source === "cpe" ? cpe : purl.trim() || null
   const ready = source === "sbom" || !!identifier
@@ -340,7 +377,10 @@ export function MappingDialog({
             <>
               <CpePicker
                 value={cpe}
-                onChange={setCpe}
+                onChange={(v) => {
+                  setTouched(true)
+                  setCpe(v)
+                }}
                 parts={PARTS[subject]}
                 initialQuery={mapping ? "" : object.name}
               />
@@ -348,7 +388,11 @@ export function MappingDialog({
                 label="CPE"
                 mono
                 value={cpe ?? ""}
-                onChange={(v) => setCpe(v.trim() || null)}
+                onChange={(v) => {
+                  setTouched(true)
+                  setCpe(v.trim() || null)
+                }}
+                hint={hint && cpe === hint.identifier ? hint.why : undefined}
                 placeholder={
                   subject === "device_type"
                     ? "cpe:2.3:h:vendor:product"

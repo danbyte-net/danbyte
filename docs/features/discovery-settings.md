@@ -29,6 +29,7 @@ upgrade. Profile fields are on [Scope and safety](discovery-safety.md#profile-fi
 | **WinRM over HTTPS** | tenant | off | tenant admin | Only while the deployment allows it and the server can run it. |
 | **nmap** | tenant | off | tenant admin | Service scans may use nmap; only while the server or an Outpost has one and the deployment allows it. |
 | **Accept findings automatically** | tenant | off | tenant admin | For profiles without a setting of their own: which findings are [accepted without a person](service-discovery.md#accept-automatically). |
+| **Map software to its product** | tenant | when the source names it | tenant admin | Only while findings are accepted automatically: which software is [mapped as well](service-discovery.md#map-software-to-its-product). |
 | **Never scan these prefixes** | tenant | empty | tenant admin | Up to 500 CIDRs nothing in Discovery contacts. |
 
 Discovery is on for a tenant only while both the deployment switch and the

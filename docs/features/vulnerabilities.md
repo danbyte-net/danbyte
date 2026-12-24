@@ -529,6 +529,10 @@ one. Changing a mapping can also switch it off.
 
 ### Suggest mappings
 
+**Map product** on an application starts with the best match when nothing speaks
+against it, and says why: *Named by the scan rule OpenSSH*. A mapping a discovery
+profile made says [**Automatic**](service-discovery.md#map-software-to-its-product).
+
 Instead of mapping one object at a time, **Suggest mappings** proposes a
 product for everything already documented. The button is on the
 Vulnerabilities page (toolbar and empty state) and on the **Vulnerability
@@ -545,6 +549,7 @@ anything. Candidates come best first:
 | Source | From | Confidence |
 |---|---|---|
 | SBOM | The object's own **Package URL** or **CPE** field. | High |
+| Scan rule | The product a [service scan](service-discovery.md) named for software of that name, on an address you may view. | High |
 | Known | A built-in table of about 60 well-known network operating systems, hypervisors, server operating systems and server software (Cisco IOS / IOS XE / IOS XR / NX-OS / ASA, Junos, Arista EOS, FortiOS, PAN-OS, ESXi, vCenter, Proxmox VE, Ubuntu, Debian, RHEL, Windows Server, RouterOS, ArubaOS, AOS-CX, Dell OS10, ExtremeXOS, pfSense, OPNsense, PostgreSQL, nginx, …), found by the words of the name, slug and manufacturer (`IOS-XE`, `Cisco IOS XE 17` and `ios_xe` all find `cisco:ios_xe`). Every name in it was checked against NVD's CPE dictionary. | High; medium for a bare word that needs its maker (`IOS` without Cisco) or a maker alone (a MikroTik platform) |
 | In store | Products the stored records already name, whose product name is in the object's name. | Medium when the vendor is in the name or is the manufacturer, else low |
 | NVD | Server mode only: NVD's CPE dictionary, for rows with no other candidate, on **Search NVD**. | Medium or low |

@@ -22011,6 +22011,8 @@ export interface ProductMapping {
   version_scheme: VulnVersionScheme
   /** The scheme in force (`auto` resolved). */
   scheme: VulnVersionScheme
+  /** How it was chosen when no person did, "Named by the scan rule …". */
+  automatic?: string
   enabled: boolean
   coverage: Record<string, number>
   matched_at: string | null
@@ -22284,7 +22286,11 @@ export interface DiscoveryStatus {
 /** Which findings are accepted without a person, by their confidence. */
 export type AutoAccept = "off" | "high" | "medium" | "all"
 
+/** Which accepted software is mapped to its product without a person. */
+export type AutoMap = "off" | "named" | "name"
+
 export interface DiscoverySettings {
+  auto_map: AutoMap
   /** For profiles without a setting of their own. */
   auto_accept: AutoAccept
   deny_subnets: string[]
@@ -22415,6 +22421,9 @@ export interface InventoryProfile {
   auto_accept: AutoAccept | ""
   /** What the next run accepts: never more than was authorised. */
   accepts: AutoAccept
+  auto_map: AutoMap | ""
+  /** What the next run maps; "off" while it accepts nothing. */
+  maps: AutoMap
   /** What stands in the way of accepting; "" when nothing does. */
   accept_note: string
   outpost_id: string | null

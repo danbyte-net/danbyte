@@ -317,6 +317,7 @@ def mapping_dict(m: ProductMapping) -> dict:
         "version_scheme": m.version_scheme,
         "scheme": m.scheme,
         "enabled": m.enabled,
+        "automatic": m.automatic,
         "coverage": m.coverage,
         "matched_at": m.matched_at,
         "created_at": m.created_at,
@@ -740,6 +741,8 @@ class ProductMappingViewSet(viewsets.ViewSet):
             m.kind, m.part, m.vendor, m.product = kind, part, vendor[:128], product[:255]
         m.version_scheme = _scheme(data, m.version_scheme)
         m.enabled = _enabled(data, m.enabled)
+        # From here on somebody's own choice.
+        m.automatic = ""
         self._save(m)
         return Response(mapping_dict(m))
 

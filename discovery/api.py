@@ -315,11 +315,12 @@ def discovery_settings(request):
                 raise ValidationError({"nmap": f"nmap: {nmap_state['label']}."})
             row.nmap_enabled = on
             fields.append("nmap_enabled")
-        if "auto_accept" in request.data:
-            if request.data["auto_accept"] not in automatic.LEVELS:
-                raise ValidationError({"auto_accept": f"One of: {', '.join(automatic.LEVELS)}."})
-            row.auto_accept = request.data["auto_accept"]
-            fields.append("auto_accept")
+        for name, choices in (("auto_accept", automatic.LEVELS), ("auto_map", automatic.MAPS)):
+            if name in request.data:
+                if request.data[name] not in choices:
+                    raise ValidationError({name: f"One of: {', '.join(choices)}."})
+                setattr(row, name, request.data[name])
+                fields.append(name)
         if fields:
             row.save(update_fields=[*fields, "updated_at"])
     return Response({
@@ -330,7 +331,7 @@ def discovery_settings(request):
                  "enabled": row.nmap_enabled and (nmap_state["available"]
                                                   or bool(_outposts_with_nmap(tenant))),
                  "outposts": _outposts_with_nmap(tenant)},
-        "auto_accept": row.auto_accept,
+        "auto_accept": row.auto_accept, "auto_map": row.auto_map,
         "can_change": admin, "updated_at": row.updated_at})
 
 
@@ -428,6 +429,8 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     #: What the next run accepts by itself, and what stands in the way.
     accepts = serializers.SerializerMethodField()
     accept_note = serializers.SerializerMethodField()
+    auto_map = serializers.ChoiceField(choices=["", *automatic.MAPS], required=False)
+    maps = serializers.SerializerMethodField()
     last_run = serializers.SerializerMethodField()
     next_run_at = serializers.SerializerMethodField()
 
@@ -443,7 +446,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             "timeout_seconds", "ports", "connects_per_second", "rate_cap",
             "scan_engine", "nmap_version_intensity", "nmap_timing",
             "runs_on", "outpost_id", "outpost", "follow_neighbours",
-            "auto_accept", "accepts", "accept_note",
+            "auto_accept", "accepts", "auto_map", "maps", "accept_note",
             "authorisation", "authorised", "authorised_by_name",
             "authorised_at", "blocked_reason", "last_run_at", "last_run",
             "next_run_at",
@@ -512,17 +515,21 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     def get_blocked_reason(self, obj) -> str:
         return runner.can_run(obj)
 
-    def _tenant_level(self, obj) -> str:
+    def _tenant_levels(self, obj) -> tuple[str, str]:
         known = self.context.setdefault("_auto_accept", {})
         if obj.tenant_id not in known:
-            known[obj.tenant_id] = DiscoverySettings.for_tenant(obj.tenant).auto_accept
+            row = DiscoverySettings.for_tenant(obj.tenant)
+            known[obj.tenant_id] = (row.auto_accept, row.auto_map)
         return known[obj.tenant_id]
 
     def get_accepts(self, obj) -> str:
-        return automatic.level(obj, self._tenant_level(obj))
+        return automatic.level(obj, self._tenant_levels(obj)[0])
+
+    def get_maps(self, obj) -> str:
+        return automatic.map_level(obj, *self._tenant_levels(obj))
 
     def get_accept_note(self, obj) -> str:
-        return automatic.note(obj, self._tenant_level(obj))
+        return automatic.note(obj, *self._tenant_levels(obj))
 
     @extend_schema_field(OpenApiTypes.DATETIME)
     def get_next_run_at(self, obj):
@@ -680,7 +687,8 @@ def _nmap_rose(profile, before: tuple | None) -> bool:
         or (profile.nmap_timing or 0) > (timing or 0)
 
 
-AUTHORISED = ["authorised_by", "authorised_by_name", "authorised_at", "authorised_accept"]
+AUTHORISED = ["authorised_by", "authorised_by_name", "authorised_at", "authorised_accept",
+              "authorised_map"]
 
 
 class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
@@ -756,20 +764,22 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         changed_scope = (before_scope is not None and before_scope != _scope_ids(profile)) \
             or _nmap_rose(profile, before_nmap) \
             or (profile.follow_neighbours and not followed) \
-            or (accepted not in (None, profile.auto_accept) and automatic.wider(profile))
+            or (accepted is not None and accepted != (profile.auto_accept, profile.auto_map)
+                and (automatic.wider(profile) or automatic.maps_wider(profile)))
         fields = []
         if given and text:
             profile.authorised_by = user
             profile.authorised_by_name = user.get_username()[:150]
             profile.authorised_at = timezone.now()
             profile.authorised_accept = automatic.wanted(profile)
+            profile.authorised_map = automatic.wanted_map(profile)
             profile.accept_problem = ""
             fields = [*AUTHORISED, "accept_problem"]
         elif (given and not text) or changed_scope:
             profile.authorised_by = None
             profile.authorised_by_name = ""
             profile.authorised_at = None
-            profile.authorised_accept = "off"
+            profile.authorised_accept = profile.authorised_map = "off"
             fields = AUTHORISED
         if fields:
             profile.save(update_fields=fields)
@@ -824,7 +834,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         before = _scope_ids(serializer.instance)
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
         followed = serializer.instance.follow_neighbours
-        accepted = serializer.instance.auto_accept
+        accepted = (serializer.instance.auto_accept, serializer.instance.auto_map)
         was_on = self._on_schedule(serializer.instance)
         where = (serializer.instance.shared_credential_id, before,
                  (serializer.instance.runs_on, serializer.instance.outpost_id))

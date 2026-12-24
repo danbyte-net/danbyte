@@ -366,6 +366,9 @@ class ProductMapping(NumIdMixin, TimestampedModel):
     version_scheme = models.CharField(max_length=12, choices=VERSION_SCHEMES,
                                       default="auto", db_default="auto")
     enabled = models.BooleanField(default=True, db_default=True)
+    #: How it was chosen when nobody did: "Named by the scan rule OpenSSH".
+    automatic = models.CharField(max_length=255, blank=True, default="", db_default="",
+                                 editable=False)
     #: What the last full recompute found in the records, written by UPDATE
     #: (bookkeeping, out of the change log): candidates, unparsed_bounds,
     #: range_not_understood, version_not_understood, release_unknown.
