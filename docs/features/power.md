@@ -187,8 +187,8 @@ add blades up.
 To see where power runs short, colour a floor plan's racks by **Power**
 ([Color by](floor-plans.md#color-by)): each rack's demand over its supply on
 the shared scale - green up to the tenant's warning level, amber above it,
-red above its critical level (80 % and 95 % unless changed under **Settings →
-Devices & maps → Devices → Rack capacity**) - and grey with *No data* where a rack has
+red above its critical level (80 % and 95 % unless changed under [**Settings →
+Devices & maps → Devices → Rack capacity**](../reference/app-settings.md#devices-rack-capacity)) - and grey with *No data* where a rack has
 no supply figure to measure against. The
 rack table under the plan sorts by the same share, and a site's
 [Capacity](../models/site.md#the-capacity-tab) tab adds the figures up per

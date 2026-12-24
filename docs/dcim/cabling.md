@@ -43,7 +43,7 @@ measured length** for that cable. A route fills a blank length, and keeps a
 length it computed up to date; the API reads which with `length_source`
 (`""` entered, `computed` worked out from a route - read-only). Editing the
 length makes it entered again. See
-[stored routes and lengths](../features/floor-plans.md#stored-routes-and-lengths).
+[stored routes and lengths](../features/floor-plans/cables.md#routing-a-cable).
 
 A port can be cabled **only once** - Danbyte rejects connecting a port that's
 already in use, so every connection stays unambiguous.
@@ -212,18 +212,18 @@ pass-through ports shown `front ⇄ rear` and each cable segment labelled
 
 The port cells in a chip are click targets: an interface opens its own page,
 while a front / rear / console / power port opens the
-[Components](devices.md#component-tables) sub-tab of its device that lists
+[Components](components.md) sub-tab of its device that lists
 it - **Front ports**, **Rear ports**, **Console** or **Power**
 (`?tab=components&sub=front-ports`, …).
 
 ### Planning cables on a floor plan
 
-A floor plan's [Connect to…](../features/floor-plans.md#connect-to-plan-new-cables)
+A floor plan's [Connect to…](../features/floor-plans/cables.md#connect-to-plan-new-cables)
 plans new direct cables between placed objects: it proposes free,
 compatible port pairs (same media and speed, uplinks first), shows their
 routes and lengths on the plan, and makes them on the plan's Save in a
 status marked **Planned** - all or nothing, through the same checks as
-**Many at once**. Mark a cable status *Planned* (Settings → Statuses) to
+**Many at once**. Mark a cable status *Planned* (**Customize → Statuses**) to
 use it; none is created for you.
 
 A cable with an end in a rack gets a **Way** card on its page: the rack's
@@ -232,9 +232,9 @@ ports are, to accept, change or dismiss, and the length that adds up from
 its ways and its floor-plan route.
 
 A cable between two floors is routed through a
-[riser](../features/floor-plans.md#cables-between-floors-risers): on each
+[riser](../features/floor-plans/floors.md#risers): on each
 floor to the riser and up or down it, its computed length the whole run.
-A floor's [cable schedule](../features/floor-plans.md#cable-schedule) (Export
+A floor's [cable schedule](../features/floor-plans/export.md#cable-schedule) (Export
 → Cable schedule…) lists its cables with their ends, routes and lengths -
 computed, stored and where the stored one came from - as a PDF, CSV or
 XLSX pull sheet.
@@ -345,7 +345,7 @@ The same affordance follows every other cable-able port, permissions allowing
   A side. Cabled markers keep their hover card.
 - **3D room** - clicking a free port marker on a device's face offers the same
   connect flow (pick the far end in 3D, or open the cable maker) - see
-  [floor plans](../features/floor-plans.md#the-3d-room-view).
+  [floor plans](../features/floor-plans/3d.md).
 
 However you arrive, the pre-seeded port shows as a **named chip**
 (`device:port`) on the form, never a raw id - a **power feed** chip reads

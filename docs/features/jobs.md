@@ -82,7 +82,7 @@ finishes. The [change log](change-log.md) has each change as an access entry.
 | Delete old data | The disk fills up without it |
 | Renew certificates | An expired certificate can lock everyone out |
 | Start backups | Each [backup schedule](../getting-started/backup-restore.md) has its own switch |
-| Automatic updates | Set in **Settings → Updates** |
+| Automatic updates | Set under [**Settings → Updates → Release source**](../reference/app-settings.md#install-source) |
 
 A page that needs a job says at the top when that job is off and what stops, for
 example **Alerts**, **Scripts**, **Certificates** and **Zabbix**.
@@ -142,7 +142,7 @@ two processes bind the same port. *Restart Danbyte* skips those too.
 The number of RQ worker processes decides how many jobs run in parallel - more
 workers clear a backlog of queued scans/imports faster, at the cost of more
 RAM/CPU. Superusers can change it under **Settings → Updates → Services →
-Background workers**: set a value (1–64) and **Apply**. That writes a systemd
+Background workers**: set a value (1–64) and **Save**. That writes a systemd
 drop-in (`RQ_WORKERS`) and restarts *only* the worker pool - the web, database,
 and other services are untouched. The default is **8**. On installs where the
 worker unit isn't managed by systemd, the value is saved but must be applied by

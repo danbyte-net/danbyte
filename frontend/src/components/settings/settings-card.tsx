@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { CARD_GAP, arrangeCards, columnsFor } from "@/lib/card-columns"
 import { cardAnchor } from "@/lib/card-anchor"
 import { cn } from "@/lib/utils"
+import { CardDocs } from "@/components/settings/card-docs"
 import {
   CatalogLevel,
   LevelChoice,
@@ -267,6 +268,7 @@ export function SettingsCard({
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
             {title}
+            <CardDocs title={title} />
             {badge}
           </h2>
           {description && (

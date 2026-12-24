@@ -76,10 +76,9 @@ function InterfacesPage() {
   const { query, rows, selectedValues, toggleValue } = list
 
   const handleDelete = useCallback((i: Interface) => setDeleting(i), [])
-  // Fleet-wide SNMP drift for every port on the page, in ONE request - the
-  // devices list marks drifted devices, and interfaces are what drift actually
-  // references (MAC / admin-status / speed / VLAN, stale ports, discovered IPs).
-  const drift = useInterfaceDriftMap()
+  // SNMP drift of the ports on the page, in one request.
+  const pageIds = useMemo(() => rows.map((r) => r.id), [rows])
+  const drift = useInterfaceDriftMap(pageIds)
   const planned = usePlannedChangeMap()
   // Built without the rail's selection, so a facet ticked leaves the rows be.
   const built = useMemo<ColumnDef<Interface>[]>(

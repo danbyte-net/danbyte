@@ -169,10 +169,3 @@ the reason.
 | CIDR must be valid (canonical form) | `PrefixForm.clean_cidr()` (uses `ipaddress.ip_network`) |
 | Cross-tenant queries | Every view's `Prefix.objects.filter(tenant=tenant)` - soft (caller responsibility); add a `TenantOwnedManager` later for safety |
 | Cross-tenant ids in a write | `TenantScopedPrimaryKeyRelatedField` on every writable relation, guarded by `api/tests_isolation_relations.py` |
-
-## What's not yet wired
-
-- A tenant switcher in the sidebar UI (the data hook is in place - Phase 2)
-- VRF management page (CRUD via Django admin only, for now)
-- `Site.vrfs` M2M is documentation only - not used in any validation today
-- Per-tenant tag scoping (tags are still global - Phase 5)

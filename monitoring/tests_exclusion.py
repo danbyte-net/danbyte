@@ -653,10 +653,10 @@ class ApiTests(APITestCase, _Base):
         self.login()
         CheckState.objects.filter(target_ip=self.ip).update(next_run=None)
 
-        def excluded_meanwhile(ip, **_kw):
+        def excluded_meanwhile(ips, **_kw):
             IPAddress.objects.filter(pk=self.ip.pk).update(monitoring_excluded=True)
 
-        with mock.patch("monitoring.scheduler.materialise_ip", side_effect=excluded_meanwhile), \
+        with mock.patch("monitoring.scheduler.materialise_ips", side_effect=excluded_meanwhile), \
                 mock.patch("monitoring.scheduler.dispatch", return_value={"jobs": 0}):
             r = self.client.post("/api/monitoring/bulk-check-now/",
                                  {"ip_ids": [str(self.ip.id)]}, format="json")

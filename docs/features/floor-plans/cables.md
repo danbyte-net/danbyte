@@ -1,0 +1,117 @@
+# Floor plans: cables and trays
+
+Draw the trays on a floor and see how each cable runs through them. Danbyte works out the route
+and the length. Changing trays and routes needs **Edit** and *change* on floor plans, and *change*
+on each cable you route.
+
+## Draw a tray {#cable-trays-cables-mode}
+
+1. Pick **Cable trays** (++c++), then **Draw**.
+2. Click the points of the run and press ++enter++. Points snap to half cells.
+3. Give it a name and set **Level**: **Overhead**, **Underfloor** or **Floor level**.
+4. Press **Save**.
+
+| Setting | |
+|---|---|
+| Elevation | Blank means 300 mm under the ceiling for overhead, and the depth of the raised floor for underfloor |
+| Capacity | How many cables it holds. Blank when there is no limit |
+
+Drag a tray, a point or a segment to change it. Double-click to split it. **Edit trays** hides the
+cables while you work.
+
+### Connect trays {#connecting-trays-junctions-t-splits-crossings}
+
+A route can go from one tray to another where they join:
+
+- an end that is placed on another tray, at its end or in the middle;
+- two trays that cross within 300 mm of the same height.
+
+An overhead tray over an underfloor tray doesn't join. To take cables from one to the other, end one
+tray on the other.
+
+## Route the cables {#routing-a-cable}
+
+A cable is drawn when both its ends are on the plan. Until you store a route, Danbyte shows a guess.
+
+| To route | Do this |
+|---|---|
+| What you just placed | **Route N cables** on the card that appears |
+| Every cable on the floor | **More → Document routes…** |
+| One cable, by itself | **Auto-route** on the cable's page |
+| One cable, by hand | The **Routing** card on the cable's page: **Point-to-point** or **Through trays**, in order |
+
+Each shows the new route and its length first. A cable that no tray reaches gets a choice:
+
+- **Pick trays**: click them in the order the cable takes.
+- **Suggest a run**: finds a way round tiles and through doors. **Keep as a tray** adds it as a new
+  tray.
+- **Direct**: straight between the two ends.
+
+**Auto-route** gives up when an end is more than about 6 cells from any tray. It doesn't look at
+walls, only **Suggest a run** does.
+
+### Out-of-date routes {#out-of-date-routes}
+
+A route goes out of date when a tile it ends on moves, when a tray it uses changes, or when the device
+moves to another rack. It is still drawn where it was, with a warning mark.
+
+After such a move, the editor offers **Update N routes?**. **Review** shows the new routes and
+lengths. For older ones, choose **More → Update out-of-date routes…**.
+
+## Lengths {#lengths}
+
+The length is the run on the floor, the drop at each end, the climb between trays and the service
+loops. The extra length is added last, and the result is rounded up.
+
+| Under **Settings → Devices & maps → Floor plans → Cable lengths** | Default |
+|---|---|
+| **Extra length** | 10 % |
+| **Service loop**, at each end | 0 mm |
+| **Round up to** | 500 mm. 0 rounds to the millimetre |
+| **Port height without a rack** | 0 mm |
+
+A length somebody typed is never replaced unless you tick **Replace measured length**. Lengths are only
+as right as the plan's scale. Check the scale of a [CAD drawing](backgrounds.md#units-and-calibration)
+first.
+
+## Plan new cables {#connect-to-plan-new-cables}
+
+**Connect to…** proposes cables from a placed device, rack or cabinet to others on the same floor. It
+needs *add* on cables and a cable status marked *Planned*.
+
+1. Select the tile and press **Connect to…**.
+2. Click the tiles to connect to.
+3. Choose **Network**, **Console** or **Power**, and how many **Cables each** (1 to 8).
+4. Check the pairs. The pencil changes a port and × drops the pair.
+5. Press **Add N cables**, then **Save**.
+
+Danbyte only pairs free ports that fit: the same kind of media and, when both are known, the same speed.
+Reserved ports, disabled ports and patch panel paths aren't used. When one cable can't be made, none are.
+
+## Read the cables on the plan {#seeing-cables-ab-routed-through-the-trays}
+
+Turn on **Display → Cable links (A↔B)**.
+
+| Line | Means |
+|---|---|
+| Solid | The route is stored |
+| Long dashes | The cable's status is planned |
+| Thin and lighter | A guess, nothing is stored |
+| Dotted | A proposal, not saved |
+| With a warning mark | Out of date |
+| Short, with an arrow | The other end isn't on this plan |
+
+**Color cables by** uses the status, the cable's own colour or its type. The legend shows what is in use
+and how many cables aren't placed. Cables that lie close together are drawn as one line with a count.
+Click it to choose one.
+
+Click a cable to trace it and open its panel, with both ends, the trays and the length. To find it on the
+plan from its own page, use **Trace on map**.
+
+Cables you may not see aren't drawn. A tray shows how many are hidden.
+
+## Related
+
+- [Cables between floors](floors.md#risers)
+- [Cable schedule](export.md#cable-schedule)
+- [Cable ways inside a rack](../../dcim/racks.md#cable-ways)

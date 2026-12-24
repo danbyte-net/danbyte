@@ -25,8 +25,8 @@ changes and no frontend rebuild**.
 echo 'PLUGINS=danbyte_acme_plugin' >> .env     # comma-separate multiple
 ```
 
-Then apply it. Either from the UI - **Settings → Integrations → Plugins →
-Apply changes** (runs migrations and restarts Danbyte; superuser only) - or by
+Then apply it. Either from the UI - **Apply changes** under [**Settings → Integrations →
+Plugins**](../reference/app-settings.md#integrations) (runs migrations and restarts Danbyte; superuser only) - or by
 hand:
 
 ```bash
@@ -54,14 +54,13 @@ uninstall, only the switch.
 ### Offline / airgapped install (upload an archive)
 
 For a box that can't reach PyPI, a **superuser** can upload the plugin source
-instead of `pip install`: **Settings → Integrations → Plugins → Upload
-plugin**, and pick a `.tar.gz` / `.tgz` / `.tar` / `.zip` of the plugin
+instead of `pip install`: **Upload plugin** under [**Settings → Integrations →
+Plugins**](../reference/app-settings.md#integrations), and pick a `.tar.gz` / `.tgz` / `.tar` / `.zip` of the plugin
 (a `git archive`, a GitHub source download, or an sdist all work). Danbyte
 extracts the package into `DANBYTE_PLUGIN_DIR` (default `plugins_local/`, a
 writable dir kept on `sys.path`) and records its module name in
 `installed.json`; on the next **Apply changes** (migrate + restart) it loads
-exactly like a `PLUGINS` entry. Uploaded plugins show an **uploaded** tag and an
-**Uninstall** action.
+exactly like a `PLUGINS` entry. Uploaded plugins show an **Uploaded** tag and a **Delete** action.
 
 !!! danger "Uploading a plugin runs its code"
     An uploaded plugin executes in-process with full access on the next restart
@@ -148,7 +147,7 @@ safe. Do **all** your registrations here (or in modules it imports).
 | Import source | `integrations.providers.register_import_source(kind, handler)` | new importer |
 | Notification channel | `integrations.providers.register_notification_channel(kind, sender)` | new alert transport |
 | Monitoring check kind | `@danbyte_checks.base.register` on a `Checker` | validates + runs via core & Outposts |
-| Secret store | `monitoring.secret_store.register_secret_store(kind, label, factory, fields=…)` | selectable under Settings → Security with its own fields |
+| Secret store | `monitoring.secret_store.register_secret_store(kind, label, factory, fields=…)` | selectable under [**Settings → Security → Secret store**](../reference/app-settings.md#security-secrets) with its own fields |
 | Nav item | `plugins.ui_registry.register_nav_item(NavItemSpec(...))` | sidebar entry (RBAC-gated) |
 | Menu section | `plugins.ui_registry.register_nav_section(NavSectionSpec(...))` | optional: where a section of your nav items sits |
 | Page (list/detail) | `plugins.ui_registry.register_page(PageSpec(...))` | server-driven page at `/p/<slug>/…` |

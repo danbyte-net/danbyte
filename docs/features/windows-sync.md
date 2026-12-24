@@ -6,7 +6,7 @@ icon: lucide/server
 
 Danbyte keeps itself in sync with **Windows DHCP** and **Windows DNS** -
 agentless, over WinRM to the server's own PowerShell modules. Enable the
-toggles under **Settings → Integrations** and add the server under
+*DHCP sync* and *DNS sync* toggles under [**Settings → Integrations → Integrations**](../reference/app-settings.md#integrations) and add the server under
 **Integrations → Windows servers**; see [External sync](external-sync.md) for
 the shared ground rules (toggles, allowlist, where things live).
 

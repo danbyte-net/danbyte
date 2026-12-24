@@ -21,7 +21,7 @@ inside Danbyte instead of your own client, see
 
 ## Turning it on
 
-**Settings → Integrations** has two switches:
+[**Settings → Integrations → Assistant**](../reference/app-settings.md#integrations) has two switches:
 
 | Switch | What it does |
 |---|---|
@@ -33,8 +33,8 @@ and the **Agent access** page is hidden; opened by link, it says agent
 access is off. Both are per tenant, and both
 need a tenant admin.
 
-With writes on, **Settings → Changes → Changes by tokens, scripts and assistants →
-Assistants** can keep them to **Propose only**: what an assistant changes goes into
+With writes on, [**Settings → Changes → Changes by tokens, scripts and assistants →
+Assistants**](../reference/app-settings.md#changes-write-mode) can keep them to **Propose only**: what an assistant changes goes into
 a [change set](change-sets.md#propose-only) for a person to review and merge.
 
 Turning the first one on adds **Integrations → Agent access**, where you
@@ -42,8 +42,8 @@ connect a client, set limits and read the call log.
 
 ## Connecting a client
 
-Make an API token first, under **Preferences → Sign-in & keys → API
-tokens**. A
+Make an API token first, under [**Preferences → Sign-in & keys → API
+tokens**](../reference/app-settings.md#prefs-api-tokens). A
 **read-only** token is the right default: it cannot write even if writes
 are on and the assistant is asked to. A **propose-only** token writes into a change
 set, never live, also where assistants may write live.
@@ -240,5 +240,5 @@ Most clients store the token in plain text in their own config, which is
 readable by anything running as you. Two things make that survivable: give
 the assistant a **read-only** token, and give it a narrow account rather
 than your own. Then a leaked token reads a subset of your inventory
-instead of changing it. Revoke it under Preferences →
-Sign-in & keys → API tokens the moment you suspect it.
+instead of changing it. Revoke it under [Preferences →
+Sign-in & keys → API tokens](../reference/app-settings.md#prefs-api-tokens) the moment you suspect it.

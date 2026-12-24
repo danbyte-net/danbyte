@@ -17739,6 +17739,21 @@ export interface SiteMapCable {
   link_count?: number
 }
 
+/** Many cables between the same two sites, or inside one: a line with a
+ * number, whose cables are listed by `?between=<site>,<site>`. */
+export interface SiteMapCableBundle {
+  id: string
+  a: { site_id: string; name: string; lat: number; lng: number }
+  z: { site_id: string; name: string; lat: number; lng: number }
+  count: number
+}
+
+/** `GET /api/site-map/cables/`. */
+export interface SiteMapCables {
+  cables: SiteMapCable[]
+  bundles?: SiteMapCableBundle[]
+}
+
 export interface CableRouteWritePayload {
   name?: string
   kind?: string

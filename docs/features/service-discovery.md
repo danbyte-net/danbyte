@@ -22,8 +22,7 @@ started](discovery-getting-started.md#b-a-first-service-scan).
       (`/discovery`, `/discovery/findings`, `/discovery/services`). A
       service-scan profile and each of its runs also have **Findings** and
       **Open ports** tabs.
-    - The **nmap** switch: the **Host discovery** section of **Monitoring →
-      Settings** (`/monitoring/settings`).
+    - The **nmap** switch: [**Settings → Monitoring → Discovery → Host discovery**](../reference/app-settings.md#monitoring-host-discovery).
 
 !!! warning "Scanning needs permission"
     Port scans can be against policy, a contract or the law unless someone

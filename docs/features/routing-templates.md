@@ -7,7 +7,7 @@ description: Two complete device-config templates over the routing block - NX-OS
 
 Danbyte renders what is modelled; the template is yours. These two are
 complete, tested templates over the [`routing` block](routing.md#rendering-a-config)
-- paste one into **Settings › Export templates** as a `device` template,
+- paste one into **Customize → Export templates** as a `device` template,
 bind it to a platform or role, and **Render config** on a device page prints
 the box's config. Both are rendered against the demo fabric in the test
 suite, so they track the block as it grows.

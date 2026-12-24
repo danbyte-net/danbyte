@@ -16,13 +16,13 @@ import ipaddress as ipmod
 
 from django.db import IntegrityError
 
-from api.models import Interface, IPAddress, MACAddress, Prefix, VLAN
+from api.models import Interface, IPAddress, MACAddress, VLAN
 from api.vlan_scope import resolve_vid
 from api.speed import fmt_speed, speed_mbps
 from api.vrf_placement import ANY_VRF, containing_prefix, row_in_vrf
 
 from .models import DeviceSnmp, MonitoringSettings
-from .vc_stack import observed_for, stack_owner, stack_state
+from .vc_stack import observed_for, stack_state
 
 log = logging.getLogger("monitoring.snmp_drift")
 
@@ -132,6 +132,11 @@ def _fdb_single_macs(state) -> dict:
         rows = MacSighting.objects.filter(
             polled_device_id=polled_id_for(state), gone_at__isnull=True
         ).values_list("if_index", "mac")
+    return single_macs(rows)
+
+
+def single_macs(rows) -> dict:
+    """:func:`_fdb_single_macs` of ``(if_index, mac)`` pairs."""
     seen: dict = {}
     for idx, mac in rows:
         idx = str(idx or "")
@@ -226,7 +231,7 @@ def _lag_membership_items(
 _speed_mbps = speed_mbps
 
 
-def _part_drift(device, tenant, state) -> list[dict]:
+def _part_drift(device, facts, state) -> list[dict]:
     """Differences between observed hardware health and the parts' set statuses.
 
     Readings live on ``DeviceSnmp.sensors``, each carrying the status its value
@@ -240,16 +245,11 @@ def _part_drift(device, tenant, state) -> list[dict]:
     Deliberately mode-agnostic: an ``auto`` sensor has already written its
     reading into intent, so the two agree and it contributes nothing.
     """
-    from api.models import InventoryItem
-
     readings = [r for r in (state.sensors or []) if r.get("status")]
     if not readings:
         return []
 
-    parts = {
-        _norm(p.name): p
-        for p in InventoryItem.objects.filter(device=device).select_related("status")
-    }
+    parts = {_norm(p.name): p for p in facts.parts(device)}
     out: list[dict] = []
     for r in readings:
         name = (r.get("name") or "").strip()
@@ -298,18 +298,16 @@ def _observed_ip_rows(tenant, observed) -> dict:
     )
 
 
-def _iface_ip_vrf(tenant, iface):
+def _iface_ip_vrf(facts, device, iface):
     """The VRF an address seen on ``iface`` lives in: the interface's own VRF,
     else the tenant's SNMP VRF policy (device, role, type, site, tenant), else
     ``ANY_VRF`` - no opinion, keep the longest-match tie-break."""
     if iface.vrf_id:
         return iface.vrf
-    from .snmp_resolve import resolve_snmp_vrf
-
-    return resolve_snmp_vrf(iface.device, tenant) or _ANY_VRF
+    return facts.snmp_vrf(device) or _ANY_VRF
 
 
-def _ip_attachable(ip_rows: dict, device, iface, ip: str, tenant) -> bool:
+def _ip_attachable(ip_rows: dict, device, iface, ip: str, facts) -> bool:
     """Is attaching ``ip`` to ``iface`` new, safe information?
 
     "Already on the device" is not the same as "already on the right port", and
@@ -322,7 +320,7 @@ def _ip_attachable(ip_rows: dict, device, iface, ip: str, tenant) -> bool:
     """
     rows = ip_rows.get(ip) or []
     row = (
-        row_in_vrf(tenant, ip, _iface_ip_vrf(tenant, iface), rows=rows)
+        row_in_vrf(facts.tenant, ip, _iface_ip_vrf(facts, device, iface), rows=rows)
         if rows else None
     )
     if row is None:
@@ -411,7 +409,7 @@ DEVICE_FIELDS = (
 ACCEPTABLE_DEVICE_FIELDS = {field for field, _key, _label in DEVICE_FIELDS}
 
 
-def _stack_member_skips(device) -> set[str]:
+def _stack_member_skips(device, facts) -> set[str]:
     """Device fields a stack's poll cannot speak for on ``device`` (#347).
 
     A stack answers SNMP as one box with one ``sysName`` - the stack's. Only
@@ -419,7 +417,7 @@ def _stack_member_skips(device) -> set[str]:
     position 2, 3, … have no name of their own on the wire, so comparing
     theirs against the stack's would drift on every poll.
     """
-    if device.virtual_chassis_id and stack_owner(device).id != device.id:
+    if device.virtual_chassis_id and facts.stack_owner(device).id != device.id:
         return {"name"}
     return set()
 
@@ -445,22 +443,20 @@ def _device_field_items(device, state, skip=()) -> list[dict]:
     return out
 
 
-def _indirect_items(device, tenant, direct: list[dict]) -> list[dict]:
+def _indirect_items(device, facts, direct: list[dict]) -> list[dict]:
     """What integrations observe, minus anything the direct poll already said.
 
     Stamped with the source that raised them, because "Zabbix says the serial
     is X" and "this device told us the serial is X" are different claims and an
     operator deciding whether to accept one needs to know which they have.
     """
-    from .observations import observations_for
-
     seen = {
         (i.get("kind"), i.get("field"))
         for i in direct
         if i.get("kind") == "device_field"
     }
     out: list[dict] = []
-    for source, state in observations_for(device, tenant):
+    for source, state in facts.observations(device):
         for item in _device_field_items(device, state):
             key = (item["kind"], item["field"])
             if key in seen:
@@ -471,14 +467,17 @@ def _indirect_items(device, tenant, direct: list[dict]) -> list[dict]:
 
 
 def compute_device_drift(
-    device, tenant, state=None, intended_interfaces=None, skip_absent=None
+    device, tenant, state=None, *, facts=None
 ) -> list[dict]:
     """Read-only list of differences between observed SNMP state and intent.
 
-    ``state`` (the device's ``DeviceSnmp`` row) and ``intended_interfaces`` (its
-    ``Interface`` rows) may be passed pre-fetched - the fleet-wide drift list does
-    this to avoid an N+1. Omit them on the per-device path and they're queried.
+    ``state`` is the device's ``DeviceSnmp`` row and ``facts`` what else it takes
+    (:mod:`monitoring.drift_facts`). A list of devices hands in both, loaded for
+    all of them at once; without them they are asked for here.
     """
+    from .drift_facts import DriftFacts
+
+    facts = facts or DriftFacts(tenant)
     if state is None:
         state = stack_state(device, tenant)
     # No poll, or a poll that never reached the device, is no observation -
@@ -487,56 +486,34 @@ def compute_device_drift(
         # An integration may still have looked. This is the case the whole
         # registry exists for: a device Danbyte cannot poll - no route, no
         # credentials - is precisely the one somebody else's poller knows.
-        return _indirect_items(device, tenant, [])
+        return _indirect_items(device, facts, [])
 
     items: list[dict] = []
 
     # 1. Device fields - the name against sysName, and anything else a source
     #    can speak for. Shared with the indirect path below.
-    items.extend(_device_field_items(device, state, _stack_member_skips(device)))
+    items.extend(_device_field_items(device, state, _stack_member_skips(device, facts)))
 
     # 2. Interfaces, matched by name (case-insensitive).
     observed = [o for o in (state.interfaces or []) if o.get("name")]
-    # Callers that loop devices resolve the policy once and pass it in.
-    if skip_absent is None:
-        skip_absent = _skip_not_present(tenant)
-    if skip_absent:
+    if facts.skip_absent:
         observed = [o for o in observed if not _is_not_present(o)]
-    policy = _snmp_policy(tenant)
+    policy = facts.policy
     if policy["snmp_skip_unrouted_vlans"]:
         observed = [o for o in observed if not _is_unrouted_vlan(o)]
-    fdb_macs = _fdb_single_macs(state) if policy["snmp_mac_from_fdb"] else None
+    fdb_macs = facts.fdb_macs(state) if policy["snmp_mac_from_fdb"] else None
     # A stack reports every member's ports; keep the ones that are this
     # member's (#148). The full list stays around for aggregate lookups.
     stack_observed = observed
-    observed = observed_for(device, observed)
+    observed = facts.observed_for(device, state, observed)
     obs_by_name = {_norm(o["name"]): o for o in observed}
-    intended = (
-        list(intended_interfaces) if intended_interfaces is not None
-        else list(Interface.objects.filter(device=device).select_related("vlan"))
-    )
+    intended = facts.interfaces(device)
     int_by_name = _intent_by_observed_name(intended)
     # Existing rows for the addresses SNMP just reported. Keyed by address so we
     # can tell "already on this port" from "on the device but on no port" - the
     # OOB address case, where the port SNMP names is new information - from
     # "belongs to someone else".
-    ip_rows = _observed_ip_rows(tenant, observed)
-    # The tenant's prefix networks (loaded once) so we can tell the UI whether a
-    # discovered IP is acceptable yet, or needs a prefix created first.
-    tenant_nets = []
-    for cidr in Prefix.objects.filter(tenant=tenant).values_list("cidr", flat=True):
-        try:
-            tenant_nets.append(ipmod.ip_network(cidr, strict=False))
-        except (ValueError, TypeError):
-            continue
-
-    def _has_prefix(ip: str) -> bool:
-        try:
-            addr = ipmod.ip_address(ip)
-        except ValueError:
-            return False
-        return any(addr in n for n in tenant_nets)
-
+    ip_rows = facts.ip_rows(observed)
     matched_ids: set = set()
     for name, o in obs_by_name.items():
         existing = _match_observed(o, int_by_name)
@@ -610,12 +587,12 @@ def compute_device_drift(
         # IPs observed on the interface that aren't recorded on it yet.
         for ip in o.get("ip_addresses", []):
             if not _real_ip(ip) or not _ip_attachable(
-                ip_rows, device, existing, ip, tenant
+                ip_rows, device, existing, ip, facts
             ):
                 continue
             # A prefix only has to exist when the address is new; binding a row
             # that already exists needs nothing.
-            has_pfx = ip in ip_rows or _has_prefix(ip)
+            has_pfx = ip in ip_rows or facts.has_prefix(ip)
             items.append({
                 "kind": "ip_missing", "interface_id": str(existing.id),
                 "name": existing.name, "ip": ip, "observed": ip,
@@ -641,7 +618,7 @@ def compute_device_drift(
     #     other, so a health value that disagrees with the status a human set is
     #     a difference to review - not a write. (A sensor in `auto` mode has
     #     already written, so its intent matches and nothing appears here.)
-    items.extend(_part_drift(device, tenant, state))
+    items.extend(_part_drift(device, facts, state))
 
     # 4. Switch-link suggestions: which access port each already-tracked IP
     #    hangs off (suggest, never invent). Since #284 that is where its MAC
@@ -652,9 +629,9 @@ def compute_device_drift(
     if legacy_state(state):
         items.extend(_legacy_switch_links(device, tenant, state, observed, int_by_name))
     else:
-        items.extend(_located_switch_links(device, tenant, state, int_by_name))
+        items.extend(_located_switch_links(device, facts, state, int_by_name))
 
-    items.extend(_indirect_items(device, tenant, items))
+    items.extend(_indirect_items(device, facts, items))
     return items
 
 
@@ -682,18 +659,32 @@ def _switch_link_item(device, iface, row) -> dict | None:
 def _mac_to_ip(tenant, polled_id, macs) -> dict:
     """MAC → the one IP its ARP entry names, first answer wins: the polled
     device's own table, then the others in device-name order - or, when the
-    tenant names ARP source devices, only those, in name order (#22, #39).
-    A source not polled since the upgrade answers from its JSON table."""
+    tenant names ARP source devices, only those, in name order (#22, #39)."""
+    from .mac_location import arp_source_ids
+
+    sources = arp_source_ids(tenant)
+    out: dict = {}
+    for _own_last, _name, ip, mac in sorted(
+            ((not sources and dev_id != polled_id), name, str(ip), mac)
+            for dev_id, name, ip, mac in _arp_answers(tenant, macs, sources)):
+        out.setdefault(mac, ip)
+    return out
+
+
+def _arp_answers(tenant, macs, sources=None) -> list[tuple]:
+    """``(device id, name, ip, mac)`` for each ARP entry about ``macs`` that
+    counts. A source not polled since the upgrade answers from its JSON table."""
     from .mac_location import arp_source_ids
     from .mac_tables import canon_mac
     from .models import ArpSighting
 
-    sources = arp_source_ids(tenant)
+    if sources is None:
+        sources = arp_source_ids(tenant)
     qs = ArpSighting.objects.filter(tenant=tenant, mac__in=macs, gone_at__isnull=True)
     if sources:
         qs = qs.filter(device_id__in=sources)
     answers = [
-        ((not sources and dev_id != polled_id), dev_name or vm_name or "", ip, mac)
+        (dev_id, dev_name or vm_name or "", ip, mac)
         for mac, ip, dev_id, dev_name, vm_name in qs.values_list(
             "mac", "ip", "device_id", "device__name", "vm__name"
         )
@@ -705,48 +696,25 @@ def _mac_to_ip(tenant, polled_id, macs) -> dict:
             for entry in src.arp or []:
                 mac = canon_mac(entry.get("mac"))
                 if mac in macs and entry.get("ip"):
-                    answers.append((False, src.device.name, entry["ip"], mac))
-    out: dict = {}
-    for _own_last, _name, ip, mac in sorted(
-        answers, key=lambda a: (a[0], a[1], str(a[2]))
-    ):
-        out.setdefault(mac, str(ip))
-    return out
+                    answers.append((src.device_id, src.device.name, entry["ip"], mac))
+    return answers
 
 
-def _located_switch_links(device, tenant, state, int_by_name) -> list[dict]:
+def _located_switch_links(device, facts, state, int_by_name) -> list[dict]:
     """IPs whose MAC is located (access) on a port of ``device``."""
-    from .mac_location import locate_for_device
-    from .mac_tables import polled_id_for
-
-    polled_id = polled_id_for(state)
-    locs = locate_for_device(tenant, polled_id, member_id=device.id)
-    here = {
-        mac: loc for mac, loc in locs.items()
-        if loc is not None and loc.kind == "access"
-        and loc.at.device_id == device.id and loc.at.interface_id
-    }
-    if not here:
-        return []
-    mac_ip = _mac_to_ip(tenant, polled_id, set(here))
+    here, mac_ip = facts.located(device, state)
     if not mac_ip:
         return []
     ifaces = {i.id: i for i in int_by_name.values()}
     missing = {loc.at.interface_id for loc in here.values()} - set(ifaces)
     if missing:
-        ifaces.update(
-            (i.id, i) for i in Interface.objects.filter(device=device, pk__in=missing)
-        )
-    rows = _rows_by_address(
-        IPAddress.objects.filter(
-            tenant=tenant, ip_address__in=set(mac_ip.values())
-        ).select_related("switch", "switch_interface")
-    )
+        ifaces.update((i.id, i) for i in facts.interfaces(device) if i.id in missing)
+    rows = facts.switch_rows(mac_ip.values())
     items = []
     for mac, ip in sorted(mac_ip.items(), key=lambda kv: kv[1]):
         # ARP carries no VRF: an address held in several VRFs resolves to the
         # one it places into, or to nothing (#331).
-        row = row_in_vrf(tenant, ip, rows=rows[ip]) if ip in rows else None
+        row = row_in_vrf(facts.tenant, ip, rows=rows[ip]) if ip in rows else None
         if row is None:
             continue
         item = _switch_link_item(device, ifaces.get(here[mac].at.interface_id), row)
@@ -1018,6 +986,9 @@ def sync_device_from_snmp(device, tenant) -> dict:
     # sync created a duplicate interface under the discovered name, hanging
     # the speed/VLAN/IPs on the duplicate instead of the port it means.
     existing = _intent_by_observed_name(Interface.objects.filter(device=device))
+    from .drift_facts import DriftFacts
+
+    facts = DriftFacts(tenant)
     ip_rows = _observed_ip_rows(tenant, state.interfaces or [])
     skip_absent = _skip_not_present(tenant)
     policy = _snmp_policy(tenant)
@@ -1113,7 +1084,7 @@ def sync_device_from_snmp(device, tenant) -> dict:
             _ensure_mac_object(tenant, iface, iface.mac_address)
 
         for ip in o.get("ip_addresses", []):
-            if not _real_ip(ip) or not _ip_attachable(ip_rows, device, iface, ip, tenant):
+            if not _real_ip(ip) or not _ip_attachable(ip_rows, device, iface, ip, facts):
                 continue
             result = _attach_observed_ip(tenant, iface, ip)
             if result == "skipped":
@@ -1195,7 +1166,9 @@ def _attach_observed_ip(tenant, iface, ip: str) -> str:
     # Scope everything to the VRF the interface sits in (#331): an address
     # with the same digits in another VRF is someone else's row - binding it
     # here would move another routing context's host onto this port.
-    vrf = _iface_ip_vrf(tenant, iface)
+    from .drift_facts import DriftFacts
+
+    vrf = _iface_ip_vrf(DriftFacts(tenant), iface.device, iface)
     existing = row_in_vrf(tenant, ip, vrf)
     if existing is not None:
         if existing.assigned_interface_id or (

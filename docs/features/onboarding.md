@@ -21,8 +21,8 @@ tokens stay on their own pages.
 | Tenant admin who may add sites | The tenant has no sites and its wizard was never completed or skipped. | The tenant steps (no Connectivity). |
 | Everyone else | Never. | - |
 
-A deployment admin is anyone who may change deployment settings (Settings →
-Updates); a tenant admin is a tenant-scoped administrator. Steps the user
+A deployment admin is anyone who may change deployment settings ([**Settings →
+Updates**](../reference/app-settings.md#updates)); a tenant admin is a tenant-scoped administrator. Steps the user
 may not act on are left out: no Device library step without the rights to
 install packs, no First site step without add on sites.
 
@@ -46,7 +46,7 @@ it and moves on. A save that fails stays on the step and marks the field.
    system). It applies at once, for this browser.
 2. **Connectivity** (deployment) - **Online** or **Offline**.
     - Offline turns on the airgap switch (*Disable update check* on
-      Settings → Updates) and turns automatic updates off.
+      [Settings → Updates](../reference/app-settings.md#updates)) and turns automatic updates off.
     - Online turns the update check on and offers **Install updates automatically**.
     - The step lists what Danbyte contacts by itself. See
       [Connectivity](#connectivity) below for which of those Offline stops.
@@ -71,8 +71,8 @@ it and moves on. A save that fails stays on the step and marks the field.
       [install by themselves](../dcim/model-packs.md#auto-install) when there
       is nothing to review, in the background.
     - Offline: **Upload .zip…** opens the usual install dialog.
-7. **Integrations** (tenant) - the cards from
-   Settings → Integrations, with their switches, saved on
+7. **Integrations** (tenant) - the switches from
+   [**Settings → Integrations**](../reference/app-settings.md#integrations), with their switches, saved on
    **Continue** through the same settings. Only the switch: each
    integration's connection is set up on its own page, and becomes an item
    on the getting-started list. One more card, **Coming from NetBox?**, puts
@@ -91,7 +91,7 @@ host, and whether **Offline** stops it:
 |---|---|---|
 | Release check, automatic updates and upgrades | `api.github.com` and the release assets | Yes |
 | Device library and pack downloads | `danbyte-net.github.io`, `github.com` | Yes |
-| Map tiles, loaded by each browser while a map is open | `openstreetmap.org`; satellite: Esri | No: set your own tile server under Settings → Devices & maps → Site map |
+| Map tiles, loaded by each browser while a map is open | `openstreetmap.org`; satellite: Esri | No: set your own tile server under [**Settings → Devices & maps → Site map → Raster tiles**](../reference/app-settings.md#devices-raster-tiles) |
 | Daily check of stored document links | The linked sites (imported device types bring vendor datasheet links) | No |
 | Site address and region boundary lookup, on request | `nominatim.openstreetmap.org` | No |
 | Device type YAML import from a GitHub URL, with its elevation images | `github.com`, `raw.githubusercontent.com` | No |
@@ -133,7 +133,7 @@ from a click: the item is done once what it asks for exists in the tenant.
 | Monitor a prefix | Add on check assignments | A check is assigned to a prefix. |
 | Check your data quality | Add on compliance rules | The tenant has a [compliance rule](compliance.md#rule-packs). |
 | Set up email delivery | Tenant admins | The effective email settings are on, with a server. |
-| Set Address of Danbyte | Deployment admins | [The address](monitoring.md#danbytes-address) links in mails start with is set. |
+| Set Address of Danbyte | Deployment admins | [The address](email.md#address-of-danbyte) links in mails start with is set. |
 | Schedule backups | Deployment admins | An enabled backup schedule exists. |
 | Invite people or connect a directory | Tenant admins | Another user has the tenant, or LDAP or single sign-on is set up. |
 | Add people to your site groups | Deployment admins who may add groups | Not listed unless a group made by [Local IT per site](../access/local-it.md) has no members. |

@@ -5,7 +5,7 @@ icon: lucide/file-text
 # PDF reports
 
 A **PDF report** prints devices, prefixes or IP addresses as clean tables,
-in the [floor plan report](floor-plans.md#the-report)'s style: statuses,
+in the [floor plan report](floor-plans/export.md#the-report)'s style: statuses,
 roles and tags as square badges in their own colours, a table header that
 repeats on every page, and the tenant, the date and the page number on each
 page. You pick what goes in it. The [topology report](#topology-report)
@@ -130,7 +130,7 @@ paper size and orientation, with no running header or footer. The cover is
 a full-page background with white text on it:
 
 - at the top, the deployment's logo - the **Logo on the sign-in page** under
-  **Settings → General** when one is uploaded, else the white
+  [**Settings → General → Identity**](../reference/app-settings.md#general-identity) when one is uploaded, else the white
   Danbyte wordmark - over a thin translucent rule;
 - in the middle, the tenant's name in spaced capitals (or the
   **Organisation or project** you type), the **Cover title** large and
@@ -156,7 +156,7 @@ or another of **Waves**, **Plain color**, **Own image** (when the tenant
 has one) and **None** (white paper, dark text and the colour wordmark).
 Everything else is the tenant's, so every report in a tenant matches - see
 [Report cover settings](#report-cover-settings) below. Tenant admins see a
-**Change cover colours…** link under the choice that opens those settings.
+**Change cover colors…** link under the choice that opens those settings.
 
 **Cover colours** (on the Waves and Plain colour backgrounds) colours this
 report's cover alone: **Tenant default**, or one of the settings' presets -
@@ -173,8 +173,8 @@ with a thumbnail that follows the choices as you make them:
 
 | Setting | Choices |
 |---|---|
-| Background | **Waves** (default): softly rolling waves fading into a dark horizon. **Plain color**: the horizon colour. **Own image**: the cover image. **None**: white paper. |
-| Colours | **Horizon** (the darkest tone, and the plain background), **Wave** (moves the mid tones) and **Crest** (the light on the crests). **Presets** set all three: **Danbyte** (the default blue), then each colour family of the colour picker - its darkest shade for the horizon and its 600 shade for the waves. |
+| Background | **Waves** (default): softly rolling waves fading into a dark horizon. **Plain color**: the dark color. **Own image**: the cover image. **None**: white paper. |
+| Presets, Dark color, Middle color, Light color | **Dark color** (the horizon, and the plain background), **Middle color** (the waves) and **Light color** (the light on the crests). **Presets** set all three: **Danbyte** (the default blue), then each colour family of the colour picker - its darkest shade for the horizon and its 600 shade for the waves. |
 | Cover image | A PNG, JPEG or SVG, at most 2 MB. **Upload…** replaces it, **Remove** deletes it. |
 
 The waves are a still shipped with Danbyte in grey, coloured on the server
