@@ -7,6 +7,8 @@ core's own workers, and its rows have to say so.
 """
 from __future__ import annotations
 
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -187,3 +189,23 @@ class ApiTests(_Base):
         self.assertEqual(row["engine"]["name"], "Aarhus")
         stats = self.client.get("/api/monitoring/stats/").json()
         self.assertEqual(stats["recent_transitions"][0]["source"], "outpost")
+
+
+class RulesHearOfItTests(_Base):
+    """A rule on the state of an address reads the state, so it is written first."""
+
+    def test_told_after_the_state_is_written(self):
+        st = self.state(self.ping, status="up")
+        seen = []
+        with mock.patch("monitoring.worker.states_changed", side_effect=lambda t: seen.append(
+                CheckState.objects.get(pk=st.pk).status)):
+            _finalise([st], [CheckOutcome("down", 5.0, {})], {})
+        self.assertEqual(seen, ["down"])
+
+    def test_a_fault_there_does_not_stop_monitoring(self):
+        st = self.state(self.ping, status="up")
+        with mock.patch("compliance.interfaces.asking", side_effect=RuntimeError), \
+                self.assertLogs("danbyte.compliance", "ERROR"):
+            _finalise([st], [CheckOutcome("down", 5.0, {})], {})
+        st.refresh_from_db()
+        self.assertEqual(st.status, "down")

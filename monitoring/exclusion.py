@@ -167,8 +167,9 @@ def park(states, now, *, by: str = "", note: str = "") -> tuple[list, list]:
             s.flap_cleared_at = now
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
-        states_changed(transitions)
     type(states[0]).objects.bulk_update(states, _STATE_FIELDS, batch_size=2000)
+    if transitions:
+        states_changed(transitions)
 
     # The alerts the transitions to "skipped" resolve - closed here, with who
     # and why, rather than through process_transitions, which would announce
