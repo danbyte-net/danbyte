@@ -19,6 +19,7 @@ from __future__ import annotations
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex
 from django.db import models
 
 from api.models import NumIdMixin
@@ -396,6 +397,13 @@ class InventoryHostResult(models.Model):
         ]
 
 
+ANTIVIRUS = [
+    ("found", "Found"),
+    ("none", "None found"),
+    ("unknown", "Could not look"),
+]
+
+
 class HostOsFact(models.Model):
     """The distro a host reported (``/etc/os-release``) at its last read.
     One row per host; machine data."""
@@ -442,6 +450,11 @@ class HostOsFact(models.Model):
     installation_type = models.CharField(max_length=32, blank=True, default="",
                                          db_default="")
     architecture = models.CharField(max_length=8, blank=True, default="", db_default="")
+    #: Windows: whether the last read found an antivirus (:data:`ANTIVIRUS`,
+    #: ``danbyte_checks.windows_facts.summary``). "none" and "unknown" are answers of
+    #: their own; blank is a read that didn't ask.
+    antivirus = models.CharField(max_length=8, blank=True, default="", db_default="",
+                                 choices=ANTIVIRUS)
     #: How it was read (an InventoryHostResult transport).
     transport = models.CharField(max_length=16, blank=True, default="", db_default="")
     collected_at = models.DateTimeField()
@@ -457,6 +470,48 @@ class HostOsFact(models.Model):
         ]
         indexes = [models.Index(fields=["tenant", "last_updated_on"],
                                 name="disc_osfact_updated")]
+
+
+ANTIVIRUS_STATES = [("on", "On"), ("off", "Off"), ("passive", "Passive")]
+
+
+class HostAntivirus(models.Model):
+    """One antivirus program on a Windows device or VM, as the last read found it
+    (``discovery.host_antivirus``). Machine data, never change-logged. That there is
+    none, or that nobody could look, is on ``HostOsFact.antivirus``."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True,
+                               blank=True, related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    name = models.CharField(max_length=128)
+    #: Part of Windows (Defender): being there says nothing about being on.
+    builtin = models.BooleanField(default=False, db_default=False)
+    #: Blank: not known.
+    state = models.CharField(max_length=8, blank=True, default="", db_default="",
+                             choices=ANTIVIRUS_STATES)
+    #: When its signatures were last updated; None when not known.
+    signatures_at = models.DateTimeField(null=True, blank=True)
+    #: Where each value was read: ``{"name": "registry", "state": "process",
+    #: "signatures": "cim"}``.
+    sources = models.JSONField(default=dict, blank=True, db_default={})
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_hostav_one_host"),
+            models.UniqueConstraint(fields=["device", "virtual_machine", "name"],
+                                    name="uniq_disc_hostav", nulls_distinct=False),
+        ]
+        indexes = [models.Index(fields=["tenant", "name"], name="disc_hostav_name")]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 READING_FIELDS = [
@@ -562,10 +617,36 @@ class HostPackage(models.Model):
             models.Index(fields=["tenant", "purl_type", "match_name"], name="disc_pkg_tenant"),
             models.Index(fields=["removed_at"], name="disc_pkg_removed",
                          condition=models.Q(removed_at__isnull=False)),
+            models.Index(fields=["tenant", "name"], name="disc_pkg_name",
+                         condition=models.Q(removed_at__isnull=True)),
         ]
 
     def __str__(self) -> str:
         return f"{self.name} {self.version}"
+
+
+class PackageName(models.Model):
+    """One name some host of the tenant has as a :class:`HostPackage`: what the
+    search looks in, thousands of names instead of a million rows
+    (``discovery.package_names`` keeps it). It is a list of where to look, never
+    an answer: a name counts only when a host the asker may view has it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=128)
+    #: ``api.search_index.fold`` of the name.
+    folded = models.TextField()
+    #: A Windows program, not a package of a Linux distribution.
+    windows = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["tenant", "name"],
+                                               name="uniq_disc_package_name")]
+        indexes = [GinIndex(fields=["folded"], name="disc_package_name_trgm",
+                            opclasses=["gin_trgm_ops"])]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class HostUpdate(models.Model):

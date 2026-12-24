@@ -27,6 +27,9 @@ vi.mock("@/lib/api", async (orig) => ({
 }))
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
+  Link: ({ to, params, ...rest }: { to: string; params?: { id: string } }) => (
+    <a href={to.replace("$id", params?.id ?? "")} {...rest} />
+  ),
   useNavigate: () => () => {},
   useRouterState: (opts: {
     select: (s: { location: { search: object } }) => unknown
@@ -300,5 +303,17 @@ describe("compliance rule form", () => {
     const row = msg.closest("[data-testid=expr-row]")!
     expect(row.textContent).toContain("pci")
     expect(row.className).toContain("ring-destructive")
+  })
+
+  it("leads to the tag rule it was made from, and takes a tag for passing", async () => {
+    apiMock.mockImplementation(async (path: string) =>
+      path.startsWith("/api/compliance/fields/")
+        ? { fields: fieldsFor(["device"]) }
+        : { by_type: {}, error: null }
+    )
+    renderForm({ ...RULE, made_from: { id: "t1", name: "AI tools" } })
+    const link = await screen.findByRole("link", { name: "AI tools" })
+    expect(link.getAttribute("href")).toBe("/tag-rules/t1")
+    expect(screen.getByText("While this passes, add")).toBeTruthy()
   })
 })

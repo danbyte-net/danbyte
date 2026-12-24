@@ -15,7 +15,7 @@ with *Not allowed* a compliance rule beside it, to change as they like.
 
 Names are whole names. ``*`` stands only where a version follows, and a publisher where
 the name is an everyday word. ``compliance.tests_ready_made`` checks every entry against
-names that look alike.
+names that look alike; ``scripts/ready_made_names.py`` refreshes those.
 """
 from __future__ import annotations
 

@@ -38,6 +38,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from . import windows_facts
+
 #: The script, kept short: the encoded form must fit cmd.exe's 8191
 #: character command line. PowerShell 5.1 (Windows Server 2016 and later).
 SCRIPT = (
@@ -96,6 +98,7 @@ POWERSHELL = "powershell " + " ".join(POWERSHELL_ARGS)
 COMMANDS: dict[str, str] = {
     "ver": "cmd /c ver",
     "powershell": POWERSHELL,
+    "facts": windows_facts.COMMAND,
 }
 
 MAX_PROGRAMS = 20_000
@@ -108,7 +111,11 @@ READ, REFUSED, UNREAD, NOT_APPLICABLE = "read", "refused", "failed", "not_applic
 PART_STATES = (READ, REFUSED, UNREAD, NOT_APPLICABLE)
 #: Where it was read: WMI's CIM classes, or the registry.
 CIM, REGISTRY = "cim", "registry"
-PARTS = ("hotfixes", "features", "architecture", "programs")
+#: The second script (:mod:`windows_facts`) also reads folders, the keys of the
+#: services and whether a process runs.
+FILES, SERVICES, PROCESS = "files", "services", "process"
+SOURCES = ("", CIM, REGISTRY, FILES, SERVICES, PROCESS)
+PARTS = ("hotfixes", "features", "architecture", "programs", *windows_facts.PARTS)
 
 #: The word before the number is in the language of the host ("Version",
 #: "version", "Versión", or bytes that are not UTF-8).
@@ -155,6 +162,8 @@ class WindowsFacts:
     hotfixes: list[dict] = field(default_factory=list)
     features: list[str] = field(default_factory=list)
     programs: list[Program] = field(default_factory=list)
+    #: ``windows_facts.Facts.antivirus``.
+    antivirus: list[dict] = field(default_factory=list)
     truncated: bool = False
     #: ``{part: {state, source, error}}``; empty for an answer that did not say.
     parts: dict = field(default_factory=dict)
@@ -378,12 +387,24 @@ def parse_inventory(text: str) -> WindowsFacts:
         arch = _text(p.get("arch"), 8)
         arch = arch if arch in ("x64", "x86") else ""
         programs[(name.lower(), arch)] = Program(
-            name=name, version=_text(p.get("version"), 128),
+            name=name,
+            version=windows_facts.version_in_name(name) or _text(p.get("version"), 128),
             publisher=_text(p.get("publisher"), 128), arch=arch)
     rows = sorted(programs.values(), key=lambda x: (x.name.lower(), x.arch))
     facts.truncated = len(rows) > MAX_PROGRAMS
     facts.programs = rows[:MAX_PROGRAMS]
     return facts
+
+
+def add_facts(facts: WindowsFacts, more: windows_facts.Facts) -> None:
+    """Put what the second script read beside the first: its .NET as programs, without
+    the ones the list of programs has as well."""
+    dotnet = [Program(d["name"], d["version"], windows_facts.PUBLISHER, d["arch"])
+              for d in more.dotnet]
+    facts.programs = (dotnet + [p for p in facts.programs if not windows_facts.listed_twice(
+        p.name, more.dotnet)])[:MAX_PROGRAMS]
+    facts.antivirus = more.antivirus
+    facts.parts = {**facts.parts, **more.parts}
 
 
 def os_facts(facts: WindowsFacts) -> dict:
@@ -405,5 +426,6 @@ def os_facts(facts: WindowsFacts) -> dict:
             "ubr": facts.ubr, "installation_type": facts.installation_type,
             "architecture": facts.architecture, "hotfixes": facts.hotfixes,
             "features": facts.features, "parts": facts.parts,
+            "antivirus": facts.antivirus,
         },
     }

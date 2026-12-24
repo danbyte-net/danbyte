@@ -385,6 +385,7 @@ import { Route as PrefixesIndexRouteImport } from './routes/prefixes.index'
 import { Route as PrefixesIdRouteImport } from './routes/prefixes.$id'
 import { Route as PrefixesBulkEditRouteImport } from './routes/prefixes.bulk-edit'
 import { Route as PrefixesNewRouteImport } from './routes/prefixes.new'
+import { Route as ProgramsNameRouteImport } from './routes/programs.$name'
 import { Route as ProviderNetworksIndexRouteImport } from './routes/provider-networks.index'
 import { Route as ProviderNetworksIdRouteImport } from './routes/provider-networks.$id'
 import { Route as ProviderNetworksNewRouteImport } from './routes/provider-networks.new'
@@ -2571,6 +2572,11 @@ const PrefixesNewRoute = PrefixesNewRouteImport.update({
   path: '/new',
   getParentRoute: () => PrefixesRoute,
 } as any)
+const ProgramsNameRoute = ProgramsNameRouteImport.update({
+  id: '/programs/$name',
+  path: '/programs/$name',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProviderNetworksIndexRoute = ProviderNetworksIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -4381,6 +4387,7 @@ export interface FileRoutesByFullPath {
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
+  '/programs/$name': typeof ProgramsNameRoute
   '/provider-networks/$id': typeof ProviderNetworksIdRoute
   '/provider-networks/new': typeof ProviderNetworksNewRoute
   '/providers/$id': typeof ProvidersIdRoute
@@ -4977,6 +4984,7 @@ export interface FileRoutesByTo {
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
+  '/programs/$name': typeof ProgramsNameRoute
   '/provider-networks/$id': typeof ProviderNetworksIdRoute
   '/provider-networks/new': typeof ProviderNetworksNewRoute
   '/providers/$id': typeof ProvidersIdRoute
@@ -5659,6 +5667,7 @@ export interface FileRoutesById {
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
+  '/programs/$name': typeof ProgramsNameRoute
   '/provider-networks/$id': typeof ProviderNetworksIdRoute
   '/provider-networks/new': typeof ProviderNetworksNewRoute
   '/providers/$id': typeof ProvidersIdRoute
@@ -6342,6 +6351,7 @@ export interface FileRouteTypes {
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
+    | '/programs/$name'
     | '/provider-networks/$id'
     | '/provider-networks/new'
     | '/providers/$id'
@@ -6938,6 +6948,7 @@ export interface FileRouteTypes {
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
+    | '/programs/$name'
     | '/provider-networks/$id'
     | '/provider-networks/new'
     | '/providers/$id'
@@ -7619,6 +7630,7 @@ export interface FileRouteTypes {
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
+    | '/programs/$name'
     | '/provider-networks/$id'
     | '/provider-networks/new'
     | '/providers/$id'
@@ -8194,6 +8206,7 @@ export interface RootRouteChildren {
   PlatformGroupsNewRoute: typeof PlatformGroupsNewRoute
   PlatformsIdRoute: typeof PlatformsIdRoute
   PlatformsNewRoute: typeof PlatformsNewRoute
+  ProgramsNameRoute: typeof ProgramsNameRoute
   RackRolesIdRoute: typeof RackRolesIdRoute
   RackRolesNewRoute: typeof RackRolesNewRoute
   RacksIdRoute: typeof RacksIdRoute
@@ -10955,6 +10968,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/prefixes/new'
       preLoaderRoute: typeof PrefixesNewRouteImport
       parentRoute: typeof PrefixesRoute
+    }
+    '/programs/$name': {
+      id: '/programs/$name'
+      path: '/programs/$name'
+      fullPath: '/programs/$name'
+      preLoaderRoute: typeof ProgramsNameRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/provider-networks/': {
       id: '/provider-networks/'
@@ -14834,6 +14854,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformGroupsNewRoute: PlatformGroupsNewRoute,
   PlatformsIdRoute: PlatformsIdRoute,
   PlatformsNewRoute: PlatformsNewRoute,
+  ProgramsNameRoute: ProgramsNameRoute,
   RackRolesIdRoute: RackRolesIdRoute,
   RackRolesNewRoute: RackRolesNewRoute,
   RacksIdRoute: RacksIdRoute,

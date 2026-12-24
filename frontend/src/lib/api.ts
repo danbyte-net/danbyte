@@ -23160,11 +23160,33 @@ export interface WindowsHotfix {
 }
 
 export type WindowsPartName =
-  "hotfixes" | "features" | "architecture" | "programs"
+  | "hotfixes"
+  | "features"
+  | "architecture"
+  | "programs"
+  | "framework"
+  | "dotnet"
+  | "antivirus"
+  | "defender"
+
+/** Where a value was read. */
+export type WindowsSource =
+  "" | "cim" | "registry" | "files" | "services" | "process"
+
+/** One antivirus program of a Windows host (discovery/host_antivirus.py). */
+export interface HostAntivirus {
+  name: string
+  /** Comes with Windows: being there says nothing about being on. */
+  builtin: boolean
+  /** "" when not known. */
+  state: "on" | "off" | "passive" | ""
+  signatures_at: string | null
+  sources: Partial<Record<"name" | "state" | "signatures", WindowsSource>>
+}
 
 export interface WindowsPart {
   state: "read" | "refused" | "failed" | "not_applicable"
-  source: "" | "cim" | "registry"
+  source: WindowsSource
   /** Windows' own code, short. */
   error: string
 }
@@ -23192,6 +23214,10 @@ export interface HostOsFact {
   /** Windows: whether each part was read. Empty for a read from before that
    * was asked. */
   windows_parts: Partial<Record<WindowsPartName, WindowsPart>>
+  /** Windows: found, looked and found none, could not look; "" for a read that
+   * didn't ask. */
+  antivirus?: "found" | "none" | "unknown" | ""
+  antivirus_programs?: HostAntivirus[]
   transport: InventoryTransport | ""
   collected_at: string
 }
@@ -23272,6 +23298,18 @@ export interface WindowsUpdateHost {
   installed_on: string | null
   last_updated_on: string | null
   updates_read_at: string | null
+}
+
+/** One row of /api/program-hosts/?name=: a host that has the program now. */
+export interface ProgramHost {
+  id: string
+  host: { kind: "device" | "virtual_machine"; id: string; name: string }
+  site: { id: string; name: string } | null
+  version: string
+  arch: string
+  publisher: string
+  first_seen: string
+  last_seen: string
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {

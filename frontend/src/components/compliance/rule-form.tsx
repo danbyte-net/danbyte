@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
@@ -829,16 +830,31 @@ export function ComplianceRuleForm({
         )}
       </FormSection>
 
-      {!rule?.made_from && types.some((t) => PLATFORM_TYPES.has(t)) && (
+      {types.some((t) => PLATFORM_TYPES.has(t)) && (
         <FormSection title="Tags" card>
           <div className="grid gap-3 @md:grid-cols-2">
-            <FormTags
-              label="While this fails, add"
-              value={failTags}
-              onChange={setFailTags}
-              creatable
-              error={fieldErrors.fail_tag_ids}
-            />
+            {rule?.made_from ? (
+              <Field label="While this fails, add">
+                <p className="text-sm text-muted-foreground">
+                  The tag of the rule{" "}
+                  <Link
+                    to="/tag-rules/$id"
+                    params={{ id: rule.made_from.id }}
+                    className="link"
+                  >
+                    {rule.made_from.name}
+                  </Link>
+                </p>
+              </Field>
+            ) : (
+              <FormTags
+                label="While this fails, add"
+                value={failTags}
+                onChange={setFailTags}
+                creatable
+                error={fieldErrors.fail_tag_ids}
+              />
+            )}
             {KNOWS_PASSED.has(check) && (
               <FormTags
                 label="While this passes, add"

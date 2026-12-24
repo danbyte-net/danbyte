@@ -20,7 +20,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import {
   blankRule,
   fromTreeWithPaths,
-  matchText,
+  hasText,
   nodeForPath,
   saysNotInstalled,
   toTree,
@@ -96,7 +96,7 @@ function versionedMatch(
     else if (
       x.kind === "has" &&
       !x.negated &&
-      (x.field === "package" || x.field === "software")
+      ["package", "software", "dotnet"].includes(x.field)
     )
       hits.push(x)
   }
@@ -432,7 +432,7 @@ export function TagRuleForm({
 function nameFor(expr: Expr | null): string {
   const first = expr?.kind === "group" ? expr.terms[0] : expr
   if (first?.kind !== "has") return "Tag rule"
-  const what = matchText(first.match).slice(0, 80)
+  const what = hasText(first).slice(0, 80)
   return what || "Tag rule"
 }
 

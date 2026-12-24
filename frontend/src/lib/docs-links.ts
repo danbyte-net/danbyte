@@ -78,6 +78,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/support-contracts": "features/support-coverage/",
   "/lifecycle": "features/lifecycle-overview/",
   "/vulnerabilities": "features/vulnerabilities/",
+  "/programs": "features/search/#programs",
   "/windows-updates": "features/windows-updates/",
   "/eol-products": "features/end-of-life-data/#custom-products",
   "/racks": "dcim/racks/",

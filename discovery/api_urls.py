@@ -4,7 +4,7 @@ routes."""
 from django.urls import path, re_path
 from rest_framework.routers import SimpleRouter
 
-from . import api, findings_api, updates_api
+from . import api, findings_api, programs_api, updates_api
 
 router = SimpleRouter()
 router.register(r"discovery/profiles", api.InventoryProfileViewSet,
@@ -12,6 +12,7 @@ router.register(r"discovery/profiles", api.InventoryProfileViewSet,
 router.register(r"discovery/runs", api.InventoryRunViewSet, basename="inventoryrun")
 router.register(r"windows-updates/(?P<key>[A-Za-z0-9.]+)/hosts",
                 updates_api.WindowsUpdateHostsViewSet, basename="windowsupdatehosts")
+router.register(r"program-hosts", programs_api.ProgramHostsViewSet, basename="programhosts")
 
 urlpatterns = [
     path("discovery/status/", api.discovery_status, name="discovery-status"),

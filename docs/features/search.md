@@ -23,9 +23,22 @@ others too.
 | A MAC address, in any notation | Where it is recorded, and the switch port it is [connected to](../ipam/mac-addresses.md#where-is-this-mac) |
 | A number | The object with that [number](object-numbers.md), and the VLAN with that ID |
 | `firewall` | Also devices with that role, platform or type |
+| A program, a package or a Windows update | See [below](#programs) |
 | A setting, such as `session timeout` | The setting, if you can change it |
 
 Descriptions, comments, serial numbers and custom fields are searched too.
+
+## Who has a program {#programs}
+
+Type a part of its name, such as `IGSS`. You get one result for each program or package, with the number of hosts. Open it to
+see which hosts have it, and which version.
+
+![The search finds a program and says how many hosts have it](../assets/discovery/search-program.png)
+
+Type a KB, such as `KB5128942`, to open [its page](windows-updates.md#who-has-it) with the hosts that have it.
+
+This finds what a [discovery profile](discovery.md) read on the hosts. You need *view* on installed software, and only hosts
+that you can view count.
 
 ## Search only some objects {#narrowing-with-tokens}
 
@@ -33,7 +46,7 @@ Add `key:value`. The start of the name is enough.
 
 | Write | To find |
 |---|---|
-| `type:device` | One type. `vm`, `ip`, `prefix` and `mac` work too |
+| `type:device` | One type. `vm`, `ip`, `prefix`, `mac`, `program`, `package` and `kb` work too |
 | `site:aar` | What is at the site |
 | `role:core`, `status:active`, `tag:dc` | By role, status or tag |
 | `platform:`, `vrf:`, `vlan:`, `rack:`, `cluster:`, `provider:`, `manufacturer:`, `group:`, `region:`, `rir:` | By what it belongs to |

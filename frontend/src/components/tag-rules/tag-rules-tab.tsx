@@ -11,6 +11,7 @@ import { useMe } from "@/lib/use-me"
 import { TagBadge } from "@/components/cells/tag-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import {
+  CONNECTION_CHECKS,
   OBJECT_TYPE_LABEL,
   exprSummary,
   ruleSummary,
@@ -235,7 +236,11 @@ export function TagRulesTab({
       },
       {
         id: "checked",
-        accessorFn: (r) => (r.kind === "tag" ? r.rule.checked_at : null),
+        // A governance rule only keeps a time where a background run judges it.
+        accessorFn: (r) =>
+          r.kind === "tag" || CONNECTION_CHECKS.has(r.rule.check_type)
+            ? r.rule.checked_at
+            : null,
         header: ({ column }) => <SortHeader column={column} label="Checked" />,
         cell: ({ getValue }) => {
           const at = getValue<string | null>()

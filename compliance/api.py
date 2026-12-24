@@ -580,7 +580,13 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         hosts = [t for t in types if t in auto_tags.HOSTS]
         problems = []
         if old and old.tag_rule_id:
-            problems.append(f"The tag rule {old.tag_rule.name} already sets a tag for it.")
+            # It sets the tag of the hosts that fail. Those that pass may have another.
+            name = old.tag_rule.name
+            theirs = {t for s in old.tag_rule.steps.all() for t in s.tags.all()}
+            if picked["fail_tags"]:
+                problems.append(f"The tag rule {name} already sets a tag for it.")
+            elif same := ", ".join(sorted(t.name for t in theirs & {*picked["pass_tags"]})):
+                problems.append(f"The tag rule {name} sets {same} on the hosts that fail.")
         if not hosts:
             problems.append("Only devices and virtual machines get tags.")
         for slug in ("tag", *hosts):
@@ -1373,7 +1379,7 @@ def compliance_fields(request):
 def compliance_installed(request):
     """``{object_types, field, match, search?}``: the names that contain ``search``, or
     without it the versions of what ``match`` names. ``field`` is ``package``,
-    ``software``, ``service`` or ``port``."""
+    ``software``, ``service``, ``port``, ``antivirus`` or ``dotnet``."""
     from .engine import _models
 
     tenant = _get_active_tenant(request)
@@ -1388,7 +1394,7 @@ def compliance_installed(request):
     match, problem = subject.clean(given)
     if search is not None:
         search, match = str(search)[:128], match or {}
-    elif problem or subject.key == "service":
+    elif problem or subject.key == "service" or not subject.version:
         return Response({"results": []})
     hosts = {t: rbac.restrict_queryset(_models()[t].objects.filter(tenant=tenant),
                                        request.user, tenant, t, "view")

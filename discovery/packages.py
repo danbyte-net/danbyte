@@ -13,6 +13,7 @@ every tenant with Discovery on, and the releases they are installed on.
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -20,6 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from danbyte_checks.inventory_windows import product_label
+from danbyte_checks.windows_facts import version_in_name
 from vulnerabilities.identifiers import (
     DEBIAN_CODENAMES,
     distro_release,
@@ -28,7 +30,7 @@ from vulnerabilities.identifiers import (
 )
 from vulnerabilities.msrc_products import normalise_arch, resolve_fact
 
-from . import host_updates
+from . import host_antivirus, host_updates, package_names
 from .models import HostOsFact, HostPackage
 
 CHUNK = 2000
@@ -110,6 +112,9 @@ def rows_for(packages, os_facts: dict, manager: str) -> dict[tuple, dict]:
     distro = _distro_qualifier(namespace, ecosystem, os_facts)
     out = {}
     for p in packages:
+        if ptype == "generic" and (real := version_in_name(p.name)) and real != p.version:
+            # An Outpost from before 0.22 sends the installer's own number.
+            p = replace(p, version=real)
         name = p.name.lower() if ptype != "rpm" else p.name
         src = (p.source_name or p.name)
         if ptype == "deb":
@@ -197,6 +202,7 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
                 setattr(fact, k, v)
             fact.save()
         host_updates.store(fact, result.os, now)
+        host_antivirus.store(fact, result.os, now)
         # A new Windows build (or edition, release) re-matches the host
         # against Microsoft's fixed builds even when no package moved.
         os_moved = before != tuple(getattr(fact, f) for f in _OS_COMPARED)
@@ -229,6 +235,8 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
         # Everything still there was seen now.
         HostPackage.objects.filter(**on_host, removed_at__isnull=True).update(
             last_seen=now, run=run)
+    if new or back:
+        package_names.add(tenant, wanted)
     updated = len(changed) - back
     windows = resolve_fact(fact).keys if fact.os_id == "windows" else ()
     from .models import MATCHED_TYPES

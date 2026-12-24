@@ -65,7 +65,7 @@ LOOKS_EVERY = timedelta(minutes=15)
 
 def next_run_at(profile, now: datetime | None = None) -> datetime | None:
     """When :func:`dispatch` starts the profile by itself; None when it doesn't."""
-    if not profile.interval_hours or can_run(profile):
+    if not profile.interval_hours or can_run(profile) not in ("", OUTSIDE_WINDOW):
         return None
     now = now or timezone.now()
     due = now
@@ -590,7 +590,7 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
     :func:`after_read`."""
     from danbyte_checks import inventory
 
-    from . import packages
+    from . import host_antivirus, packages
     from .models import InventoryHostResult
 
     tenant = run.tenant
@@ -631,6 +631,9 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
                 changed_hosts[t.kind].add(t.host.pk)
             if r.truncated:
                 row.message = f"Only the first {inventory.MAX_PACKAGES} packages were kept."
+            missed = host_antivirus.not_read(((r.os or {}).get("windows") or {}).get("parts"))
+            if missed:
+                row.message = f"{row.message} {missed}".strip()[:300]
             distro = packages.no_advisory_source((r.os or {}).get("id", ""),
                                                  (r.os or {}).get("name", "")
                                                  or (r.os or {}).get("pretty_name", ""),

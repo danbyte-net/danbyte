@@ -192,6 +192,12 @@ def settled(value):
     return value
 
 
+#: What may be sent while looking: the greeting of a new connection, and the question
+#: what the scheduler says of itself (core.job_switch), which is about no record.
+_MAY_SEND = re.compile(rb"\*\d+\r\n\$\d+\r\n(HELLO|CLIENT|SELECT|AUTH|"
+                       rb"GET\r\n\$\d+\r\ndanbyte:schedule:(alive|last))\r\n")
+
+
 @contextlib.contextmanager
 def no_redis(test):
     """Fails when a request that looks sends the shared server anything: a
@@ -199,8 +205,9 @@ def no_redis(test):
     sent, real = [], Connection.send_packed_command
 
     def send(conn, command, *args, **kwargs):
-        if private.active():
-            sent.append(b"".join(command)[:200])
+        said = b"".join(command)
+        if private.active() and not _MAY_SEND.match(said):
+            sent.append(said[:200])
         return real(conn, command, *args, **kwargs)
 
     with mock.patch.object(Connection, "send_packed_command", send):
