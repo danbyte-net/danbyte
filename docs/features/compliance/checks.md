@@ -43,6 +43,11 @@ with an exception don't count. Those found only
 
 You can rename a role or a tag later. The rule still means the same one.
 
+### Software, services and ports {#software}
+
+A device or VM also has **Package or program**, **Software**, **Service** and **Open port**. A rule can then ask for the
+name and the version of a program, or that a port is closed. See [Rules on software](software.md).
+
 ### Rules for several types {#several-object-types}
 
 A field that only one type has is marked, such as **Devices only**. For the other types it counts as empty. Use the
@@ -102,6 +107,7 @@ the Compliance page, or **Check now** on the rule. The page says when they ran l
 | **End-of-life status** | End-of-life data is off, or no platform has any |
 | **Known vulnerabilities** | Vulnerability data is off, or nothing was fetched yet |
 | **Support coverage** on *Expired* | No device has a contract or a warranty |
+| **Conditions** on software, services or ports | [The host was not read](software.md#not-checked) lately |
 
 ## Rules from old versions {#rules-from-before-conditions}
 

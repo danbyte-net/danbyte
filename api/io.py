@@ -68,6 +68,10 @@ def tenant_path(model) -> str | None:
     return "tenant" if _is_tenant_scoped(model) else _PARENT_TENANT_PATH.get(model.__name__)
 
 
+#: The types whose tags a rule can set (``compliance.auto_tags``): an export says which.
+RULE_TAGGED = ("device", "virtualmachine")
+
+
 def _is_taggable(model) -> bool:
     return issubclass(model, TaggableMixin)
 
@@ -320,6 +324,8 @@ class ModelIOHandler:
         cols.extend(self._lists)
         if _is_taggable(self.model):
             cols.append("tags")
+        if self.model._meta.model_name in RULE_TAGGED:
+            cols.append("automatic_tags")
         if _has_custom_fields(self.model):
             cols.append("custom_fields")
         return cols
@@ -594,6 +600,9 @@ class ModelIOHandler:
                 self._name_for(obj, rel, f, refs) for rel in getattr(obj, name).all())
         if _is_taggable(self.model):
             row["tags"] = format_tag_cell(t.name for t in tags_of(obj))
+        if self.model._meta.model_name in RULE_TAGGED:
+            row["automatic_tags"] = format_tag_cell(
+                t.name for t in tags_of(obj) if getattr(t, "automatic", None))
         if _has_custom_fields(self.model):
             cf = people_now().custom_fields(obj.custom_fields or {})
             row["custom_fields"] = json.dumps(cf) if cf else ""
@@ -765,7 +774,10 @@ class ModelIOHandler:
 
         tag_names = None
         if _is_taggable(self.model) and "tags" in row:
-            tag_names = parse_tag_cell(row.get("tags"))
+            # A copy of the host gets a rule's tag from the rule, not from the file.
+            by_rule = {n.lower() for n in parse_tag_cell(row.get("automatic_tags"))}
+            tag_names = [n for n in parse_tag_cell(row.get("tags"))
+                         if n.lower() not in by_rule]
 
         changes = {}
         if action == "update":

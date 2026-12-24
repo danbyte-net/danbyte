@@ -286,7 +286,8 @@ def _judge_all(tenant, rules, concern: Concern) -> State:
             if obj is None:
                 continue
             out.names[str(obj.pk)] = str(obj)[:120]
-            if rule.check_type not in CONNECTION_CHECKS:
+            # What a host has is for who may see it, and this is kept for everyone.
+            if rule.check_type not in (*CONNECTION_CHECKS, "expression"):
                 out.details[key] = detail_for(
                     rule, obj, plan.eol if rule.check_type == "eol_status" else None,
                     plan.vuln if rule.check_type == "vulnerabilities" else None)

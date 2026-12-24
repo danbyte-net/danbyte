@@ -108,6 +108,7 @@ export function RuleResult({
     | "not_checked"
     | "judged"
     | "unknown"
+    | "asks_hosts"
   >
   enabled?: boolean
 }) {
@@ -140,7 +141,10 @@ export function RuleResult({
       search={{ tab: "results", state: "unknown" } as never}
       className="rounded-[5px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
-      <Badge variant="outline">{rule.unknown.toLocaleString()} unknown</Badge>
+      <Badge variant="outline">
+        {rule.unknown.toLocaleString()}{" "}
+        {rule.asks_hosts ? "not checked" : "unknown"}
+      </Badge>
     </Link>
   )
   if (rule.violations === 0) {

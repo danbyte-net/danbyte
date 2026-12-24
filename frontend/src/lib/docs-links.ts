@@ -180,6 +180,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/catalyst": "features/catalyst-center/",
   "/discovery": "features/discovery/",
   "/tags": "features/tags-and-custom-fields/",
+  "/tag-rules": "features/automatic-tags/",
   "/custom-fields": "features/tags-and-custom-fields/",
   "/custom-field-groups": "features/tags-and-custom-fields/",
   "/config-contexts": "features/config-contexts/",

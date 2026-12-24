@@ -213,6 +213,13 @@ class ComplianceRule(TimestampedModel):
     #: ``{"spec": hash of the pack's rule, "values": {field: value}}``.
     pack_state = models.JSONField(null=True, blank=True, editable=False)
 
+    #: Tags a device or VM carries while it fails the rule (#616), put there with
+    #: what ``fail_tags_by`` may change.
+    fail_tags = models.ManyToManyField("core.Tag", blank=True, related_name="failing_rules")
+    fail_tags_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+", editable=False)
+
     class Meta:
         ordering = ["object_type", "name"]
         indexes = [models.Index(fields=["tenant", "enabled"])]
@@ -517,3 +524,128 @@ class ComplianceTriage(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.object_repr or self.object_id} · {self.rule.name}"
+
+
+class TagRule(TimestampedModel):
+    """Tags devices and VMs by what they have (:mod:`compliance.auto_tags`, #616).
+
+    ``condition`` is a compliance expression. Each step adds its own tags; with
+    versions the first step that fits a host wins."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="tag_rules")
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, default="", db_default="")
+    enabled = models.BooleanField(default=True, db_default=True)
+    #: ``device``, ``virtualmachine`` or both.
+    object_types = ArrayField(models.CharField(max_length=20), default=list)
+    condition = models.JSONField()
+    #: The tag stays when the rule no longer matches.
+    keep = models.BooleanField(default=False, db_default=False)
+    #: The tag also goes from a host where somebody set it by hand.
+    take_over = models.BooleanField(default=False, db_default=False)
+    #: Who saved it last: it reaches the hosts this person may change, asked anew at
+    #: every run. Without one it stands still.
+    runs_as = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+", editable=False)
+    #: Bookkeeping, by UPDATE (out of the change log).
+    checked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    error = models.CharField(max_length=300, blank=True, default="", db_default="",
+                             editable=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "name"], name="uniq_tagrule_tenant_name"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TagRuleStep(models.Model):
+    """The tags of a rule, or of one range of versions in it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    rule = models.ForeignKey(TagRule, on_delete=models.CASCADE, related_name="steps")
+    position = models.PositiveSmallIntegerField(default=0, db_default=0)
+    #: A version condition (:mod:`compliance.version_match`); None without versions.
+    version = models.JSONField(null=True, blank=True)
+    tags = models.ManyToManyField("core.Tag", blank=True, related_name="rule_steps")
+
+    class Meta:
+        ordering = ["position"]
+
+
+def _one_host():
+    return (models.Q(device__isnull=False, virtual_machine__isnull=True)
+            | models.Q(device__isnull=True, virtual_machine__isnull=False))
+
+
+class TagRuleException(models.Model):
+    """A host a rule leaves alone: "Don't tag this host"."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    rule = models.ForeignKey(TagRule, on_delete=models.CASCADE, related_name="exceptions")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=_one_host(), name="tagruleexception_one_host"),
+            models.UniqueConstraint(fields=["rule", "device", "virtual_machine"],
+                                    nulls_distinct=False, name="uniq_tagruleexception"),
+        ]
+
+
+class AutomaticTag(models.Model):
+    """A tag a rule put on a host, one row per rule that wants it there. The tag goes
+    with its last row; a tag set by hand has none."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    tag = models.ForeignKey("core.Tag", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    tag_rule = models.ForeignKey(TagRule, on_delete=models.CASCADE, null=True, blank=True,
+                                 related_name="+")
+    compliance_rule = models.ForeignKey(ComplianceRule, on_delete=models.CASCADE, null=True,
+                                        blank=True, related_name="+")
+    added_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=_one_host(), name="automatictag_one_host"),
+            models.CheckConstraint(
+                condition=(models.Q(tag_rule__isnull=False, compliance_rule__isnull=True)
+                           | models.Q(tag_rule__isnull=True, compliance_rule__isnull=False)),
+                name="automatictag_one_rule"),
+            models.UniqueConstraint(
+                fields=["tag", "device", "virtual_machine", "tag_rule", "compliance_rule"],
+                nulls_distinct=False, name="uniq_automatictag"),
+        ]
+
+
+class TagCheckDue(models.Model):
+    """A host that changed since the rules that set tags last looked at it. Written with
+    the change, taken by the next check (:mod:`compliance.auto_tags`)."""
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    object_type = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "object_type", "object_id"],
+                                    name="uniq_tagcheckdue"),
+        ]

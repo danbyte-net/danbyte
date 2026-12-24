@@ -2964,6 +2964,14 @@ class TagViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         self._guard_legacy(instance)
         instance.delete()
 
+    @action(detail=True, methods=["get"], url_path="uses")
+    def uses(self, request, pk=None):
+        """What the tag decides besides being shown, as numbers: ``{results: [{key,
+        label, count, door}]}``. ``door``: it gives access, so no rule may set it."""
+        from compliance.tag_uses import uses_of
+
+        return Response({"results": uses_of(self.get_object())})
+
     @action(detail=False, methods=["get"], url_path="duplicates")
     def duplicates(self, request):
         """Names used more than once among the tags this tenant sees (trimmed,

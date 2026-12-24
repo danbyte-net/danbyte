@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from django.db import transaction
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiParameter,
@@ -14,27 +15,33 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.serializers import TagSerializer, TenantScopedPrimaryKeyRelatedField
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 from core.expressions import ExpressionError, leaves, regex_error
 from core.expressions import validate as validate_expression
+from core.models import Tag
 from danbyte_checks import patterns
 
 from .connections import sentences
 from .engine import (
     _link,
+    asks_hosts,
     connection_details,
     connection_results_for,
     detail_for,
     evaluate,
     evaluate_for_object,
     not_checked_for,
+    not_read_for,
     preview_rule,
     type_label,
     valid_pk,
+    why_not_read,
 )
-from .fields import REF_MODELS, ref_model
+from .fields import REF_MODELS, ref_model, refs_of
+from .installed import SUBJECTS, not_seen, there
 from .models import (
     CONNECTION_CHECKS,
     CONNECTION_OBJECT_TYPE,
@@ -125,10 +132,9 @@ def _ast_refs(ast, field_for) -> list[tuple[str, str, str]]:
     out = []
     for path, node in leaves(ast):
         field = field_for(node.get("field"))
-        if field is None or not field.ref or node.get("cmp") not in ("in", "not_in"):
-            continue
-        for i, v in enumerate(node.get("values") or ()):
-            out.append((f"{path}.values.{i}" if path else f"values.{i}", field.ref, v))
+        if field is not None:
+            out += [(f"{path}.{sub}" if path else sub, ref, v)
+                    for ref, v, sub in refs_of(node, field)]
     return out
 
 
@@ -152,7 +158,8 @@ def _ref_errors(ast, field_for, tenant, user) -> list[dict]:
         by_ref.setdefault(ref, []).append((path, value))
     errors = []
     for ref, items in by_ref.items():
-        qs = _tenant_rows(ref, tenant, {v for _p, v in items})
+        qs = _tenant_rows(ref, tenant, {
+            v for _p, v in items if valid_pk(ref_model(ref), v)})
         slug = qs.model._meta.model_name
         if user is not None and site_path_for(slug, tenant) is not None:
             qs = rbac.restrict_queryset(qs, user, tenant, slug, "view")
@@ -266,6 +273,11 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
     scope = serializers.JSONField(required=False, allow_null=True)
     condition = serializers.JSONField(required=False, allow_null=True)
     refs = serializers.SerializerMethodField()
+    #: On a device or VM while it fails the rule (``compliance.auto_tags``).
+    fail_tags = TagSerializer(many=True, read_only=True)
+    fail_tag_ids = TenantScopedPrimaryKeyRelatedField(
+        source="fail_tags", many=True, required=False, write_only=True,
+        queryset=Tag.objects.all())
     pack = serializers.SerializerMethodField(
         help_text="The pack this rule was added from ({key, name, edited}), or null.")
 
@@ -278,8 +290,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "refs", "check_type",
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
-            "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles", "count_members",
-            "blocks", "pack", "checked_at",
+            "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles",
+            "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "checked_at"]
@@ -416,6 +428,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             })
         self._validate_uplinks(attrs, ct)
         self._validate_expressions(attrs, types, ct)
+        self._check_fail_tags(attrs, types)
         return attrs
 
     def _validate_uplinks(self, attrs, ct):
@@ -492,6 +505,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             # refused over a site the editor cannot see.
             problems = (
                 _ref_errors(clean, field_for, tenant, user) + _regex_errors(clean)
+                + not_seen(clean, lambda slug: user is None or rbac.has_action(
+                    user, tenant, slug, "view"))
                 if key in attrs or self.instance is None else []
             )
             if problems:
@@ -501,8 +516,69 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         if errors:
             raise serializers.ValidationError(errors)
 
+    #: What an edit may touch without changing which hosts get the tags.
+    _WORDS = {"name", "description", "remediation", "severity", "blocks"}
+
+    def _check_fail_tags(self, attrs, types):
+        """Tags while failing: what somebody may set by hand, on kinds of hosts they may
+        change, and no tag that gives access."""
+        from . import auto_tags
+        from .tag_uses import doors_of, refused
+
+        old = self.instance
+        tags = attrs.get("fail_tags", list(old.fail_tags.all()) if old else [])
+        if not tags:
+            return
+        if old and set(tags) == set(old.fail_tags.all()) and all(
+                k in self._WORDS or k == "fail_tags" or v == getattr(old, k)
+                for k, v in attrs.items()):
+            return
+        request = self.context.get("request")
+        tenant, user = _get_active_tenant(request), request.user
+        hosts = [t for t in types if t in auto_tags.HOSTS]
+        problems = []
+        if not hosts:
+            problems.append("Only devices and virtual machines get tags.")
+        for slug in ("tag", *hosts):
+            if not rbac.has_action(user, tenant, slug, "change"):
+                problems.append("You need change on tags and on the hosts this rule looks at.")
+                break
+        problems += [refused(t, doors) for t in tags if (doors := doors_of(t))]
+        shell = ComplianceRule(
+            pk=old.pk if old else None, tenant=tenant,
+            **{k: attrs.get(k, getattr(old, k, None)) for k in ("scope", "condition")},
+            tag=attrs.get("tag", getattr(old, "tag", "")) or "")
+        chain = auto_tags.chained(shell, [t.pk for t in tags])
+        if chain:
+            names = ", ".join(t.name for t in Tag.objects.filter(pk__in=chain).order_by("name"))
+            problems.append(f"{names}: one rule would set it and another asks for it.")
+        if problems:
+            raise serializers.ValidationError({"fail_tag_ids": problems})
+        attrs["fail_tags_by"] = user
+
+    def _settle_fail_tags(self, rule, names):
+        from . import auto_tags
+
+        if rule.enabled:
+            auto_tags.trim(rule)
+            if rule.fail_tags.exists():
+                auto_tags.request_rule(rule)
+        else:
+            auto_tags.release(rule)
+        now = sorted(rule.fail_tags.values_list("name", flat=True))
+        if now != names:
+            from audit.bulk import log_field_change
+
+            log_field_change(rule, "fail_tags", names, now)
+
+    def save(self, **kwargs):
+        # The rule and its tags, or neither.
+        with transaction.atomic():
+            return super().save(**kwargs)
+
     def create(self, validated_data):
         rule = super().create(validated_data)
+        self._settle_fail_tags(rule, [])
         if rule.check_type in CONNECTION_CHECKS:
             request_run(rule.tenant_id)
         return rule
@@ -513,7 +589,9 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         from .models import ComplianceTriage
 
         before = set(instance.types)
+        names = sorted(instance.fail_tags.values_list("name", flat=True))
         rule = super().update(instance, validated_data)
+        self._settle_fail_tags(rule, names)
         if rule.check_type in CONNECTION_CHECKS:
             request_run(rule.tenant_id)
         removed = before - set(rule.types)
@@ -523,7 +601,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
 
 
 class ComplianceRuleViewSet(TenantScopedViewSet):
-    queryset = ComplianceRule.objects.all().order_by("object_type", "name")
+    queryset = ComplianceRule.objects.all().prefetch_related("fail_tags").order_by(
+        "object_type", "name")
     serializer_class = ComplianceRuleSerializer
     # The preview checks add-or-change itself: it saves nothing, so the gate
     # only asks that the caller sees rules at all.
@@ -589,6 +668,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         from .models import ComplianceResult
 
         rule = self.get_object()
+        if asks_hosts(rule):
+            return self._host_results(rule, request)
         if rule.check_type not in CONNECTION_CHECKS:
             raise serializers.ValidationError({"detail": "This rule keeps no results."})
         states = list(ComplianceResult.State.values)
@@ -633,6 +714,61 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         response.data["checked_at"] = rule.checked_at
         return response
 
+    def _host_results(self, rule, request):
+        """``results`` of a rule on software or services, worked out now: also the
+        hosts nobody read, which are neither failed nor passed."""
+        from django.db import DatabaseError
+
+        from .engine import Plan, _models, _query_error, _site_of, found_details, statement_timeout
+        from .installed import TooBroad
+
+        p = request.query_params
+        state = p.get("state") or "failed"
+        if state not in ("failed", "unknown", "passed"):
+            raise serializers.ValidationError({"state": "One of failed, unknown, passed."})
+        t = p.get("object_type") or rule.types[0]
+        if t not in rule.types:
+            raise serializers.ValidationError({"object_type": "Not one of the rule's types."})
+        scope = _view_scope(request, rule.tenant)
+        plan = Plan(rule.tenant, [rule])
+        base = _models()[t].objects.filter(tenant=rule.tenant)
+        shown = scope(t, base)
+        shown = base if shown is None else base.filter(pk__in=shown.order_by().values("pk"))
+        q = (p.get("search") or "").strip()
+        if q:
+            shown = shown.filter(name__icontains=q)
+        error = plan.error(rule)
+        try:
+            with statement_timeout():
+                rows = {s: shown.none() for s in ("failed", "unknown", "passed")}
+                if not error:
+                    inside, _outside = plan.both(rule.scope, t)
+                    passes, _fails = plan.both(rule.condition, t)
+                    failing, unsure = plan.split(rule, t, shown)
+                    rows = {"failed": failing, "unknown": unsure,
+                            "passed": shown.filter(inside).filter(passes)}
+                counts = {s: found.count() for s, found in rows.items()}
+                page = self.paginate_queryset(
+                    rows[state].select_related("site").order_by("name", "pk"))
+        except (DatabaseError, TooBroad) as exc:
+            raise serializers.ValidationError({"detail": _query_error(exc)}) from exc
+        text = found_details(
+            rule.tenant, [(rule, t, o.pk) for o in page], scope.may_view,
+        ) if state != "unknown" else {
+            (rule.id, str(pk)): why for pk, why in why_not_read(
+                rule.tenant, t, rule, [o.pk for o in page], scope.may_view).items()}
+        out = []
+        for o in page:
+            site_id, site_name = _site_of(t, o)
+            out.append({
+                "object_type": t, "object_id": str(o.pk), "object_repr": str(o)[:120],
+                "site_id": site_id, "site_name": site_name, "state": state,
+                "detail": text.get((rule.id, str(o.pk)), ""),
+                "link": _link(rule, t, o)})
+        response = self.get_paginated_response(out)
+        response.data |= {"counts": counts, "checked_at": None, "error": error}
+        return response
+
     @extend_schema(
         summary="Try a rule before saving it: counts and a sample per type",
         tags=["compliance"],
@@ -659,7 +795,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         data["name"] = data.get("name") or "Preview"
         ser = self.get_serializer(data=data)
         ser.is_valid(raise_exception=True)
-        fields = {k: v for k, v in ser.validated_data.items()}
+        fields = {k: v for k, v in ser.validated_data.items()
+                  if k not in ("fail_tags", "fail_tags_by")}
         rule = ComplianceRule(tenant=tenant, **fields)
 
         def universe(object_type, qs):
@@ -771,6 +908,7 @@ def _view_scope(request, tenant):
             return None
         return rbac.restrict_queryset(qs, request.user, tenant, slug, "view")
 
+    scope.may_view = lambda slug: rbac.has_action(request.user, tenant, slug, "view")
     return scope
 
 
@@ -930,7 +1068,8 @@ def compliance_device_status(request, device_id):
             "description": rule.description,
             "remediation": rule.remediation,
             **_check_fields(rule, refs),
-            "detail": connected.get((rule.id, str(device.pk))) or detail_for(rule, device),
+            "detail": connected.get((rule.id, str(device.pk))) or detail_for(
+                rule, device, may_view=scope.may_view),
             "link": _link(rule, "device", device),
         }
         for rule in failed
@@ -968,6 +1107,11 @@ def compliance_device_status(request, device_id):
                 {"rule_id": str(rule.id), "rule_name": rule.name,
                  "detail": undecided_text[rule.id, str(device.pk)]}
                 for rule, _facts in undecided
+            ] + [
+                {"rule_id": str(rule.id), "rule_name": rule.name, "detail":
+                 why_not_read(tenant, "device", rule, [device.pk], scope.may_view).get(
+                     device.pk, "")}
+                for rule in not_read_for(tenant, "device", device)
             ],
         }
     )
@@ -1154,7 +1298,47 @@ def compliance_fields(request):
         return Response({"object_types": f"Pick from: {', '.join(OBJECT_TYPES)}."}, status=400)
     if not types:
         types = list(OBJECT_TYPES)
-    return Response({"fields": payload(Registry(tenant), types)})
+    # What a host has is offered to who may see it there.
+    return Response({"fields": [
+        f for f in payload(Registry(tenant), types)
+        if f["kind"] != "has" or rbac.has_action(
+            request.user, tenant, SUBJECTS[f["key"]].slug, "view")]})
+
+
+@extend_schema(
+    summary="What is on the hosts now, for a condition on a name or a version",
+    tags=["compliance"], request=OpenApiTypes.OBJECT,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description="results: [{value, hosts}], most first, over the hosts you may view."),
+)
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def compliance_installed(request):
+    """``{object_types, field, match, search?}``: the names that contain ``search``, or
+    without it the versions of what ``match`` names. ``field`` is ``package``,
+    ``software``, ``service`` or ``port``."""
+    from .engine import _models
+
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return Response({"detail": "No active tenant selected."}, status=403)
+    data = request.data if isinstance(request.data, dict) else {}
+    subject = SUBJECTS.get(str(data.get("field")))
+    if subject is None or not rbac.has_action(request.user, tenant, subject.slug, "view"):
+        return Response({"results": []})
+    search, given = data.get("search"), data.get("match")
+    given = {k: v for k, v in given.items() if k != "version"} if isinstance(given, dict) else {}
+    match, problem = subject.clean(given)
+    if search is not None:
+        search, match = str(search)[:128], match or {}
+    elif problem or subject.key == "service":
+        return Response({"results": []})
+    hosts = {t: rbac.restrict_queryset(_models()[t].objects.filter(tenant=tenant),
+                                       request.user, tenant, t, "view")
+             for t in ("device", "virtualmachine") if t in (data.get("object_types") or ())}
+    return Response({"results": there(tenant, hosts, subject.key, match, search)})
+
 
 
 # ─── Summary (the Overview tab) ──────────────────────────────────────────────
