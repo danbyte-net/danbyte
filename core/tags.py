@@ -126,9 +126,11 @@ def merge_tags(source, target) -> dict:
     from django.db import transaction
 
     from audit.bulk import log_tag_merge
+    from compliance.tag_uses import check_merge
     from core.models import TaggedItem
 
     with transaction.atomic():
+        check_merge(source, target)
         items = list(
             TaggedItem.objects.select_for_update().filter(tag=source)
             .select_related("content_type")
@@ -161,11 +163,12 @@ def merge_tags(source, target) -> dict:
             return out
 
         log_tag_merge(objects(moved_keys), objects(dropped_keys), source.name, target.name)
-        # Config contexts matching on the source tag match on the target now,
-        # so a merge never widens a context to every device.
-        from api.models import ConfigContext
-
-        for ctx in ConfigContext.objects.filter(tags=source):
-            ctx.tags.add(target)
+        # Whatever picks by the source tag picks by the target now - a config
+        # context, a shared login, a rule - so a merge never widens one of them to
+        # every host.
+        for rel in type(source)._meta.related_objects:
+            if rel.many_to_many:
+                for row in rel.related_model._base_manager.filter(**{rel.field.name: source}):
+                    getattr(row, rel.field.name).add(target)
         source.delete()
     return {"moved": len(move_ids), "already_tagged": len(drop_ids)}

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 
+from django.db import transaction
 from django.utils.text import slugify
 from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
@@ -572,6 +573,12 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
                      for t in obj.tags.all()],
         }
 
+    def save(self, **kwargs):
+        # With its tags or checks, or not at all: a refused tag leaves no row behind
+        # that applies to more hosts than asked for.
+        with transaction.atomic():
+            return super().save(**kwargs)
+
     def validate_name(self, value):
         value = (value or "").strip()
         if not value:
@@ -1073,6 +1080,12 @@ class MonitoringPolicySerializer(TenantScopedModelSerializer):
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
+
+    def save(self, **kwargs):
+        # With its tags or checks, or not at all: a refused tag leaves no row behind
+        # that applies to more hosts than asked for.
+        with transaction.atomic():
+            return super().save(**kwargs)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
