@@ -93,6 +93,44 @@ agent guide for the complete seed classification rules.
 PostgreSQL is required. Domain objects use UUID primary keys, and migrations
 are forward-only because public-preview installations already hold real data.
 
+## The scheduler and who watches it {#scheduler-watch}
+
+`run_scheduler` (`core/beat.py`) starts the jobs of `core/schedule.py`. It can't
+report its own end, so others look (`core/scheduler_watch.py`).
+
+| Who looks | When | Why it |
+|---|---|---|
+| Worker pool, its parent process | Every minute | Runs on every installation |
+| Fast lane, in a thread of its own | Every minute | Still there when the workers are not |
+| Web server | On `/api/health/`, `/api/me/` and an Outpost's hello, at most once a minute per process, in a thread | These requests come by themselves |
+
+The WebSocket service does not look: it does nothing while no page is open. There
+is no extra service for this either, as that could stop just the same.
+
+What is kept, and where:
+
+| Key or column | Holds |
+|---|---|
+| Redis `danbyte:schedule:alive` | What the scheduler says of itself, written every 15 seconds, gone after 60 |
+| Redis `danbyte:schedule:last` | When it last wrote that. Stays |
+| Redis `danbyte:schedule:watched` | Taken by the first who looks in a minute |
+| Redis `danbyte:schedule:missing` | Since when the watchers see no scheduler. Gone after five minutes without a look |
+| `DeploymentSettings.scheduler_down_since` | Set while the administrators know of the stop |
+
+- The stop must be seen for ten minutes, not only be old. A server that was off all
+  night has an old last run and a scheduler that is just starting.
+- An upgrade or a restore sets the count back. A restore also empties
+  `scheduler_down_since`, which is from the day of the backup.
+- The stop is in the database because Redis can be emptied, and because one
+  conditional `UPDATE` lets exactly one of several web servers tell it.
+- The email goes out from the process that looked, not through a queue.
+- Without Redis nothing is told. The page and `/api/health/` say `unknown`.
+- `run_scheduler --once` from cron is never there for long, so a last run of less
+  than ten minutes ago counts as running.
+
+`ScheduledTask.is_late` decides about one job. It gets the later of the job's last
+start and the scheduler's own start (`since` in the alive key).
+
 ## Repository layout
 
 ```text

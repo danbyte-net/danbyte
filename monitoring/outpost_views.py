@@ -173,6 +173,9 @@ def _client_ip(request) -> str:
 @permission_classes([IsAuthenticated])
 def outpost_hello_view(request):
     """Heartbeat + agent facts; returns the poll interval and a work summary."""
+    from core import scheduler_watch
+
+    scheduler_watch.glance()
     eng = request.auth
     now = timezone.now()
     eng.last_seen_at = now

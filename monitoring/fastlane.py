@@ -34,6 +34,8 @@ from datetime import UTC, datetime, timedelta
 from django.db.models import Q
 from django.utils import timezone
 
+from core import scheduler_watch
+
 from .checkers import CheckOutcome
 from .models import CheckResult, CheckState, MonitoringEngine, MonitoringSettings
 from .state import apply_outcome
@@ -640,6 +642,9 @@ class FastLane:
         next_reload = time.monotonic() + RELOAD_SECONDS
         next_flush = time.monotonic() + FLUSH_SECONDS
         next_beat = time.monotonic() + 5
+        # Beside the checks and in a thread of its own: it may send a mail.
+        watch = sync_to_async(scheduler_watch.look, thread_sensitive=False)
+        next_watch, watching = time.monotonic(), None
         log.info("fast lane up: %d check(s)", len(self.entries))
         while not self.stopping:
             await self.tick()
@@ -654,6 +659,9 @@ class FastLane:
             if now_m >= next_beat:
                 next_beat = now_m + 5
                 await beat()
+            if now_m >= next_watch and (watching is None or watching.done()):
+                next_watch = now_m + scheduler_watch.LOOK_EVERY
+                watching = asyncio.create_task(watch())
             if now_m >= next_reload:
                 next_reload = now_m + RELOAD_SECONDS
                 try:

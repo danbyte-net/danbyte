@@ -618,6 +618,27 @@ systemctl --user restart danbyte-scheduler
 With Docker it is the `scheduler` service: `docker compose -f
 docker-compose.prod.yml --env-file .env up -d`.
 
+#### Watch the scheduler {#watch-the-scheduler}
+
+Danbyte tells its superusers [when the scheduler has
+stopped](../features/jobs.md#when-the-scheduler-is-not-running). To have your own
+monitoring watch it, read `scheduler` in `/api/health/`:
+
+```bash
+curl -s https://danbyte.example.com/api/health/
+# {"status": "ok", …, "scheduler": {"state": "running", "age_seconds": 7}, …}
+```
+
+| Field | |
+|---|---|
+| `state` | `running`, `stopped`, or `unknown` when Redis does not answer |
+| `age_seconds` | Seconds since it last ran, null when that is not known |
+| `last_run` | The time, only when you are signed in or send an API token |
+
+Set the alarm on the content, such as `state` is not `running` for ten minutes. The
+HTTP status stays 200 and `status` stays `ok`, because the website still works
+and a load balancer must not take it away.
+
 #### Switch a job off {#switch-a-job-off}
 
 Use the switch on **Jobs → [Scheduled](../features/jobs.md#switch-a-job-on-or-off)**.

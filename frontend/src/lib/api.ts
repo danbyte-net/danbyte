@@ -15978,6 +15978,7 @@ export interface ScheduledTask {
   cadence: string
   last_run: ScheduledRunBrief | null
   recent: ScheduledRunBrief[]
+  late?: boolean
 }
 
 export interface EngineHeartbeat {

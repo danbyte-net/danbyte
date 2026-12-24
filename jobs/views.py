@@ -22,7 +22,7 @@ from auth_api.permissions import user_has_perm
 from core.schedule import SCHEDULE
 
 from . import rq_introspect as rq
-from .periodic_api import run_dict, sees_words
+from .periodic_api import Page, latest_runs, run_dict, sees_words
 
 PERM = "jobs.manage"
 
@@ -143,7 +143,7 @@ def scheduled_runs_view(request):
         .distinct()
     ):
         catalog[name] = {
-            "name": name, "label": name, "cadence": "", "last_run": None, "recent": []
+            "name": name, "label": name, "cadence": "", "last_run": None, "recent": [], "late": False
         }
 
     for name, entry in catalog.items():
@@ -153,6 +153,12 @@ def scheduled_runs_view(request):
         if runs:
             entry["last_run"] = run_dict(runs[0], words)
             entry["recent"] = [run_dict(r, words) for r in runs]
+
+    page, latest = Page(request), latest_runs()
+    for task in SCHEDULE:
+        late = page.is_late(task, latest)
+        for name in task.run_names:
+            catalog[name]["late"] = late
 
     def _key(t):
         lr = t["last_run"]

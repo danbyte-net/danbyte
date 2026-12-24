@@ -32,7 +32,7 @@ from datetime import datetime
 
 from django.core.management import call_command
 
-from core.job_switch import ALIVE_EVERY, ALIVE_KEY, ALIVE_TTL
+from core.job_switch import ALIVE_EVERY, ALIVE_KEY, ALIVE_TTL, LAST_KEY, LAST_TTL
 from core.schedule import ScheduledTask
 
 log = logging.getLogger("danbyte.scheduler")
@@ -94,6 +94,7 @@ class Beat:
     _switched_off: frozenset[str] = frozenset()
     _off_read: float = -math.inf
     _said_alive: float = -math.inf
+    _since: float = field(default_factory=time.time)
 
     def __post_init__(self):
         if self.spawn is None:
@@ -207,8 +208,9 @@ class Beat:
         if self.redis is None:
             return
         try:
-            self.redis.set(ALIVE_KEY, json.dumps({**self.about, "off": sorted(self.off)}),
-                           ex=ALIVE_TTL)
+            self.redis.set(ALIVE_KEY, json.dumps({
+                **self.about, "off": sorted(self.off), "since": self._since}), ex=ALIVE_TTL)
+            self.redis.set(LAST_KEY, time.time(), ex=LAST_TTL)
         except Exception:  # noqa: BLE001 - the next slot finds out that Redis is gone
             pass
 
@@ -216,6 +218,7 @@ class Beat:
         if self.redis is not None:
             try:
                 self.redis.delete(ALIVE_KEY)
+                self.redis.set(LAST_KEY, time.time(), ex=LAST_TTL)
             except Exception:  # noqa: BLE001 - it ends by itself
                 pass
 
