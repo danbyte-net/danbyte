@@ -29,7 +29,7 @@ A floor plan is `/api/floor-plan-stacks/`. Its floors are `/api/floor-plans/`.
 
 - `location_id: null` means the whole site. `site_id` is only needed when neither `stack_id` nor
   `location_id` gives it.
-- `elevation_mm` left blank on an aligned plan is worked out. `elevation` is the one in use. `slab_mm` is 300
+- `elevation_mm` left empty on an aligned plan is worked out. `elevation` is the one in use. `slab_mm` is 300
   unless set. `align_dx`, `align_dy` (cells) and `align_rot` (degrees) are the offset of a level.
 - Deleting the last floor deletes the floor plan.
 - Deleting a plan that a live view shows answers 409 with `views`.
@@ -111,7 +111,7 @@ none.
 | Raised floors | A box in whole cells, or `points` (3–500). They can't overlap |
 | Trays | `cable_ids` sets the cables you can see. The others stay. Each one added or removed needs *change* on that cable |
 | Areas and labels | `opens_id` is a floor plan you may see, never the same one |
-| Risers | `riser`, `riser_to_id` (blank unpairs) and `riser_height_mm` on a tile |
+| Risers | `riser`, `riser_to_id` (empty unpairs) and `riser_height_mm` on a tile |
 
 To switch a plan back to the grid with `layout_mode: "grid"`, every tile must already be on whole cells.
 

@@ -12,7 +12,7 @@ sandboxed and a trusted run.
 from danbyte_sdk import db, run
 ```
 
-## `db` - the data
+## `db`: the data {#db-the-data}
 
 `db` talks to the Danbyte API with the run's token, so every call is scoped
 to the account the run belongs to and shows up in the change log under that
@@ -48,8 +48,7 @@ so every object that was there the whole time comes exactly once. It also holds
 one page in memory instead of the whole list.
 
 `db.each` returns objects in order of id and takes no `ordering`. For a report
-where the order matters, use `db.list`. Against an install older than 0.22, and
-on the few lists that have no cursor, `db.each` reads by page number too.
+where the order matters, use `db.list`.
 
 ### Not overwriting someone else's change {#versions}
 
@@ -88,14 +87,9 @@ A `429` (more large pages in flight than the run's token may have, see
 [Pagination](api.md#pagination)) is retried after the server's
 `Retry-After` before it reaches you as an `ApiError`.
 
-A filter the list does not know is an error from 0.20: `db.list("ips",
-device_id=…, foo=1)` raises `ApiError` with status `400`, naming `foo`, the
-filters the list takes and a `hint` for the one you probably meant (in 0.19
-it was ignored, and `db.list("ips", device_id=…)` once answered every
-address because the filter is `device`). Pass `strict=0` to have an unknown
-filter ignored instead; see [Unknown query parameters](api.md#unknown-query-parameters).
+A filter that the list doesn't know is a `400`, and `detail` names the one you probably meant. Pass `strict=0` to have it ignored. See [Unknown query parameters](api.md#unknown-query-parameters).
 
-## `run` - the run
+## `run`: the run {#run-the-run}
 
 | Call | Does |
 |---|---|
@@ -111,7 +105,7 @@ filter ignored instead; see [Unknown query parameters](api.md#unknown-query-para
 Output names are reduced to a plain filename, so a script cannot write
 outside its own run directory.
 
-## `orm` - trusted scripts only
+## `orm`: only for trusted scripts {#orm-trusted-scripts-only}
 
 ```python
 from danbyte_sdk import orm

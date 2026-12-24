@@ -1239,7 +1239,7 @@ Danbyte blocks connections to internal addresses that users enter, for example f
 |---|---|---|
 | **Allowed addresses** | One IP address or prefix per line. Addresses in `DANBYTE_SSRF_ALLOWLIST` on the server are allowed too. | Empty |
 
-More: [Outbound requests (SSRF guard)](settings.md#outbound-requests-ssrf-guard).
+More: [Internal addresses](settings.md#outbound-requests-ssrf-guard).
 
 ## Updates {#updates}
 

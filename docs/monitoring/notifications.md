@@ -23,7 +23,7 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 | Webhook | A URL. The alert is sent as JSON |
 | Email | Addresses. Needs a [mail server](../features/email.md) |
 
-URLs, keys and tokens are stored encrypted and are never shown again. Leave the field blank to keep the one that is stored.
+URLs, keys and tokens are stored encrypted and are never shown again. Leave the field empty to keep the one that is stored.
 
 Messages have links to Danbyte when the [address of Danbyte](../features/email.md#address-of-danbyte) is set.
 
