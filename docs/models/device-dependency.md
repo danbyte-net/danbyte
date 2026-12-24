@@ -1,7 +1,3 @@
----
-icon: lucide/git-fork
----
-
 # Device dependency
 
 *The downstream device depends on the upstream device* (#450). How to use

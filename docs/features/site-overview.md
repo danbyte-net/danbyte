@@ -1,7 +1,3 @@
----
-icon: lucide/layout-list
----
-
 # Sites overview
 
 All sites on one page, the worst first. Open **Organization → Sites → Sites** and choose **Overview**.

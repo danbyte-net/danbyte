@@ -1,7 +1,3 @@
----
-icon: lucide/table
----
-
 # Lists and columns
 
 Every list in Danbyte works the same way. Here is how to choose the columns, filter, sort and tick rows.

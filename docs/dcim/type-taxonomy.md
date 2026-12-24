@@ -1,7 +1,3 @@
----
-icon: lucide/list-tree
----
-
 # Types of interfaces and cables
 
 The type says what kind of port or cable it is. The lists come from the standards and are the same in every installation. Type to search in them. Leave the type empty if you don't need it.

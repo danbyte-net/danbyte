@@ -1,7 +1,3 @@
----
-icon: lucide/rocket
----
-
 # First-time setup
 
 The first time an administrator signs in, Danbyte asks a few questions. It takes about two minutes, and you can skip any of them. Everything can be changed later in Settings.

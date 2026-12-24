@@ -1,7 +1,3 @@
----
-icon: lucide/layers
----
-
 # Architecture overview
 
 The 5-minute mental model of the running application.

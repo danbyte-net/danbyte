@@ -1,7 +1,3 @@
----
-icon: lucide/network
----
-
 # L2VPN
 
 An L2VPN is a layer 2 service that carries a VLAN between places: VXLAN, EVPN, VPLS, VPWS and others. Find them under **VPN → L2VPNs**.

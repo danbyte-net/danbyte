@@ -1,7 +1,3 @@
----
-icon: lucide/shield-check
----
-
 # Certificates
 
 Danbyte reads the TLS certificates your servers use, lists when each expires, and warns you in time. It can also request

@@ -1,7 +1,3 @@
----
-icon: lucide/list-checks
----
-
 # Discovery: findings
 
 A finding is something Discovery saw that you haven't recorded: a service, some software, or a link between the two. You

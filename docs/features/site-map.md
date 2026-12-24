@@ -1,7 +1,3 @@
----
-icon: lucide/map
----
-
 # Site map
 
 The site map shows your sites on a map of the world, with the circuits, tunnels and cables between them and whether something is down. Find it under **Maps → Site map**.

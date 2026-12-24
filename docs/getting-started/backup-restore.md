@@ -1,7 +1,3 @@
----
-icon: lucide/archive
----
-
 # Backup and restore
 
 Danbyte can back itself up by the clock and put a backup back. Both are under [**Settings → Backups & retention**](../reference/app-settings.md#backups) and need an administrator of the installation.

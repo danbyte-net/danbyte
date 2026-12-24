@@ -1,7 +1,3 @@
----
-icon: lucide/tags
----
-
 # Tags and custom fields
 
 A **tag** is a short word that you put on any object, such as `prod` or `core`. A **custom field** adds a field of your own to a kind of object, such as a warranty date.

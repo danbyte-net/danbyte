@@ -1,7 +1,3 @@
----
-icon: lucide/app-window
----
-
 # Applications
 
 Record which software runs on which device or VM, and in which version. You then see what

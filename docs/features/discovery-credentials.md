@@ -1,7 +1,3 @@
----
-icon: lucide/key-round
----
-
 # Discovery: logins and host keys {#discovery-credentials-and-host-keys}
 
 To read the packages of a host, Danbyte must sign in to it. This page says which login it uses, and how it makes sure

@@ -1,7 +1,3 @@
----
-icon: lucide/settings-2
----
-
 # Settings on the server {#settings}
 
 What you can put in `.env` on the server. Most things are set in Danbyte itself, see [Settings in Danbyte](app-settings.md). You rarely need more than the first table.

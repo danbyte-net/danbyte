@@ -1,7 +1,3 @@
----
-icon: lucide/radio-tower
----
-
 # Engines and Outposts
 
 Checks run on the Danbyte server. A site that the server can't reach needs an **Outpost**: a small program that you

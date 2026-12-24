@@ -1,7 +1,3 @@
----
-icon: lucide/network
----
-
 # Prefixes
 
 A prefix is an IP network, such as `10.0.10.0/24`. It holds addresses and smaller prefixes, and belongs to a VRF and usually to a site.

@@ -1,7 +1,3 @@
----
-icon: lucide/search
----
-
 # Free space
 
 The prefix list can show the free networks between your prefixes, find one of the size you need, and place many at once.

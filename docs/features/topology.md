@@ -1,7 +1,3 @@
----
-icon: lucide/share-2
----
-
 # Topology {#topology-map}
 
 The topology map draws your devices and the cables between them, from what is already in Danbyte. It can also show

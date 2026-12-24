@@ -1,7 +1,3 @@
----
-icon: lucide/workflow
----
-
 # Interface: its fields
 
 The fields of an interface in the API, imports and templates, with the rules that one can't guess. How to use interfaces is on [Interfaces](../dcim/interfaces.md) and [Virtual interfaces and LAGs](../dcim/virtual-interfaces.md).

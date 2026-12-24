@@ -1,7 +1,3 @@
----
-icon: lucide/package
----
-
 # Software bill of materials (SBOM)
 
 An SBOM is a file that lists the software on your devices and VMs, for a customer, an auditor or a scanner. Danbyte

@@ -1,7 +1,3 @@
----
-icon: lucide/terminal
----
-
 # Makefile
 
 For work on Danbyte. `make` alone lists all targets.

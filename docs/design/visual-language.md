@@ -1,7 +1,3 @@
----
-icon: lucide/palette
----
-
 # Visual language
 
 The visual standard for Danbyte is defined in `/CLAUDE.md` at the project root.

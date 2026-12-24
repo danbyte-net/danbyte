@@ -1,7 +1,3 @@
----
-icon: lucide/drafting-compass
----
-
 # Blueprints
 
 A blueprint describes a set of racks, devices, cables, VLANs, prefixes and addresses, for example a branch office. You deploy it at a site, answer a few questions, and Danbyte makes all of it at once. Find blueprints under **Organization → Work → Blueprints**.

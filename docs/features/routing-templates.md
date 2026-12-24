@@ -1,7 +1,3 @@
----
-icon: lucide/file-code
----
-
 # Routing templates
 
 This page is a reference for users who write templates. To enter routes and sessions, see [Routing](routing.md).

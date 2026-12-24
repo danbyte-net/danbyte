@@ -1,7 +1,3 @@
----
-icon: lucide/list-checks
----
-
 # What rules can check
 
 Every [compliance rule](../compliance.md) has a check. An object fails when the rule is about it and the check isn't

@@ -1,7 +1,3 @@
----
-icon: lucide/package
----
-
 # Device library and model packs
 
 The device library has about 20,000 device and module types that you can add with one click. Some come in a **model pack**, with 3D models, photos and all ports in place. Find it

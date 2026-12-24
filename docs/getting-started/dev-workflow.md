@@ -1,7 +1,3 @@
----
-icon: lucide/wrench
----
-
 # Dev workflow
 
 Everyday commands for work on Danbyte. To set up a checkout, see [From source](from-source.md).

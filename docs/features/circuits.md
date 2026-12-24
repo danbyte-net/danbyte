@@ -1,7 +1,3 @@
----
-icon: lucide/spline
----
-
 # Circuits
 
 A circuit is a line you rent from a provider: internet, MPLS, dark fibre. It has a provider, a circuit ID and two ends. Find them under

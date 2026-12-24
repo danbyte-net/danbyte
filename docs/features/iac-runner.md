@@ -1,7 +1,3 @@
----
-icon: lucide/git-compare-arrows
----
-
 # Config drift
 
 Shows which devices have another config than they should. Danbyte knows how it should be. A tool of yours, such as Ansible, reads how it is and sends that to Danbyte.

@@ -1,7 +1,3 @@
----
-icon: lucide/file-cog
----
-
 # Config templates
 
 A config template makes the config of a device from its data in Danbyte. You see it on the device's **Config** tab, and your [runner](iac-runner.md) can fetch it. Danbyte never sends it to the device.

@@ -1,7 +1,3 @@
----
-icon: lucide/layers-3
----
-
 # VMware vCenter
 
 Danbyte reads clusters, hosts and VMs from vCenter. It never changes anything there. How syncs, reviews and sites work is on [Integrations](external-sync.md).

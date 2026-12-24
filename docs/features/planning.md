@@ -1,7 +1,3 @@
----
-icon: lucide/square-kanban
----
-
 # Planning
 
 Under **Organization → Planning** you see all work that is coming: planned changes, tasks, deliveries and maintenance, with the late ones first.

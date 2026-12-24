@@ -1,7 +1,3 @@
----
-icon: lucide/building-2
----
-
 # ServiceNow
 
 Danbyte reads devices and sites from your ServiceNow CMDB, and shows what it found for you to accept. It never changes anything in ServiceNow.

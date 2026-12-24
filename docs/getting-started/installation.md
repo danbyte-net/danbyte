@@ -1,7 +1,3 @@
----
-icon: lucide/rocket
----
-
 # Installation
 
 One command installs Danbyte on a new Ubuntu or Debian server. It takes a few minutes. To run it in containers, see [Docker](docker.md).

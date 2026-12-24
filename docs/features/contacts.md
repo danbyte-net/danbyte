@@ -1,7 +1,3 @@
----
-icon: lucide/contact
----
-
 # Contacts
 
 A contact is someone who is responsible for something: a technician, a supplier, a team. You attach contacts to sites, devices and other objects, and say in which role. Find them under **Organization → Contacts**.

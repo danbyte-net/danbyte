@@ -1,7 +1,3 @@
----
-icon: lucide/shield
----
-
 # Zones
 
 A zone is a security zone of your firewalls, such as `trust`, `dmz` or `guest-wifi`. A VLAN can be in one zone. The VLAN, and the prefixes on it,

@@ -1,7 +1,3 @@
----
-icon: lucide/package
----
-
 # Transceivers {#transceivers}
 
 Danbyte can keep which transceiver is in each port, with its part number and serial number. All of them, also the spare ones, are under **DCIM → Devices → Transceivers**.

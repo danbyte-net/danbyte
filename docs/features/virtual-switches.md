@@ -1,7 +1,3 @@
----
-icon: lucide/network
----
-
 # Virtual switches
 
 A virtual switch connects VMs to the ports of their hosts. With it, Danbyte can follow a VM out to the cable. A [sync](external-sync.md) adds them

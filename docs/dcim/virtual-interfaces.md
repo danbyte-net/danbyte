@@ -1,7 +1,3 @@
----
-icon: lucide/git-branch
----
-
 # Virtual interfaces and LAGs
 
 Not every interface is a real port. Loopbacks, tunnels, VLAN interfaces and LAGs are added like [other interfaces](interfaces.md), with the fields below.

@@ -62,6 +62,10 @@ def main() -> int:
                     continue
                 if anchor not in moved.get(page, {}):
                     errors.append(f"{path.relative_to(ROOT)}: {link} is missing")
+    for path in (ROOT / "docs").rglob("*.md"):
+        # A menu where only some pages have an icon looks unfinished.
+        if re.match(r"---\n(?:(?!---).*\n)*?icon: ", path.read_text()):
+            errors.append(f"{path.relative_to(ROOT)}: no icon, the menu is text only")
     print("\n".join(errors) or "All links into the docs lead somewhere.")
     return bool(errors)
 

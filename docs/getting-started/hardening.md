@@ -1,7 +1,3 @@
----
-icon: lucide/shield-check
----
-
 # Hardening
 
 What the installation does to protect the server, and what you can add. Start with the [checklist](installation.md#security-checklist).

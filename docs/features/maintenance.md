@@ -1,7 +1,3 @@
----
-icon: lucide/wrench
----
-
 # Maintenance and outages
 
 Write down work that will stop something, and outages while they last. Danbyte then holds back the alerts of the devices they touch and leaves the time

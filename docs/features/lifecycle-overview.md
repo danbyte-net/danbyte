@@ -1,7 +1,3 @@
----
-icon: lucide/calendar-clock
----
-
 # Lifecycle
 
 **Software & lifecycle → Lifecycle** shows what loses support next, and where: hardware, operating systems, software and

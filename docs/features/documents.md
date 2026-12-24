@@ -1,7 +1,3 @@
----
-icon: lucide/paperclip
----
-
 # Documents
 
 You can add files and links to an object: a datasheet, a contract, a page in your wiki.

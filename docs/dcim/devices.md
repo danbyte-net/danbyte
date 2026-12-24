@@ -1,7 +1,3 @@
----
-icon: lucide/server
----
-
 # Devices
 
 A device is one physical box: a switch, a router, a server, a PDU. It has interfaces and other ports, addresses and a place in a rack,

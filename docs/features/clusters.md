@@ -1,7 +1,3 @@
----
-icon: lucide/boxes
----
-
 # Clusters and VM groups
 
 A cluster is where [virtual machines](virtual-machines.md) run, such as a Proxmox or vSphere cluster. A VM group is a part of a cluster, such as a

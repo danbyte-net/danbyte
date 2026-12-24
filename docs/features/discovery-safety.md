@@ -1,7 +1,3 @@
----
-icon: lucide/shield-check
----
-
 # Discovery: scope and safety
 
 Discovery only reads what a profile names, only after somebody has written down who allowed it, and never what you have

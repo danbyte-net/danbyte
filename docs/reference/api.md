@@ -1,7 +1,3 @@
----
-icon: lucide/plug
----
-
 # REST API
 
 Everything that the pages of Danbyte do can also be done by a program, under `/api/`.

@@ -1,7 +1,3 @@
----
-icon: lucide/globe
----
-
 # Windows DNS
 
 Danbyte reads zones and records from Windows DNS and compares them with the names of your IP addresses. You choose per zone. Connect the server as for [Windows DHCP](windows-sync.md#the-connection), with **Sync DNS** ticked. With several servers that copy each other, connect one.

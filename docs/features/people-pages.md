@@ -1,7 +1,3 @@
----
-icon: lucide/circle-user-round
----
-
 # Users' pages
 
 Click the name of a user anywhere to open their page: how to reach them, when they work and what is open for them. Your own is in the menu at the bottom left, **Your page**.

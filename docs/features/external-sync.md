@@ -1,7 +1,3 @@
----
-icon: lucide/refresh-cw
----
-
 # Integrations
 
 Danbyte can read devices, VMs and addresses from other systems and keep them up to date. This page has what is the same for all of them.

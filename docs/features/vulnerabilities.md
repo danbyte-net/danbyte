@@ -1,7 +1,3 @@
----
-icon: lucide/shield-alert
----
-
 # Known vulnerabilities
 
 Danbyte can show which devices, VMs and applications run software with known vulnerabilities (CVE). It keeps a copy of

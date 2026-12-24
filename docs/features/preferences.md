@@ -1,7 +1,3 @@
----
-icon: lucide/sliders-horizontal
----
-
 # Settings and preferences
 
 **Preferences** in the user menu is for you alone. **Settings** is for the tenant or the whole installation, and only administrators have it.

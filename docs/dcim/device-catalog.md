@@ -1,7 +1,3 @@
----
-icon: lucide/box
----
-
 # Device catalog
 
 The catalog has the models, roles and operating systems you choose from when you add a device. You describe a model once, and every device of

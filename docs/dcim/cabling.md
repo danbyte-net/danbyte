@@ -1,7 +1,3 @@
----
-icon: lucide/cable
----
-
 # Cables
 
 A cable connects two ports. Danbyte can follow a connection from end to end, also through patch panels, and knows which ports are free. Find cables under **DCIM → Connections → Cables**.

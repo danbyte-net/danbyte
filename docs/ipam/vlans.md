@@ -1,7 +1,3 @@
----
-icon: lucide/layers
----
-
 # VLANs
 
 A VLAN has an ID from 1 to 4094 and a name, and belongs to a site or a group. Interfaces and prefixes point to it. Find them under

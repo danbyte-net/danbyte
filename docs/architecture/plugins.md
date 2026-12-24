@@ -1,7 +1,3 @@
----
-icon: lucide/puzzle
----
-
 # Plugins: how to write one
 
 A plugin is a Python package that runs inside Danbyte. It can add models, API, checks, pages and more without a change in Danbyte and without building the frontend. To install one, see [Plugins](../getting-started/plugins.md).

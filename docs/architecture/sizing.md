@@ -1,7 +1,3 @@
----
-icon: lucide/gauge
----
-
 # How the sizes were measured
 
 The numbers behind [Sizing](../getting-started/sizing.md).

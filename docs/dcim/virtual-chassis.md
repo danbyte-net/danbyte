@@ -1,7 +1,3 @@
----
-icon: lucide/layers
----
-
 # Virtual chassis (switch stacks)
 
 A virtual chassis is a stack of switches that work as one, such as Cisco StackWise, Juniper Virtual Chassis or Aruba VSF. Each member stays a device with its own serial number and place in the

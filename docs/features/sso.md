@@ -1,7 +1,3 @@
----
-icon: lucide/key-round
----
-
 # Single sign-on (SSO)
 
 People sign in with your identity provider, such as Entra ID, Okta, Keycloak or Google Workspace. Danbyte speaks OpenID Connect (OIDC) and SAML 2.0. Passwords in Danbyte and [LDAP](sign-in.md#company-directory-ldap-active-directory) go on working beside it.

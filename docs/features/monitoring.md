@@ -1,7 +1,3 @@
----
-icon: lucide/activity
----
-
 # Monitoring
 
 Danbyte can check whether your addresses answer: with ping, or by asking a service such as HTTPS or SSH. The

@@ -1,7 +1,3 @@
----
-icon: lucide/list-filter
----
-
 # Saved views
 
 A view is a search and a set of filters with a name. Save it once, and pick it from the **Views** menu of that list.

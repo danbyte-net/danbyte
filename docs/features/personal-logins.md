@@ -1,7 +1,3 @@
----
-icon: lucide/user-key
----
-
 # My logins
 
 Save the account you use yourself, such as your LDAP account or SSH key. Only you can use it, in the

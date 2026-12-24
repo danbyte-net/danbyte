@@ -1,7 +1,3 @@
----
-icon: lucide/package-search
----
-
 # Discovery: package inventory
 
 A package inventory signs in to a device or VM, and reads its system and all installed packages. Danbyte then knows

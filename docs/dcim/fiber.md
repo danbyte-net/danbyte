@@ -1,7 +1,3 @@
----
-icon: lucide/cable
----
-
 # Fibre strands
 
 A fibre cable has several strands. Danbyte keeps their number, gives each its color and lets you write what it is used for. You can follow one strand through every patch panel.

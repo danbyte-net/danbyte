@@ -1,7 +1,3 @@
----
-icon: lucide/git-branch
----
-
 # Pipelines
 
 A pipeline runs several [automation targets](automation-targets.md) after each other for the same devices or VMs. For example: a script plans the networks, a runner makes them, and another pushes the config. When a step fails, the rest is skipped.

@@ -1,7 +1,3 @@
----
-icon: lucide/lock
----
-
 # VPN tunnels
 
 A tunnel connects two or more of your devices or VMs: IPsec, GRE, IP-in-IP or WireGuard. Find them under **VPN → Tunnels**. Layer 2 services such as

@@ -1,7 +1,3 @@
----
-icon: lucide/waypoints
----
-
 # Neighbours
 
 Your switches know what is on the other end of their ports, from LLDP and CDP. **Monitoring → Neighbours** lists what

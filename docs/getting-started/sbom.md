@@ -1,7 +1,3 @@
----
-icon: lucide/package-search
----
-
 # Danbyte's SBOM
 
 A list of the software that Danbyte itself is made of (a *software bill of materials*): each Python and npm package with version, licence and supplier. Use it to check licences or to feed a vulnerability scanner. For a list of what

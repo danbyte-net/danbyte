@@ -1,7 +1,3 @@
----
-icon: lucide/file-text
----
-
 # PDF reports
 
 A PDF report prints devices, prefixes, addresses or a topology map as clean tables. You choose what is in it. A **spec sheet** is a ready-made datasheet of one device or VM.

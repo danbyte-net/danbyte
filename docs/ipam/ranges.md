@@ -1,7 +1,3 @@
----
-icon: lucide/move-horizontal
----
-
 # IP ranges, aggregates and ASNs
 
 An IP range is a row of addresses with a start and an end, such as a DHCP pool. Aggregates, RIRs and ASNs say which numbers a registry gave you.

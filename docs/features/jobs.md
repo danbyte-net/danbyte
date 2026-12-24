@@ -1,7 +1,3 @@
----
-icon: lucide/list-checks
----
-
 # Jobs
 
 What Danbyte does in the background: checks, syncs, imports, reports and everything that runs by the clock. Under **Governance → Jobs** you see if it works, and start or stop things.

@@ -1,7 +1,3 @@
----
-icon: lucide/play
----
-
 # Discovery: getting started
 
 First turn Discovery on. Then read the [packages](#a-a-first-package-inventory-linux) of some Linux hosts, or

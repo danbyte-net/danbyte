@@ -1,7 +1,3 @@
----
-icon: lucide/map-pin
----
-
 # Regions and locations
 
 A region groups [sites](../models/site.md), for example by country. A location is a place inside a site, such as a building or a floor. Both can be inside each other as deep as you want. Find them under **Organization → Sites**.

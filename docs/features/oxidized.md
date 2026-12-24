@@ -1,7 +1,3 @@
----
-icon: lucide/file-code
----
-
 # Oxidized
 
 [Oxidized](https://github.com/ytti/oxidized) saves the configurations of your network devices. Danbyte shows them on the

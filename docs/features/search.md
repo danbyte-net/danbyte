@@ -1,7 +1,3 @@
----
-icon: lucide/search
----
-
 # Search
 
 One search box finds everything in Danbyte: devices, addresses, prefixes, VLANs, circuits, contacts, tags and settings.

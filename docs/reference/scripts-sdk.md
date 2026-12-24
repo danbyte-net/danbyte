@@ -1,7 +1,3 @@
----
-icon: lucide/braces
----
-
 # Script SDK reference
 
 Everything a [script](../features/scripts.md) can import. The package is

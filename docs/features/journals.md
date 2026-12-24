@@ -1,7 +1,3 @@
----
-icon: lucide/notebook-pen
----
-
 # Journals
 
 In the journal of an object you write notes for your colleagues: what was done, and why. The [change log](change-log.md) beside it is written by Danbyte.
