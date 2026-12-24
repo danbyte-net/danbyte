@@ -243,8 +243,10 @@ nav = [
     { "Automation" = [
       { "Scripts" = "features/scripts.md" },
       { "Config drift" = "features/iac-runner.md" },
-      { "Playbook from a custom field" = "features/cf-driven-playbook.md" },
+      { "Config templates" = "features/config-templates.md" },
+      { "Deploy" = "features/automation-targets.md" },
       { "Pipelines" = "features/deploy-pipelines.md" },
+      { "Runner examples" = "automation/runner-examples.md" },
       { "Stored configs" = "features/stored-configs.md" },
     ] },
     { "Connections" = [
@@ -311,6 +313,7 @@ nav = [
   { "Reference" = [
     { "REST API" = "reference/api.md" },
     { "API by area" = [
+      { "Automation" = "reference/api/automation.md" },
       { "Blueprints" = "reference/api/blueprints.md" },
       { "Cables and interfaces" = "reference/api/cabling.md" },
       { "Certificates" = "reference/api/certificates.md" },
@@ -352,6 +355,7 @@ nav = [
     { "Settings on the server" = "reference/settings.md" },
     { "danbyte-admin" = "reference/danbyte-admin.md" },
     { "Installer" = "reference/installer.md" },
+    { "Variables in templates" = "reference/template-variables.md" },
     { "Script SDK" = "reference/scripts-sdk.md" },
     { "Interface and cable types" = "dcim/type-taxonomy.md" },
   ] },
@@ -359,6 +363,7 @@ nav = [
     { "Overview" = "architecture/overview.md" },
     { "Stack" = "architecture/stack.md" },
     { "How it works" = [
+      { "Automation" = "architecture/automation.md" },
       { "Blueprints" = "architecture/blueprints.md" },
       { "Cabling" = "architecture/cabling.md" },
       { "Certificates" = "architecture/certificates.md" },
@@ -505,4 +510,4 @@ custom_checkbox = true
 # page and keeps its #anchor. A single section that moved goes in
 # docs/javascripts/moved.js.
 [project.plugins.redirects]
-redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "features/exporting-tables.md" = "features/import-export.md#download-a-table", "features/gateway-autospawn.md" = "features/prefix-crud.md#gateway", "features/ipam-objects.md" = "ipam/vlans.md", "features/search-and-macs.md" = "ipam/mac-addresses.md", "features/sensitivity-labels.md" = "features/reports.md#sensitivity-label", "features/spec-sheets.md" = "features/reports.md#spec-sheets", "features/tree-and-sections.md" = "features/prefix-crud.md#the-list", "features/vm-groups.md" = "features/clusters.md#vm-groups", "models/ip-address.md" = "ipam/ip-addresses.md", "models/port-reservation.md" = "dcim/cabling.md", "models/prefix.md" = "architecture/addresses.md", "models/tag.md" = "architecture/tags-and-custom-fields.md", "models/vlan.md" = "architecture/addresses.md", "models/vrf.md" = "architecture/addresses.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md" }
+redirect_maps = { "features/cf-driven-playbook.md" = "automation/runner-examples.md", "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "features/exporting-tables.md" = "features/import-export.md#download-a-table", "features/gateway-autospawn.md" = "features/prefix-crud.md#gateway", "features/ipam-objects.md" = "ipam/vlans.md", "features/search-and-macs.md" = "ipam/mac-addresses.md", "features/sensitivity-labels.md" = "features/reports.md#sensitivity-label", "features/spec-sheets.md" = "features/reports.md#spec-sheets", "features/tree-and-sections.md" = "features/prefix-crud.md#the-list", "features/vm-groups.md" = "features/clusters.md#vm-groups", "models/ip-address.md" = "ipam/ip-addresses.md", "models/port-reservation.md" = "dcim/cabling.md", "models/prefix.md" = "architecture/addresses.md", "models/tag.md" = "architecture/tags-and-custom-fields.md", "models/vlan.md" = "architecture/addresses.md", "models/vrf.md" = "architecture/addresses.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md" }

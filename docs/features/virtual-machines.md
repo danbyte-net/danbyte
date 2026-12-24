@@ -98,7 +98,7 @@ difference as drift.
 | **VMID** | The number on the hypervisor. Once in a cluster |
 | **CPU type**, **Sockets**, **Image**, **Storage** | How to build it. An image is a template or a cloud image, such as `local:import/debian-13.qcow2` |
 
-**Provision** sends it to an [automation target](iac-runner.md#provisioning-an-intended-vm), which builds it. Danbyte doesn't change the hypervisor
+**Provision** sends it to an [automation target](automation-targets.md#provisioning-an-intended-vm), which builds it. Danbyte doesn't change the hypervisor
 itself. You need *provision* on virtual machines.
 
 If the VM is gone from the hypervisor, its page says **Not on any hypervisor**. The exact rules are on

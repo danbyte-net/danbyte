@@ -1,26 +1,16 @@
-# Automation & integrations
+# Automation
 
-Use Danbyte as the source of truth for your automation - feed config data to
-devices, render configs, and notify other systems when things change.
+Let other tools use what Danbyte knows, or let Danbyte start them. Danbyte never logs in to your devices to change them. A tool of yours does that, called a **runner**, such as Ansible, AWX or a program behind a webhook.
 
-!!! tip "New to this? Start with the orientation"
-    Danbyte **never touches your devices** - it stores the intended config and
-    hands the work to a runner *you* control. The
-    [config-drift guide](../features/iac-runner.md#where-do-i-click-orientation)
-    has a "where do I click" map, and **Integrations → Automation targets →
-    Guided setup** connects your first runner in three steps.
-
-## In this section
-
-| Page | What it's for |
+| To | See |
 |---|---|
-| [Ask Danbyte (chat)](../features/assistant.md) | A chat in the top bar that answers questions about your own data, with your permissions. Off by default; runs against a local model if you want nothing to leave the network. |
-| [Agent access (MCP)](../features/agent-access.md) | Let an AI assistant read (and optionally change) this tenant's data with the permissions of an API token. Off until you turn it on. |
-| [Scripts](../features/scripts.md) | Write Python that reads and writes Danbyte as you - bulk edits and CSV reports, on a button or a schedule. |
-| [Config contexts](../features/config-contexts.md) | Attach configuration data to devices/VMs by matching site, role, platform, and more. |
-| [Export templates](../features/export-templates.md) | Render objects to text (configs, reports) with templates. |
-| [Config drift (Ansible/Terraform)](../features/iac-runner.md) | Run an external Ansible/Terraform runner against Danbyte as source of truth; report config drift and sync. |
-| [Advanced: custom-field-driven playbook](../features/cf-driven-playbook.md) | Use a per-device boolean custom field as a feature flag a runner reads from the inventory (e.g. install btop when on). |
-| [Oxidized config backups](../features/oxidized.md) | Show the configuration backups of each device and virtual router from Oxidized - current config, history and diffs. Off by default. |
-| [Webhooks](../features/webhooks.md) | Notify external systems on create / update / delete, signed for verification. |
-| [Import & export](../features/import-export.md) | Move data in and out as CSV / XLSX. |
+| Find devices whose config isn't what it should be | [Config drift](../features/iac-runner.md) |
+| Make the config of a device from its data | [Config templates](../features/config-templates.md) |
+| Give many devices the same values, such as NTP servers | [Config contexts](../features/config-contexts.md) |
+| Start a runner from the page of a device | [Deploy](../features/automation-targets.md) |
+| Run several steps after each other | [Pipelines](../features/deploy-pipelines.md) |
+| Change many things, or make a report, with Python | [Scripts](../features/scripts.md) |
+| Tell another system when something changes | [Webhooks](../features/webhooks.md) |
+| Make a text file from a list | [Export templates](../features/export-templates.md) |
+| Ask questions in a chat | [Assistant](../features/assistant.md) |
+| Connect an AI tool of your own | [Agent access](../features/agent-access.md) |

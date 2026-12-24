@@ -23,7 +23,7 @@ Names that begin with the site's short name get a placeholder: `KBH-SW01` become
 !!! note
     Comments in the YAML are lost when you change something in the **Builder**.
 
-The [assistant](../assistant.md#asking-it-for-a-blueprint) can write one for you too. It never deploys.
+The [assistant](../assistant.md#what-it-can-and-cannot-do) can write one for you too. It never deploys.
 
 ## Example: a small office {#small-branch-office}
 

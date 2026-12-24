@@ -31,4 +31,4 @@ The endpoints behind [virtual machines](../../features/virtual-machines.md), [cl
 | `missing_since` | Since when it isn't on the hypervisor |
 
 An interface has `index` (the number of `netN` on Proxmox), `model`, `bridge` and `firewall`. A device has `backing_vm`, also in its
-[render](../../features/export-templates.md#rendering-one-vm).
+[render](../template-variables.md#vm).

@@ -419,7 +419,7 @@ are confined:
 Every value except `none` refuses a run the host cannot Landlock. An
 unknown value means `auto`. Under bubblewrap a script has no network but
 the API. What each level blocks is in
-[Scripts](../features/scripts.md#what-a-sandboxed-script-cannot-do).
+[Scripts](../architecture/automation.md#sandbox).
 Trusted scripts are never confined.
 
 `DANBYTE_INTERNAL_URL` is where a script's SDK reaches the API. Default:
@@ -559,7 +559,7 @@ is kept in a configuration backup.
 
 The converter parses files anyone with change rights on a floor plan can
 upload, so it runs in a [bubblewrap](https://github.com/containers/bubblewrap)
-sandbox, the same one [scripts](../features/scripts.md#what-a-sandboxed-script-cannot-do)
+sandbox, the same one [scripts](../architecture/automation.md#sandbox)
 use:
 
 - its own user (`nobody` inside), pid, ipc, uts and network namespaces: no
