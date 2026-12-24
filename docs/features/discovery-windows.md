@@ -257,7 +257,29 @@ Programs are inventory: they are never matched against OSV, which has no
 ecosystem for them. An application whose package names include a
 `generic:` entry (`generic:Mozilla Firefox*`) still gets installs from them
 ([applications from packages](discovery-packages.md#applications-from-packages)).
-Windows hosts get no **Set platform** proposal.
+
+### Platform
+
+A read suggests the platform of the release, such as *Windows 11 26H2* or
+*Windows Server 2022*. It stands beside **Platform** on the host's Overview and in
+its edit form ([Found on the host](service-discovery.md#on-the-page-of-the-device-or-vm)),
+and nothing changes until you accept it. The order in which Danbyte looks for a
+platform you have is the same as for Linux
+([Platform proposals](discovery-packages.md#platform-proposals)).
+
+| The host runs | Suggested platform | End-of-life product and cycle |
+|---|---|---|
+| Windows 11 26H2, Pro or Home | *Windows 11 26H2* | `windows`, `11-26h2-w` |
+| Windows 11 24H2, Enterprise or Education | *Windows 11 24H2 Enterprise* | `windows`, `11-24h2-e` |
+| Windows Server 2022, with or without a desktop | *Windows Server 2022* | `windows-server`, `2022` |
+
+- There is one platform for each release, because support ends for each release on
+  its own date. Enterprise and Education are supported a year longer than Pro.
+- If you have a general platform, *Windows 11* or *Windows Server*, and none for the
+  release, a host on it stays there and a host without a platform gets it.
+- A new platform gets the manufacturer *Microsoft* if you have one of that name.
+- A build that Danbyte does not know gets the release that the host gives. If the
+  two contradict each other, the suggestion is only *Windows 11*, or nothing.
 
 ## Matching against Microsoft's data
 
@@ -340,4 +362,3 @@ and its address never leave the deployment.
 | WinRM from an Outpost | Outposts read over SSH only. |
 | Microsoft data in browser mode | Upload the months. |
 | CVEs for installed programs | No OSV ecosystem. Map the application to a CPE for NVD matching. |
-| End of life for Windows platforms from a read | No platform proposal; map Windows platforms by hand ([End-of-life data](end-of-life-data.md)). |

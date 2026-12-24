@@ -22621,7 +22621,14 @@ export interface ObservedService {
   run: string | null
 }
 
-export type FindingPlace = "services" | "software" | "platform"
+export type FindingPlace =
+  | "services"
+  | "software"
+  // A field of the host itself.
+  | "platform"
+  | "software_version"
+  | "serial_number"
+  | "dns_name"
 
 export type FindingKind =
   | "service"
@@ -22632,6 +22639,10 @@ export type FindingKind =
   | "platform"
   | "application"
   | "link"
+  // What a source read about the host.
+  | "version"
+  | "serial"
+  | "dns_name"
 
 /** A host and the package that put it in an `application`/`link` finding. */
 export interface FindingPackageEvidence {
@@ -22684,12 +22695,17 @@ export interface DiscoveryFinding {
      * host's platform now and the end-of-life cycle it gets. */
     platform?: { id: string; name: string } | null
     platform_name?: string
-    current?: { id: string; name: string } | null
+    current?: { id: string; name: string } | string | null
     eol?: { product: string; cycle: string } | null
     /** `application` / `link`. */
     software?: string
     package_names?: string[]
     hosts?: number
+    /** `version`, `serial`, `dns_name`: what was read, what is recorded now is
+     * in `current`, and who read it, the most trusted first. */
+    value?: string
+    sources?: { source: string; label: string; seen_at: string }[]
+    ip_address?: string | { id: string; ip_address: string }
   }
   /** `platform`: what the read found. */
   os?: {

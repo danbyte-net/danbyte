@@ -40,6 +40,10 @@ AUTOMATIC = {
     "link": False,
     # A shared login can follow the platform.
     "platform": False,
+    # Somebody typed the version; the serial number and the name are looked at.
+    "version": False,
+    "serial": False,
+    "dns_name": False,
     # Has a setting of its own.
     "cpe": False,
 }

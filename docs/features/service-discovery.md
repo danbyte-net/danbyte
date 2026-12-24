@@ -227,7 +227,8 @@ found).
 address, port, the proposal, confidence, source, the evidence (banner
 excerpt or rule) and when it was last seen. The same list holds the package
 inventory's proposals - *Set platform*, *Add application*, *Link packages* -
-described on [Package inventory](discovery-packages.md#what-a-read-feeds).
+described on [Package inventory](discovery-packages.md#what-a-read-feeds), and
+[what was read about a host](#values-that-differ-from-the-record).
 
 | Proposal | When | **Accept** creates | Needs |
 |---|---|---|---|
@@ -311,8 +312,49 @@ accept it:
 - under the list, **Found, not accepted yet** has the findings, each with
   **Accept** and **Ignore**, and **Accept all** and **Ignore all**
 - the **Overview** has one line, *5 findings to review*, that leads there
+- a value found for a field of the host stands beside that field on the
+  **Overview**, with who read it and when, and **Accept** and **Ignore**
+- the edit form has the same value under the field: *Found: Windows 11 26H2*. **Use**
+  fills the field, and **Save** records it. If you have no platform of that name,
+  **Add and use** adds the platform at once
+
+![The Overview of a device. Beside Platform it says Windows 11 26H2 found, with Accept and Ignore.](../assets/discovery/found-on-overview.png)
+
+![The edit form of the same device. Under Platform it says Found: Windows 11 26H2, with Add and use.](../assets/discovery/found-in-form.png)
 
 Users who may not accept a finding see none of this.
+
+### Values that differ from the record
+
+What a source reads never replaces what a person recorded. Danbyte shows both until you
+decide.
+
+| Field | Read by | Shown |
+|---|---|---|
+| **Platform** | [package inventory](discovery-packages.md#platform-proposals) | when the recorded platform does not fit the operating system |
+| **Software version** | package inventory, SNMP, Oxidized, virtualization | when somebody typed another version. A version that nobody typed follows its source by itself |
+| **Serial number** of a device | Zabbix, virtualization | when it is empty or another one |
+| **DNS name** of the primary address | the certificate on one of its ports | only when it is empty |
+
+- **Accept** records the value. A software version then follows its source from the
+  next read on.
+- **Ignore** hides the value until the source reads another one or the record changes.
+- If a [shared login](discovery-credentials.md) is for hosts with the found platform,
+  the line says so: *Danbyte will then sign in to this host with Windows PCs*.
+- Profiles never accept these, whatever **Accept automatically** says.
+
+| To | You need |
+|---|---|
+| see them | *view* on installed software and on the host |
+| accept a platform, software version or serial number | *change* on the host |
+| accept a DNS name | *change* on the address |
+| add a platform from the form | *add* on platforms |
+
+??? note "For developers"
+    `discovery.HostReading` has one row for each host, field and source, written when
+    the source reads. Pollers call `core.host_reads.report`. A list asks only for rows
+    that differed when they were read or whose record changed since, so nothing is
+    compared for the whole fleet while a page opens. Code: `discovery/readings.py`.
 
 ### An address without a device or VM
 

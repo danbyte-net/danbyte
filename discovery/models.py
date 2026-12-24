@@ -426,6 +426,50 @@ class HostOsFact(models.Model):
         ]
 
 
+READING_FIELDS = [
+    ("platform", "Platform"),
+    ("software_version", "Software version"),
+    ("serial_number", "Serial number"),
+    ("dns_name", "DNS name"),
+]
+
+
+class HostReading(models.Model):
+    """What one source last read for one field of a host, and whether it
+    differed from what is recorded (``discovery.readings``). Machine data,
+    never change-logged."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    field = models.CharField(max_length=20, choices=READING_FIELDS)
+    #: ``discovery``, ``snmp``, ``zabbix`` … (``discovery.readings.SOURCES``).
+    source = models.CharField(max_length=20)
+    #: For a platform the name of the release: ``Windows 11 26H2``.
+    value = models.CharField(max_length=255, blank=True, default="", db_default="")
+    differs = models.BooleanField(default=False, db_default=False)
+    #: The record it was compared with: a platform's id, else the text.
+    recorded = models.CharField(max_length=255, blank=True, default="", db_default="")
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_reading_one_host"),
+            models.UniqueConstraint(fields=["device", "field", "source"],
+                                    name="uniq_disc_reading_device"),
+            models.UniqueConstraint(fields=["virtual_machine", "field", "source"],
+                                    name="uniq_disc_reading_vm"),
+        ]
+        indexes = [models.Index(fields=["tenant", "field", "differs"],
+                                name="disc_reading_open")]
+
+
 class HostPackage(models.Model):
     """One installed package on one device or VM, as its last full read saw
     it. Not an ``InstalledSoftware`` row (decision 13): thousands per host,
@@ -647,6 +691,9 @@ INVENTORY_FINDING_KINDS = [
     ("platform", "Set platform"),
     ("application", "Add application"),
     ("link", "Link package names"),
+    ("version", "Set software version"),
+    ("serial", "Set serial number"),
+    ("dns_name", "Set DNS name"),
 ]
 
 

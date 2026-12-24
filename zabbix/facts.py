@@ -46,13 +46,18 @@ def facts_from_host(host: dict) -> dict:
 
 def record(conn, device, host, now=None) -> None:
     """Store what this host says about the device. Never touches the device."""
+    from core.host_reads import report
+
     now = now or timezone.now()
+    data = facts_from_host(host)
+    if str(host.get("status")) != "1":
+        report(device, "zabbix", now, serial_number=data.get("serial"))
     ZabbixHostFacts.objects.update_or_create(
         connection=conn,
         device=device,
         defaults={
             "tenant": conn.tenant,
-            "data": facts_from_host(host),
+            "data": data,
             "polled_at": now,
             # Zabbix's own switch: a host somebody disabled is not being
             # watched, so what it last said is not an observation of now.

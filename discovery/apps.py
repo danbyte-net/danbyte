@@ -17,3 +17,9 @@ class DiscoveryConfig(AppConfig):
         products.register_provider(packages.tracked_keys)
         products.register_release_provider(packages.tracked_releases)
         signals.connect()
+
+        from core.host_reads import host_read
+
+        from .readings import heard
+
+        host_read.connect(heard, dispatch_uid="discovery.readings")

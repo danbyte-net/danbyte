@@ -1,7 +1,8 @@
 """Observed services and the review queue (#451 B3). Every endpoint answers
 404 while Discovery is off for the active tenant. Service-scan rows need
 ``ipaddress`` view and are limited to addresses the caller may view; the
-package inventory's proposals (``platform``, ``application``, ``link``;
+proposals about hosts (``platform``, ``version``, ``serial``, ``dns_name``,
+``application``, ``link``;
 ``discovery.inventory_findings``) need ``installedsoftware`` view and are
 limited to hosts the caller may view. The queue needs one of the two;
 observed services need ``ipaddress`` view.
@@ -71,9 +72,10 @@ def _inventory_hosts_q(request, tenant):
     (the hosts it read), ``profile`` (hosts it read last), ``device``,
     ``virtual_machine``."""
     q = _visible_hosts_q(request, tenant)
-    if _uuid_param(request, "ip_address") is not None:
-        # The inventory reads hosts, not addresses.
-        return Q(pk__in=[])
+    address = _uuid_param(request, "ip_address")
+    if address is not None:
+        # The inventory reads hosts, not addresses: only a DNS name is about one.
+        return q & (Q(device__primary_ip=address) | Q(virtual_machine__primary_ip=address))
     run_id = _uuid_param(request, "run")
     if run_id is not None:
         run = InventoryRun.objects.filter(
@@ -185,7 +187,11 @@ def _rows(request, tenant, *, include_ignored=False):
 
 
 def _inventory_rows(request, tenant, *, include_ignored=False):
-    """The package inventory's proposals (``discovery.inventory_findings``)."""
+    """The proposals about hosts (``discovery.inventory_findings``)."""
+    if _uuid_param(request, "ip_address") is not None:
+        return inventory_findings.text_rows(
+            tenant, _inventory_hosts_q(request, tenant), include_ignored=include_ignored,
+            only=("dns_name",))
     return inventory_findings.build(request, tenant, _inventory_hosts_q(request, tenant),
                                     include_ignored=include_ignored)
 
@@ -213,7 +219,8 @@ def _wants(request, name) -> bool:
 def discovery_findings(request):
     """Proposals from current observations: ``service``, ``software`` and
     ``cpe`` (``discovery.findings``, with ``ipaddress`` view), and from the
-    package inventory: ``platform``, ``application`` and ``link``
+    hosts themselves: ``platform``, ``version``, ``serial``, ``dns_name``,
+    ``application`` and ``link``
     (``discovery.inventory_findings``, with ``installedsoftware`` view).
     Filters as observed services, plus ``kind``, ``ignored`` (``true``:
     ignored ones too) and ``acceptable`` (``true``: only those the caller may
@@ -306,7 +313,8 @@ def accept_now(request, tenant, ids) -> dict:
 def discovery_findings_accept(request):
     """``{ids: [...]}`` of findings of any kind, accepted in the order they need
     each other (``discovery.accepting``): ``platform:`` puts the host on the
-    platform (creating and mapping it as proposed); ``application:`` creates
+    platform (creating and mapping it as proposed); ``version:``, ``serial:``
+    and ``dns_name:`` record what was read; ``application:`` creates
     the application with its package names; ``link:`` sets an application's
     package names; ``service:`` creates the Service; ``software:`` the install
     (and its application when the tenant has none of that name), linked to the
@@ -415,7 +423,8 @@ def discovery_findings_ignore(request):
     evidence changes, or show them again. Needs what accepting would need:
     *add* on services or installed software, *change* on applications for
     ``cpe:`` and ``link:``, *add* on applications for ``application:``,
-    *change* on the host for ``platform:``."""
+    *change* on the host for ``platform:``, ``version:`` and ``serial:``, and
+    on its address for ``dns_name:``."""
     tenant = gate.require(request)
     services, inventory = _may(request, tenant)
     ids = _ids(request)
@@ -437,9 +446,11 @@ def discovery_findings_ignore(request):
         if row is None:
             refused.append({"id": fid, "reason": "Not found."})
             continue
-        if row["kind"] == "platform":
+        if row["kind"] in accepting.ON_HOST or row["kind"] == "dns_name":
             slug = accepting.host_slug(row)
             host = findings.row_host(tenant, row)
+            if host is not None and row["kind"] == "dns_name":
+                slug, host = "ipaddress", host.primary_ip
             if host is None or not (user.is_superuser or rbac.can_act_on(
                     user, tenant, slug, "change", host)):
                 refused.append({"id": fid, "reason": "You need permission to change "

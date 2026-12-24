@@ -186,8 +186,8 @@ The platform it proposes is the first of:
 | `opensuse-leap` | openSUSE Leap | 2 | `opensuse` |
 
 Another distribution is named from its `PRETTY_NAME` without numbers and gets
-no end-of-life product. Windows hosts get no platform proposal: Microsoft's
-products are not one name and release.
+no end-of-life product. Windows hosts have
+[their own names](discovery-windows.md#platform).
 
 With [end-of-life data](end-of-life-data.md) on, a created platform is mapped
 to the product and cycle (debian / 13), and so is a matched platform that is

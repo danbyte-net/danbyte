@@ -16,8 +16,9 @@ above SNMP, virtualization and Oxidized.
 ``Debian 13`` (label + release), with the endoflife.date product and
 cycle it maps to when the cached catalog has them (``debian`` / ``13``;
 ``rhel`` / ``9`` for ``9.4`` - the longest cycle the version starts with,
-as for an application's install). The platform is never changed here: the
-review queue proposes it (``discovery.inventory_findings``).
+as for an application's install). Windows hosts are placed by
+``discovery.os_windows``. The platform is never changed here: the review queue
+proposes it (``discovery.inventory_findings``).
 """
 from __future__ import annotations
 
@@ -27,6 +28,8 @@ from dataclasses import dataclass
 from django.utils.text import slugify
 
 from danbyte_checks.inventory_windows import nt_version
+
+from . import os_windows
 
 #: os-release ``ID`` → (the name people write, endoflife.date products to
 #: try in order, how many version parts name a release).
@@ -72,6 +75,7 @@ class Target:
     #: endoflife.date product and cycle, blank when the catalog lacks them.
     eol_product: str
     eol_cycle: str
+    manufacturer: str = ""
 
 
 def _label(fact) -> tuple[str, tuple[str, ...], int]:
@@ -83,13 +87,14 @@ def _label(fact) -> tuple[str, tuple[str, ...], int]:
     return pretty[:100], (), 1
 
 
-def target(fact, catalog: dict | None = None) -> Target | None:
-    """The platform the facts point at; None for Windows (its products are
-    not one name + release) and for facts without a version.
+def target(fact, catalog: dict | None = None) -> Target | os_windows.WindowsTarget | None:
+    """The platform the facts point at; None for facts without a version.
     ``catalog``: ``{product name: EolProduct}`` already loaded (else one
     query)."""
-    if fact is None or fact.os_id in ("", "windows"):
+    if fact is None or not fact.os_id:
         return None
+    if fact.os_id == "windows":
+        return os_windows.target(fact, load_catalog() if catalog is None else catalog)
     version = version_of(fact)
     if not version:
         return None
@@ -124,7 +129,7 @@ def load_catalog() -> dict:
 
     if not load_config().enabled:
         return {}
-    names = {p for _l, ps, _n in OS_NAMES.values() for p in ps}
+    names = {p for _l, ps, _n in OS_NAMES.values() for p in ps} | set(os_windows.PRODUCTS)
     return {p.name: p for p in EolProduct.objects.filter(
         tenant__isnull=True, source=EOL_SOURCE, name__in=names)}
 
@@ -136,6 +141,8 @@ def fits(platform, t: Target) -> bool:
     "Linux 6.x/2.6 Kernel")."""
     if platform is None:
         return False
+    if isinstance(t, os_windows.WindowsTarget):
+        return os_windows.fits(platform, t)
     from compliance.eol import mapping_of
 
     m = mapping_of(platform)
@@ -155,6 +162,8 @@ def fits(platform, t: Target) -> bool:
 def per_release(platform) -> bool:
     """The platform's name carries a release ("Debian 13"), so one end-of-life
     cycle fits every host on it."""
+    if "windows" in (platform.name or "").lower():
+        return os_windows.per_release(platform)
     return bool(_NUM.search(platform.name or ""))
 
 
@@ -162,6 +171,8 @@ def find_platform(platforms, t: Target):
     """The tenant platform the facts belong on, best first: one mapped to the
     same product and cycle, then one named ``Debian 13`` (or its slug), then
     a per-OS ``Debian``. None when the tenant has none."""
+    if isinstance(t, os_windows.WindowsTarget):
+        return os_windows.find_platform(platforms, t)
     from compliance.eol import mapping_of
 
     if t.eol_product:

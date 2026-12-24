@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
+import { WithFound } from "@/components/discovery/found-value"
 import { PlatformCell } from "@/components/cells/platform-cell"
 import { LifecycleBar, hasLifetime } from "@/components/cells/lifecycle-cell"
 import {
@@ -572,6 +573,10 @@ function VmOverview({
   vm: VirtualMachine
   onTab: (tab: "ips") => void
 }) {
+  const { overview: found } = useHostFindings({
+    kind: "virtual_machine",
+    id: vm.id,
+  })
   const { humanIds } = useMe()
   const vmRows: KvRow[] = [
     ...(humanIds && vm.numid != null
@@ -631,17 +636,29 @@ function VmOverview({
     {
       label: "Platform",
       value: (
-        <span className="inline-flex items-center gap-2">
-          <PlatformCell platform={vm.platform} />
-          <SoftwareVersionText
-            version={vm.software_version}
-            target={vm.platform?.target_version}
-          />
-          <SoftwareVersionSourceText
-            source={vm.software_version_source}
-            seenAt={vm.software_version_seen_at}
-          />
-        </span>
+        <WithFound
+          findings={found}
+          place="platform"
+          empty={
+            !vm.platform &&
+            !vm.software_version &&
+            !found.some((f) => f.place === "software_version")
+          }
+        >
+          <WithFound findings={found} place="software_version">
+            <span className="inline-flex items-center gap-2">
+              <PlatformCell platform={vm.platform} />
+              <SoftwareVersionText
+                version={vm.software_version}
+                target={vm.platform?.target_version}
+              />
+              <SoftwareVersionSourceText
+                source={vm.software_version_source}
+                seenAt={vm.software_version_seen_at}
+              />
+            </span>
+          </WithFound>
+        </WithFound>
       ),
     },
     // The platform's effective dates: entered, else its end-of-life mapping.
@@ -749,7 +766,11 @@ function VmOverview({
     },
     {
       label: "DNS name",
-      value: <DnsNameLink name={vm.primary_ip?.dns_name} />,
+      value: (
+        <WithFound findings={found} place="dns_name" empty>
+          <DnsNameLink name={vm.primary_ip?.dns_name} />
+        </WithFound>
+      ),
       copy: vm.primary_ip?.dns_name || undefined,
     },
     {

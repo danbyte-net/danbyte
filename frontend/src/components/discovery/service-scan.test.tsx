@@ -63,6 +63,9 @@ describe("service scan columns", () => {
       "Set platform",
       "Add application",
       "Link packages",
+      "Set software version",
+      "Set serial number",
+      "Set DNS name",
     ])
   })
 })

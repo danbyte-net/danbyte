@@ -26,9 +26,10 @@ from .findings import Already, Refused, row_host
 
 ALL_KINDS = (*findings.KINDS, *inventory_findings.KINDS)
 ORDER = {k: i for i, k in enumerate(
-    ("platform", "application", "link", "service", "software", "join", "cpe"))}
-#: What accepting needs, by kind: ``(type, action)``. A platform needs *change*
-#: on its host.
+    ("platform", "version", "serial", "dns_name", "application", "link", "service", "software",
+     "join", "cpe"))}
+#: What accepting needs, by kind: ``(type, action)``. :data:`ON_HOST` need
+#: *change* on their host, and a DNS name on its address.
 NEEDS = {"service": ("service", "add"), "software": ("installedsoftware", "add"),
          "join": ("installedsoftware", "change"), "cpe": ("application", "change"),
          "application": ("application", "add"), "link": ("application", "change")}
@@ -38,7 +39,10 @@ WHAT = {"service": "add services", "software": "add installed software",
         "application": "add applications", "link": "change applications"}
 #: Where on the host's page the result would stand: the page shows a finding
 #: there while it waits. A new kind names its place and is shown.
-PLACE = {"service": "services", "platform": "platform"}
+PLACE = {"service": "services", "platform": "platform", "version": "software_version",
+         "serial": "serial_number", "dns_name": "dns_name"}
+#: Findings about a field of the host itself.
+ON_HOST = ("platform", "version", "serial")
 NOT_THERE = "Not found."
 
 
@@ -147,16 +151,23 @@ def mark_acceptable(user, tenant, rows) -> None:
                               ("virtual_machine", VirtualMachine, "virtualmachine")):
         qs = model.objects.filter(tenant=tenant, pk__in=hosts[kind])
         sites.update({str(pk): {s} for pk, s in qs.values_list("pk", "site_id")})
-        if any(r["kind"] == "platform" for r in rows):
+        if any(r["kind"] in ON_HOST for r in rows):
             change[kind] = {str(pk) for pk in rbac.restrict_queryset(
                 qs, user, tenant, slug, "change").values_list("pk", flat=True)}
     sites.update({str(pk): {own, prefix} for pk, own, prefix in IPAddress.objects.filter(
         tenant=tenant, pk__in=hosts["ip_address"]).values_list(
         "pk", "site_id", "prefix__site_id")})
+    addresses = [r["proposal"]["ip_address"]["id"] for r in rows if r["kind"] == "dns_name"]
+    named = {str(pk) for pk in rbac.restrict_queryset(
+        IPAddress.objects.filter(tenant=tenant, pk__in=addresses), user, tenant, "ipaddress",
+        "change").values_list("pk", flat=True)} if addresses else set()
     scopes: dict = {}
     for r in rows:
-        if r["kind"] == "platform":
+        if r["kind"] in ON_HOST:
             r["can_accept"] = r["host"]["id"] in change[r["host"]["kind"]]
+            continue
+        if r["kind"] == "dns_name":
+            r["can_accept"] = r["proposal"]["ip_address"]["id"] in named
             continue
         need = NEEDS[r["kind"]]
         if need not in scopes:
@@ -208,6 +219,11 @@ def _accept_one(request, tenant, row, obs) -> dict:
         if host is None:
             raise Refused(NOT_THERE)
         return inventory_findings.accept_platform(request, tenant, row, host)
+    if kind in inventory_findings.TEXT_KINDS:
+        host = row_host(tenant, row)
+        if host is None:
+            raise Refused(NOT_THERE)
+        return inventory_findings.accept_text(request, tenant, row, host)
     if not user.is_superuser and not rbac.has_action(user, tenant, *NEEDS[kind]):
         raise Refused(f"You need permission to {WHAT[kind]}.")
     if kind == "application":
@@ -340,6 +356,25 @@ def _undo_platform(user, tenant, rec) -> None:
         platform.delete()
 
 
+def _undo_text(user, tenant, rec) -> None:
+    """Put back what was recorded, unless somebody changed it since."""
+    from django.utils.dateparse import parse_datetime
+
+    obj = _made(tenant, rec.made[0])
+    field = inventory_findings.TEXT_KINDS[rec.kind]
+    if obj is None or getattr(obj, field) != rec.was["value"]:
+        return
+    slug = {"dns_name": "ipaddress"}.get(
+        rec.kind, "device" if rec.device_id else "virtualmachine")
+    _may(user, tenant, slug, "change", obj, f"change {rec.made[0]['name']}")
+    setattr(obj, field, rec.was[field])
+    if rec.kind == "version":
+        obj.software_version_source = rec.was["source"]
+        at = rec.was["seen_at"]
+        obj.software_version_seen_at = parse_datetime(at) if at else None
+    obj.save()
+
+
 def _undo_link(user, tenant, rec) -> None:
     app = _made(tenant, rec.made[0])
     if app is None:
@@ -408,7 +443,8 @@ def _undo_added(user, tenant, rec) -> None:
         obj.delete()
 
 
-UNDO = {"platform": _undo_platform, "link": _undo_link, "cpe": _undo_cpe, "join": _undo_join}
+UNDO = {"platform": _undo_platform, **dict.fromkeys(inventory_findings.TEXT_KINDS, _undo_text),
+        "link": _undo_link, "cpe": _undo_cpe, "join": _undo_join}
 
 
 def take_back(user, tenant, records, *, ignore: bool) -> dict:
@@ -455,6 +491,8 @@ def _ignore(user, tenant, rec) -> None:
                 return
             host.refresh_from_db(fields=["platform"])
             evidence = inventory_findings.platform_evidence(fact, host)
+        elif kind in inventory_findings.TEXT_KINDS:
+            evidence = rec.was[inventory_findings.TEXT_KINDS[kind]][:400]
         InventoryFindingDecision.objects.update_or_create(
             tenant=tenant, key=rec.finding, defaults={"kind": kind, "evidence": evidence, **by})
         return
