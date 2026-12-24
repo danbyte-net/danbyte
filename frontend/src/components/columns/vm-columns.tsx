@@ -20,6 +20,7 @@ import {
   vulnKevColumn,
   vulnScoreColumn,
 } from "@/components/columns/vulnerability-columns"
+import { osUpdatedColumn } from "@/components/columns/update-columns"
 import { lifecycleNextColumn } from "@/components/cells/lifecycle-cell"
 import {
   softwareTargetColumn,
@@ -79,6 +80,7 @@ export type VmColumnId =
   | "lifecycle_next"
   | "software_version"
   | "software_target"
+  | "os_updated"
   | "vulnerabilities"
   | "vuln_kev"
   | "vuln_score"
@@ -109,6 +111,7 @@ const CANONICAL_ORDER: VmColumnId[] = [
   "lifecycle_next",
   "software_version",
   "software_target",
+  "os_updated",
   "vulnerabilities",
   "vuln_kev",
   "vuln_score",
@@ -145,6 +148,8 @@ export interface VmColumnOpts<T extends VirtualMachine = VirtualMachine> {
   /** Vulnerabilities and its KEV facet column (#451), as on the device
    * list - pass `useVulnSettings().enabled`. */
   vulns?: boolean
+  /** Discovery is on: the OS last updated column, hidden until ticked. */
+  updates?: boolean
 }
 
 export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
@@ -160,6 +165,7 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
   // The "#" column only exists where the deployment enables human ids.
   if (!opts.humanIds) omit.add("numid")
   if (!opts.eol) omit.add("eol")
+  if (!opts.updates) omit.add("os_updated")
   if (!opts.vulns) {
     omit.add("vulnerabilities")
     omit.add("vuln_kev")
@@ -428,6 +434,8 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
       platformColumn<T>({ get: (r) => r.platform, className: "text-xs" }),
     eol: () => eolColumn<T>({ get: (r) => r.platform?.eol }),
     // Open vulnerability records (#451), annotated on the table row.
+    os_updated: () =>
+      osUpdatedColumn<T>({ get: (r) => r.os_updated_on, hidden: true }),
     vulnerabilities: () => vulnHostColumn<T>((r) => r.vulnerabilities),
     vuln_kev: () => vulnKevColumn<T>((r) => r.vulnerabilities),
     // The top open score, coloured by its severity (#451).

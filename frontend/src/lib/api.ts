@@ -2804,6 +2804,8 @@ export interface Device {
   vulnerabilities?: HostVulnerabilities | null
   /** Open-match summary (#451): table rows and the detail read. */
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   /** The locate beacon while it is on (docs/dcim/devices.md → Locate). */
   locate?: { until: string; at: string | null; by: string } | null
   description: string
@@ -8281,6 +8283,8 @@ export interface VirtualMachine {
   /** Open vulnerability records (#451), as on a device row. */
   vulnerabilities?: HostVulnerabilities | null
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   status: StatusMini | null
   /** The software version running (#395). */
   software_version?: string
@@ -23060,6 +23064,54 @@ export interface HostUpdate {
 export interface HostUpdatePage extends Paginated<HostUpdate> {
   /** Null for a host that is not Windows. */
   updates: HostUpdatesState | null
+}
+
+/** One row of /api/windows-updates/: an update some host has. */
+export interface WindowsUpdateRow {
+  /** The KB, else the build: what its page is opened with. */
+  id: string
+  kb: string
+  build: string
+  kind: string
+  hosts: number
+  first_installed_on: string | null
+  last_installed_on: string | null
+  url: string
+}
+
+/** Whether a host has one update (discovery/windows_updates.py). */
+export type UpdateVerdict =
+  | "installed"
+  | "newer"
+  /** Its build is older. */
+  | "missing"
+  /** Only that its list does not have it: no build to go by. */
+  | "not_listed"
+  | "unknown"
+  | "other_release"
+
+/** /api/windows-updates/<KB or build>/. */
+export interface WindowsUpdateDetail {
+  id: string
+  kb: string
+  build: string
+  url: string
+  hosts: Record<UpdateVerdict, number>
+  /** The builds that brought it, one per release; empty when not known. */
+  builds: string[]
+}
+
+/** One row of /api/windows-updates/<KB or build>/hosts/. */
+export interface WindowsUpdateHost {
+  id: string
+  host: { kind: "device" | "virtual_machine"; id: string; name: string }
+  site: { id: string; name: string } | null
+  os: string
+  build: string
+  verdict: UpdateVerdict
+  installed_on: string | null
+  last_updated_on: string | null
+  updates_read_at: string | null
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {

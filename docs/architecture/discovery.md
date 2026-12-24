@@ -175,6 +175,21 @@ may only have nmap's own DOCTYPE.
 
 nmap isn't bundled, and its data files are never read, because of its licence.
 
+## Updates {#updates}
+
+`host_updates.store` writes the updates of a read as `HostUpdate` rows, one for each host and update, so that one KB is
+found on every host by an index. `HostOsFact` has the day of the newest update and when the list was last read. The two
+fields belong to no OS: a package manager can fill them later.
+
+A read without an answer about the updates changes nothing. The user was refused, or an older Outpost sent nothing. What
+was known stays, with its own day.
+
+`windows_updates.known` reads from Microsoft's monthly documents which build a KB brought on each release. It is cached
+until another document is stored. A month that names two builds and two KBs for a release says nothing about either.
+`verdicts` is one SQL expression over the hosts, so lists filter and count it in the database.
+
+Some releases take the same updates (`SHARED`): a PC on 26300.10251 calls its cumulative update 26100.10251.
+
 ## Findings {#findings}
 
 Findings are worked out from what was seen and aren't stored. What is stored is what somebody accepted

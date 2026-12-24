@@ -18,6 +18,7 @@ import { usePrtgDeviceStates } from "@/components/columns/prtg-columns"
 import { usePlannedChangeMap } from "@/components/planning/planned-change-badge"
 import { buildDeviceColumns } from "@/components/columns/device-columns"
 import { useEolSettings } from "@/components/cells/eol-cell"
+import { useDiscoveryStatus } from "@/components/discovery/status"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { wireFacetColumns } from "@/components/table-filters"
 import {
@@ -110,6 +111,7 @@ const DEVICE_FACETS = [
   "software_version",
   "software_target",
   "expected_on",
+  "os_updated",
   "vulnerabilities",
   "vuln_kev",
   "ips",
@@ -133,11 +135,17 @@ function DevicesPage() {
   const canSend = canDo("delivery", "add")
   const { enabled: eolOn } = useEolSettings()
   const { enabled: vulnsOn } = useVulnSettings()
+  const updatesOn = !!useDiscoveryStatus().data?.active
 
   // The rail's facets, from the factory's own columns (no row data needed).
   const facetColumns = useMemo(
-    () => buildDeviceColumns<Device>({ eol: eolOn, vulns: vulnsOn }),
-    [eolOn, vulnsOn]
+    () =>
+      buildDeviceColumns<Device>({
+        eol: eolOn,
+        vulns: vulnsOn,
+        updates: updatesOn,
+      }),
+    [eolOn, vulnsOn, updatesOn]
   )
   // One page at a time from the server (#482).
   const list = useServerList<Device>({
@@ -207,6 +215,7 @@ function DevicesPage() {
         humanIds,
         eol: eolOn,
         vulns: vulnsOn,
+        updates: updatesOn,
         violations: true,
         drift: driftMap,
         planned: plannedMap,
@@ -231,6 +240,7 @@ function DevicesPage() {
       humanIds,
       eolOn,
       vulnsOn,
+      updatesOn,
       portUtil,
       sla.entries,
       sla.frame,

@@ -4,7 +4,7 @@ icon: lucide/monitor
 
 # Discovery: Windows hosts
 
-Danbyte reads the build, hotfixes, programs and server roles of a Windows host, over SSH or WinRM. It then knows exactly
+Danbyte reads the build, updates, programs and server roles of a Windows host, over SSH or WinRM. It then knows exactly
 which CVEs are fixed, from Microsoft's own data.
 
 An ordinary user on the host is enough for most of it.
@@ -73,7 +73,7 @@ Windows PowerShell 5.1, which Windows Server 2016 and Windows 10 and later have.
 | Release, edition and build | Yes | Yes |
 | Programs | Yes | Yes |
 | Architecture | Yes | Yes |
-| Hotfixes | Yes | From the registry. A cumulative update then has its build and no KB number |
+| Updates | Yes | From the registry. A cumulative update then has its build and no KB number |
 | Roles and features of a server | Yes | No |
 
 The tab **Packages** says for each what happened, such as *the account may not read them*.
@@ -92,8 +92,8 @@ The user can then ask WMI for everything there that ordinary users of the host m
 
 ## See the result {#what-is-stored}
 
-On the device or VM, **Software → Packages** has the build, hotfixes and programs. **Software → Vulnerabilities** has
-the CVEs, with *OS build* under **Via**.
+On the device or VM, **Software → Packages** has the build and programs. **Software → Updates** has the
+[updates](windows-updates.md). **Software → Vulnerabilities** has the CVEs, with *OS build* under **Via**.
 
 - Programs aren't compared with CVEs. To do that, [map the application](vulnerabilities/mappings.md) to a product.
 - Danbyte doesn't propose a platform for Windows hosts. Set it yourself.
