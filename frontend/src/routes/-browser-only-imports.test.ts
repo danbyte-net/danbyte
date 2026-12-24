@@ -31,11 +31,22 @@ function staticImports(file: string): string[] {
   return specs
 }
 
+// Every route walks much of the same graph: look each file up once.
+const located = new Map<string, string | null>()
 function resolveLocal(from: string, spec: string): string | null {
   const bare = spec.split("?")[0]
   const base = bare.startsWith("@/")
     ? join(SRC, bare.slice(2))
     : resolve(dirname(from), bare)
+  let found = located.get(base)
+  if (found === undefined) {
+    found = locate(base)
+    located.set(base, found)
+  }
+  return found
+}
+
+function locate(base: string): string | null {
   for (const ext of ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]) {
     const p = base + ext
     if (/\.tsx?$/.test(p) && existsSync(p) && statSync(p).isFile()) return p
