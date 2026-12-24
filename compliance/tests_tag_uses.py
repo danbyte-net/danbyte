@@ -294,6 +294,7 @@ OTHER = {
     "api/topology_enrich.py", "api/topology_views.py", "api/type_copies.py",
     "api/viewsets.py", "api/visible_counts.py", "audit/bulk.py", "blueprints/lookup.py",
     "compliance/api.py", "compliance/auto_tags.py", "compliance/engine.py", "compliance/fields.py",
+    "compliance/ready_made_api.py",
     "compliance/tag_rules_api.py", "compliance/tag_uses.py", "core/admin.py", "core/apps.py", "core/models.py",
     "core/tags.py", "customization/scopes.py", "deliveries/services.py",
     "integrations/servicenow_apply.py", "integrations/servicenow_custom.py",

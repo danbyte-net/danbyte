@@ -155,7 +155,7 @@ def found_details(tenant, pairs, may_view=None) -> dict:
     out = {}
     for (rule, object_type), pks in todo.items():
         nodes = [n for n in _has_nodes(rule)
-                 if may_view is None or may_view(SUBJECTS[n["field"]].slug)]
+                 if may_view is None or SUBJECTS[n["field"]].visible(may_view)]
         if nodes and object_type in ("device", "virtualmachine"):
             out |= {(rule.id, str(pk)): text
                     for pk, text in found(tenant, object_type, nodes, pks).items()}
@@ -449,7 +449,7 @@ def why_not_read(tenant, object_type: str, rule, hosts, may_view) -> dict:
     from .installed import SUBJECTS, why_not
 
     nodes = [node for ast in (rule.scope, rule.condition) for _path, node in leaves(ast)
-             if node.get("kind") == "has" and may_view(SUBJECTS[node["field"]].slug)]
+             if node.get("kind") == "has" and SUBJECTS[node["field"]].visible(may_view)]
     return why_not(tenant, object_type, nodes, hosts)
 
 

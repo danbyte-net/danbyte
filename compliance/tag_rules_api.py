@@ -11,7 +11,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
 from api.serializers import TagSerializer, TenantScopedPrimaryKeyRelatedField
@@ -293,7 +293,8 @@ class TagRuleViewSet(TenantScopedViewSet):
     serializer_class = TagRuleSerializer
     rbac_object_type = "tag"
     rbac_action_map = {"create": "change", "destroy": "change", "preview": "change",
-                       "exceptions": "change", "ready_made": "view"}
+                       "exceptions": "change", "ready_made": "view",
+                       "ready_made_one": "view"}
 
     def get_queryset(self):
         # Not cut like tags are: a rule has no site, its hosts do.
@@ -390,7 +391,7 @@ class TagRuleViewSet(TenantScopedViewSet):
             text = {}
             for version, ts in steps:
                 nodes = [n for n in _has_nodes(rule.condition, version)
-                         if may_view(SUBJECTS[n["field"]].slug)]
+                         if SUBJECTS[n["field"]].visible(may_view)]
                 fits = [o.pk for o in shown if change[o.pk] == (
                     "tag", frozenset(t.pk for t in ts)) and o.pk not in text]
                 if nodes and fits:
@@ -405,21 +406,41 @@ class TagRuleViewSet(TenantScopedViewSet):
             if any(r["change"] == "untag" for r in out) else out[:SAMPLE]
 
     @extend_schema(
-        summary="Ready-made rules to pick from, and adding them", tags=["tags"],
+        summary="The ready-made rules, and switching them on and off", tags=["tags"],
         request=OpenApiTypes.OBJECT,
         responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
-            "groups and entries, each with hosts: how many of yours have it. POST {items: "
-            "[{key, tag, not_allowed}]} adds rules and answers {added, compliance}.")))
+            "uses: [{key, kind, name, about, tag, hosts, needs, waits, rule, may}]. POST "
+            "{items: [{key, enabled, not_allowed, tag_id, options}]} answers {on, off}.")))
     @action(detail=False, methods=["get", "post"], url_path="ready-made")
     def ready_made(self, request):
-        """``tag`` true makes a tag rule, ``not_allowed`` a severity makes a compliance
-        rule; both give a tag rule with its compliance rule beside it."""
+        """Switching one on makes its rule, or switches the rule it has on again. Off
+        never deletes a rule. ``not_allowed`` is a severity for the compliance rule
+        beside it, ``tag_id`` and ``options`` count when the rule is made."""
         from . import ready_made_api
 
         tenant = self._tenant_or_403()
         if request.method == "GET":
             return Response(ready_made_api.listing(request, tenant))
-        return Response(ready_made_api.add(request, tenant, self.get_serializer), status=201)
+        return Response(ready_made_api.switch(
+            request, tenant, self.get_serializer, self._covers))
+
+    @extend_schema(
+        summary="One ready-made rule: its choices and the hosts it hits now", tags=["tags"],
+        request=OpenApiTypes.OBJECT,
+        responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
+            "options, programs: [{key, label, looks_for, proposed, hosts}], condition, hosts: "
+            "the first 5, total, not_checked. POST {options: {programs, versions, roles, names, "
+            "days}} asks the same with other choices and saves nothing.")))
+    @action(detail=False, methods=["get", "post"], url_path="ready-made/(?P<key>[a-z-]+)")
+    def ready_made_one(self, request, key=None):
+        from . import ready_made_api
+        from .ready_made import BY_KEY
+
+        tenant = self._tenant_or_403()
+        if key not in BY_KEY:
+            raise NotFound("There is no such ready-made rule.")
+        raw = request.data.get("options") if isinstance(request.data, dict) else None
+        return Response(ready_made_api.one(request, tenant, BY_KEY[key], raw))
 
     @extend_schema(
         summary="The hosts of a tag rule", tags=["tags"],
@@ -464,7 +485,7 @@ class TagRuleViewSet(TenantScopedViewSet):
 
     def _host_rows(self, rule, state, page) -> list[dict]:
         may_view = _view_scope(self.request, rule.tenant).may_view
-        nodes = [n for n in _has_nodes(rule.condition) if may_view(SUBJECTS[n["field"]].slug)]
+        nodes = [n for n in _has_nodes(rule.condition) if SUBJECTS[n["field"]].visible(may_view)]
         by_type = defaultdict(list)
         for object_type, pk in page:
             by_type[object_type].append(pk)
@@ -479,7 +500,7 @@ class TagRuleViewSet(TenantScopedViewSet):
                 for version, _t in auto_tags.steps_of(rule):
                     text |= why_not(rule.tenant, object_type, [
                         n for n in _has_nodes(rule.condition, version)
-                        if may_view(SUBJECTS[n["field"]].slug)], ids)
+                        if SUBJECTS[n["field"]].visible(may_view)], ids)
             for a in AutomaticTag.objects.filter(
                     tag_rule=rule, **{f"{column}__in": ids}).select_related("tag", "tag_rule"):
                 # Drawn as on the host itself.

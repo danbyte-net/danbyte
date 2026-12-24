@@ -1363,8 +1363,8 @@ def compliance_fields(request):
     # What a host has is offered to who may see it there.
     return Response({"fields": [
         f for f in payload(Registry(tenant), types)
-        if f["kind"] != "has" or rbac.has_action(
-            request.user, tenant, SUBJECTS[f["key"]].slug, "view")]})
+        if f["kind"] != "has" or SUBJECTS[f["key"]].visible(
+            lambda slug: rbac.has_action(request.user, tenant, slug, "view"))]})
 
 
 @extend_schema(
@@ -1379,7 +1379,7 @@ def compliance_fields(request):
 def compliance_installed(request):
     """``{object_types, field, match, search?}``: the names that contain ``search``, or
     without it the versions of what ``match`` names. ``field`` is ``package``,
-    ``software``, ``service`` or ``port``."""
+    ``software``, ``service``, ``port`` or ``windows_role``."""
     from .engine import _models
 
     tenant = _get_active_tenant(request)
@@ -1387,7 +1387,8 @@ def compliance_installed(request):
         return Response({"detail": "No active tenant selected."}, status=403)
     data = request.data if isinstance(request.data, dict) else {}
     subject = SUBJECTS.get(str(data.get("field")))
-    if subject is None or not rbac.has_action(request.user, tenant, subject.slug, "view"):
+    if subject is None or not subject.visible(
+            lambda slug: rbac.has_action(request.user, tenant, slug, "view")):
         return Response({"results": []})
     search, given = data.get("search"), data.get("match")
     given = {k: v for k, v in given.items() if k != "version"} if isinstance(given, dict) else {}
