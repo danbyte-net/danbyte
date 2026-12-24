@@ -452,14 +452,19 @@ def type_field(types: list[str]) -> FieldDef:
     )
 
 
-def _has_payload(key: str) -> dict:
+def _has_payload(key: str, types: list[str]) -> dict:
     """What the form asks of a ``has`` field."""
+    from . import interfaces
     from .subjects import SUBJECTS
     from .version_match import CMPS
 
     s = SUBJECTS[key]
     parts = []
+    # A host has many interfaces: a number of them can be asked for, or every one.
+    many = key == interfaces.FIELD
     for p in s.parts:
+        if many and "virtualmachine" in types and p.key in interfaces.DEVICE_ONLY:
+            continue
         part = {"key": p.key, "label": p.label, "kind": p.kind, "ref": None,
                 "choices": [{"value": v, "label": label} for v, label in p.choices]}
         if p.kind == "version":
@@ -468,7 +473,8 @@ def _has_payload(key: str) -> dict:
             r = REF_MODELS[p.ref]
             part["ref"] = {"model": p.ref, "api": r.api, "badge": r.badge, "noun": r.noun}
         parts.append(part)
-    return {"op_labels": {"has": s.has, "has_none": s.has_none}, "parts": parts}
+    return {"op_labels": {"has": s.has, "has_none": s.has_none}, "parts": parts,
+            "many": many}
 
 
 def payload(registry: Registry, types: list[str]) -> list[dict]:
@@ -485,7 +491,7 @@ def payload(registry: Registry, types: list[str]) -> list[dict]:
             "choices": [{"value": v, "label": label} for v, label in f.choices],
         }
         if f.kind == "has":
-            row |= _has_payload(key)
+            row |= _has_payload(key, types)
         if f.ref:
             r = REF_MODELS[f.ref]
             row["ref"] = {"model": f.ref, "api": r.api, "badge": r.badge, "noun": r.noun}

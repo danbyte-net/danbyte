@@ -4,7 +4,13 @@ import type {
   ComplianceRef,
   StatusMini,
 } from "@/lib/api"
-import { OP_LABELS, isListExpr, matchText } from "@/lib/filter-expr"
+import {
+  OP_LABELS,
+  choiceNames,
+  interfaceSentence,
+  isListExpr,
+  matchText,
+} from "@/lib/filter-expr"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { StatusBadge } from "@/components/status-badge"
 import { typeName } from "@/components/compliance/compliance-shared"
@@ -57,6 +63,12 @@ function Node({
     )
   const field = fields.find((f) => f.key === expr.field)
   const label = field?.label ?? expr.field
+  if (expr.kind === "has" && expr.field === "interface")
+    return (
+      <div className="text-[13px] whitespace-normal">
+        {interfaceSentence(expr, { ...choiceNames(field?.parts), ...refs })}
+      </div>
+    )
   if (expr.kind === "has") {
     const op = expr.negated ? "has_none" : "has"
     return (

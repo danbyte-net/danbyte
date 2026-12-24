@@ -348,6 +348,14 @@ class FormTests(Base):
             "/api/compliance/fields/?object_types=device").json()["fields"]}
         keys = [p["key"] for p in fields["interface"]["parts"]]
         self.assertEqual(keys[:4], ["names", "link", "cable", "vlans"])
+        self.assertTrue(fields["interface"]["many"])
+        # An interface of a virtual machine has no cable to ask for.
+        vm = next(f for f in self.client.get(
+            "/api/compliance/fields/?object_types=device,virtualmachine").json()["fields"]
+            if f["key"] == "interface")
+        self.assertNotIn("cable", [p["key"] for p in vm["parts"]])
+        vlans = self.client.get("/api/vlans/?picker=1").json()["results"]
+        self.assertIn("site", vlans[0])
         r = self.client.post("/api/compliance/installed/", {
             "object_types": ["device"], "field": "interface", "search": "gi"}, format="json")
         self.assertEqual(r.json()["results"], [

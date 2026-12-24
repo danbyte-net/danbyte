@@ -2159,7 +2159,11 @@ class SitePickerSerializer(SiteMiniSerializer):
 
 
 class VLANPickerSerializer(VLANMiniSerializer):
-    pass
+    # Several sites have a VLAN 10 of the same name.
+    site = SiteMiniSerializer(read_only=True)
+
+    class Meta(VLANMiniSerializer.Meta):
+        fields = [*VLANMiniSerializer.Meta.fields, "site"]
 
 
 class TagPickerSerializer(TagSerializer):

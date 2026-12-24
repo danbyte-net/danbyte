@@ -7,7 +7,7 @@ import type { HasPart } from "@/lib/api"
 import type { HasMatch, VersionCond } from "@/lib/filter-expr"
 import { cn } from "@/lib/utils"
 import { useDebounced } from "@/lib/use-debounced"
-import { RefPills } from "@/components/filter-expression"
+import { PillValues, RefPills } from "@/components/filter-expression"
 import type { FieldSpec, RefInfo } from "@/components/filter-expression"
 import { Button } from "@/components/ui/button"
 import {
@@ -138,13 +138,21 @@ export function HasMatchFields({
   )
 }
 
+/** The parts that are a list to type, with an example. */
+const LISTS: Record<string, string> = {
+  ports: "Ports, such as 23, 3389",
+  vlans: "10, 20",
+  networks: "10.0.10.0/24",
+  speeds: "10G",
+}
+
 export interface Ask {
   field: string
   types: string[]
   match: HasMatch
 }
 
-function PartControl({
+export function PartControl({
   part,
   value,
   onChange,
@@ -170,12 +178,12 @@ function PartControl({
         className={className}
       />
     )
-  if (part.kind === "ports")
+  if (part.kind in LISTS)
     return (
       <ListInput
         label={part.label}
-        placeholder="Ports, such as 23, 3389"
-        value={((value as number[] | undefined) ?? []).map(String)}
+        placeholder={LISTS[part.kind]}
+        value={((value as (string | number)[] | undefined) ?? []).map(String)}
         onChange={(v) => onChange(v.length ? v : undefined)}
         className={className}
       />
@@ -187,6 +195,15 @@ function PartControl({
         values={(value as string[] | undefined) ?? []}
         onChange={(v) => onChange(v.length ? v : undefined)}
         refs={refs}
+      />
+    )
+  if (part.kind === "choices")
+    return (
+      <PillValues
+        values={(value as string[] | undefined) ?? []}
+        onChange={(v) => onChange(v.length ? v : undefined)}
+        options={part.choices}
+        noun={part.label.toLowerCase()}
       />
     )
   if (part.kind === "bool" || part.kind === "choice") {
@@ -203,7 +220,8 @@ function PartControl({
         onValueChange={(v) => onChange(part.kind === "bool" ? v === "true" : v)}
       >
         <SelectTrigger
-          className="h-8 w-auto min-w-32 text-[12px]"
+          size="sm"
+          className="w-auto min-w-32 text-[12px]"
           aria-label={part.label}
         >
           <SelectValue placeholder="Pick…" />
@@ -436,7 +454,9 @@ function NamesInput({
       placeholder={
         ask.field === "antivirus"
           ? "Any antivirus"
-          : "Name, such as TeamViewer*"
+          : ask.field === "interface"
+            ? "Gi1/0/1, or Gi1/0/*"
+            : "Name, such as TeamViewer*"
       }
       className={className}
     />
@@ -490,7 +510,11 @@ export function VersionFields({
           )
         }
       >
-        <SelectTrigger className="h-8 w-36 text-[12px]" aria-label="Version">
+        <SelectTrigger
+          size="sm"
+          className="w-36 text-[12px]"
+          aria-label="Version"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
