@@ -14,7 +14,8 @@ Danbyte. The modules are in `discovery/`, and what touches a host is in `danbyte
 | `danbyte_checks/inventory.py`, `inventory_windows.py`, `discovery/winrm.py` | Reading packages |
 | `danbyte_checks/service_scan.py`, `discovery/nmap.py` | Scanning ports |
 | `findings.py`, `inventory_findings.py`, `accepting.py`, `automatic.py`, `seen.py` | Findings |
-| `software.py`, `os_platform.py`, `advisories.py`, `banner_builds.py` | What a reading feeds |
+| `software.py`, `os_platform.py`, `os_windows.py`, `advisories.py`, `banner_builds.py` | What a reading feeds |
+| `readings.py`, `host_updates.py`, `windows_updates.py` | What each source read about a host, and its updates |
 
 ## A run {#run}
 
@@ -127,6 +128,22 @@ CVE counts only if all variants agree. Hotfixes are shown but not used: updates 
 all.
 
 The registry of Windows 11 still says *Windows 10*. A client with build 22000 or higher is named Windows 11.
+
+### Which platform {#windows-platform}
+
+`os_windows.py` takes the release from the same table as the CVEs, so that the two never call a host two things. The editions of a client with longer support have a platform of their own, because a platform has one date for the end of support. Desktop and Server Core share one. A build that isn't in the table gets what the host itself says. If that contradicts the build, only *Windows 11* is left, or nothing.
+
+### Updates {#windows-updates}
+
+`HostUpdate` has a row for each. A read without an answer about them changes none: the account was refused, Windows gave an error, or the Outpost is too old. What was known stays, with its day. WMI writes the month first in every language, and some updates have a raw FILETIME. A day in the future is dropped.
+
+The build of a cumulative update gets its KB number only when Microsoft's document names one for it. A month with two of each says nothing about which is whose.
+
+## What sources read {#readings}
+
+`HostReading` has a row for each host, field and source, written when the source reads (`core.host_reads.report`), and whether it differed then. A list asks only for rows that differ or whose record has changed since, so opening a page compares nothing for the whole fleet.
+
+A name in a certificate is often another one than the host's, so it is only used for an empty field. Serial numbers that makers leave as a filler, such as *To be filled by O.E.M.*, are dropped.
 
 ## Service scan {#service-scan}
 
