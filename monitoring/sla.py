@@ -34,7 +34,9 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
+from . import sla_stale
 from . import sla_time as st
+from .gaps import AWAY
 from .timeline import segments_for_pairs
 
 log = logging.getLogger("monitoring.sla")
@@ -731,7 +733,8 @@ def compute(agreement, start: datetime, end: datetime, *, rules: dict | None = N
         "until": until.isoformat(), "period_end": end.isoformat(),
     }
     if until <= start:
-        return {"figures": {**base, "state": "not_started"}, "units": [], "incidents": [], "days": []}
+        return {"figures": {**base, "state": "not_started"}, "units": [], "incidents": [],
+                "days": [], "stale": False, "away": False}
 
     service = st.service_windows(start, until, tz, weekly, holidays)
     time_rules = _time_rules(rules)
@@ -913,6 +916,10 @@ def compute(agreement, start: datetime, end: datetime, *, rules: dict | None = N
     figures["credit"] = credit(rules, figures.get("availability"))
     out = {
         "figures": figures,
+        # Whether any of its checks was down for long (monitoring.sla_stale).
+        "stale": any(seg["status"] == "stale" for segs in segments.values() for seg in segs),
+        # Whether nobody could look for a while (monitoring.gaps).
+        "away": any(seg.get("note") == AWAY for segs in segments.values() for seg in segs),
         "units": units + [{"member": True, **r} for r in member_rows],
         "incidents": _incidents(unit_tls, units, member_rows, timelines),
         "days": _days(unit_tls, service, tz, rules.get("aggregation", "mean")),
@@ -1039,6 +1046,7 @@ def partial(result, visible_units: list, rules: dict) -> dict:
     out["forecast"] = None
     out["credit"] = None
     out["objectives"] = None
+    out["stale_down"] = None
     return {**f, **out}
 
 
@@ -1131,6 +1139,10 @@ def store(agreement, key: str, start, end, *, state: str, now=None, result=None)
     # the revision it ran under.
     rules = agreement.rules() if running else rules_for(agreement, result)
     data = compute(agreement, start, end, rules=rules, now=now)
+    if running and sla_stale.pending(agreement):
+        after = sla_stale.compare(agreement, start, end, data, now)
+        if after is not None:
+            data["figures"]["stale_down"] = after
     if state == "open":
         data["figures"]["forecast"] = forecast(agreement, data["figures"], end, now, rules)
     _objectives(agreement, rules, data["figures"], start, min(end, now))
@@ -1157,6 +1169,7 @@ def refresh_agreement(agreement, now=None) -> list:
     from .models import SlaPeriodResult
 
     now = now or timezone.now()
+    sla_stale.switch(agreement, now)
     done = []
     key, start, end = period_for(agreement, now)
     existing = {

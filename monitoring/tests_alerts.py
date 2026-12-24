@@ -1,6 +1,9 @@
 """A1 tests - the alerting engine (transitions → stateful alerts)."""
 from __future__ import annotations
 
+from datetime import timedelta
+from unittest import mock
+
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -9,7 +12,14 @@ from api.models import IPAddress, Prefix
 from core.models import Organization, Tenant
 
 from .alerts import process_transitions
-from .models import Alert, CheckKind, CheckTemplate, StateTransition
+from .models import (
+    Alert,
+    AlertRule,
+    CheckKind,
+    CheckTemplate,
+    NotificationChannel,
+    StateTransition,
+)
 
 
 from api.test_utils import status_for
@@ -60,6 +70,56 @@ class AlertEngineTests(TestCase):
         a.refresh_from_db()
         self.assertEqual(a.severity, "critical")
         self.assertEqual(a.check_status, "down")
+
+    def _channel(self, name, **values):
+        return NotificationChannel.objects.create(
+            tenant=self.tenant, name=name, kind="email",
+            config={"recipients": [f"{name}@example.com"]}, **values)
+
+    def _told(self, *changes):
+        """Who was told of each change: ``[{channel, ...}, ...]``."""
+        out = []
+        for change in changes:
+            with mock.patch("monitoring.notify._dispatch_to_channel") as sent:
+                process_transitions([self._tr(*change)], timezone.now())
+            out.append({c.args[0].name for c in sent.call_args_list})
+        return out
+
+    def test_an_outage_that_goes_on_as_stale_is_not_told_twice(self):
+        self._channel("all")
+        self._channel("only-down", on_statuses=["down"])
+        self._channel("only-stale", on_statuses=["stale"])
+        self.assertEqual(
+            self._told(("up", "down"), ("down", "stale"), ("stale", "up")),
+            # Who asked for stale alone hears of it when it is; and everybody
+            # who was told of the outage hears of its end.
+            [{"all", "only-down"}, {"only-stale"}, {"all", "only-down", "only-stale"}])
+        alert = Alert.objects.get()
+        self.assertEqual((alert.check_status, alert.status, alert.notify_count),
+                         ("stale", "resolved", 1))
+
+    def test_a_higher_severity_for_stale_reaches_who_was_not_told(self):
+        for status, severity in (("down", "warning"), ("stale", "critical")):
+            AlertRule.objects.create(
+                tenant=self.tenant, name=status, match_statuses=[status], severity=severity)
+        self._channel("all")
+        self._channel("pager", min_severity="critical")
+        self.assertEqual(self._told(("up", "down"), ("down", "stale")), [{"all"}, {"pager"}])
+
+    def test_stale_is_no_status_change_to_mail_nor_a_flap(self):
+        from .flapping import _bad_transitions
+        from .notify import _pending_rows
+
+        now = timezone.now()
+        self._tr("up", "down")
+        self._tr("down", "stale")
+        later = now + timedelta(minutes=1)
+        self.assertEqual([t.to_status for t in _pending_rows(
+            self._channel("all"), now, later)], ["down"])
+        self.assertEqual([t.to_status for t in _pending_rows(
+            self._channel("s", on_statuses=["stale"]), now, later)], ["stale"])
+        (changes,) = _bad_transitions(self.tenant.pk, now).values()
+        self.assertEqual(len(changes), 1)
 
     def test_recovery_resolves(self):
         now = timezone.now()

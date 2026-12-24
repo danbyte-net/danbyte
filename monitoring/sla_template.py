@@ -14,8 +14,13 @@ CREDIT_FIELDS = ("credit_tiers", "period_fee", "currency")
 
 
 def differs(agreement, template) -> list[str]:
-    """The template fields whose value on the agreement is not the template's."""
-    return [f for f in template.FIELDS if getattr(agreement, f) != getattr(template, f)]
+    """The template fields whose value on the agreement is not the template's. A
+    rule that changes by itself with the next period is no difference."""
+    from .sla_stale import FIELD, pending
+
+    soon = FIELD if pending(agreement) and template.count_stale_as == "down" else None
+    return [f for f in template.FIELDS
+            if f != soon and getattr(agreement, f) != getattr(template, f)]
 
 
 def _percent(v) -> str:

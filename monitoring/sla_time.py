@@ -177,7 +177,7 @@ class Rules:
     """How each check status counts. Mirrors the agreement's fields."""
 
     degraded: str = UP        # up | down
-    stale: str = UNMEASURED   # unmeasured | down
+    stale: str = DOWN         # unmeasured | down
     unknown: str = UNMEASURED  # unmeasured | down
 
 

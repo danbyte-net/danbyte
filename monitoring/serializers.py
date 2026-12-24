@@ -8,7 +8,9 @@ is a clean 400, not a runtime ``unknown``.
 from __future__ import annotations
 
 import ipaddress
+from datetime import timedelta
 
+from django.utils import timezone
 from django.utils.text import slugify
 from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
@@ -49,6 +51,7 @@ from .models import (
     SharedCredential,
     DeviceSnmp,
     MonitoringEngine,
+    MonitoringGap,
     MonitoringDenySubnet,
     MonitoringPolicy,
     MonitoringProfile,
@@ -1737,6 +1740,35 @@ class NotificationSubscriptionSerializer(TenantScopedModelSerializer):
             raise serializers.ValidationError(
                 "Set exactly one of user or group."
             )
+        return attrs
+
+
+class MonitoringGapSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MonitoringGap
+        fields = ["id", "starts_at", "ends_at", "by_hand", "reason", "why", "created_by_name"]
+        read_only_fields = ["id", "by_hand", "why"]
+        extra_kwargs = {"ends_at": {"required": True, "allow_null": False},
+                        "reason": {"required": True, "allow_blank": False}}
+
+    def get_created_by_name(self, obj) -> str | None:
+        return obj.created_by.get_username() if obj.created_by else None
+
+    def validate(self, attrs):
+        from django.conf import settings
+
+        now = timezone.now()
+        if attrs["ends_at"] <= attrs["starts_at"]:
+            raise serializers.ValidationError({"ends_at": "It ends before it starts."})
+        if attrs["ends_at"] > now:
+            raise serializers.ValidationError({"ends_at": "It has to be over."})
+        # The stored figures are written again from the results of that time.
+        days = max(1, min(int(settings.MONITORING_RESULT_RETENTION_DAYS), 28) - 1)
+        if attrs["starts_at"] < now - timedelta(days=days):
+            raise serializers.ValidationError(
+                {"starts_at": f"Results are kept for a while only: at most {days} days back."})
         return attrs
 
 

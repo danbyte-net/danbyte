@@ -8,7 +8,7 @@ toward whatever interval happened to be in effect).
 Definitions:
 
 * **up**  - time in ``up`` or ``degraded`` (degraded is still reachable).
-* **down** - time in ``down`` or ``stale``.
+* **down** - time in ``down`` or ``stale`` (down for long).
 * **excluded** - time in ``unknown`` (no verdict) or ``skipped`` (deliberately
   not checked). Excluded from the SLA denominator, and reported separately so a
   100%-looking number can't hide a check that simply wasn't running.
