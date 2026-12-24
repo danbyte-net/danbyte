@@ -184,3 +184,33 @@ jobs:
             dist/*.tar.gz
             dist/*.tar.gz.sha256
             dist/*.cdx.json
+
+  # ── The public docs of every version, as a file of the release ─────────────
+  # After the release is out, so that a fault here never holds it back. The
+  # website takes the file from the release; nothing is pushed to it.
+  docs:
+    name: Docs of every version
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The docs of each version come from its tag.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install the docs tool
+        run: |
+          python -m venv /tmp/docs-venv
+          /tmp/docs-venv/bin/pip install --quiet "$(grep -E '^zensical' requirements.txt)" -c <(sed -n 's/^\([a-z0-9._-]*==[^ ]*\).*/\1/p' requirements.lock)
+      # A final release is latest/ itself, and the script then leaves next/ out.
+      - name: Build
+        run: /tmp/docs-venv/bin/python scripts/docs_versions.py --out /tmp/docs-versions --next "$GITHUB_REF_NAME"
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf docs-versions.tar.gz -C /tmp/docs-versions .
+          gh release upload "$GITHUB_REF_NAME" docs-versions.tar.gz --clobber

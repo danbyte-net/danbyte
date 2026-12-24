@@ -6,7 +6,9 @@
 site_name = "Danbyte"
 site_description = "Customizable IPAM / DCIM - docs"
 site_author = "Daniel K."
-copyright = "Copyright &copy; 2026 Danbyte"
+# A plain link: nothing is fetched, so it does no harm without internet access.
+# scripts/docs_versions.py takes it away, because the public docs have a switch.
+copyright = "Copyright &copy; 2026 Danbyte. <a href='https://docs.danbyte.net/' target='_blank' rel='noopener'>Docs of other versions</a>"
 docs_dir = "docs"
 site_dir = "site"
 
