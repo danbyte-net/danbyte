@@ -36,7 +36,7 @@ are in [`danbyte-admin`](../reference/danbyte-admin.md).
 | `/var/log/danbyte/gunicorn-access.log`, `gunicorn-error.log` | Requests |
 | `journalctl --user -fu danbyte-workers` | One service |
 
-Files are rotated at 10 MB and five are kept (`/etc/logrotate.d/danbyte`).
+Five files of 10 MB are kept. Change that in `/etc/logrotate.d/danbyte`.
 
 ## The scheduler is not running {#scheduler-not-running}
 
@@ -87,32 +87,24 @@ Jobs run by the server's clock. A job that was missed while the scheduler was st
 
 ## Background workers {#background-workers}
 
-Workers do what runs beside the pages. There are 8 unless you change it, or 4 with Docker.
-
-| Server | Start with |
-|---|---:|
-| 2 vCPU, 4 GB | 4 |
-| 6 vCPU, 8 GB | 8 |
-| 16 vCPU, 16 GB | 12 |
-
-**When to add some:** when jobs wait under **Jobs → Queue**, every worker is busy and the CPU has room. When the CPU is full, more workers make everything slower.
+Add some when jobs wait under **Jobs → Queue** and the CPU isn't full. When the CPU is full, add vCPU instead. How many to begin with is in [Sizing](sizing.md).
 
 Change the number (1 to 64) under [**Settings → Updates → Services → Background workers**](../reference/app-settings.md#install-services). With Docker, set `RQ_WORKERS` in `.env` and run
 `docker compose up -d`.
 
-Each worker takes about 25 MB of memory while it waits and 100 to 200 MB while it works, and one connection to PostgreSQL.
+Each one needs up to 200 MB of memory.
 
 ## Web workers {#web-workers}
 
-They answer the pages: two for each CPU and one more, but 8 at most. Each takes about 200 MB of memory. To have more, set `WEB_CONCURRENCY` in `.env` and restart `danbyte-web`.
+Add some when pages are slow and the CPU isn't full. Set `WEB_CONCURRENCY` in `.env` and restart `danbyte-web`. Each one needs about 200 MB of memory.
 
 !!! warning "PostgreSQL has a limit"
-    Web workers, background workers and the WebSocket service each hold a connection. Together they must stay under `max_connections`, 100 by default. See
+    All workers together, and a few more, must stay under `max_connections`, which is 100. For more workers, raise it first. See
     [Persistent connections](../reference/settings.md#persistent-connections).
 
 ## Room for upgrades {#disk-space-for-upgrades}
 
-An upgrade needs room for a copy of the Python packages and of the database, and a fifth more. It checks before it stops anything, and says how much is missing. Free some room, or keep
+Keep as much free as the database takes, and a quarter more. An upgrade that finds too little says how much is missing and changes nothing. Then free some room, or keep
 fewer old backups under [**Settings → Backups & retention → Retention → Disk cleanup**](../reference/app-settings.md#backups-cleanup).
 
 A bundle that you upload also needs about three times its own size.
