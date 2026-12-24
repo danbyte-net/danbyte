@@ -177,6 +177,13 @@ def persist_snmp_result(tenant, profile, result, *, device=None, vm=None) -> Dev
             record_mac_tables(state, result)
         except Exception:  # noqa: BLE001
             log.exception("Recording MAC tables failed for %s", state.target)
+        # Which links are up, for rules (#616).
+        from .links import record_links
+
+        try:
+            record_links(state)
+        except Exception:  # noqa: BLE001
+            log.exception("Recording links failed for %s", state.target)
         # Who is on the other end of each port (#581).
         from .neighbors import record_neighbors
 

@@ -39,6 +39,31 @@ stays acknowledged. A snooze belongs to a date and ignores what the object does.
 *Compliance triage* is a permission of its own, so that somebody can go through violations without changing the rules,
 and the other way round.
 
+## Interfaces {#interfaces}
+
+`compliance/interfaces.py` answers a condition on an interface in SQL, one `EXISTS` for each host. All parts are about one
+interface. What is documented is always known, but a link or the state of an address may not be. So each part has two
+answers: whether an interface surely fits, and whether it may.
+
+- **At least N** is true when N surely fit, and false when fewer than N may.
+- **Every** is false when one that is surely meant surely fails. It is true when none may fail and there is one at all.
+- Anything between is **Not checked**. So is **every** on a host with no such interface: a wrong name in a rule would
+  otherwise pass everywhere.
+
+The `EXISTS` is inside a `CASE`. PostgreSQL would turn a plain one into a join, and it guesses badly how many
+interfaces fit. That took 2.5 seconds for 5,000 devices with 250,000 interfaces. Now each rule takes under one.
+
+The link comes from [`InterfaceLink`](snmp.md#links). The state of an address is the worst of its checks, as on its own
+page, and stale counts as down.
+
+Rules that set tags run again after an interface, a cable, an address, a link or the state of an address changed. This is
+noted once for each transaction and waits for the next check of tags, so a poll that finds nothing new starts nothing.
+Without an enabled rule that sets tags and asks for interfaces, nothing is noted. Bulk changes in the database send no
+signal. The nightly run finds those.
+
+`compliance/subjects.py` joins interfaces with what is installed on a host, so that rules, tag rules and the form ask in
+one place.
+
 ## Connections {#connections}
 
 These read all cables of the tenant, so they run in the background and are stored: at 02:45 by the scheduler's

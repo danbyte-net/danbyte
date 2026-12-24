@@ -148,6 +148,25 @@ class ReviewTests(_Rules):
         self.assertEqual([(r["object"], r["rule"]) for r in got["unsure"]],
                          [("other", "Two uplinks")])
 
+    def test_the_interface_of_a_device(self):
+        def rule(name, **match):
+            ComplianceRule.objects.create(
+                tenant=self.tenant, name=name, object_types=["device"], check_type="expression",
+                scope={"kind": "cmp", "field": "role", "cmp": "in",
+                       "values": [str(self.role.pk)]},
+                condition={"kind": "has", "field": "interface", "negated": False,
+                           "match": match})
+
+        rule("Cabled", names=["Te1"], cable=True)
+        rule("To dist", peer_roles=[str(self.dist.pk)])
+        self.delete(f"/api/cables/{self.up1.pk}/")
+        self.assertEqual([r[:2] for r in self.said()], [("sw", "Cabled")])
+        fresh = self._new_set("Two")
+        for d in (self.d1, self.d2):
+            self.patch(f"/api/devices/{d.pk}/", {"role_id": str(self.spare.pk)}, cs=fresh)
+        got = self.review(fresh)["review"]["rules"]["failing"]
+        self.assertEqual([(r["object"], r["rule"]) for r in got], [("sw", "To dist")])
+
     def test_a_gateway_address_concerns_its_prefix(self):
         ComplianceRule.objects.create(
             tenant=self.tenant, name="Gateway", object_types=["prefix"],

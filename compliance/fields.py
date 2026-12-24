@@ -50,6 +50,7 @@ REF_MODELS: dict[str, RefModel] = {
     "tag": RefModel("core.Tag", "/api/tags/?picker=1", "color", "tag", shared_null_tenant=True),
     "vrf": RefModel("api.VRF", "/api/vrfs/?picker=1", "color", "VRF"),
     "vlangroup": RefModel("api.VLANGroup", "/api/vlan-groups/", "", "VLAN group"),
+    "vlan": RefModel("api.VLAN", "/api/vlans/?picker=1", "", "VLAN"),
     "zone": RefModel("api.Zone", "/api/zones/?picker=1", "color", "zone"),
     "iprole": RefModel("api.IPRole", "/api/ip-roles/?picker=1", "color", "IP role"),
     "prefixrole": RefModel("api.PrefixRole", "/api/prefix-roles/?picker=1", "color",
@@ -255,16 +256,10 @@ def _prefix_vlan_site(values):
 
 
 def _installed(tenant, object_type: str) -> list[FieldDef]:
-    """What a host has (:mod:`compliance.installed`)."""
-    from .installed import SUBJECTS
+    """What a host has (:mod:`compliance.subjects`)."""
+    from .subjects import fields
 
-    if object_type not in ("device", "virtualmachine"):
-        return []
-    return [
-        FieldDef(key=s.key, label=s.label, kind="has", text=False, clean=s.clean,
-                 sets=lambda match, s=s: s.sets(tenant, object_type, match))
-        for s in SUBJECTS.values()
-    ]
+    return fields(tenant, object_type) if object_type in ("device", "virtualmachine") else []
 
 
 def _static_fields(object_type: str) -> list[FieldDef]:
@@ -459,7 +454,7 @@ def type_field(types: list[str]) -> FieldDef:
 
 def _has_payload(key: str) -> dict:
     """What the form asks of a ``has`` field."""
-    from .installed import SUBJECTS
+    from .subjects import SUBJECTS
     from .version_match import CMPS
 
     s = SUBJECTS[key]
@@ -501,7 +496,7 @@ def payload(registry: Registry, types: list[str]) -> list[dict]:
 def refs_of(node: dict, field: FieldDef) -> list[tuple[str, str, str]]:
     """``(ref model, id, path under the leaf)`` of every catalog row a leaf names."""
     if node.get("kind") == "has":
-        from .installed import SUBJECTS
+        from .subjects import SUBJECTS
 
         return [(ref, v, "match") for ref, v in SUBJECTS[field.key].refs(node["match"])]
     if field.ref and node.get("cmp") in ("in", "not_in"):

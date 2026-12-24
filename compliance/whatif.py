@@ -28,6 +28,7 @@ from collections import defaultdict
 from django.db import DatabaseError
 from django.db.models import Q
 
+from .interfaces import asks
 from .models import CONNECTION_CHECKS, CONNECTION_OBJECT_TYPE, ComplianceRule
 
 log = logging.getLogger("danbyte.compliance")
@@ -131,6 +132,9 @@ def _concerns(tenant, rows: list[tuple[str, object]], checks: set, gone=()) -> C
                 if f.is_relation and f.related_model is target:
                     ids[slug] |= set(model._base_manager.filter(
                         **{f"{f.name}__in": pks}).values_list("pk", flat=True)[:MAX_OBJECTS])
+    if "interfaces" in checks:
+        # Its cable, and the role of what is at the other end.
+        ids["device"] |= _around(tenant, ids["device"], get(m.Cable))
     if "uplinks" in checks:
         ids["uplinks"] = _around(tenant, ids["device"], get(m.Cable))
     if "power_feeds" in checks:
@@ -304,6 +308,7 @@ class Watch:
         self.tenant = tenant
         self.rules = rules_for(tenant) if rules is None else rules
         self.checks = {r.check_type for r in self.rules} & set(CONNECTION_CHECKS)
+        self.reads = self.checks | ({"interfaces"} if any(map(asks, self.rules)) else set())
         self.concern = Concern(concern)
         self.after: State | None = None
 
@@ -319,7 +324,7 @@ class Watch:
 
     def _look(self, rows, gone) -> None:
         if rows:
-            self.concern.add(_concerns(self.tenant, rows, self.checks, gone))
+            self.concern.add(_concerns(self.tenant, rows, self.reads, gone))
 
     def live(self) -> State:
         """The same objects as they are live: outside the run, or ahead of it."""

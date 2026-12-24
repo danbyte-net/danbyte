@@ -29,6 +29,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from compliance.interfaces import states_changed
+
 log = logging.getLogger("monitoring.exclusion")
 
 #: What a parking transition says, in its ``detail["reason"]``. The status
@@ -165,6 +167,7 @@ def park(states, now, *, by: str = "", note: str = "") -> tuple[list, list]:
             s.flap_cleared_at = now
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
+        states_changed(transitions)
     type(states[0]).objects.bulk_update(states, _STATE_FIELDS, batch_size=2000)
 
     # The alerts the transitions to "skipped" resolve - closed here, with who

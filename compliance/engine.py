@@ -146,7 +146,7 @@ def found_details(tenant, pairs, may_view=None) -> dict:
     """``{(rule id, object id): what the host has}`` for the pairs of rules that ask
     it: a few queries per rule and type, however many hosts. ``may_view(slug)`` leaves
     out what the reader may not see on a host."""
-    from .installed import SUBJECTS, found
+    from .subjects import found, may_ask
 
     todo: dict = {}
     for rule, object_type, pk in pairs:
@@ -155,7 +155,7 @@ def found_details(tenant, pairs, may_view=None) -> dict:
     out = {}
     for (rule, object_type), pks in todo.items():
         nodes = [n for n in _has_nodes(rule)
-                 if may_view is None or may_view(SUBJECTS[n["field"]].slug)]
+                 if may_view is None or may_ask(n, may_view, [object_type])]
         if nodes and object_type in ("device", "virtualmachine"):
             out |= {(rule.id, str(pk)): text
                     for pk, text in found(tenant, object_type, nodes, pks).items()}
@@ -175,7 +175,7 @@ def _link(rule: ComplianceRule, object_type: str, obj) -> str:
         return link_for(rule, obj.pk)
     if rule.check_type == "expression" and _has_nodes(rule) \
             and object_type in ("device", "virtualmachine"):
-        from .installed import link
+        from .subjects import link
 
         return link(object_type, obj.pk, _has_nodes(rule))
     return ""
@@ -446,10 +446,10 @@ def _has_nodes(rule) -> list[dict]:
 
 def why_not_read(tenant, object_type: str, rule, hosts, may_view) -> dict:
     """``{host id: why the rule can't tell of it}``, for what the reader may see."""
-    from .installed import SUBJECTS, why_not
+    from .subjects import may_ask, why_not
 
     nodes = [node for ast in (rule.scope, rule.condition) for _path, node in leaves(ast)
-             if node.get("kind") == "has" and may_view(SUBJECTS[node["field"]].slug)]
+             if node.get("kind") == "has" and may_ask(node, may_view, [object_type])]
     return why_not(tenant, object_type, nodes, hosts)
 
 
@@ -1469,6 +1469,7 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
     from django.db import DatabaseError
 
     from .installed import TooBroad
+    from .subjects import notes
 
     models = _models()
     plan = Plan(tenant, [rule])
@@ -1502,6 +1503,11 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
             | ({"detail": v["detail"]} if v["detail"] else {})
             for v in result["violations"] if v["object_type"] == t
         ]
+        if asks_hosts(rule):
+            base = universe(t, models[t].objects.filter(tenant=tenant))
+            scope_q = plan.scope_q(rule, t)
+            by_type[t]["notes"] = notes(
+                tenant, t, plan.asts(rule), base.filter(scope_q) if scope_q is not None else base)
     return {"by_type": by_type, "error": None, "not_checked": None}
 
 

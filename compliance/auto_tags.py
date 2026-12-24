@@ -546,22 +546,38 @@ def touch(tenant_id, object_type: str, pk) -> None:
     """A host changed: look at it once this is committed."""
     if tenant_id is None or object_type not in HOSTS:
         return
+    at_commit("_tags_due", {(tenant_id, object_type, pk)}, flush)
+
+
+def at_commit(name: str, items: set, done) -> None:
+    """``done(items)`` once this is committed, in one call for all ``items`` given to the
+    same ``name`` in a transaction."""
     conn = transaction.get_connection()
     if not conn.in_atomic_block:
-        flush({(tenant_id, object_type, pk)})
+        done(items)
         return
-    # One hook for all hosts of a transaction. A savepoint that is undone takes its
-    # hook away, so a kept set only counts while its hook is still there.
-    held = getattr(conn, "_tags_due", None)
+    # One hook for all of a transaction. A savepoint that is undone takes its hook away,
+    # so a kept set only counts while its hook is still there.
+    held = getattr(conn, name, None)
     if held is None or not any(entry[1] is held[1] for entry in conn.run_on_commit):
         due: set = set()
 
         def hook():
-            flush(due)
+            done(due)
 
-        held = conn._tags_due = (due, hook)
+        held = (due, hook)
+        setattr(conn, name, held)
         transaction.on_commit(hook, robust=True)
-    held[0].add((tenant_id, object_type, pk))
+    held[0].update(items)
+
+
+def touch_hosts(tenant_id, object_type: str, pks) -> None:
+    """The same for many hosts whose interfaces, links or addresses changed. Monitoring
+    says so often, so it only counts where a rule asks."""
+    from .interfaces import asked_in
+
+    if pks and asked_in(tenant_id):
+        at_commit("_tags_due", {(tenant_id, object_type, pk) for pk in pks}, flush)
 
 
 def flush(due) -> None:

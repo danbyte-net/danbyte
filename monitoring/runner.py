@@ -25,6 +25,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from compliance.interfaces import states_changed
+
 from .checkers import CheckOutcome, get_checker
 from .models import CheckResult, CheckState, StateTransition
 from .host_key_trust import for_check
@@ -226,4 +228,5 @@ def _rollup_states(ip, items: list[RunItem], now) -> list[StateTransition]:
         type(ip).objects.filter(id=ip.id).update(last_seen=now)
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=500)
+        states_changed(transitions)
     return transitions
