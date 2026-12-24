@@ -298,7 +298,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.FrontPortTemplate", "Front port templates", "DCIM"),
     ("api.Cable", "Cables", "DCIM"),
     ("api.CableRoute", "Cable routes", "DCIM"),
-    ("api.CableWay", "Cable ways", "DCIM"),
+    ("api.CableWay", "Cable routes in racks", "DCIM"),
     ("api.PortReservation", "Port reservations", "DCIM"),
     ("api.VirtualChassis", "Virtual chassis", "DCIM"),
     ("api.Station", "Stations", "DCIM"),

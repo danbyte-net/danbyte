@@ -28,7 +28,7 @@ import { bulkWrite } from "@/lib/bulk-write"
 import { invalidateSiteViews } from "@/lib/site-cache"
 
 const MARKER_FIELDS: BulkFieldSpec[] = [
-  { key: "color", label: "Marker colour", kind: "color" },
+  { key: "color", label: "Marker color", kind: "color" },
   { key: "icon", label: "Marker icon", kind: "icon" },
 ]
 

@@ -1379,7 +1379,7 @@ def check_kinds_view(request):
 
 
 @extend_schema(
-    summary="Check-state names and colours the tenant has overridden",
+    summary="Check-state names and colors the tenant has overridden",
     tags=["monitoring"],
     request=None,
     responses=OpenApiResponse(

@@ -107,8 +107,8 @@ export function AreaNameStyleFields({
         </Field>
       </div>
       <Field
-        label="Colour"
-        info="Blank: Auto, the area's own colour as it reads in either theme."
+        label="Color"
+        info="Blank: Auto, the area's own color as it reads in either theme."
       >
         <ColorPicker value={look.color} onChange={(color) => set({ color })} />
       </Field>

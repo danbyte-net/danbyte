@@ -313,11 +313,11 @@ function LinkColourField({
   const flushRef = useRef(flush)
   flushRef.current = flush
   useEffect(() => () => flushRef.current(), [])
-  const label = kind === "room" ? "Room colour" : "Location colour"
+  const label = kind === "room" ? "Room color" : "Location color"
   return (
     <Field
       label={label}
-      info={`The ${kind}'s own colour: changing it repaints every area of ${obj.name} and its badge everywhere.`}
+      info={`The ${kind}'s own color: changing it repaints every area of ${obj.name} and its badge everywhere.`}
     >
       {canDo(kind, "change") ? (
         <ColorPicker
@@ -601,10 +601,10 @@ export function AreaInspector({
           its own, else its type's. */}
       {link === "none" && (
         <Field
-          label="Colour"
+          label="Color"
           info={
             area.area_type
-              ? `Blank: the ${area.area_type.name} type's colour.`
+              ? `Blank: the ${area.area_type.name} type's color.`
               : undefined
           }
         >
@@ -791,7 +791,7 @@ export function LabelInspector({
           </BarIconButton>
         ))}
       </div>
-      <Field label="Colour">
+      <Field label="Color">
         <div className="flex flex-wrap gap-1">
           {(Object.keys(LABEL_COLORS) as FloorPlanLabelColor[]).map((c) => (
             <button
@@ -826,13 +826,13 @@ export function LabelInspector({
       />
       {label.plate && (
         <Field
-          label="Plate colour"
-          info="The text reads over it unless its own colour is set."
+          label="Plate color"
+          info="The text reads over it unless its own color is set."
         >
           <div
             className="flex flex-wrap gap-1"
             role="group"
-            aria-label="Plate colour"
+            aria-label="Plate color"
           >
             {(Object.keys(LABEL_COLORS) as FloorPlanLabelColor[]).map((c) => {
               const look = labelPlate({ ...label, plate: true, plate_color: c })

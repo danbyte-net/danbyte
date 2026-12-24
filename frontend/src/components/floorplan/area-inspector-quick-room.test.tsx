@@ -162,7 +162,7 @@ describe("the room colour", () => {
     apiMock.mockResolvedValue({})
     const onLinkColour = vi.fn()
     inspect(inRoom, onLinkColour)
-    expect(screen.getByText("Room colour")).toBeTruthy()
+    expect(screen.getByText("Room color")).toBeTruthy()
     const hex = screen.getByDisplayValue("#22c55e")
     fireEvent.change(hex, { target: { value: "#3b82f6" } })
     fireEvent.keyDown(hex, { key: "Enter" })
@@ -179,10 +179,10 @@ describe("the room colour", () => {
   it("is read-only without change on the room", () => {
     perms.change = false
     inspect(inRoom)
-    expect(screen.getByText("Room colour")).toBeTruthy()
+    expect(screen.getByText("Room color")).toBeTruthy()
     expect(screen.queryByDisplayValue("#22c55e")).toBeNull()
     // Only the name's own colour picker: none for the room's.
-    const name = screen.getByText("Room colour").closest("aside")!
+    const name = screen.getByText("Room color").closest("aside")!
     const pickers = name.querySelectorAll('[aria-label="Open color picker"]')
     expect(pickers).toHaveLength(1)
     expect(pickers[0].closest('[data-part="area-name-style"]')).not.toBeNull()
@@ -194,7 +194,7 @@ describe("the room colour", () => {
       ...area,
       location: { id: "l2", name: "Cage", color: "#f97316" },
     })
-    expect(screen.getByText("Location colour")).toBeTruthy()
+    expect(screen.getByText("Location color")).toBeTruthy()
     const hex = screen.getByDisplayValue("#f97316")
     fireEvent.change(hex, { target: { value: "#000000" } })
     fireEvent.keyDown(hex, { key: "Enter" })

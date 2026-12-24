@@ -8,7 +8,6 @@ import { RtMultiSelect } from "@/components/cells/rt-multi-select"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import {
   Field,
-  FormCheckbox,
   FormColor,
   FormFooter,
   FormSection,
@@ -41,9 +40,6 @@ export function VrfForm({ vrf, clone, onSaved, onCancel }: VrfFormProps) {
   const [rd, setRd] = useState(vrf?.rd ?? "")
   const [color, setColor] = useState(src?.color ?? "")
   const [description, setDescription] = useState(src?.description ?? "")
-  const [enforceUnique, setEnforceUnique] = useState(
-    src?.enforce_unique ?? true
-  )
   const [importIds, setImportIds] = useState<string[]>(
     src?.import_targets?.map((t) => t.id) ?? []
   )
@@ -63,7 +59,6 @@ export function VrfForm({ vrf, clone, onSaved, onCancel }: VrfFormProps) {
     setRd(vrf.rd)
     setColor(vrf.color)
     setDescription(vrf.description)
-    setEnforceUnique(vrf.enforce_unique)
     setImportIds(vrf.import_targets.map((t) => t.id))
     setExportIds(vrf.export_targets.map((t) => t.id))
     setTagIds(vrf.tags.map((t) => t.id))
@@ -84,7 +79,6 @@ export function VrfForm({ vrf, clone, onSaved, onCancel }: VrfFormProps) {
         rd: rd.trim(),
         color: color.trim(),
         description: description.trim(),
-        enforce_unique: enforceUnique,
         import_target_ids: importIds,
         export_target_ids: exportIds,
         tag_ids: tagIds,
@@ -158,12 +152,6 @@ export function VrfForm({ vrf, clone, onSaved, onCancel }: VrfFormProps) {
           onChange={setDescription}
           placeholder="e.g. Production east-coast L3VPN"
           error={fieldErrors.description}
-        />
-
-        <FormCheckbox
-          label="Reject overlapping child prefixes within this VRF"
-          checked={enforceUnique}
-          onChange={setEnforceUnique}
         />
       </FormSection>
 

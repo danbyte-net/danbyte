@@ -298,14 +298,14 @@ export function AssignIpDialog({
             emptyText="No VRFs."
           />
           <Combobox
-            aria-label="Subnet"
+            aria-label="Prefix"
             value={prefix}
             onChange={setPrefix}
             options={prefixOpts}
-            noneLabel="Any subnet"
-            placeholder="Any subnet"
-            searchPlaceholder="Search subnets…"
-            emptyText="No subnets."
+            noneLabel="Any prefix"
+            placeholder="Any prefix"
+            searchPlaceholder="Search prefixes…"
+            emptyText="No prefixes."
           />
         </div>
 

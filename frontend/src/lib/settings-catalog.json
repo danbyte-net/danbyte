@@ -1287,9 +1287,9 @@
         "run every n minutes"
       ],
       "scopes": ["deployment"],
-      "fields": ["Check on a schedule", "Every (minutes)"],
+      "fields": ["Start on a schedule", "Every (minutes)", "Starts"],
       "tab": "checks",
-      "docs": "features/iac-runner/#the-flow"
+      "docs": "features/iac-runner/#scheduled-drift-checks"
     },
     {
       "key": "monitoring.address-discovery",

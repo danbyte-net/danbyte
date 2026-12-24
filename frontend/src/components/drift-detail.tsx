@@ -42,6 +42,13 @@ export function driftKey(item: SnmpDriftItem): string {
 const ROW = "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5"
 const MONO = "min-w-0 break-all font-mono"
 
+/** The interface fields SNMP compares, as the interface's form names them. */
+const FIELD_LABEL: Record<string, string> = {
+  mac_address: "MAC address",
+  enabled: "Enabled",
+  speed: "Speed",
+  vlan: "VLAN",
+}
 
 function val(v: string | boolean): string {
   if (typeof v === "boolean") return v ? "enabled" : "disabled"
@@ -82,7 +89,9 @@ export function DriftDescription({ item }: { item: SnmpDriftItem }) {
     return (
       <span className={ROW}>
         <span className={MONO}>{item.name}</span>
-        <span className="text-muted-foreground">{item.field}</span>
+        <span className="text-muted-foreground">
+          {FIELD_LABEL[item.field] ?? item.field}
+        </span>
         <span className={`${MONO} line-through opacity-60`}>
           {val(item.intended)}
         </span>
@@ -126,11 +135,13 @@ export function DriftDescription({ item }: { item: SnmpDriftItem }) {
       <span className={ROW}>
         <Badge variant="secondary">new part</Badge>
         <span className={MONO}>{item.name}</span>
-        <span className={`${MONO} capitalize text-muted-foreground`}>
+        <span className={`${MONO} text-muted-foreground capitalize`}>
           {item.observed}
         </span>
         {item.raw && (
-          <span className="text-[11px] text-muted-foreground">({item.raw})</span>
+          <span className="text-[11px] text-muted-foreground">
+            ({item.raw})
+          </span>
         )}
       </span>
     )
@@ -140,7 +151,9 @@ export function DriftDescription({ item }: { item: SnmpDriftItem }) {
       <span className={ROW}>
         <Badge variant="secondary">switch link</Badge>
         <span className={MONO}>{item.ip}</span>
-        <span className={`${MONO} line-through opacity-60`}>{item.intended}</span>
+        <span className={`${MONO} line-through opacity-60`}>
+          {item.intended}
+        </span>
         <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" />
         <span className={MONO}>{item.observed}</span>
       </span>
@@ -151,7 +164,9 @@ export function DriftDescription({ item }: { item: SnmpDriftItem }) {
       <span className={ROW}>
         <Badge variant="secondary">LAG member</Badge>
         <span className={MONO}>{item.name}</span>
-        <span className={`${MONO} line-through opacity-60`}>{item.intended}</span>
+        <span className={`${MONO} line-through opacity-60`}>
+          {item.intended}
+        </span>
         <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" />
         <span className={MONO}>{item.observed}</span>
         {item.observed !== "-" && !item.lag_interface_id && (
@@ -188,7 +203,11 @@ export function DriftBadge({ items }: { items: SnmpDriftItem[] }) {
           drift
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-80 overflow-hidden" align="start" onClick={(e) => e.stopPropagation()}>
+      <PopoverContent
+        className="w-80 overflow-hidden"
+        align="start"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">
           <GitCompareArrows className="h-3.5 w-3.5 text-amber-500" />
           Config drift

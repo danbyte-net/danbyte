@@ -282,7 +282,7 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
                 error={fieldErrors.amperage}
               />
               <FormText
-                label="Max utilisation (%)"
+                label="Max utilization (%)"
                 type="number"
                 value={maxUtil}
                 onChange={setMaxUtil}

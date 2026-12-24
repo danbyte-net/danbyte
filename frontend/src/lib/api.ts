@@ -7767,6 +7767,7 @@ export interface VRF {
   rd: string
   color: string
   description: string
+  /** Has no effect; not shown anywhere. */
   enforce_unique: boolean
   import_targets: RouteTargetMini[]
   export_targets: RouteTargetMini[]
@@ -7789,7 +7790,6 @@ export interface VRFWritePayload {
   rd?: string
   color?: string
   description?: string
-  enforce_unique?: boolean
   import_target_ids?: string[]
   export_target_ids?: string[]
   tag_ids?: number[]
@@ -12902,6 +12902,8 @@ export interface DeploymentSettings {
   config_drift_enabled: boolean
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
+  /** What a scheduled drift check starts, in every tenant. */
+  config_drift_targets: { id: string; name: string; tenant: string }[]
   ssh_terminal_enabled: boolean
   tokens_may_read_secrets: boolean
   personal_logins: "on" | "keys" | "off"
@@ -15511,6 +15513,8 @@ export interface AutomationTarget {
   ssl_verify: boolean
   extra_vars: Record<string, unknown>
   auto_on_change: boolean
+  /** The scheduled drift check starts it for every device. */
+  drift_check: boolean
   object_types: string[]
   created_at: string
   updated_at: string
@@ -15527,6 +15531,7 @@ export interface AutomationTargetWritePayload {
   ssl_verify?: boolean
   extra_vars?: Record<string, unknown>
   auto_on_change?: boolean
+  drift_check?: boolean
   object_types?: string[]
 }
 

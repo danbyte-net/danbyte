@@ -893,9 +893,9 @@ _HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 class CoverColorsSerializer(serializers.Serializer):
     """One report's cover colours, in place of the tenant's."""
 
-    horizon = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb colour."})
-    wave = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb colour."})
-    crest = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb colour."})
+    horizon = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb color."})
+    wave = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb color."})
+    crest = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb color."})
 
     def to_internal_value(self, data):
         out = super().to_internal_value(data)

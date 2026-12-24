@@ -1570,7 +1570,7 @@ export const sections: NavSection[] = [
             icon: LayoutGrid,
             objectType: "floortiletype",
           },
-          { title: "Fibre colours", url: "/fiber", icon: CableIcon },
+          { title: "Fibre colors", url: "/fiber", icon: CableIcon },
         ],
       },
       {

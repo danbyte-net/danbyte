@@ -255,7 +255,7 @@ frontend-build:   ; cd frontend && npm run build
 #   make proxy-uninstall   # remove the danbyte site + reload
 #
 # Override the hostname/IP the cert + server_name use:
-#   make proxy-install PROXY_HOST=danbyte.lan
+#   make proxy-install PROXY_HOST=danbyte.example.com
 PROXY_HOST ?= $(shell hostname -I 2>/dev/null | awk '{print $$1}')
 NGINX_TMPL := $(PROJECT_DIR)/deploy/nginx/danbyte.conf.template
 NGINX_SITE := /etc/nginx/sites-available/danbyte.conf

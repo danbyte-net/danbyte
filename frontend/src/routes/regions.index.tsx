@@ -109,7 +109,7 @@ function RegionsPage() {
             kind: "object",
             object_model: "region",
           },
-          { key: "color", label: "Marker colour", kind: "color" },
+          { key: "color", label: "Marker color", kind: "color" },
         ]}
       />
       <RegionDeleteDialog
