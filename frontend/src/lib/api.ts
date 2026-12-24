@@ -11817,7 +11817,18 @@ export interface HasPart {
   key: string
   label: string
   kind:
-    "names" | "text" | "version" | "days" | "ports" | "choice" | "bool" | "ref"
+    | "names"
+    | "text"
+    | "version"
+    | "days"
+    | "ports"
+    | "vlans"
+    | "networks"
+    | "speeds"
+    | "choice"
+    | "choices"
+    | "bool"
+    | "ref"
   ref: ComplianceField["ref"]
   choices: { value: string; label: string }[]
 }
@@ -11839,6 +11850,8 @@ export interface ComplianceField {
   /** What a `has` field can ask for, and how its two operators read. */
   parts?: HasPart[]
   op_labels?: Partial<Record<BuilderOp, string>>
+  /** A host has several of it: a number of them, or every one, can be asked. */
+  many?: boolean
   /** The chosen object types that have it. */
   types: string[]
   ops: BuilderOp[]
@@ -11867,6 +11880,8 @@ export interface CompliancePreview {
         /** What was found on it, for a rule on software or services. */
         detail?: string
       }[]
+      /** Worth knowing before saving: "12 devices have no interface named …" */
+      notes?: string[]
     }
   >
   error: string | null
@@ -24782,6 +24797,7 @@ export interface TagRulePreview {
   untag: number
   not_checked: number
   error: string | null
+  notes?: string[]
   hosts: {
     object_type: string
     id: string

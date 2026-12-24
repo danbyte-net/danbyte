@@ -102,6 +102,8 @@ class FieldDef:
     #: ids of the rows that have it, that it is known of, and that can't be told.
     clean: Callable | None = None
     sets: Callable | None = None
+    #: Instead of ``sets``: ``truth(match)`` → ``(true, false)``, each a ``Q`` on the row.
+    truth: Callable | None = None
 
     @property
     def allowed_ops(self) -> tuple[str, ...]:
@@ -362,6 +364,9 @@ _NEGATED = {"!=": "=", "!~": "~", "not_matches": "matches"}
 
 def _has_qs(field: FieldDef, node: dict) -> tuple[Q, Q]:
     """``(true, false)`` of a ``has`` leaf."""
+    if field.truth is not None:
+        true, false = field.truth(node["match"])
+        return (false, true) if node["negated"] else (true, false)
     have, known, unsure = field.sets(node["match"])
     there = Q(pk__in=have)
     none = Q(pk__in=known) & ~there & ~Q(pk__in=unsure)

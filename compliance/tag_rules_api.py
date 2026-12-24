@@ -26,8 +26,8 @@ from core.models import Tag
 from . import auto_tags, not_allowed, version_match
 from .api import _ref_errors, _regex_errors, _value_check, _view_scope, refs_for
 from .fields import Registry
-from .installed import SUBJECTS, found, link, not_seen, why_not
 from .models import AutomaticTag, Severity, TagRule, TagRuleException, TagRuleStep
+from .subjects import found, link, may_ask, not_on, not_seen, notes, why_not
 from .tag_uses import refused, uses_of
 
 MAX_STEPS = 10
@@ -171,7 +171,8 @@ class TagRuleSerializer(serializers.ModelSerializer):
         except ExpressionError as exc:
             raise serializers.ValidationError({"condition": exc.errors}) from exc
         problems = (_ref_errors(clean, field_for, tenant, user) + _regex_errors(clean)
-                    + not_seen(clean, lambda slug: rbac.has_action(user, tenant, slug, "view"))
+                    + not_seen(clean, lambda slug: rbac.has_action(user, tenant, slug, "view"), types)
+                    + not_on(clean, types)
                     ) if given else []
         if problems:
             raise serializers.ValidationError({"condition": problems})
@@ -327,30 +328,33 @@ class TagRuleViewSet(TenantScopedViewSet):
         summary="Try a tag rule before saving it", tags=["tags"],
         responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
             "tag, untag and not_checked as numbers of hosts, hosts: [{object_type, id, name, "
-            "site_name, change, tags, found}], uses: {tag id: what the tag is used for}, and "
-            "error.")))
+            "site_name, change, tags, found}], uses: {tag id: what the tag is used for}, "
+            "notes: [what to know of the hosts], and error.")))
     @action(detail=False, methods=["post"], url_path="preview")
     def preview(self, request):
         """The rule in the body, judged on the hosts you may change. Nothing is saved.
         ``id`` names the rule that is being edited."""
-        tenant = self._tenant_or_403()
+        self._tenant_or_403()
         data = dict(request.data.items()) if hasattr(request.data, "items") else {}
         old = self.get_queryset().filter(pk=data.get("id")).first() if _uuid(data.get("id")) \
             else None
         data["name"] = data.get("name") or (old.name if old else "Preview")
         ser = self.get_serializer(old, data=data) if old else self.get_serializer(data=data)
         ser.is_valid(raise_exception=True)
-        v = ser.validated_data
+        return Response(self._try(ser, old))
+
+    def _try(self, ser, old) -> dict:
+        tenant, v = self._tenant_or_403(), ser.validated_data
         rule = TagRule(pk=old.pk if old else TagRule().pk, tenant=tenant, name=v["name"],
                        object_types=v["object_types"], condition=v["condition"],
                        keep=v.get("keep", False), take_over=v.get("take_over", False))
         steps = [(s.get("version"), s["tags"]) for s in v["steps"]]
-        return Response(self._preview(rule, steps))
+        return self._preview(rule, steps)
 
     def _preview(self, rule, steps) -> dict:
         tags = {t.pk: t for _v, ts in steps for t in ts}
         may_view = _view_scope(self.request, rule.tenant).may_view
-        rows, unknown, error = [], 0, ""
+        rows, unknown, error, said = [], 0, "", []
         total = {"tag": 0, "untag": 0}
         for object_type in rule.object_types:
             got = auto_tags.judge(rule, object_type, [(v, [t.pk for t in ts]) for v, ts in steps],
@@ -359,6 +363,9 @@ class TagRuleViewSet(TenantScopedViewSet):
                 error = got.error
                 continue
             unknown += len(got.unknown)
+            if all(may_ask(n, may_view, [object_type]) for n in _has_nodes(rule.condition)):
+                said += notes(rule.tenant, object_type, [rule.condition], auto_tags.reach(
+                    rule.tenant, self.request.user, object_type))
             column = auto_tags.HOSTS[object_type]
             hosts = set(got.wanted) | got.without
             mine, by_hand = defaultdict(set), defaultdict(set)
@@ -379,7 +386,7 @@ class TagRuleViewSet(TenantScopedViewSet):
             for kind, _t in change.values():
                 total[kind] += 1
             rows.append((object_type, change))
-        return {**total, "not_checked": unknown, "error": error or None,
+        return {**total, "not_checked": unknown, "error": error or None, "notes": said,
                 "hosts": self._named(rule, steps, rows, tags, may_view),
                 "uses": {str(pk): uses_of(t) for pk, t in tags.items()}}
 
@@ -391,7 +398,7 @@ class TagRuleViewSet(TenantScopedViewSet):
             text = {}
             for version, ts in steps:
                 nodes = [n for n in _has_nodes(rule.condition, version)
-                         if SUBJECTS[n["field"]].visible(may_view)]
+                         if may_ask(n, may_view, [object_type])]
                 fits = [o.pk for o in shown if change[o.pk] == (
                     "tag", frozenset(t.pk for t in ts)) and o.pk not in text]
                 if nodes and fits:
@@ -487,7 +494,8 @@ class TagRuleViewSet(TenantScopedViewSet):
 
     def _host_rows(self, rule, state, page) -> list[dict]:
         may_view = _view_scope(self.request, rule.tenant).may_view
-        nodes = [n for n in _has_nodes(rule.condition) if SUBJECTS[n["field"]].visible(may_view)]
+        nodes = [n for n in _has_nodes(rule.condition)
+                 if may_ask(n, may_view, rule.object_types)]
         by_type = defaultdict(list)
         for object_type, pk in page:
             by_type[object_type].append(pk)
@@ -502,7 +510,7 @@ class TagRuleViewSet(TenantScopedViewSet):
                 for version, _t in auto_tags.steps_of(rule):
                     text |= why_not(rule.tenant, object_type, [
                         n for n in _has_nodes(rule.condition, version)
-                        if SUBJECTS[n["field"]].visible(may_view)], ids)
+                        if may_ask(n, may_view, [object_type])], ids)
             for a in AutomaticTag.objects.filter(
                     tag_rule=rule, **{f"{column}__in": ids}).select_related("tag", "tag_rule"):
                 # Drawn as on the host itself.

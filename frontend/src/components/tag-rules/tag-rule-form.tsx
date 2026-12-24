@@ -35,7 +35,10 @@ import type {
 import { useDebounced } from "@/lib/use-debounced"
 import { useMe } from "@/lib/use-me"
 import { patchVersioned, useOpened } from "@/lib/edit-conflict"
-import { OneUserNote } from "@/components/compliance/compliance-shared"
+import {
+  OneUserNote,
+  PreviewNotes,
+} from "@/components/compliance/compliance-shared"
 import {
   SEVERITIES,
   useComplianceFields,
@@ -530,6 +533,7 @@ function Preview({
         )}
       </div>
       {saysNotInstalled(body.condition as Expr | null) && <OneUserNote />}
+      {ready && !q.isError && <PreviewNotes notes={q.data?.notes ?? []} />}
       {ready && uses.length > 0 && (
         <p className="text-muted-foreground">Also used by {uses.join(", ")}.</p>
       )}

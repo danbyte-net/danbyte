@@ -20,6 +20,7 @@ from .installed import SUBJECTS, found, subjects_of
 from .models import ComplianceRule, Severity, TagRule
 from .places import CHOSEN, GUESS, Place, Places
 from .ready_made import BY_KEY, KEEP_VERSIONS, USES, Options, Program, Use, _older, _one_of
+from .subjects import may_ask, not_seen
 
 #: Hosts named in an opened row, and when all are asked for.
 SHOWN, ALL = 5, 500
@@ -200,7 +201,7 @@ class Page:
         return hits, unsure, error, any_known
 
     def sees(self, condition) -> bool:
-        return all(SUBJECTS[s].visible(self.may_view) for s in subjects_of(condition))
+        return not not_seen(condition, self.may_view)
 
 
 def _oldest_supported(product, program: Program) -> str:
@@ -336,7 +337,7 @@ def _line(page: Page, use: Use, program: Program, versions: dict) -> dict:
     else:
         terms = _one_of([program])
     hosts = None
-    if terms and all(SUBJECTS[t["field"]].visible(page.may_view) for t in terms):
+    if terms and all(may_ask(t, page.may_view) for t in terms):
         hosts = 0
         for object_type in auto_tags.HOSTS:
             ids: set = set()

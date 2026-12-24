@@ -25,6 +25,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from compliance.interfaces import states_changed
+
 from .checkers import CheckOutcome, get_checker
 from .engine_drivers import driver_kinds
 from danbyte_checks.reverse_dns import resolve_ptrs, split_resolver
@@ -355,6 +357,8 @@ def _mark_skipped(states, settings_map) -> None:
     # write never passes _persist, which heals everything else.
     _heal_excluded([s.id for s in states], now)
     if transitions:
+        # After the states are written: a rule reads them.
+        states_changed(transitions)
         from .alerts import process_transitions
 
         process_transitions(transitions, now)
@@ -548,6 +552,8 @@ def _persist(
         states = [s for s in states if s.target_ip_id not in gone]
 
     if transitions:
+        # After the states are written: a rule reads them.
+        states_changed(transitions)
         from .alerts import process_transitions
 
         process_transitions(transitions, now)

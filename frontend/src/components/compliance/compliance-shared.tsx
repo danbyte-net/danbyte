@@ -167,6 +167,10 @@ export function exprSummary(
       .join(` ${e.op} `)
     return parent && parent !== e.op ? `(${inner})` : inner
   }
+  if (e.kind === "has" && e.field === "interface") {
+    const text = hasText(e, refs)
+    return text.charAt(0).toLowerCase() + text.slice(1)
+  }
   if (e.kind === "has") return `${e.negated ? "no " : ""}${hasText(e, refs)}`
   const label = fieldWord(e.field)
   if (e.kind === "empty") return `${label} ${e.negated ? "set" : "empty"}`
@@ -343,4 +347,16 @@ export function invalidateCompliance(qc: QueryClient) {
     "device-compliance",
   ])
     void qc.invalidateQueries({ queryKey: [key] })
+}
+
+/** What to know of the hosts before saving, under a preview's numbers. */
+export function PreviewNotes({ notes }: { notes: string[] }) {
+  if (!notes.length) return null
+  return (
+    <ul className="mt-2 space-y-0.5 text-muted-foreground">
+      {[...new Set(notes)].map((n) => (
+        <li key={n}>{n}</li>
+      ))}
+    </ul>
+  )
 }

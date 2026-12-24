@@ -190,10 +190,6 @@ class Subject:
     says: Callable | None = None
     why: Callable | None = None
 
-    def visible(self, may_view: Callable[[str], bool]) -> bool:
-        """May the reader see it on a host? Without a ``slug`` it is part of the host."""
-        return not self.slug or may_view(self.slug)
-
     def clean(self, match) -> tuple[dict | None, str | None]:
         """``(clean, error)`` for the ``match`` of a condition."""
         if not isinstance(match, dict):
@@ -1005,14 +1001,3 @@ def subjects_of(ast) -> set[str]:
     from core.expressions import leaves
 
     return {node["field"] for _path, node in leaves(ast) if node.get("kind") == "has"}
-
-
-def not_seen(ast, may_view: Callable[[str], bool]) -> list[dict]:
-    """The leaves that ask for what somebody may not view: the answer would tell
-    them. ``[{path, detail}]``."""
-    from core.expressions import leaves
-
-    return [{"path": path, "detail": f"You can't view {SUBJECTS[node['field']].label.lower()}s"
-                                     " on hosts, so you can't make a rule on them."}
-            for path, node in leaves(ast)
-            if node.get("kind") == "has" and not SUBJECTS[node["field"]].visible(may_view)]

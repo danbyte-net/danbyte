@@ -28,9 +28,9 @@ Turn off **Active** on its form. It is then hidden, its API tokens and Outposts 
 ## Delete a tenant {#deleting-a-tenant}
 
 !!! danger "Everything in it is deleted for good"
-    Prefixes, devices, sites, circuits, results of checks and the change log. Make a [backup](../getting-started/backup-restore.md) first, or turn the tenant off instead.
+    Prefixes, devices, sites, circuits, results of checks and the change log, and the files: documents, pictures, 3D models and floor plans. Make a [backup](../getting-started/backup-restore.md) first, or turn the tenant off instead.
 
-Danbyte shows how much there is, and asks you to type the name. It either deletes all or, if something goes wrong, nothing. A large tenant takes a while.
+Danbyte shows how much there is, and asks you to type the name. It either deletes all or, if something goes wrong, nothing. A large tenant takes a while. A file that another tenant uses too stays.
 
 ## Many at once {#bulk-actions}
 

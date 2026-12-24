@@ -2497,6 +2497,50 @@ class DeviceSnmp(TimestampedModel):
         return f"SNMP({self.device_id or self.vm_id})"
 
 
+class InterfaceLink(models.Model):
+    """Whether the link of one interface was up at the last SNMP poll that
+    returned it (#616): one row per interface, so that a rule can ask it of
+    250,000 of them.
+
+    Written only by ``monitoring.links.record_links``, and only when something
+    changed. How old it is, is therefore not in the row: it is as old as the last
+    poll of ``snmp``, and says nothing once that poll failed. The names and the
+    host are the ones it was matched with. A row whose interface has others by
+    now is not valid (``monitoring.links.link_state``), until the next poll.
+    Observed data: not audited, never search-indexed.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    interface = models.OneToOneField(
+        "api.Interface", on_delete=models.CASCADE, null=True, related_name="observed_link",
+    )
+    vm_interface = models.OneToOneField(
+        "api.VMInterface", on_delete=models.CASCADE, null=True, related_name="observed_link",
+    )
+    #: The poll that says so: the host's own, or that of its stack's owner.
+    snmp = models.ForeignKey(DeviceSnmp, on_delete=models.CASCADE, related_name="links")
+    host_id = models.UUIDField()
+    name = models.CharField(max_length=64)
+    snmp_name = models.CharField(max_length=128, blank=True, default="")
+    up = models.BooleanField()
+    since = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                name="interfacelink_one_interface",
+                condition=(
+                    models.Q(interface__isnull=False, vm_interface__isnull=True)
+                    | models.Q(interface__isnull=True, vm_interface__isnull=False)
+                ),
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} {'up' if self.up else 'down'}"
+
+
 class MacSighting(models.Model):
     """One MAC on one switch port in one VLAN, for as long as it stays there
     (#284).

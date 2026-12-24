@@ -72,7 +72,7 @@ may view.
 }
 ```
 
-- `field` is `package`, `software`, `service`, `port`, `antivirus`, `dotnet`, `windows_role` or `last_update`.
+- `field` is `package`, `software`, `service`, `port`, `antivirus`, `dotnet`, `windows_role`, `last_update` or `interface`.
 - `negated: true` means "is not installed", or "is not open".
 - `cmp` is `is`, `is_not`, `lt`, `lte`, `gt`, `gte`, `between` (with `to`) or `unknown`.
 
@@ -88,6 +88,50 @@ may view.
 | `last_update` | `days`, 1 to 365. Fits a host whose newest update is older |
 
 At most 20 names and 50 ports.
+
+### Interfaces {#interfaces}
+
+`interface` asks for an interface of a device or a virtual machine. All parts of `match` are about the same one:
+
+| Part | Value |
+|---|---|
+| `names` | Names, with `*` for any text |
+| `link` | `up` or `down`, as SNMP last read it |
+| `cable`, `enabled`, `lag` | `true` or `false` |
+| `vlans` | VLAN numbers |
+| `vlan_refs` | VLANs as ids |
+| `vlan_as` | `untagged` or `tagged`, together with a VLAN. Without it: either |
+| `mode` | `access`, `tagged` or `tagged-all` |
+| `types`, `speeds` | Interface types, and speeds such as `10G` |
+| `vrfs` | VRFs as ids |
+| `peer_roles` | Device roles as ids: what the cable leads to, through patch panels too |
+| `addresses` | Addresses or prefixes, such as `10.0.10.0/24` |
+| `address_status` | Statuses as ids |
+| `address_state` | `up` or `down` in monitoring |
+
+An interface of a virtual machine has no `cable`, `types`, `lag` or `peer_roles`.
+
+How many there have to be:
+
+| `match` has | It is true for a host with |
+|---|---|
+| Nothing more | One such interface, or more |
+| `at_least: 2` | Two or more |
+| `must: {…}` | Every such interface as `must` says. It takes the same parts |
+
+Every interface named Gi1/0/* must have its link up:
+
+```json
+{
+  "kind": "has",
+  "field": "interface",
+  "negated": false,
+  "match": {"names": ["Gi1/0/*"], "must": {"link": "up"}}
+}
+```
+
+You need *view* on interfaces, and on IP addresses for the parts about an address. In the answer of `preview/`, `notes`
+says how old the links are, and how many hosts have no interface with that name.
 
 ## Filters in the address of the page {#filters-live-in-the-url}
 

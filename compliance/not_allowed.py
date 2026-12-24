@@ -15,7 +15,7 @@ from core.expressions import leaves
 
 from .models import ComplianceRule
 
-NOT_POSSIBLE = ("This needs a program, software, service or port in the conditions, not "
+NOT_POSSIBLE = ("This needs a program, software, service, port or interface in the conditions, not "
                 "mixed with other fields in one group that asks for any of them.")
 
 
