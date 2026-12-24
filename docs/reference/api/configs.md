@@ -1,3 +1,7 @@
+---
+icon: lucide/file-clock
+---
+
 # Configurations API
 
 The endpoints behind [stored configurations](../../features/stored-configs.md) and

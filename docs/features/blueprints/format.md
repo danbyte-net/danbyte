@@ -1,3 +1,7 @@
+---
+icon: lucide/braces
+---
+
 # Format of a blueprint
 
 A blueprint has `parameters`, the settings that are asked for, and `objects`, what is made. For examples, see [Write a blueprint](write.md).

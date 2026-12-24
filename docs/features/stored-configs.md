@@ -1,5 +1,5 @@
 ---
-icon: lucide/file-text
+icon: lucide/file-clock
 ---
 
 # Stored configurations

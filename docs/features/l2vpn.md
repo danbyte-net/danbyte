@@ -1,5 +1,5 @@
 ---
-icon: lucide/network
+icon: lucide/waypoints
 ---
 
 # L2VPN

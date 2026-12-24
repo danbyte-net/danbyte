@@ -1,3 +1,7 @@
+---
+icon: lucide/blocks
+---
+
 # Automation API
 
 The endpoints behind [automation](../../automation/index.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules that one can't say.

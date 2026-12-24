@@ -1,3 +1,7 @@
+---
+icon: lucide/calendar-check
+---
+
 # Planned changes
 
 A planned change is an edit that you prepare now and apply later. Nothing changes until someone applies it.

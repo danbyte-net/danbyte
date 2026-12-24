@@ -1,3 +1,7 @@
+---
+icon: lucide/undo-2
+---
+
 # Undo a merge {#undo}
 
 You can undo a merged [change set](../change-sets.md) for 30 days.

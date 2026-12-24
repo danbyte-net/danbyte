@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-down-up
+---
+
 # Import and export: how it works
 
 How [import and export](../features/import-export.md) are built, and how to add a type. For developers of Danbyte and of plugins.

@@ -1,3 +1,7 @@
+---
+icon: lucide/calculator
+---
+
 # SLAs: what counts
 
 These are on the SLA's form, or on its tabs **Members**, **Check groups** and **Exclusions**.

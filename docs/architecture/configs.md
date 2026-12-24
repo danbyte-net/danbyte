@@ -1,3 +1,7 @@
+---
+icon: lucide/file-clock
+---
+
 # Configurations: how it works
 
 How [Oxidized](../features/oxidized.md) and [stored configurations](../features/stored-configs.md) are built, and why.

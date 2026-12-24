@@ -1,3 +1,7 @@
+---
+icon: lucide/download
+---
+
 # Installer options
 
 The options of `install.sh`, used in the [installation](../getting-started/installation.md) and when you run it again. After `bash -s --` they are passed on:

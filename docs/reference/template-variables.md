@@ -1,3 +1,7 @@
+---
+icon: lucide/variable
+---
+
 # Variables in templates
 
 What an [export template](../features/export-templates.md) or a [config template](../features/config-templates.md) can use.

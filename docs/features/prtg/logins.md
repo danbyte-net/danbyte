@@ -1,3 +1,7 @@
+---
+icon: lucide/key-round
+---
+
 # PRTG: logins
 
 SNMP, WMI, SSH, VMware and Proxmox sensors need a login in PRTG. You can set it in PRTG yourself, or let Danbyte send

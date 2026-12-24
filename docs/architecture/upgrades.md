@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-up-circle
+---
+
 # Upgrades: how it works
 
 How an [upgrade](../getting-started/upgrading.md) runs, and why. For developers of Danbyte. The code is in `scripts/upgrade/`, with `scripts/install.sh` and `scripts/danbyte-upgrade*.sh` as ways in.

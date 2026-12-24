@@ -1,3 +1,7 @@
+---
+icon: lucide/circuit-board
+---
+
 # Stacks and stations: how it works
 
 How [virtual chassis](../dcim/virtual-chassis.md) and [stations](../dcim/stations.md) are built, with the reasons. For developers of Danbyte. Modules are in `api/`.

@@ -1,3 +1,7 @@
+---
+icon: lucide/log-in
+---
+
 # Users and sign-in
 
 Adding people, their passwords and the second step when they sign in. What they may do is under [Permissions](permissions.md).

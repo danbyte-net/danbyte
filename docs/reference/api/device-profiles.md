@@ -1,3 +1,7 @@
+---
+icon: lucide/layers-3
+---
+
 # Device profiles API
 
 The endpoints behind [device profiles](../../features/device-profiles.md). Every field with its type is in the

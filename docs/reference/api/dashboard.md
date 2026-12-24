@@ -1,3 +1,7 @@
+---
+icon: lucide/layout-dashboard
+---
+
 # Dashboard API
 
 The endpoints behind the [dashboard](../../features/dashboard.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte.

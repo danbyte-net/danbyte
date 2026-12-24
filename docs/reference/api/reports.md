@@ -1,3 +1,7 @@
+---
+icon: lucide/file-text
+---
+
 # Reports API
 
 The endpoints behind [PDF reports](../../features/reports.md) and spec sheets. Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte.

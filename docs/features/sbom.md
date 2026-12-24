@@ -1,5 +1,5 @@
 ---
-icon: lucide/package
+icon: lucide/list-tree
 ---
 
 # Software bill of materials (SBOM)

@@ -1,3 +1,7 @@
+---
+icon: lucide/drafting-compass
+---
+
 # Blueprints API
 
 The endpoints behind [blueprints](../../features/blueprints.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules that one can't say.

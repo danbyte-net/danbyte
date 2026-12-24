@@ -1,5 +1,5 @@
 ---
-icon: lucide/spline
+icon: lucide/git-pull-request-arrow
 ---
 
 # Circuits

@@ -1,3 +1,7 @@
+---
+icon: lucide/blocks
+---
+
 # Automation
 
 Let other tools use what Danbyte knows, or let Danbyte start them. Danbyte never logs in to your devices to change them. A tool of yours does that, called a **runner**, such as Ansible, AWX or a program behind a webhook.

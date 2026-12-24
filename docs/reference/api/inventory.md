@@ -1,3 +1,7 @@
+---
+icon: lucide/boxes
+---
+
 # Inventory API
 
 The endpoints behind [inventory and stock](../../dcim/stock.md), [transceivers](../../dcim/inventory.md) and [pluggables](../../dcim/pluggables.md). Every field with its type is in the

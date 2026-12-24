@@ -1,3 +1,7 @@
+---
+icon: lucide/zap
+---
+
 # Power and cooling API
 
 The endpoints behind [power](../../features/power.md) and [cooling](../../features/cooling.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules that one can't

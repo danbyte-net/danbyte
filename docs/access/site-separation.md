@@ -1,3 +1,7 @@
+---
+icon: lucide/building-2
+---
+
 # Site separation
 
 For one tenant with many sites, each with its own IT staff. Site separation makes a site almost a tenant of its own for the people who work there, while head office sees and changes everything.

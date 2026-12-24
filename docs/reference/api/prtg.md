@@ -1,3 +1,7 @@
+---
+icon: lucide/monitor-dot
+---
+
 # PRTG API
 
 The endpoints behind [PRTG](../../features/prtg.md). Every field with its type is in the [OpenAPI reference](../api.md)

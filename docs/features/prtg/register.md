@@ -1,3 +1,7 @@
+---
+icon: lucide/circle-plus
+---
+
 # PRTG: create devices and sensors
 
 Danbyte can keep PRTG in step with your devices and VMs. You say which ones PRTG should have and with which sensors.

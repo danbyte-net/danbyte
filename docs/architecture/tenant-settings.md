@@ -1,3 +1,7 @@
+---
+icon: lucide/sliders-horizontal
+---
+
 # Settings of tenants: how it works
 
 How a value is found when it can be set for the installation, a tenant, a site and a user. For users, see [Settings and preferences](../features/preferences.md) and [Settings in Danbyte](../reference/app-settings.md).

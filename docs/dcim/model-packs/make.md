@@ -1,3 +1,7 @@
+---
+icon: lucide/package-plus
+---
+
 # Make a model pack
 
 A model pack is a zip with a YAML file for each type and its 3D model. This page is for people who make models, for example in Blender. To install a pack, see

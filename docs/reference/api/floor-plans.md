@@ -1,3 +1,7 @@
+---
+icon: lucide/layout-grid
+---
+
 # Floor plans API
 
 The endpoints behind [floor plans](../../features/floor-plans.md). Every field with its type is in the

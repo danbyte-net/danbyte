@@ -1,3 +1,7 @@
+---
+icon: lucide/circle-off
+---
+
 # Vulnerabilities: exceptions
 
 Add an exception when a CVE doesn't matter to you, or when you accept it for some time. It then leaves the counts, the

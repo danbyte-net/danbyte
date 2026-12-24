@@ -1,3 +1,7 @@
+---
+icon: lucide/container
+---
+
 # Racks and cabinets: how it works
 
 How [racks](../dcim/racks.md) and [cabinets](../dcim/cabinets.md) are built, with the numbers and the reasons. For developers of Danbyte. Names in parentheses are modules, in `api/` unless another place is given.

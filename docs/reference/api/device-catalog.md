@@ -1,3 +1,7 @@
+---
+icon: lucide/box
+---
+
 # Device catalog API
 
 The endpoints behind the [device catalog](../../dcim/device-catalog.md). Every field with its type is in the

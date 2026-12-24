@@ -1,3 +1,7 @@
+---
+icon: lucide/blocks
+---
+
 # Device catalog: modules {#module-types}
 
 A module is a card, power supply or cassette that you put in a bay of a device. It brings its own ports. When you install it, the ports appear on the device, and

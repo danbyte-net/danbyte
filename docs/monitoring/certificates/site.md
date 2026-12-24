@@ -1,3 +1,7 @@
+---
+icon: lucide/globe
+---
+
 # Certificates: Danbyte's own
 
 The certificate that browsers see when they open Danbyte is under **Settings → Network → Site certificate**. Only a

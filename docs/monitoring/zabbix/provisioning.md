@@ -1,3 +1,7 @@
+---
+icon: lucide/pencil
+---
+
 # Zabbix: write hosts to Zabbix
 
 Danbyte knows the name, address, site and serial number of each device. It can keep the hosts in Zabbix in step with

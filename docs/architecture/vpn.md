@@ -1,3 +1,7 @@
+---
+icon: lucide/lock
+---
+
 # VPN: how it works
 
 How the [IPSec profile](../features/vpn.md#add-an-ipsec-profile) judges a key exchange, and how WireGuard ends are kept. For developers of Danbyte.

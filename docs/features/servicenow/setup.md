@@ -1,3 +1,7 @@
+---
+icon: lucide/hand
+---
+
 # ServiceNow without the script
 
 What the [setup script](../servicenow.md#setting-up-servicenow) does, by hand. The names of menus differ a little between releases. You need no plugins.

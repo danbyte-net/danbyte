@@ -1,5 +1,5 @@
 ---
-icon: lucide/map-pin
+icon: lucide/building-2
 ---
 
 # Sites

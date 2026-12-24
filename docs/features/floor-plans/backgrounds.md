@@ -1,3 +1,7 @@
+---
+icon: lucide/image
+---
+
 # Floor plans: backgrounds and CAD drawings
 
 A floor has two layers under its tiles: a **map** at true scale, and a **floor

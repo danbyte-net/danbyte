@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-check
+---
+
 # RPKI
 
 RPKI checks that an AS may announce a prefix. Your routers ask an RPKI cache, and a [routing policy](policies.md#routing-policies) decides what

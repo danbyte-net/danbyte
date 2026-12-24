@@ -1,3 +1,7 @@
+---
+icon: lucide/calendar-clock
+---
+
 # Lifecycle: how it works
 
 How [Lifecycle](../features/lifecycle-overview.md), [end-of-life data](../features/end-of-life-data.md),

@@ -1,3 +1,7 @@
+---
+icon: lucide/table
+---
+
 # Lists API
 
 The endpoints behind [lists and columns](../../features/table-preferences.md), [saved views](../../features/saved-views.md) and preferences. How to page, sort and filter a list is on

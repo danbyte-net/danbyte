@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-left-right
+---
+
 # BGP
 
 BGP has three parts in Danbyte: the **instance** on a device, its **sessions** with neighbours, and **peer groups** with settings that sessions share.

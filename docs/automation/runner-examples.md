@@ -1,3 +1,7 @@
+---
+icon: lucide/square-terminal
+---
+
 # Runner examples
 
 Complete examples of a runner that uses Danbyte. All need the address of Danbyte and an [API token](../reference/app-settings.md#prefs-api-tokens):

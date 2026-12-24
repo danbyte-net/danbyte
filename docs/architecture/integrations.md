@@ -1,3 +1,7 @@
+---
+icon: lucide/refresh-cw
+---
+
 # Integrations: how it works
 
 The code behind [integrations](../features/external-sync.md) is in `integrations/`. [Zabbix](external-monitors.md) and [PRTG](prtg.md) have their own pages.

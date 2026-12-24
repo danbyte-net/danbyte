@@ -1,3 +1,7 @@
+---
+icon: lucide/refresh-cw
+---
+
 # Model packs: updating a pack {#what-a-re-import-changes}
 
 Install a newer version the same way as the first time. **Update available** in the library shows which packs have one. The check lists for each type what is added, changed, removed and kept.

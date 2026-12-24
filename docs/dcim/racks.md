@@ -1,5 +1,5 @@
 ---
-icon: lucide/columns-3
+icon: lucide/container
 ---
 
 # Racks

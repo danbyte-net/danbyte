@@ -1,3 +1,7 @@
+---
+icon: lucide/pencil-ruler
+---
+
 # Write a blueprint {#writing-a-blueprint}
 
 There are three ways to start: from a site you have, from an example, or from nothing.

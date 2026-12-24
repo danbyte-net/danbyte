@@ -1,3 +1,7 @@
+---
+icon: lucide/map
+---
+
 # Site map: how it works
 
 How the [site map](../features/site-map.md) is built, with the reasons. For developers of Danbyte. Modules in the frontend are in `components/site-map/`.

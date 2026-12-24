@@ -1,3 +1,7 @@
+---
+icon: lucide/lock-keyhole
+---
+
 # Logins for devices
 
 Danbyte can keep logins for devices and VMs. The terminal, [Discovery](../discovery-credentials.md) and PRTG use them.

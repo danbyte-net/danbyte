@@ -1,3 +1,7 @@
+---
+icon: lucide/lock
+---
+
 # VPN API
 
 The endpoints behind [VPN tunnels](../../features/vpn.md) and [L2VPN](../../features/l2vpn.md). Every field with its type is in the

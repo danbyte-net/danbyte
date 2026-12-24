@@ -1,5 +1,5 @@
 ---
-icon: lucide/cable
+icon: lucide/spline
 ---
 
 # Fibre strands

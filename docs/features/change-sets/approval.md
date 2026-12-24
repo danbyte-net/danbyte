@@ -1,3 +1,7 @@
+---
+icon: lucide/stamp
+---
+
 # Approval of change sets
 
 By default, a [change set](../change-sets.md) can be merged without approval. With approval rules, someone else must agree first.

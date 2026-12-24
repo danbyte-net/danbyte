@@ -1,3 +1,7 @@
+---
+icon: lucide/layers
+---
+
 # Floor plans: floors and building levels
 
 A floor plan holds one or more floors. Each floor has its own grid, background, tiles,

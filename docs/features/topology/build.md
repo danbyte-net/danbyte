@@ -1,3 +1,7 @@
+---
+icon: lucide/pencil
+---
+
 # Topology: make your own map {#building-a-diagram}
 
 The map normally shows every device that matches the filters. A **hand-picked map** has only the devices you put on it, and it stays

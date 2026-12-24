@@ -1,3 +1,7 @@
+---
+icon: lucide/component
+---
+
 # Ports and parts of a device
 
 The **Components** tab of a device has its interfaces, ports and parts. A new device gets them from its

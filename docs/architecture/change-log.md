@@ -1,3 +1,7 @@
+---
+icon: lucide/history
+---
+
 # Change log: how it works
 
 How the [change log](../features/change-log.md) is written and read. For developers of Danbyte. The app is `audit/`.

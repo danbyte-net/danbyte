@@ -1,3 +1,7 @@
+---
+icon: lucide/heart-pulse
+---
+
 # SNMP: hardware health
 
 Danbyte can follow the health of disks, power supplies, fans, CPUs and memory. There are two ways:

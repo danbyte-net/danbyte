@@ -1,3 +1,7 @@
+---
+icon: lucide/spline
+---
+
 # Fibre strands: how it works
 
 How [fibre strands](../dcim/fiber.md) are stored, colored and followed, and why. For developers of Danbyte.

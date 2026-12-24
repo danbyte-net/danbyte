@@ -1,3 +1,7 @@
+---
+icon: lucide/refresh-cw
+---
+
 # Integrations API
 
 The endpoints behind [ServiceNow](../../features/servicenow.md), [Catalyst Center](../../features/catalyst-center.md) and the [hypervisors](../../features/external-sync.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules that one can't say.

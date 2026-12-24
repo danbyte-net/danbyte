@@ -1,3 +1,7 @@
+---
+icon: lucide/share
+---
+
 # Topology: export {#export}
 
 **Export** saves the map as a file. The file has every card, also those outside the screen, and is always light. What is hidden or

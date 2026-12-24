@@ -1,3 +1,7 @@
+---
+icon: lucide/server-cog
+---
+
 # Server: how it works
 
 How a [server](../getting-started/run-the-server.md) runs Danbyte, and why it is made so. For developers of Danbyte. The units are in `services/`, the installer in `scripts/`.

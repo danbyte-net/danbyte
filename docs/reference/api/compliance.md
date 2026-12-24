@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-check
+---
+
 # Compliance API
 
 The endpoints behind [Compliance](../../features/compliance.md). Every field with its type is in the

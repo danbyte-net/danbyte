@@ -1,3 +1,7 @@
+---
+icon: lucide/share-2
+---
+
 # Topology API
 
 The endpoints behind the [topology map](../../features/topology.md). Every field with its type is in the

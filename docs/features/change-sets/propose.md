@@ -1,3 +1,7 @@
+---
+icon: lucide/message-square-plus
+---
+
 # Propose only {#propose-only}
 
 An API token, a [script](../scripts.md) or an [assistant](../assistant.md) can be set so that it only proposes changes. They go into a

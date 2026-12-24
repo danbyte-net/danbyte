@@ -1,3 +1,7 @@
+---
+icon: lucide/monitor-smartphone
+---
+
 # Virtual machines API
 
 The endpoints behind [virtual machines](../../features/virtual-machines.md), [clusters](../../features/clusters.md) and

@@ -1,5 +1,5 @@
 ---
-icon: lucide/badge-check
+icon: lucide/target
 ---
 
 # SLAs

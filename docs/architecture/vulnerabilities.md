@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-alert
+---
+
 # Vulnerabilities: how it works
 
 How [Known vulnerabilities](../features/vulnerabilities.md) is built, with the numbers and the reasons. For developers

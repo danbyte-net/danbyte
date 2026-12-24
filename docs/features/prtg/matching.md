@@ -1,3 +1,7 @@
+---
+icon: lucide/link
+---
+
 # PRTG: match and adopt devices
 
 On every read Danbyte finds out which PRTG device belongs to which of your devices and VMs. It then links them. A link

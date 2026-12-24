@@ -1,3 +1,7 @@
+---
+icon: lucide/boxes
+---
+
 # Inventory: how it works
 
 How the [inventory](../dcim/stock.md) is built, with the reasons. For developers of Danbyte. Modules are in `api/`.

@@ -1,3 +1,7 @@
+---
+icon: lucide/chart-line
+---
+
 # SLAs: analysis and reports
 
 ## Find where the down time came from {#analysis}

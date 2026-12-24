@@ -1,3 +1,7 @@
+---
+icon: lucide/tags
+---
+
 # Tags and custom fields: how it works
 
 How [tags and custom fields](../features/tags-and-custom-fields.md) are built. For developers of Danbyte and of plugins.

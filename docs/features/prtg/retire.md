@@ -1,3 +1,7 @@
+---
+icon: lucide/trash-2
+---
+
 # PRTG: delete and retire
 
 When you delete a device or VM in Danbyte, PRTG goes on monitoring it unless you say otherwise.

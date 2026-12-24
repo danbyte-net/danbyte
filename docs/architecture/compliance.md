@@ -1,3 +1,7 @@
+---
+icon: lucide/shield-check
+---
+
 # Compliance: how it works
 
 How [Compliance](../features/compliance.md) judges objects, and the reasons. For developers of Danbyte. The code is in

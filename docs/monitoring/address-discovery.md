@@ -1,3 +1,7 @@
+---
+icon: lucide/locate
+---
+
 # Address discovery
 
 Danbyte can ping your prefixes now and then and add the addresses that answer. It only pings. To read what runs on a host, see

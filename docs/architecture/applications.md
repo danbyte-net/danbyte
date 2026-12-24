@@ -1,3 +1,7 @@
+---
+icon: lucide/app-window
+---
+
 # Applications: how it works
 
 How [applications](../features/applications.md) and their [flows](../features/application-flows.md) are built, and why.

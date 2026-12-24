@@ -1,3 +1,7 @@
+---
+icon: lucide/git-compare
+---
+
 # SNMP: compare and accept
 
 After each reading, Danbyte compares the device with what you documented. A difference is called *drift*. You decide for

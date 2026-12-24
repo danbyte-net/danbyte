@@ -1,3 +1,7 @@
+---
+icon: lucide/tag
+---
+
 # Releases
 
 How a release of Danbyte is made, and what has to be written for it. For developers of Danbyte.

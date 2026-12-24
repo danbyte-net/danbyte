@@ -1,3 +1,7 @@
+---
+icon: lucide/store
+---
+
 # Catalogs of one site
 
 With [site separation](site-separation.md) on, a site can have its own device types, tags, roles and so on, beside the common ones. A site then can't change by mistake what all the others use.

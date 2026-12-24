@@ -1,3 +1,7 @@
+---
+icon: lucide/square-kanban
+---
+
 # Planning API
 
 The endpoints behind [planning](../../features/planning.md), under `/api/planning/`. Every field with its type is in the

@@ -1,3 +1,7 @@
+---
+icon: lucide/shield
+---
+
 # Users and permissions API
 
 The endpoints behind [users](../../features/sign-in.md) and [permissions](../../features/permissions.md). Every field with its type is in the [OpenAPI reference](../api.md) on your own Danbyte. This page has the rules that one can't say.

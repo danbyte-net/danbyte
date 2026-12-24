@@ -1,3 +1,7 @@
+---
+icon: lucide/database
+---
+
 # Vulnerabilities: get the data
 
 An administrator of all tenants chooses the **Source** under

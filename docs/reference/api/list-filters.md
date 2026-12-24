@@ -1,3 +1,7 @@
+---
+icon: lucide/list-filter
+---
+
 # Filter and sort lists
 
 The long lists sort, filter and count on the server: devices, interfaces, cables, virtual machines, prefixes, VLANs, circuits, racks, MAC addresses, port utilization and [lifecycle](lifecycle.md#lifecycle).

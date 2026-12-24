@@ -1,3 +1,7 @@
+---
+icon: lucide/image
+---
+
 # Device catalog: photos and panels
 
 The panel on a device's page can be a photo with the ports marked on it, or a drawing. Set it up once on the device type. The same photo is used in

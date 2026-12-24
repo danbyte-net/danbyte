@@ -1,3 +1,7 @@
+---
+icon: lucide/braces
+---
+
 # Format of a model pack
 
 Everything Danbyte reads in a pack, for people who [make one](make.md). Sizes in YAML are millimetres, sizes in a model are metres.

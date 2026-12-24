@@ -1,5 +1,5 @@
 ---
-icon: lucide/radio-tower
+icon: lucide/radio
 ---
 
 # Engines and Outposts

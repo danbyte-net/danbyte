@@ -1,4 +1,5 @@
 ---
+icon: lucide/square-terminal
 title: danbyte-admin
 description: The program for the server - services, upgrade, backup, certificate and users, from a terminal.
 ---

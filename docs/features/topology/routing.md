@@ -1,3 +1,7 @@
+---
+icon: lucide/route
+---
+
 # Topology: routing and VLANs
 
 Two tabs show how traffic goes instead of where the cables are. They use the same filters and saved views as the rest of the

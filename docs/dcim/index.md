@@ -1,3 +1,7 @@
+---
+icon: lucide/server
+---
+
 # DCIM
 
 Here you document your hardware: devices, what is in them, where they stand and how they are cabled.

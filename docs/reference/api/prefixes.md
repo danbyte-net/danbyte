@@ -1,3 +1,7 @@
+---
+icon: lucide/network
+---
+
 # Prefixes and addresses API
 
 The endpoints behind [prefixes](../../features/prefix-crud.md) and [IP addresses](../../ipam/ip-addresses.md). Every field with its type is

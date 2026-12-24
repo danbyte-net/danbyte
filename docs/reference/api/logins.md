@@ -1,3 +1,7 @@
+---
+icon: lucide/key-round
+---
+
 # Logins and terminal API
 
 The endpoints behind [Connect to a device](../../features/device-access.md) and its logins. Every field with its type is
