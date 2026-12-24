@@ -52,9 +52,14 @@ REQUESTS_KEY = "danbyte:schedule:requests"
 #: A daily task the beat has no history for runs only this close to its time.
 #: The first start after an upgrade must not send this morning's digest again.
 CATCH_UP_GRACE = 10 * 60
+#: Seconds between two passes (run_scheduler).
+TICK = 1
 #: How long a task waits for the one it runs after (dispatch after
 #: materialise) when both fall due in the same pass.
 AFTER_WAIT = 30
+#: Seconds between two looks for a Redis that is away. It also looks when a job
+#: is due, so that a second scheduler that found it already isn't doubled.
+FIND_EVERY = 30
 #: Seconds for which it takes the switches of the Jobs page as read.
 OFF_REFRESH = 10
 
@@ -94,6 +99,7 @@ class Beat:
     _switched_off: frozenset[str] = frozenset()
     _off_read: float = -math.inf
     _said_alive: float = -math.inf
+    _sought: float = -math.inf
     _since: float = field(default_factory=time.time)
 
     def __post_init__(self):
@@ -106,6 +112,7 @@ class Beat:
         only when a task's slot changes, plus one read for requests."""
         now = now or local_now()
         self.reap()
+        self._find_redis()
         self._refresh_locks()
         self._say_alive()
         for task in self.tasks:
@@ -203,16 +210,14 @@ class Beat:
         if time.monotonic() - self._said_alive < ALIVE_EVERY:
             return
         self._said_alive = time.monotonic()
-        if self.redis is None and self.connect is not None:
-            self.redis = self.connect()
         if self.redis is None:
             return
         try:
             self.redis.set(ALIVE_KEY, json.dumps({
                 **self.about, "off": sorted(self.off), "since": self._since}), ex=ALIVE_TTL)
             self.redis.set(LAST_KEY, time.time(), ex=LAST_TTL)
-        except Exception:  # noqa: BLE001 - the next slot finds out that Redis is gone
-            pass
+        except Exception:  # noqa: BLE001
+            self._lost_redis()
 
     def say_stopped(self) -> None:
         if self.redis is not None:
@@ -244,6 +249,7 @@ class Beat:
         """The slot this task ran in last, or False when this occurrence is
         not ours to run (already run, or taken by another scheduler)."""
         key = SLOT_KEY.format(unit=task.unit)
+        self._find_redis(due=True)
         if self.redis is not None:
             try:
                 previous = _decode(self.redis.getset(key, slot))
@@ -306,7 +312,55 @@ class Beat:
 
     def _lost_redis(self) -> None:
         log.exception("scheduler: Redis unavailable, keeping slots in memory")
-        self.redis = None
+        self.redis, self._sought = None, -math.inf
+
+    def _find_redis(self, due: bool = False) -> None:
+        """Go back to Redis when it is there again (#618). Not in a thread: a
+        fork while one holds a lock would hang the child. ``connect`` gives up
+        after a second, and usually is refused at once."""
+        if self.redis is not None or self.connect is None:
+            return
+        if time.monotonic() - self._sought < (TICK if due else FIND_EVERY):
+            return
+        self._sought = time.monotonic()
+        redis = self.connect()
+        if redis is None:
+            return
+        self.redis = redis
+        try:
+            self._hand_over()
+        except Exception:  # noqa: BLE001
+            self._lost_redis()
+        if self.redis is None:
+            return
+        # At once: the Jobs page and other schedulers go by it.
+        self._said_alive = -math.inf
+        log.info("scheduler: uses Redis (again)")
+
+    def _hand_over(self) -> None:
+        """What was kept in memory goes to Redis: the slots, so that a restart or
+        another scheduler doesn't run them again, and a lock for each job that
+        still runs."""
+        for key, slot in list(self._memory.items()):
+            there = _decode(self.redis.get(key))
+            if there is None or _order(there) < _order(slot):
+                self.redis.set(key, slot, ex=SLOT_TTL)
+            del self._memory[key]
+        for run in self.running.values():
+            if run.lock is not None:
+                try:
+                    run.lock.reacquire()
+                    continue
+                except Exception:  # noqa: BLE001 - it ran out while Redis was away
+                    pass
+            # Another scheduler may run the same job by now, and hold it.
+            run.lock = self._lock(run.task) or None
+
+
+def _order(slot: str):
+    """Slots of one job, by time: numbers for one that runs every few minutes,
+    else a date and a time."""
+    return (1, int(slot), "") if slot.isdigit() else (0, 0, slot)
 
 
 def _late(task: ScheduledTask, now: datetime) -> bool:

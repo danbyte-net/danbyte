@@ -64,24 +64,30 @@ class Unreachable(Exception):
 def redis_now():
     """Redis for a short question: :class:`Unreachable` when it doesn't answer
     within :data:`PATIENCE`. Its connection ends with it."""
-    import django_rq
-    from redis import ConnectionPool, Redis
-
-    pool = None
+    redis = None
     try:
-        redis = django_rq.get_connection()
-        if isinstance(redis, Redis):
-            theirs = redis.connection_pool
-            pool = ConnectionPool(connection_class=theirs.connection_class, **{
-                **theirs.connection_kwargs, "socket_timeout": PATIENCE,
-                "socket_connect_timeout": PATIENCE})
-            redis = Redis(connection_pool=pool)
+        redis = patient_redis(PATIENCE, PATIENCE)
         yield redis
     except Exception as exc:  # noqa: BLE001 - refused, silent, or not set up
         raise Unreachable from exc
     finally:
+        pool = getattr(redis, "connection_pool", None)
         if pool is not None:
             pool.disconnect()
+
+
+def patient_redis(connect: float, answer: float):
+    """RQ's Redis, but one that waits only this many seconds."""
+    import django_rq
+    from redis import ConnectionPool, Redis
+
+    redis = django_rq.get_connection()
+    if not isinstance(redis, Redis):
+        return redis
+    theirs = redis.connection_pool
+    return Redis(connection_pool=ConnectionPool(connection_class=theirs.connection_class, **{
+        **theirs.connection_kwargs, "socket_connect_timeout": connect,
+        "socket_timeout": answer}))
 
 
 def scheduler() -> dict | None:

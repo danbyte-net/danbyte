@@ -597,7 +597,8 @@ journalctl --user -u danbyte-scheduler -f                     # every run, by jo
 ```
 
 `--run` waits for the job and exits non-zero when it fails; it refuses while the
-scheduler is running the same job. The plain management commands
+scheduler is running the same job. `--request` says after a few seconds when no scheduler
+answers. The plain management commands
 (`manage.py dispatch_checks`, …) still work as before.
 
 The log names each job: the scheduler logs `dispatch started (pid …)` and

@@ -128,6 +128,10 @@ What is kept, and where:
 - `run_scheduler --once` from cron is never there for long, so a last run of less
   than ten minutes ago counts as running.
 
+While Redis is away the scheduler keeps the slots in memory and takes no locks. It
+looks for Redis every 30 seconds and when a job is due, and then hands both over
+(`Beat._hand_over`), so nothing runs twice after a restart.
+
 `ScheduledTask.is_late` decides about one job. It gets the later of the job's last
 start and the scheduler's own start (`since` in the alive key).
 
