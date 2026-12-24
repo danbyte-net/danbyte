@@ -118,6 +118,14 @@ function SettingsLayout() {
                     </ul>
                   </div>
                 ))}
+                <div>
+                  <h3 className="mb-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Only for you
+                  </h3>
+                  <Link to="/preferences" className={linkCls}>
+                    Preferences
+                  </Link>
+                </div>
               </nav>
             )}
           </aside>

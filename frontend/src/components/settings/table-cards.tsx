@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { Lock } from "lucide-react"
 import { toast } from "sonner"
 
@@ -146,7 +147,16 @@ export function SidebarDefaultCard() {
   return (
     <SettingsCard
       title="Menu"
-      description="Use your own sidebar as the default for everyone in this tenant."
+      description={
+        <>
+          Use your own sidebar as the default for everyone in this tenant. To
+          change your own, open{" "}
+          <Link to="/preferences" hash="sidebar" className="link">
+            Preferences → Menu
+          </Link>
+          .
+        </>
+      }
     >
       <div className="flex items-center gap-1 text-sm">
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
