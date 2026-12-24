@@ -235,6 +235,7 @@
 "GitHub Doctor",
 "GitHub Labels Manager",
 "GitHub MCP Server",
+"GitHub PR Check",
 "GitHub Stars Manager",
 "GitHub Store",
 "GitHub extension for Command Palette",
@@ -492,6 +493,8 @@
 "Transmission 4.1.1 (56442e2929) (x64)",
 "Transmission 4.1.3 (838877323f)",
 "Transmission 4.1.3 (838877323f) (x64)",
+"Transmission 4.1.4 (a6d907d9ea)",
+"Transmission 4.1.4 (a6d907d9ea) (x64)",
 "transmission-daemon",
 "transmission-gtk",
 "transmission-qt"
@@ -922,6 +925,12 @@
 "PuTTY release 0.84",
 "PuTTY release 0.84 (64-bit Arm)",
 "PuTTY release 0.84 (64-bit Arm, portable)",
+"PuTTY release 0.85",
+"PuTTY release 0.85 (64-bit Arm)",
+"PuTTY release 0.85 (64-bit Arm, portable)",
+"PuTTY release 0.85 (64-bit)",
+"PuTTY release 0.85 (64-bit, portable)",
+"PuTTY release 0.85 (Portable x86)",
 "putty"
 ],
 "other": [

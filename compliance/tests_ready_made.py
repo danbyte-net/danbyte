@@ -17,7 +17,8 @@ from .models import ComplianceRule, TagRule
 from .tests_auto_tags import Base
 
 #: ``{entry: {"it": names of the program, "other": names that begin alike}}``, from the
-#: winget index and the package lists of Debian and Ubuntu, 2026-12-24.
+#: winget index and the package lists of Debian and Ubuntu. Made by
+#: ``scripts/ready_made_names.py``.
 NAMES = json.loads((Path(__file__).parent / "testdata/ready_made_names.json").read_text())
 
 

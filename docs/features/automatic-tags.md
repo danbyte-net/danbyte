@@ -98,6 +98,7 @@ Only devices and virtual machines get tags. End-of-life, vulnerability and softw
 because they also pass hosts that Danbyte knows too little about.
 
 These rules are in the list under **Customize → Tags → Automatic** as well, as **Governance rule**.
+There, **Checked** has a time only for the rules about connections: uplinks, power feeds and single points of failure.
 
 ## Also not allowed
 
