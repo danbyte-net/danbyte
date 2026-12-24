@@ -278,6 +278,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
     fail_tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="fail_tags", many=True, required=False, write_only=True,
         queryset=Tag.objects.all())
+    made_from = serializers.SerializerMethodField(
+        help_text="The tag rule it was made from with Also not allowed: ``{id, name}``.")
     pack = serializers.SerializerMethodField(
         help_text="The pack this rule was added from ({key, name, edited}), or null.")
 
@@ -291,13 +293,17 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
             "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles",
-            "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
+            "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids", "made_from",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "checked_at"]
 
     def get_object_type_label(self, obj) -> str:
         return type_label(obj.types)
+
+    def get_made_from(self, obj) -> dict | None:
+        return {"id": str(obj.tag_rule_id), "name": obj.tag_rule.name} if obj.tag_rule_id \
+            else None
 
     def get_pack(self, obj) -> dict | None:
         return rule_pack(obj)
@@ -537,6 +543,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         tenant, user = _get_active_tenant(request), request.user
         hosts = [t for t in types if t in auto_tags.HOSTS]
         problems = []
+        if old and old.tag_rule_id:
+            problems.append(f"The tag rule {old.tag_rule.name} already sets a tag for it.")
         if not hosts:
             problems.append("Only devices and virtual machines get tags.")
         for slug in ("tag", *hosts):
@@ -590,6 +598,11 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
 
         before = set(instance.types)
         names = sorted(instance.fail_tags.values_list("name", flat=True))
+        if instance.tag_rule_id and any(
+                k in validated_data and validated_data[k] != getattr(instance, k)
+                for k in ("scope", "condition", "object_types", "check_type")):
+            # It looks for something else now: a rule of its own.
+            instance.tag_rule = None
         rule = super().update(instance, validated_data)
         self._settle_fail_tags(rule, names)
         if rule.check_type in CONNECTION_CHECKS:
@@ -601,7 +614,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
 
 
 class ComplianceRuleViewSet(TenantScopedViewSet):
-    queryset = ComplianceRule.objects.all().prefetch_related("fail_tags").order_by(
+    queryset = ComplianceRule.objects.all().select_related("tag_rule").prefetch_related(
+        "fail_tags").order_by(
         "object_type", "name")
     serializer_class = ComplianceRuleSerializer
     # The preview checks add-or-change itself: it saves nothing, so the gate

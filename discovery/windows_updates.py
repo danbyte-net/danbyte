@@ -30,10 +30,13 @@ SHARED = (("26100", "26200", "26300"), ("22621", "22631"),
 _KEY = re.compile(r"^(?:KB)?(\d{4,8})$", re.IGNORECASE)
 _BUILD = re.compile(r"^(\d{4,6})\.(\d{1,7})$")
 
-INSTALLED, NEWER, MISSING, UNKNOWN, OTHER = (
-    "installed", "newer", "missing", "unknown", "other_release")
+#: ``missing``: the build of the host is older than the one that brought it.
+#: ``not_listed``: only that its own list does not have it, no build to go by.
+INSTALLED, NEWER, MISSING, NOT_LISTED, UNKNOWN, OTHER = (
+    "installed", "newer", "missing", "not_listed", "unknown", "other_release")
 LABELS = {INSTALLED: "Installed", NEWER: "In a newer update", MISSING: "Not installed",
-          UNKNOWN: "Not known", OTHER: "Other Windows release"}
+          NOT_LISTED: "Not in the host's list", UNKNOWN: "Not known",
+          OTHER: "Other Windows release"}
 
 
 def kb_url(kb: str) -> str:
@@ -156,7 +159,7 @@ def verdicts(facts, update: Update):
             behind |= Q(build=release, ubr__lt=ubr)
         whens += [When(past, then=Value(NEWER)), When(behind, then=Value(MISSING)),
                   When(~Q(build="") & ~Q(build__in=list(update.builds)), then=Value(OTHER))]
-    whens.append(When(updates_read_at__isnull=False, then=Value(MISSING)))
+    whens.append(When(updates_read_at__isnull=False, then=Value(NOT_LISTED)))
     return facts.annotate(verdict=Case(*whens, default=Value(UNKNOWN),
                                        output_field=CharField()))
 

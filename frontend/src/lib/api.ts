@@ -2816,6 +2816,8 @@ export interface Device {
   vulnerabilities?: HostVulnerabilities | null
   /** Open-match summary (#451): table rows and the detail read. */
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   /** The locate beacon while it is on (docs/dcim/devices.md → Locate). */
   locate?: { until: string; at: string | null; by: string } | null
   description: string
@@ -3273,6 +3275,15 @@ export interface Application extends ApplicationMini {
 export type InstalledSoftwareSource =
   "manual" | "import" | "discovery" | "group"
 
+/** A service a program answers on. */
+export interface SoftwareService {
+  id: string
+  name: string
+  protocol: ServiceProtocol
+  ports: number[]
+  protocol_ports?: Partial<Record<ServiceProtocol, number[]>>
+}
+
 export interface InstalledSoftware extends EffectiveOsDates {
   id: string
   numid: number | null
@@ -3283,14 +3294,10 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The end-of-life cycle; derived from the version unless set by hand. */
   cycle: string
   cycle_manual: boolean
-  service: {
-    id: string
-    name: string
-    protocol: ServiceProtocol
-    ports: number[]
-  } | null
-  /** Without a service because a scan sees it on this many ports; 0 else. */
-  on_ports: number
+  /** What it answers on. */
+  services: SoftwareService[]
+  /** The first of them, from before there could be several. */
+  service: SoftwareService | null
   release_date: string | null
   end_of_support: string | null
   /** End-of-life status of the (application, cycle); null while off. */
@@ -8293,6 +8300,8 @@ export interface VirtualMachine {
   /** Open vulnerability records (#451), as on a device row. */
   vulnerabilities?: HostVulnerabilities | null
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   status: StatusMini | null
   /** The software version running (#395). */
   software_version?: string
@@ -11958,6 +11967,8 @@ export interface ComplianceRule {
   blocks?: boolean
   /** Set on a device or VM while it fails the rule. */
   fail_tags?: Tag[]
+  /** The tag rule it was made from with "Also not allowed". */
+  made_from?: { id: string; name: string } | null
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -22796,8 +22807,6 @@ export interface DiscoveryFinding {
     application?: { id: string; name: string } | null
     application_name?: string
     version?: string
-    /** `software`: the ports of the host the product answers on. */
-    on_ports?: number
     identifier?: string
     /** `platform`: the tenant's platform (null: create one), its name, the
      * host's platform now and the end-of-life cycle it gets. */
@@ -23122,6 +23131,54 @@ export interface HostUpdate {
 export interface HostUpdatePage extends Paginated<HostUpdate> {
   /** Null for a host that is not Windows. */
   updates: HostUpdatesState | null
+}
+
+/** One row of /api/windows-updates/: an update some host has. */
+export interface WindowsUpdateRow {
+  /** The KB, else the build: what its page is opened with. */
+  id: string
+  kb: string
+  build: string
+  kind: string
+  hosts: number
+  first_installed_on: string | null
+  last_installed_on: string | null
+  url: string
+}
+
+/** Whether a host has one update (discovery/windows_updates.py). */
+export type UpdateVerdict =
+  | "installed"
+  | "newer"
+  /** Its build is older. */
+  | "missing"
+  /** Only that its list does not have it: no build to go by. */
+  | "not_listed"
+  | "unknown"
+  | "other_release"
+
+/** /api/windows-updates/<KB or build>/. */
+export interface WindowsUpdateDetail {
+  id: string
+  kb: string
+  build: string
+  url: string
+  hosts: Record<UpdateVerdict, number>
+  /** The builds that brought it, one per release; empty when not known. */
+  builds: string[]
+}
+
+/** One row of /api/windows-updates/<KB or build>/hosts/. */
+export interface WindowsUpdateHost {
+  id: string
+  host: { kind: "device" | "virtual_machine"; id: string; name: string }
+  site: { id: string; name: string } | null
+  os: string
+  build: string
+  verdict: UpdateVerdict
+  installed_on: string | null
+  last_updated_on: string | null
+  updates_read_at: string | null
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {
@@ -24564,6 +24621,12 @@ export interface TagRule {
   /** The tag also goes where somebody set it by hand. */
   take_over: boolean
   runs_as_name: string
+  /** The compliance rule made from it with "Also not allowed". */
+  not_allowed: {
+    id: string
+    name: string
+    severity: ComplianceSeverity
+  } | null
   /** Hosts with a tag of this rule, of those you may view. */
   hosts: number
   checked_at: string | null

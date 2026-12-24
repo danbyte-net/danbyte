@@ -16,6 +16,7 @@ import { DataTable } from "@/components/data-table"
 import { buildVmColumns } from "@/components/columns/vm-columns"
 import { usePrtgVmStates } from "@/components/columns/prtg-columns"
 import { useEolSettings } from "@/components/cells/eol-cell"
+import { useDiscoveryStatus } from "@/components/discovery/status"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import {
   AvailabilityFramePicker,
@@ -74,6 +75,7 @@ const VM_FACETS = [
   "eol",
   "software_version",
   "software_target",
+  "os_updated",
   "vulnerabilities",
   "vuln_kev",
   "tags",
@@ -92,11 +94,12 @@ function VirtualMachinesPage() {
   const { device } = Route.useSearch()
   const { enabled: eolOn } = useEolSettings()
   const { enabled: vulnsOn } = useVulnSettings()
+  const updatesOn = !!useDiscoveryStatus().data?.active
 
   // One page at a time from the server (#482).
   const facetColumns = useMemo(
-    () => buildVmColumns({ eol: eolOn, vulns: vulnsOn }),
-    [eolOn, vulnsOn]
+    () => buildVmColumns({ eol: eolOn, vulns: vulnsOn, updates: updatesOn }),
+    [eolOn, vulnsOn, updatesOn]
   )
   const list = useServerList<VirtualMachine>({
     endpoint: "/api/virtual-machines/",
@@ -134,6 +137,7 @@ function VirtualMachinesPage() {
         humanIds,
         eol: eolOn,
         vulns: vulnsOn,
+        updates: updatesOn,
         monitoring,
         prtg,
         sla: { entries: sla.entries, frame: sla.frame },
@@ -152,6 +156,7 @@ function VirtualMachinesPage() {
       humanIds,
       eolOn,
       vulnsOn,
+      updatesOn,
       monitoring,
       prtg,
       sla.entries,

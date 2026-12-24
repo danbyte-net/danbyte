@@ -1,12 +1,57 @@
-"""The updates of the hosts read so far, from the JSON their last read left."""
+"""The updates of the hosts read so far, from the JSON their last read left.
+
+``parse_day``, ``rows_of`` and ``was_read`` are those of ``discovery.host_updates``
+as they were then: this runs the same whatever becomes of that module."""
+import re
+from datetime import UTC, date, datetime, timedelta
+
 from django.db import migrations
 
 CHUNK = 500
+ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+US = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})(?:\s|$)")
+FILETIME = re.compile(r"^[0-9a-fA-F]{16}$")
+KB = re.compile(r"^KB\d{4,8}$")
+BUILD = re.compile(r"^\d{4,6}\.\d{1,7}$")
+
+
+def parse_day(text):
+    text = str(text or "").strip()
+    try:
+        if m := ISO.match(text):
+            day = date(int(m[1]), int(m[2]), int(m[3]))
+        elif m := US.match(text):
+            day = date(int(m[3]), int(m[1]), int(m[2]))
+        elif FILETIME.match(text):
+            day = (datetime(1601, 1, 1, tzinfo=UTC)
+                   + timedelta(microseconds=int(text, 16) // 10)).date()
+        else:
+            return None
+    except (ValueError, OverflowError):
+        return None
+    return day if date(2000, 1, 1) <= day <= date.today() + timedelta(days=2) else None
+
+
+def rows_of(hotfixes):
+    out = {}
+    for h in hotfixes or []:
+        if not isinstance(h, dict):
+            continue
+        kb = str(h.get("id") or "").strip().upper()
+        build = "" if kb else str(h.get("build") or "").strip()
+        if not (KB.match(kb) if kb else BUILD.match(build)):
+            continue
+        out[(kb, build)] = {"kind": str(h.get("description") or "")[:64] if kb else "",
+                            "installed_on": parse_day(h.get("installed_on"))}
+    return out
+
+
+def was_read(hotfixes, parts):
+    part = (parts or {}).get("hotfixes")
+    return part.get("state") == "read" if part else bool(hotfixes)
 
 
 def fill(apps, schema_editor):
-    from discovery.host_updates import rows_of, was_read
-
     Fact = apps.get_model("discovery", "HostOsFact")
     Update = apps.get_model("discovery", "HostUpdate")
     facts, rows = [], []

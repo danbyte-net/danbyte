@@ -21,7 +21,7 @@ You need *change* on tags and on the hosts, and *view* on installed software.
 
 The rule's **Hosts** tab fills within a few seconds. A new host gets the tag after Danbyte has read it.
 
-A tag that a rule set has a small square with sparkles before its name. Point at it to see which rule set it, and when.
+A tag that a rule set is an outline. A tag that someone set is filled. Point at an outlined one to see which rule set it, and when.
 
 ## Different tags by version
 
@@ -70,6 +70,18 @@ Two choices in the rule change this:
 3. Press **Save rule**.
 
 The host has the tag until it passes the rule again.
+
+## Also not allowed
+
+A tag rule can make a compliance rule at the same time, so the host also counts as failed in **Governance → Compliance**.
+
+1. In the tag rule, tick **Also not allowed** and choose a **Severity**.
+2. Press **Create rule** or **Save rule**.
+
+The new rule is called "… not allowed" and fails on the hosts that get the tag. It follows the tag rule until you change its
+conditions. If you delete the tag rule, it stays. You need *add* on compliance rules.
+
+Use this or **While this fails, add tag**, not both.
 
 ## Tags a rule can't use
 

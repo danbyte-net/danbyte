@@ -107,7 +107,11 @@ function FoundLine({ finding: f }: { finding: DiscoveryFinding }) {
           </Button>
         </span>
       </span>
-      {note && <span className="text-warning text-xs">{note}</span>}
+      {note && (
+        <span className="text-xs text-amber-600 dark:text-amber-400">
+          {note}
+        </span>
+      )}
     </span>
   )
 }
@@ -259,7 +263,9 @@ function HintLine({
         <span aria-hidden>·</span>
         {children}
       </span>
-      {note && <span className="text-warning">{note}</span>}
+      {note && (
+        <span className="text-amber-600 dark:text-amber-400">{note}</span>
+      )}
     </span>
   )
 }

@@ -34,7 +34,7 @@ const OPTIONS = ["active", "planned"].map((v) => ({
 }))
 
 /** A list with two facets, `status` starting out as a link would set it. */
-function List({ status = [] as string[], scoped = true }) {
+function List({ status = [] as string[], scoped = true, startClosed = false }) {
   const [a, setA] = useState(new Set(status))
   const [b, setB] = useState(new Set<string>())
   const rail = (
@@ -55,7 +55,7 @@ function List({ status = [] as string[], scoped = true }) {
   )
   if (!scoped) return rail
   return (
-    <FilterPanelScope rail={rail}>
+    <FilterPanelScope rail={rail} startClosed={startClosed}>
       {rail}
       <FiltersButton />
       <input aria-label="Search" />
@@ -108,6 +108,19 @@ describe("the filter panel (#589)", () => {
     )
     render(<List />)
     expect(isShown()).toBe(false)
+  })
+
+  it("starts closed on a short table, and opens there only", () => {
+    const { unmount } = render(<List startClosed />)
+    expect(isShown()).toBe(false)
+    fireEvent.click(button())
+    expect(isShown()).toBe(true)
+    fireEvent.click(button())
+    expect(isShown()).toBe(false)
+    // The other lists keep what they had.
+    unmount()
+    render(<List />)
+    expect(isShown()).toBe(true)
   })
 
   it("goes back to the preference when that is saved", () => {

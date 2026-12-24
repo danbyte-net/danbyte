@@ -101,7 +101,7 @@ Programs aren't compared with CVEs. To do that, [map the application](vulnerabil
 
 **Software → Updates** lists the updates of the host, the newest first. At the top is when it was last updated, and when Danbyte read it. The KB number leads to Microsoft's page.
 
-![The updates of a Windows PC, with KB number, kind and day](../assets/discovery/windows-updates.png)
+![The updates of a Windows PC, with KB number, build and day](../assets/discovery/windows-updates.png)
 
 An update without a KB number has its **Build**. With [Microsoft's data](#getting-the-data), Danbyte adds the number when it knows it.
 { #no-updates }
@@ -112,6 +112,8 @@ An update without a KB number has its **Build**. With [Microsoft's data](#gettin
 | *The updates could not be read.* | Read the host again. The error of Windows is below it |
 | *The updates are not known yet.* | Read the host again. If an Outpost reads it, update the Outpost first |
 | *The last read of this host did not get them* | The list is from an earlier read. Point at the icon for the reason |
+
+To see which hosts have a KB, or weren't updated for long, use [Windows updates](windows-updates.md).
 
 ### Platform {#platform}
 

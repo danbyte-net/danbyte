@@ -180,10 +180,19 @@ def log_tag_change(instance, added=(), removed=()) -> None:
 
 
 def log_field_change(instance, name: str, old, new) -> None:
-    """Record a change to something that is no column of the row: its tags by step."""
+    """Record a change to something that is no column of the row, such as a list of
+    related objects by name."""
     if old != new:
         _entry(instance, ChangeAction.UPDATE, {name: {"old": old or None, "new": new or None}},
                current_user(), current_request_id()).save()
+
+
+def _by_rule(added, removed, rules) -> str:
+    """``gaming added by rule Steam``."""
+    said = [f"{', '.join(sorted(names))} {verb}"
+            for names, verb in ((removed, "removed"), (added, "added")) if names]
+    return (f"{', '.join(said)} by {'rule' if len(rules) == 1 else 'rules'} "
+            f"{', '.join(sorted(rules))}")
 
 
 def log_automatic_tags(changes) -> None:
@@ -192,7 +201,7 @@ def log_automatic_tags(changes) -> None:
     ChangeLogEntry.objects.bulk_create([
         _entry(obj, ChangeAction.UPDATE, {
             "tags": {"old": sorted(removed) or None, "new": sorted(added) or None},
-            "set_by_rule": ", ".join(sorted(rules)),
+            "automatic_tags": _by_rule(added, removed, rules),
         }, None, current_request_id())
         for obj, added, removed, rules in changes
     ], batch_size=1000)

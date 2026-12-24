@@ -885,8 +885,8 @@ tab's `KvCard`s; history and journal are always their own tabs.
 
 ## Tags {#tags}
 
-A tag is drawn with `TagBadge` (`components/cells/tag-badge.tsx`), a list of them with `TagList`. One that a rule sets has
-Sparkles (10 px, stroke 2.25) in a 14 px square inside the badge, tinted with 16 % of its text colour, and a tooltip with the rule.
+`TagBadge` draws every tag. One that someone set is filled with its colour. One that a rule sets is an outline in its
+colour, with a tooltip that names the rule. No icon: at 11 px on a strong colour it was a smudge.
 
 ## The detail hero
 

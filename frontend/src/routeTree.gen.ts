@@ -546,6 +546,8 @@ import { Route as WebhooksIndexRouteImport } from './routes/webhooks.index'
 import { Route as WebhooksNewRouteImport } from './routes/webhooks.new'
 import { Route as WindowsServersIndexRouteImport } from './routes/windows-servers.index'
 import { Route as WindowsServersIdRouteImport } from './routes/windows-servers.$id'
+import { Route as WindowsUpdatesIndexRouteImport } from './routes/windows-updates.index'
+import { Route as WindowsUpdatesUpdateRouteImport } from './routes/windows-updates.$update'
 import { Route as WirelessLanGroupsIndexRouteImport } from './routes/wireless-lan-groups.index'
 import { Route as WirelessLanGroupsIdRouteImport } from './routes/wireless-lan-groups.$id'
 import { Route as WirelessLanGroupsNewRouteImport } from './routes/wireless-lan-groups.new'
@@ -3375,6 +3377,16 @@ const WindowsServersIdRoute = WindowsServersIdRouteImport.update({
   path: '/windows-servers/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WindowsUpdatesIndexRoute = WindowsUpdatesIndexRouteImport.update({
+  id: '/windows-updates/',
+  path: '/windows-updates/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WindowsUpdatesUpdateRoute = WindowsUpdatesUpdateRouteImport.update({
+  id: '/windows-updates/$update',
+  path: '/windows-updates/$update',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WirelessLanGroupsIndexRoute = WirelessLanGroupsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -4479,6 +4491,7 @@ export interface FileRoutesByFullPath {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -4623,6 +4636,7 @@ export interface FileRoutesByFullPath {
   '/watched-endpoints/': typeof WatchedEndpointsIndexRoute
   '/webhooks/': typeof WebhooksIndexRoute
   '/windows-servers/': typeof WindowsServersIndexRoute
+  '/windows-updates/': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups/': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans/': typeof WirelessLansIndexRoute
   '/zabbix/': typeof ZabbixIndexRoute
@@ -5072,6 +5086,7 @@ export interface FileRoutesByTo {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -5216,6 +5231,7 @@ export interface FileRoutesByTo {
   '/watched-endpoints': typeof WatchedEndpointsIndexRoute
   '/webhooks': typeof WebhooksIndexRoute
   '/windows-servers': typeof WindowsServersIndexRoute
+  '/windows-updates': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans': typeof WirelessLansIndexRoute
   '/zabbix': typeof ZabbixIndexRoute
@@ -5751,6 +5767,7 @@ export interface FileRoutesById {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -5895,6 +5912,7 @@ export interface FileRoutesById {
   '/watched-endpoints/': typeof WatchedEndpointsIndexRoute
   '/webhooks/': typeof WebhooksIndexRoute
   '/windows-servers/': typeof WindowsServersIndexRoute
+  '/windows-updates/': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups/': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans/': typeof WirelessLansIndexRoute
   '/zabbix/': typeof ZabbixIndexRoute
@@ -6431,6 +6449,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -6575,6 +6594,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints/'
     | '/webhooks/'
     | '/windows-servers/'
+    | '/windows-updates/'
     | '/wireless-lan-groups/'
     | '/wireless-lans/'
     | '/zabbix/'
@@ -7024,6 +7044,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -7168,6 +7189,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints'
     | '/webhooks'
     | '/windows-servers'
+    | '/windows-updates'
     | '/wireless-lan-groups'
     | '/wireless-lans'
     | '/zabbix'
@@ -7702,6 +7724,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -7846,6 +7869,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints/'
     | '/webhooks/'
     | '/windows-servers/'
+    | '/windows-updates/'
     | '/wireless-lan-groups/'
     | '/wireless-lans/'
     | '/zabbix/'
@@ -8182,6 +8206,7 @@ export interface RootRouteChildren {
   VmGroupsNewRoute: typeof VmGroupsNewRoute
   VulnerabilitiesIdRoute: typeof VulnerabilitiesIdRoute
   WindowsServersIdRoute: typeof WindowsServersIdRoute
+  WindowsUpdatesUpdateRoute: typeof WindowsUpdatesUpdateRoute
   ApplicationGroupsIndexRoute: typeof ApplicationGroupsIndexRoute
   ApplicationsIndexRoute: typeof ApplicationsIndexRoute
   BgpInstancesIndexRoute: typeof BgpInstancesIndexRoute
@@ -8238,6 +8263,7 @@ export interface RootRouteChildren {
   VulnerabilitiesIndexRoute: typeof VulnerabilitiesIndexRoute
   WatchedEndpointsIndexRoute: typeof WatchedEndpointsIndexRoute
   WindowsServersIndexRoute: typeof WindowsServersIndexRoute
+  WindowsUpdatesIndexRoute: typeof WindowsUpdatesIndexRoute
   ZabbixIndexRoute: typeof ZabbixIndexRoute
   AlertRulesIdEditRoute: typeof AlertRulesIdEditRoute
   ApplicationGroupsIdEditRoute: typeof ApplicationGroupsIdEditRoute
@@ -12044,6 +12070,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WindowsServersIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/windows-updates/': {
+      id: '/windows-updates/'
+      path: '/windows-updates'
+      fullPath: '/windows-updates/'
+      preLoaderRoute: typeof WindowsUpdatesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/windows-updates/$update': {
+      id: '/windows-updates/$update'
+      path: '/windows-updates/$update'
+      fullPath: '/windows-updates/$update'
+      preLoaderRoute: typeof WindowsUpdatesUpdateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/wireless-lan-groups/': {
       id: '/wireless-lan-groups/'
       path: '/'
@@ -14798,6 +14838,7 @@ const rootRouteChildren: RootRouteChildren = {
   VmGroupsNewRoute: VmGroupsNewRoute,
   VulnerabilitiesIdRoute: VulnerabilitiesIdRoute,
   WindowsServersIdRoute: WindowsServersIdRoute,
+  WindowsUpdatesUpdateRoute: WindowsUpdatesUpdateRoute,
   ApplicationGroupsIndexRoute: ApplicationGroupsIndexRoute,
   ApplicationsIndexRoute: ApplicationsIndexRoute,
   BgpInstancesIndexRoute: BgpInstancesIndexRoute,
@@ -14854,6 +14895,7 @@ const rootRouteChildren: RootRouteChildren = {
   VulnerabilitiesIndexRoute: VulnerabilitiesIndexRoute,
   WatchedEndpointsIndexRoute: WatchedEndpointsIndexRoute,
   WindowsServersIndexRoute: WindowsServersIndexRoute,
+  WindowsUpdatesIndexRoute: WindowsUpdatesIndexRoute,
   ZabbixIndexRoute: ZabbixIndexRoute,
   AlertRulesIdEditRoute: AlertRulesIdEditRoute,
   ApplicationGroupsIdEditRoute: ApplicationGroupsIdEditRoute,
