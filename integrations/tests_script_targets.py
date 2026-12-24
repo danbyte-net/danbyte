@@ -177,6 +177,7 @@ class ScriptDispatchTests(_Base):
         script = self._script(run_as="owner")
         target = self._target(script)
         run = self._run(target)
+        AutomationTarget.objects.filter(pk=target.pk).update(drift_check=True)
         self.assertTrue(self.dispatch(target, run, event="drift")["ok"])
         sr = ScriptRun.objects.get(script=script)
         self.assertEqual(sr.run_as_user, self.owner)
@@ -185,6 +186,7 @@ class ScriptDispatchTests(_Base):
     def test_caller_script_without_a_user_fails(self):
         target = self._target(self._script())
         run = self._run(target)
+        AutomationTarget.objects.filter(pk=target.pk).update(drift_check=True)
         self.assertFalse(self.dispatch(target, run, event="drift")["ok"])
         run.refresh_from_db()
         self.assertEqual(run.status, "failed")

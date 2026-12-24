@@ -46,7 +46,7 @@ Edit button is still there, next to **Test**):
 
 | Tab | What's on it |
 |---|---|
-| **Overview** | Kind, enabled, endpoint (or the script, for a script target), AWX job-template id, TLS verification, whether a credential is stored, auto-deploy-on-change, the object types it can deploy, the number of runs, and any extra vars. |
+| **Overview** | Kind, enabled, endpoint (or the script, for a script target), AWX job-template id, TLS verification, whether a credential is stored, auto-deploy-on-change, scheduled drift checks, the object types it can deploy, the number of runs, and any extra vars. |
 | **Runs** | Every dispatch Danbyte handed to *this* target, newest first - the same rows as **Deploy runs**, pre-filtered (`GET /api/deploy-runs/?target=<id>`), with the same **Retry** on a failed run. |
 | **Journal** | Your notes on this target. |
 | **Change log** | Every create/edit/delete of the target itself - see [Change log](change-log.md). |
@@ -237,6 +237,7 @@ print("{}" if "--host" in sys.argv else urllib.request.urlopen(req).read().decod
         url: "{{ base }}/api/export-templates/?page_size=200"
         headers: { Authorization: "Token {{ tok }}" }
       delegate_to: localhost
+      check_mode: false      # runs in check mode too
       register: ets
     - ansible.builtin.set_fact:
         template_id: "{{ (ets.json.results | selectattr('name','equalto','baseline-config') | list | first).id }}"
@@ -244,6 +245,7 @@ print("{}" if "--host" in sys.argv else urllib.request.urlopen(req).read().decod
     - name: Read the running config off the device
       ansible.builtin.raw: cat /etc/netdev/running.conf   # or: show running-config
       register: running
+      check_mode: false
       changed_when: false
 
     - name: Report actual - Danbyte renders intent from the template and diffs
@@ -258,6 +260,7 @@ print("{}" if "--host" in sys.argv else urllib.request.urlopen(req).read().decod
           source: ansible
         status_code: [200, 201, 202]
       delegate_to: localhost
+      check_mode: false
 ```
 
 ```bash
@@ -349,6 +352,30 @@ sends `"dry_run": true` in the payload (and in a script's parameters) so the
 runner only reports what it would do. Over the API, the deploy, bulk deploy
 and provision bodies take `"dry_run": true` too, and `pipeline_id` in place
 of `target_id`.
+
+### Scheduled drift checks
+
+**Settings → Monitoring → Checks → Config drift** starts automation targets on a schedule,
+for every device of their tenant. To use a target for this:
+
+1. Make sure its job only reads the devices and reports, such as `drift_check.yml` above.
+   A job that writes configuration would write it to every device at each run.
+2. Edit the target and turn on **Use for scheduled drift checks**.
+3. Turn on the schedule in the settings. The card lists the targets it starts.
+
+Danbyte tells the job that it is a check: the payload has `"event": "drift"` and
+`"dry_run": true`, whatever the target's extra vars say. A webhook also gets the header
+`X-Danbyte-Event: deploy.drift`.
+
+An AWX job is started with the job type **Check** when its template has **Prompt on launch**
+for the job type. Without that it runs with the type of the template, so set the template
+to **Check**, or be sure that the playbook changes nothing. The deploy run says which one it
+was. In check mode Ansible skips tasks that write, and with them the `uri` tasks that report to
+Danbyte. Give those `check_mode: false`, as in the playbook above.
+
+!!! note "Before 0.22"
+    The schedule started every enabled target. The upgrade kept them marked where the
+    schedule was on, and an upgrade note lists them. Open each and see what its job does.
 
 ### Deploy runs, retries, and remediate
 

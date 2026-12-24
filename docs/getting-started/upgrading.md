@@ -627,6 +627,14 @@ past. The old ones were too high.
 - **Checks run as often as their interval says.** A check every five minutes ran every
   six. It now runs every five, so there are up to 20 % more results.
 
+## Scheduled config drift starts only marked targets (0.22) {#drift-targets-022}
+
+The scheduled drift check started every enabled automation target for all devices, also one
+whose job writes configuration. Now it starts only targets with **Use for scheduled drift
+checks**. Where the schedule is on, the upgrade keeps that switch on, and an upgrade note lists
+the targets. Look at what each job does. See
+[Scheduled drift checks](../features/iac-runner.md#scheduled-drift-checks).
+
 ## Time zones (0.22)
 
 Before 0.22 everybody saw times in one zone: the one saved on the *Date &

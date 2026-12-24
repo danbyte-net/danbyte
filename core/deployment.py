@@ -96,6 +96,15 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     )
     vault_token_set = serializers.SerializerMethodField()
 
+    #: What a scheduled drift check starts, in every tenant.
+    config_drift_targets = serializers.SerializerMethodField()
+
+    def get_config_drift_targets(self, obj) -> list[dict]:
+        from integrations.dispatch_drift import drift_targets
+
+        return [{"id": str(t.pk), "name": t.name, "tenant": t.tenant.name}
+                for t in drift_targets()]
+
     def validate_upgrade_backups_keep(self, value):
         # The run that just finished prunes with this number, so 0 would
         # delete the backup the upgrade had just made.
@@ -185,6 +194,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "config_drift_enabled",
             "config_drift_interval_minutes",
             "config_drift_last_run",
+            "config_drift_targets",
             "ssh_terminal_enabled",
             "ssh_terminal_per_person",
             "ssh_terminal_total",
