@@ -15,8 +15,8 @@ What server to order. Take the column where **none** of your numbers is higher.
 | **vCPU** | **2** | **6** | **16** |
 | **Memory** | **4 GB** | **8 GB** | **16 GB** |
 | **Disk** (SSD), after a year | **30 GB** | **120 GB** | **500 GB** |
-| [Web workers](installation.md#web-workers) | 5 (default) | 8 (default) | 16 (set it) |
-| [Background workers](installation.md#background-workers) | 4 | 8 | 12 |
+| [Web workers](run-the-server.md#web-workers) | 5 (default) | 8 (default) | 16 (set it) |
+| [Background workers](run-the-server.md#background-workers) | 4 | 8 | 12 |
 
 Danbyte, PostgreSQL and Redis are on this one server. Backups come on top of the
 disk, see [below](#disk).
@@ -47,8 +47,8 @@ part off this server. The results still land here.
 | What you see | Look at | Change first |
 |---|---|---|
 | Every page is slow, all day | `top`: the CPU is full | Fewer checks or longer intervals, then more vCPU |
-| Pages are slow, the CPU has room | `top`: every `gunicorn` process is busy | More [web workers](installation.md#web-workers) |
-| Jobs wait on **Jobs → Queue**, the CPU has room | **Jobs → Workers**: all busy | More [background workers](installation.md#background-workers) |
+| Pages are slow, the CPU has room | `top`: every `gunicorn` process is busy | More [web workers](run-the-server.md#web-workers) |
+| Jobs wait on **Jobs → Queue**, the CPU has room | **Jobs → Workers**: all busy | More [background workers](run-the-server.md#background-workers) |
 | Services restart, or the server swaps | `free -h`, `journalctl -k` | More memory, or fewer workers |
 | The disk fills up | Size of the database | Keep [check results](../reference/settings.md) for fewer days |
 
@@ -80,7 +80,7 @@ day, kept for 30 days.
 | Change log, 40 changes per person and working day | 0.2 GB | 1 GB | 3 GB |
 | Everything else | 0.2 GB | 0.6 GB | 2.5 GB |
 | **Database** | **about 5 GB** | **about 43 GB** | **about 215 GB** |
-| Room an [upgrade](installation.md#disk-space-for-upgrades) asks for | 7 GB | 53 GB | 260 GB |
+| Room an [upgrade](run-the-server.md#disk-space-for-upgrades) asks for | 7 GB | 53 GB | 260 GB |
 | One backup | 1 GB | 7 GB | 32 GB |
 
 To work out your own: a result takes about 410 bytes with its indexes, so

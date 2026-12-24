@@ -15,7 +15,7 @@ Each card below says three things:
 - **Where it is:** page → tab → card, as on the screen.
 - **Level:** whom it is for. With *all tenants, tenant* the value for all tenants is
   the default, and a tenant can turn on **Own settings**. See
-  [Levels](../features/catalogs-and-settings.md#levels).
+  [Levels](../features/preferences.md#levels).
 - **Who** may change it. An *administrator of all tenants* may manage users in every
   tenant; an *administrator of the tenant* only in that one. See
   [Permissions](../features/permissions.md).
@@ -51,7 +51,7 @@ How dates and times are shown. Users can choose their own in [Preferences](#pref
 | **Display time zone** | **Each user's own**, or **One for everyone**. | Each user's own |
 | **Time zone** | With **One for everyone**: the zone of every time. Otherwise called **Time zone for reports**: the zone of reports and emails. | The zone of the server |
 
-More: [Whose time zone](../features/catalogs-and-settings.md#time-zones).
+More: [Whose time zone](../features/preferences.md#time-zones).
 
 ### Object numbers {#general-object-numbers}
 
@@ -186,7 +186,7 @@ Your columns as the default for some users, groups or everyone.
 | **Assigned to** | Users, groups or everyone. | Nobody |
 | **Tables** | Copies the columns, order and pinned columns of each table you choose. | None |
 
-More: [Layout presets (administrators)](../features/table-preferences.md#layout-presets-administrators).
+More: [Layout presets (administrators)](../features/table-preferences.md#shared-defaults-administrators).
 
 ### Menu {#tables-menu}
 
@@ -200,7 +200,7 @@ The menu of everyone in the tenant who has not arranged their own.
 | **Use my sidebar** | Makes your own menu the default. | Not set |
 | **Delete** | The menu is as Danbyte ships it again. | - |
 
-More: [Sidebar](../features/catalogs-and-settings.md#sidebar).
+More: [Sidebar](../features/preferences.md#sidebar).
 
 ## Devices & maps {#devices}
 
@@ -237,7 +237,7 @@ The colors for the use of space, power and ports: on racks, floor plans and the 
 | **Amber above** | Percent. | 80 |
 | **Red above** | Percent. Must be higher than amber. | 95 |
 
-More: [Rack elevations](../dcim/racks.md#rack-elevations).
+More: [Capacity](../dcim/racks.md#capacity).
 
 ### Saved device configs {#devices-saved-configs}
 
@@ -348,7 +348,7 @@ Which rack pathways a cable goes through.
 |---|---|---|
 | **When Danbyte finds a route** | **Suggest**: the route counts after someone accepts it. **Save**: it is saved when both ends are set. A route you set yourself is never changed. | Suggest |
 
-More: [Cable ways](../dcim/racks.md#cable-ways).
+More: [Cable ways](../dcim/racks/cables.md#cable-ways).
 
 ### Card lines {#devices-card-lines}
 
@@ -362,7 +362,7 @@ The lines on a device card in the topology diagram.
 | **All devices** | Which lines, and in which order. | The built-in list |
 | **Device roles** | A role can have lines of its own, or only the name. | As all devices |
 
-More: [Card lines](../features/topology.md#card-lines).
+More: [Card lines](../features/topology/diagram.md#card-lines).
 
 ### Street map {#devices-street-map}
 
@@ -378,7 +378,7 @@ The background of the site map.
 | **Attribution** | The credit shown on the map. | Empty: the OpenStreetMap credit |
 | **Label language** | The language of the names on the map. Users can choose another. | English |
 
-More: [Vector basemap and label language](../features/site-map.md#vector-basemap-and-label-language).
+More: [Vector basemap and label language](../features/site-map/tiles.md#vector-basemap-and-label-language).
 
 ### Raster tiles {#devices-raster-tiles}
 
@@ -394,7 +394,7 @@ Used when the map type is raster tiles, and in browsers without WebGL.
 | **Satellite URL** |  | Empty: Esri World Imagery |
 | **Satellite attribution** | Shown with the satellite map. | Empty |
 
-More: [Map tiles - read this before heavy use](../features/site-map.md#map-tiles-read-this-before-heavy-use).
+More: [Map tiles](../features/site-map/tiles.md#map-tiles-read-this-before-heavy-use).
 
 ## Sign-in {#sign-in}
 
@@ -426,7 +426,7 @@ The LDAP server or Active Directory that users sign in with.
 | **Group type** | Active Directory with nested groups, groupOfNames or POSIX groups. | Active Directory |
 | **Only members of** | DN of a group. Only its members can sign in. | Empty: all |
 
-More: [Company directory (LDAP / Active Directory)](../features/permissions.md#company-directory-ldap-active-directory).
+More: [Company directory (LDAP / Active Directory)](../features/sign-in.md#company-directory-ldap-active-directory).
 
 ### Test sign-in {#sign-in-test}
 
@@ -440,7 +440,7 @@ Shows every step of a sign-in with LDAP. Nothing is saved.
 | **Username** |  | - |
 | **Password** |  | - |
 
-More: [Company directory (LDAP / Active Directory)](../features/permissions.md#company-directory-ldap-active-directory).
+More: [Company directory (LDAP / Active Directory)](../features/sign-in.md#company-directory-ldap-active-directory).
 
 ### LDAP groups {#sign-in-ldap-groups}
 
@@ -456,7 +456,7 @@ Members of the LDAP group get the Danbyte group at each sign-in. Groups without 
 | **Danbyte group** | The group members get. On the tenant level only groups with permissions for this tenant alone. | None |
 | **Make members superusers** | For all tenants only. Stays until you turn it off on the user. | Off |
 
-More: [Company directory (LDAP / Active Directory)](../features/permissions.md#company-directory-ldap-active-directory).
+More: [Company directory (LDAP / Active Directory)](../features/sign-in.md#company-directory-ldap-active-directory).
 
 ### Identity providers {#sign-in-providers}
 
@@ -603,7 +603,7 @@ Where Danbyte stores passwords, keys and other secrets. Changing the store does 
 | **Vault address, KV v2 mount, Vault token, Allow plain HTTP, Verify TLS certificate** | For Vault. | Mount `danbyte`, certificate verified |
 | **Key Vault URL, Directory (tenant) ID, Application (client) ID, Client secret, Sign-in endpoint** | For Azure Key Vault. | Empty |
 
-More: [The secret store (for issuance keys)](../monitoring/certificates.md#the-secret-store-for-issuance-keys).
+More: [The secret store (for issuance keys)](../access/secret-store.md).
 
 ## Sites & people {#people}
 
@@ -634,7 +634,7 @@ Level: all tenants, tenant. Who: administrators of all tenants; administrators o
 |---|---|---|
 | **Site administrators can give others read access to their site** | Only read access, and only to sites they can edit themselves. | Off |
 
-More: [Letting site editors invite their own viewers](../features/permissions.md#letting-site-editors-invite-their-own-viewers).
+More: [Letting site editors invite their own viewers](../features/permissions.md#site-roles-local-it-in-one-click).
 
 ### Deliveries {#people-deliveries}
 
@@ -676,7 +676,7 @@ Which change sets need approval, and by whom. Each rule is a row.
 | **Technical approval** | How many approvals, and from which group. | Not needed |
 | **Business approval** | How many approvals, and from which group. | Not needed |
 
-More: [Approval rules](../features/change-sets.md#approval-rules).
+More: [Approval rules](../features/change-sets/approval.md#approval-rules).
 
 ### Changes by tokens, scripts and assistants {#changes-write-mode}
 
@@ -691,7 +691,7 @@ The most they can do in this tenant: **Write live**, **Propose only** or **Read 
 | **Scripts** | Scripts marked as trusted run only with Write live. | Write live |
 | **Assistants** | The assistant in Danbyte and outside assistants. Writing must also be on under [Integrations](#integrations-agent-writes). | Write live |
 
-More: [Propose only](../features/change-sets.md#propose-only).
+More: [Propose only](../features/change-sets/propose.md).
 
 ## Monitoring {#monitoring}
 
@@ -857,7 +857,7 @@ Level: tenant. Who: administrators of the tenant.
 | **Delete MACs not seen for** | Days. | 30 |
 | **Poll devices every** | For all devices that this server polls. Outposts poll their own devices. | Off |
 
-More: [MAC tracking](../features/snmp-discovery.md#mac-settings).
+More: [MAC tracking](../features/snmp-discovery/macs.md#mac-settings).
 
 ### Switch port suggestions {#monitoring-arp-sources}
 
@@ -870,7 +870,7 @@ Suggests the switch port of each IP address, from the ARP and MAC tables.
 |---|---|---|
 | **Routers for the ARP table** | The routers and firewalls of the network. | Empty: the ARP table of each switch |
 
-More: [Switch-link suggestions & the uplink guard](../features/snmp-discovery.md#switch-link-suggestions-the-uplink-guard).
+More: [Switch-link suggestions & the uplink guard](../features/snmp-discovery/drift.md#switch-link-suggestions).
 
 ### MAC vendors {#monitoring-mac-vendors}
 
@@ -885,7 +885,7 @@ Shows the vendor of a MAC address.
 | **Upload CSV** | Reads the list from a file. | - |
 | **Download with my browser** | For a server without internet access. | On when update checks are off |
 
-More: [Vendors](../features/search-and-macs.md#vendors).
+More: [Vendors](../ipam/mac-addresses.md#vendors).
 
 ## Vulnerabilities & lifecycle {#lifecycle}
 
@@ -967,7 +967,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 A page of its own, opened from the *Vulnerability data* card: your browser downloads the data and gives it to the server.
 
-More: [Browser mode](../features/vulnerabilities.md#browser-mode).
+More: [Browser mode](../features/vulnerabilities/data.md#browser-mode).
 
 ### Support coverage {#lifecycle-coverage}
 
@@ -1211,7 +1211,7 @@ The TLS certificate of the Danbyte website.
 | **Upload certificate** | **Certificate**, **Private key** and, if there is one, the **Certificate chain**. | - |
 | **Renew self-signed automatically** |  | On |
 
-More: [The site's own certificate](../monitoring/certificates.md#the-sites-own-certificate).
+More: [The site's own certificate](../monitoring/certificates/site.md).
 
 ### Notification channels {#network-proxy}
 
@@ -1261,7 +1261,7 @@ Where Danbyte looks for new versions, and whether it installs them itself.
 | **Versions** | **Stable only**, or **Also pre-releases**. | Stable only |
 | **Days, From, To** | When automatic updates may run, in UTC. | Empty: any time |
 
-More: [Upgrade to a new version](../getting-started/upgrading.md#upgrade-to-a-new-version).
+More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 
 ### What's new {#install-whats-new}
 
@@ -1272,7 +1272,7 @@ Level: all tenants. Who: administrators of all tenants.
 |---|---|---|
 | **Show what's new after updates** | Off: users can still open it from the user menu. | On |
 
-More: [Switches](../features/whats-new.md#switches).
+More: [What's new](../features/whats-new.md).
 
 ### Upgrade with a release bundle {#install-bundle}
 
@@ -1285,7 +1285,7 @@ For servers without internet access.
 |---|---|---|
 | **Release bundle** | The `.tar.gz` of a release. | - |
 
-More: [Upgrade to a new version](../getting-started/upgrading.md#upgrade-to-a-new-version).
+More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 
 ### Releases {#install-releases}
 
@@ -1294,7 +1294,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 The releases there are, with **Upgrade**. Nothing is set here.
 
-More: [Upgrade to a new version](../getting-started/upgrading.md#upgrade-to-a-new-version).
+More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 
 ### Steps after the upgrade {#install-notes}
 
@@ -1312,7 +1312,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 How the last upgrade went, with its log. The card is there after the first one.
 
-More: [What an upgrade does](../getting-started/upgrading.md#what-an-upgrade-does).
+More: [When something goes wrong](../getting-started/upgrading.md#when-something-goes-wrong).
 
 ### Past highlights {#install-highlights}
 
@@ -1321,7 +1321,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 The highlights of every release.
 
-More: [What you see](../features/whats-new.md#what-you-see).
+More: [What's new](../features/whats-new.md).
 
 ### Versions {#install-version}
 
@@ -1330,7 +1330,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 The versions of Danbyte, Python, PostgreSQL and more, with **Download SBOM**.
 
-More: [Where to get it](../getting-started/sbom.md#where-to-get-it).
+More: [Danbyte's SBOM](../getting-started/sbom.md).
 
 ### Services {#install-services}
 
@@ -1402,7 +1402,7 @@ The backups there are.
 | **Protected** | A protected backup is not deleted by a schedule. | Off |
 | **What to restore** | When you restore one. | - |
 
-More: [Backups](../getting-started/backup-restore.md#backups).
+More: [Backups](../getting-started/backup-restore.md#schedules).
 
 ### Restores {#backups-restores}
 
@@ -1461,7 +1461,7 @@ Only for this browser. Saved right away.
 | **Show an icon after links** |  | Off |
 | **Link color** |  | Empty: the text color |
 
-More: [Display preferences](../features/catalogs-and-settings.md#display-preferences).
+More: [Display preferences](../features/preferences.md#display-preferences).
 
 ### Tables {#prefs-tables}
 
@@ -1492,7 +1492,7 @@ Level: you. Who: every user.
 | **Clock** |  | Auto |
 | **Time zone** | Only needed to see times in another time zone. Not there when the tenant has one zone for everyone. | The zone of your computer |
 
-More: [Whose time zone](../features/catalogs-and-settings.md#time-zones).
+More: [Whose time zone](../features/preferences.md#time-zones).
 
 ### Maps {#prefs-site-map}
 
@@ -1505,7 +1505,7 @@ Level: you. Who: every user.
 | **Space map, IPv6** | The smallest prefix the space map shows. | /128 |
 | **Site map language** | The language of the names on the map. | Auto |
 
-More: [Vector basemap and label language](../features/site-map.md#vector-basemap-and-label-language).
+More: [Vector basemap and label language](../features/site-map/tiles.md#vector-basemap-and-label-language).
 
 ### Table layouts {#prefs-table-layouts}
 
@@ -1518,7 +1518,7 @@ The tables whose columns you changed.
 |---|---|---|
 | **Reset** | The table has the default columns again. | - |
 
-More: [Where your settings live](../features/table-preferences.md#where-your-settings-live).
+More: [Where your settings live](../features/table-preferences.md#customizing-a-table).
 
 ### Picture {#prefs-picture}
 
@@ -1529,7 +1529,7 @@ Level: you. Who: every user.
 |---|---|---|
 | **Picture** | Shown beside your name. | Your initials |
 
-More: [Avatars](../features/permissions.md#avatars).
+More: [Avatars](../features/sign-in.md#avatars).
 
 ### Working hours {#prefs-working-hours}
 
@@ -1563,7 +1563,7 @@ Which emails you get about tasks.
 | **Site changes** | Sites you look after, all sites you can change, or never. | Sites you look after |
 | **Deliveries** | To or from a site you look after, also when late. | On |
 
-More: [Personal emails, the bell & @mentions](../features/planning.md#personal-emails-the-bell-mentions).
+More: [Personal emails, the bell & @mentions](../features/planning/boards.md#personal-emails-the-bell-mentions).
 
 ### Navigation {#prefs-navigation}
 
@@ -1578,7 +1578,7 @@ Level: you. Who: every user.
 | **Keep only one menu section open** |  | Off |
 | **Ask before deleting** |  | On |
 
-More: [Display preferences](../features/catalogs-and-settings.md#display-preferences).
+More: [Display preferences](../features/preferences.md#display-preferences).
 
 ### Sidebar {#prefs-sidebar}
 
@@ -1589,7 +1589,7 @@ Level: you. Who: every user.
 |---|---|---|
 | **Sections and pages** | Hide pages and change the order. Hidden pages still open from a link. | The menu of the tenant |
 
-More: [Sidebar](../features/catalogs-and-settings.md#sidebar).
+More: [Sidebar](../features/preferences.md#sidebar).
 
 ### Password {#prefs-password}
 
@@ -1604,7 +1604,7 @@ For an account with a password in Danbyte.
 | **New password** |  | - |
 | **Confirm new password** |  | - |
 
-More: [Changing your own password](../features/permissions.md#changing-your-own-password).
+More: [Changing your own password](../features/sign-in.md#changing-your-own-password).
 
 ### Two-factor authentication {#prefs-two-factor}
 
@@ -1615,7 +1615,7 @@ Level: you. Who: every user.
 |---|---|---|
 | **Authenticator app or email code** | A second step when you sign in. | Off, unless an administrator requires it |
 
-More: [Two-factor sign-in (MFA)](../features/permissions.md#two-factor-sign-in-mfa).
+More: [Two-factor sign-in (MFA)](../features/sign-in.md#two-factor-sign-in-mfa).
 
 ### My logins {#prefs-my-logins}
 

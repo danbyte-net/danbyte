@@ -856,7 +856,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "tenants or for one."
         ),
         says=_whose_timezone,
-        docs="getting-started/upgrading/#time-zones-022",
+        docs="getting-started/upgrade-notes/#time-zones-022",
     ),
     UpgradeNote(
         id="0.22.0-planned-secrets",
@@ -868,7 +868,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "upgrade removed these from the plans and the change log, but not from old "
             "assistant chats. Change the password or key if the wrong user saw it."
         ),
-        docs="getting-started/upgrading/#keys-in-planned-changes-022",
+        docs="getting-started/upgrade-notes/#keys-in-planned-changes-022",
         check=_no_plan_secrets_cleaned,
     ),
     UpgradeNote(
@@ -984,7 +984,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "then."
         ),
         snippet=_PREFIX_LOSS,
-        docs="getting-started/upgrading/#prefixes-the-019-upgrade-deleted",
+        docs="getting-started/upgrade-notes/#prefixes-the-019-upgrade-deleted",
     ),
     UpgradeNote(
         id="0.20.0-unit-sandbox",
@@ -1025,7 +1025,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "--remote to also delete them in Vault or Key Vault."
         ),
         snippet=_SECRET_CLEANUP,
-        docs="monitoring/certificates/#removing-orphaned-secrets",
+        docs="access/secret-store/#removing-orphaned-secrets",
         check=_no_secret_orphans,
     ),
     UpgradeNote(
@@ -1066,7 +1066,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "that need TLS 1.0 or 1.1 can no longer connect."
         ),
         snippet=_NGINX_TLS,
-        docs="getting-started/hardening/#tls",
+        docs="getting-started/hardening/",
         platforms=("systemd",),
         check=_tls_pinned,
         host=True,
@@ -1083,7 +1083,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "nmap. On that server, run sudo /opt/danbyte-outpost/danbyte-outpost "
             "migrate-service-user, or run the installer again."
         ),
-        docs="monitoring/outposts/#discovery-on-an-outpost",
+        docs="features/discovery-outposts/",
         check=_outposts_run_discovery,
     ),
     UpgradeNote(
@@ -1095,7 +1095,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "must allow the hosts of NVD, EPSS and OSV in connect-src."
         ),
         snippet=_NGINX_VULN_CSP,
-        docs="features/vulnerabilities/#browser-mode",
+        docs="features/vulnerabilities/data/#browser-mode",
         platforms=("systemd",),
         check=_vuln_csp_allows_browser_sync,
         host=True,
@@ -1124,7 +1124,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "'self' blob:. Until then the site map shows raster tiles."
         ),
         snippet=_NGINX_MAP_CSP,
-        docs="features/site-map/#vector-basemap-and-label-language",
+        docs="features/site-map/tiles/#vector-basemap-and-label-language",
         platforms=("systemd",),
         check=_map_csp_allows_vector,
         host=True,
@@ -1184,7 +1184,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "can't sign in, create an administrator on the server."
         ),
         snippet="scripts/danbyte-admin users create",
-        docs="features/permissions/#all-object-types-leaves-out-access-management",
+        docs="features/permissions/#permissions",
         check=_no_kept_access_grant,
     ),
     UpgradeNote(
@@ -1270,7 +1270,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "→ Site certificate. New installations already have it."
         ),
         snippet=_TLS_UNIT,
-        docs="monitoring/certificates/#the-sites-own-certificate",
+        docs="monitoring/certificates/site/",
         platforms=("systemd",),
         check=_tls_unit_installed,
         host=True,
@@ -1284,7 +1284,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "nginx must send /.well-known/acme-challenge/ on port 80 to Danbyte."
         ),
         snippet=_NGINX_ACME,
-        docs="monitoring/certificates/#the-sites-own-certificate",
+        docs="monitoring/certificates/site/",
         platforms=("systemd",),
         check=_acme_proxied,
         host=True,

@@ -11,7 +11,9 @@ and raised floors. Press **Edit** first. Everything here goes with the plan's **
    makes a new room or location.
 3. Set the fill, the border and the name if you want something else than the default.
 
-A linked area has the name and colour of its room. Changing **Room colour** changes the
+![A room is selected. On the right, what it stands for, its color, fill and border](../../assets/floor-plans/area.png)
+
+A linked area has the name and color of its room. Changing **Room colour** changes the
 room itself, everywhere, and needs *change* on rooms.
 
 Click an area to select it, then drag it. Drag its handles to resize or turn it. ++shift++ keeps
@@ -43,7 +45,7 @@ area has at most 200 corners.
 ## Area types {#area-types}
 
 An area type says what a plain area is, for example *Parking* or *Road*. It gives the area a
-colour, a pattern (solid, hatched, cross-hatched or dotted) and an icon. Add types under
+color, a pattern (solid, hatched, cross-hatched or dotted) and an icon. Add types under
 **Organization → Area types**. Danbyte has none to begin with.
 
 Only areas that stand for neither a room nor a location have a type. Deleting a type leaves

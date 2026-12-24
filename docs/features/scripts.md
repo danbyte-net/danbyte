@@ -89,7 +89,7 @@ the change log under that name.
 Two settings shape it:
 
 - **API access** - write live, propose only, or read only. What a
-  [propose-only](change-sets.md#propose-only) run changes goes into a change set
+  [propose-only](change-sets/propose.md) run changes goes into a change set
   of its own, linked on the run's page, for a person to review and merge. A
   read-only run cannot create, change or delete anything, whatever the code says.
   The tenant can allow scripts less than you pick here.

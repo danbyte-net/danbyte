@@ -100,7 +100,7 @@ the panel warns and offers the unit that fits.
 | | |
 |---|---|
 | DXF | Read directly, text or binary |
-| DWG | Needs a converter on the server. The release bundle and the Docker image have one, a source checkout builds it with `make cad-tools`. See [DWG converter](../../getting-started/installation.md#dwg-converter) |
+| DWG | Needs a converter on the server. The release bundle and the Docker image have one, a source checkout builds it with `make cad-tools`. See [DWG converter](../../getting-started/from-source.md#dwg-converter) |
 | File size | 50 MB |
 | Drawn size | 20 MB and 250,000 shapes. A larger drawing loses hatches first, then dimensions, text and the shortest lines |
 | Over 60,000 shapes | Shown as one picture. Hiding a layer then takes a moment |

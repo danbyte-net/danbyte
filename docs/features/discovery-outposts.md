@@ -145,7 +145,7 @@ sites that need it. The upgrade notes list this step once a profile runs on
 an Outpost whose agent does not offer discovery.
 
 The agent side - the hello capabilities and the two work endpoints - is on
-[Outposts: discovery on an Outpost](../monitoring/outposts.md#discovery-on-an-outpost).
+[Outposts: discovery on an Outpost]().
 
 ## Rates and batches
 

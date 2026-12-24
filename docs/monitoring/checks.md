@@ -48,10 +48,11 @@ template changes every place that uses it.
 ### Add a policy
 
 1. Open **Monitoring → Policies** and pick the tab: regions, sites, prefixes, platforms, device types, device roles or devices.
-2. Open the menu on the row and turn on **Monitor**.
-3. Pick **Profiles** or **Templates**. With none, it is a ping.
-4. For devices, choose which addresses under **Apply to**: **All IPs**, **Interface IPs**, **Primary IP** or
-   **OOB / management IP**.
+2. Press **Monitor** on the row, for example for the role *Switch*. It is now checked with ping.
+3. To check more, open the last button on the row and tick **Profiles** or **Templates**. The interval is there too, under **Frequency**.
+4. With **All IPs**, choose which addresses are checked: **All IPs**, **Interface IPs**, **Primary IP** or **OOB / management IP**.
+
+![The device roles under Policies. Each row has four buttons: Monitor, a filter, which addresses, and what is checked](../assets/monitoring/policy.png)
 
 A profile is a named set of templates. Make one on the **Global templates** tab. New checks appear within five minutes, marked *from policy*.
 
@@ -64,7 +65,7 @@ device type, device role, device.
 
 ### Narrow a policy {#narrowing-a-policy}
 
-**Narrow this policy** limits it to some devices. It can only leave things out.
+The button **Any** on the row limits it to some devices. It can only leave things out.
 
 | Filter | Matches |
 |---|---|
@@ -88,7 +89,7 @@ stopped, up to 1,000 waiting checks run at once. More than that are spread over 
 | To change it for | Where |
 |---|---|
 | The tenant | **Monitoring → Settings**, **Default check interval** |
-| One policy | **Frequency** in its menu |
+| One policy | **Frequency**, behind the last button on its row |
 | One template | **Interval** on the template |
 | One address or prefix | Open the check's row on its **Monitoring** tab |
 

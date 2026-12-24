@@ -124,7 +124,7 @@ deploys**: you review and deploy from the blueprint's page.
   your own name in the User column. It
   asks first when it would be guessing, and otherwise makes the change you
   asked for. It can't save `•••` as a password or key.
-- Where assistants may only [propose](change-sets.md#propose-only), it puts its
+- Where assistants may only [propose](change-sets/propose.md), it puts its
   changes in a change set, one per conversation, and answers *I've put this in
   change set … for review* with the link. The card under the answer says
   **proposed** and links there too. While you work in a change set it adds to that

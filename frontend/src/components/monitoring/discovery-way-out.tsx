@@ -125,7 +125,7 @@ function Way({
           href={docsUrl(
             why.code === "job_off"
               ? "reference/settings/#periodic-jobs"
-              : "getting-started/installation/#scheduler-not-running"
+              : "getting-started/run-the-server/#scheduler-not-running"
           )}
           target="_blank"
           rel="noreferrer"

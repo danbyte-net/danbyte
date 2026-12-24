@@ -166,7 +166,7 @@ out of the profiles.
 
 ## Local and global profiles
 
-With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+With [enhanced site separation](../access/local-catalogs.md)
 on, a profile is **Global** or **Local - \<site\>** (`owning_site`, the
 **Scope** column and the badge on its page). A site editor creates profiles
 for their own site and changes only those; a global profile offers **Make a

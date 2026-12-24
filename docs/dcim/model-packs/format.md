@@ -1,0 +1,284 @@
+# Format of a model pack
+
+Everything Danbyte reads in a pack, for people who [make one](make.md). Sizes in YAML are millimetres, sizes in a model are metres.
+
+## Files {#what-is-in-a-pack}
+
+```text
+pack.yaml                                   # name, id, version, license, requires, types
+device-types/Cisco/C9500-48Y4C.yaml
+module-types/Cisco/C9K-PWR-650WAC-R.yaml
+accessory-types/Generic/RJ45-PLUG.yaml      # plugs, transceivers, cords
+rack-types/Generic/Generic-42U-600x1000.yaml
+rack-kits/Generic/CABINET/kit.yaml          # one style of rack, in parts
+port-parts/index.yaml                       # ports for models that Danbyte makes
+models/Cisco/C9500-48Y4C.glb
+models/Cisco/C9500-48Y4C.far.glb            # a simpler copy for far away
+```
+
+## Extra keys on a type
+
+Device types and module types have the keys of the public devicetype-library, and these:
+
+| Key | |
+|---|---|
+| `model3d.file`, `model3d.far` | Paths in the pack |
+| `model3d.empty` | An empty bay shows its cover (`filler`, the default), the hole (`hole`) or `nothing` |
+| `model3d.leds` | [What each light shows](#status-leds) |
+| `model3d.renders` | [Photos made in Blender](#rendered-photos) |
+| `model3d.up`, `front`, `fit` | Only when the model isn't Y up and front +Z |
+| `module-bays[].modules` | Part numbers that fit the bay, at most 100 {: #suggested-modules } |
+| `module-bays[].label` | What is printed on the slot |
+| `width_mm`, `height_mm`, `depth_mm`, `rack_width`, `rack_mount` | See [the YAML Danbyte reads](../../reference/api/device-catalog.md#yaml) |
+| `aux-ports` | `name`, `type`, `description`. Not on module types {: #din-rail-and-aux-ports } |
+| `din_profiles` | `ts35`, `ts15`, `g32`, `s7-1500`, `s7-300`. Needs the width and height |
+| `din_rail_mm` | The middle of the rail, from the top of the body. The middle of the body when left out |
+| `interfaces[].stack` | `true` for a data port that is used to stack |
+
+### `meta` {#meta}
+
+```yaml
+meta:
+  category: switch
+  family: "Catalyst 9500"
+  summary: "40-port 1/10G switch."
+  stackable: true
+  lifecycle:
+    release_date: 2017-06
+    end_of_sale: "2024-04-30"
+    end_of_support: "2029-04-30"
+    source: "https://vendor.example.com/eol"
+  links:
+    - { kind: datasheet, title: "Data sheet", url: "https://vendor.example.com/sheet" }
+  io: { di: 16, dq: 16 }
+```
+
+| Key | Becomes |
+|---|---|
+| `lifecycle` | The dates of a device type. A date with only a month is its first day for `release_date`, and its last day for the others |
+| `links` | Links on the **Documents** tab, at most 32. Links in `comments` are added too |
+| `summary` | The description, when there is none |
+| `stackable` | `true` or `false` says whether it can be in a stack. Left out, it follows from its ports |
+| `io` | The inputs and outputs of a PLC module |
+
+The kinds of links are `datasheet`, `install-guide`, `config-guide`, `product-page`, `eol-notice`, `eol-listing`, `support`, `software` and `white-paper`. Any other is *Other*. The rest of `meta` is stored and not shown.
+
+## Names in a model {#names-the-models-carry}
+
+| Node | |
+|---|---|
+| `bay:<bay>` | Where the module goes, with its direction |
+| `empty:<bay>` | The cover of the empty bay |
+| `port:<name>` | A port, at its opening and pointing out. Interfaces and all other ports |
+| `led:<id>`, `led:port:<interface>` | A light: a mesh of its own with the material `LED` |
+| `led:port:<interface>:<n>` | A lane of a breakout port, 1 to 8 |
+| `cover:port:<name>` | A dust cap or blank. Hidden when the port is in use |
+| `label:bay` | On a module: where the bay's number is printed |
+
+- Names must be the same as in the YAML, letter for letter.
+- On a device, a short name such as `Gi1/0/1` also matches `GigabitEthernet1/0/1`. The check compares exactly.
+  { #short-interface-names }
+- Nothing else may have a name with a `:`.
+
+### Size of a port {#port-sizes}
+
+Give the empty of a port these custom properties. Measure the mouth of the opening and not the housing.
+
+| Property | |
+|---|---|
+| `danbyte_w`, `danbyte_h` | Width and height in metres, at most 0.5 |
+| `danbyte_r` | Radius of the corners. Not needed |
+
+Without them, the usual size for the type of port is used. The check warns when the size belongs to another connector than the type, such as RJ45 on an SFP cage.
+
+### Label of a bay {#bay-labels}
+
+`label:bay` is an empty in the middle of the field, 0.1 to 0.25 mm in front of it, with `danbyte_w` and `danbyte_h`. Its +Z points out and its +X in the direction you read. Danbyte prints the bay's label there, else its position,
+else its name.
+
+## Lights {#status-leds}
+
+Keys are the id of the light, or a pattern such as `port:*`. An exact key wins. A light without a key stays off.
+
+| `source` | Shows |
+|---|---|
+| `device.status` | Whether the device is up |
+| `module.status` | The status of this module |
+| `modules.status: PS-*` | The worst status of the modules in these bays |
+| `interface.oper_status` | Whether the port is up |
+| `device.locate` | The beacon |
+| `device.stack_number` | One part of a digit with the member's number |
+| `none` | Always off |
+
+`only: [red]` lights it only in these states: `green`, `amber`, `red`, `blue`. Use it for a FAIL light.
+
+A digit has seven lights, each with a `segment`: `a` top, `b` top right, `c` bottom right, `d` bottom, `e` bottom left, `f` top left, `g` middle. For two digits, add `digit: units` or `digit: tens`:
+
+```yaml
+leds:
+  ID_a: { source: device.stack_number, segment: a }
+  FAIL: { source: module.status, only: [red] }
+```
+
+## Photos made in Blender {#rendered-photos}
+
+```yaml
+model3d:
+  renders:
+    front: models/Cisco/C9500-48Y4C.front.webp
+    rear: models/Cisco/C9500-48Y4C.rear.webp
+    iso: models/Cisco/C9500-48Y4C.iso.webp
+    model_sha256: <sha256 of the .glb>
+    modules: { PS-0: C9K-PWR-650WAC-R }
+```
+
+| | |
+|---|---|
+| File | WebP or PNG with a transparent background |
+| Front and rear | Without perspective, exactly the rack face: 482.6 mm wide, or 241.3 mm for half width, and 44.45 mm for each unit |
+| Size | 2,000 pixels wide, and `round(2000 × height / width)` high. If that is over 4,096, make it 4,096 high instead |
+| `iso` | 1,600 × 1,200, from the front right and a little above |
+| `modules` | What is in the bays, by part number |
+
+A photo with another size is left out. With a wrong `model_sha256` it is used and marked **Pending**. Danbyte puts the marks for ports and lights on the photos itself.
+
+## Plugs, transceivers and cords {#accessory-types}
+
+One file for each part:
+
+```yaml
+name: SFP-10G-SR
+kind: transceiver
+connector: lc
+fits: [10gbase-x-sfpp]
+parts: [SFP-10G-SR, SFP-10G-SR-S]
+standard: 10GBASE-SR
+wavelength_nm: 850
+model3d:
+  file: models/Cisco/SFP-10G-SR.glb
+```
+
+| Key | |
+|---|---|
+| `kind` | `transceiver`, `plug`, `cord` for a DAC or AOC in one piece, `blanking`, `cable-manager` or `shelf` |
+| `connector` | `rj45`, `lc`, `mpo`, `dac`, `aoc`, `iec-c13`, `stack` and others |
+| `fits` | Types of ports it goes in |
+| `parts` | The real part numbers. Empty for a general one |
+| `cable` | On a cord: how the cable is drawn |
+
+The origin is where the part meets the port, with +Z out along the cable. A transceiver has an empty `port:<connector>` where the cord goes in. A cord has an empty `cable` at its end, with +Z along the cable.
+
+### `cable`
+
+| Key | |
+|---|---|
+| `profile` | `round`, `zipcord` (two beside each other) or `ribbon` |
+| `jacket_mm` | The diameter of one. Needed, at most 50 |
+| `pitch_mm` | From middle to middle, at most 100. Needed for a ribbon |
+| `count` | For a ribbon, 2 to 8 |
+| `min_bend_mm` | The tightest bend, at most 2,000 |
+| `min_bend_by_part` | Another bend for some part numbers |
+
+### Colors
+
+| Material | Gets |
+|---|---|
+| `CABLE` | The color of the cable |
+| `FIBRE` | The color of the cable, else that of the type: OS yellow, OM1 and OM2 orange, OM3 and OM4 aqua, OM5 lime |
+| `LC_BODY` | Blue for single mode, green for APC, beige for OM1 and OM2, aqua for OM3 and OM4, lime for OM5 |
+| `END_BAND` | Yellow at the A end, green at the B end |
+
+### Heads of stack cables {#stack-cable-heads}
+
+A cord with `connector: stack`, and in `fits` the type of stack port, such as `cisco-stackwise-480` or `cisco-stackpower`. `parts` has each length. A part number that ends in a length, such as `-50CM` or `-1M`, also sets the length
+of the cable.
+
+### Parts for racks {#rack-accessories}
+
+`blanking`, `cable-manager` and `shelf` have `u_height` instead of `fits`. A vertical cable manager has 0. The origin is the front of the ears. A `path` empty with `danbyte_inner_w`, `danbyte_inner_d` and `danbyte_kind` gives the space for
+cables.
+
+## Ports for models that Danbyte makes {#port-parts}
+
+```yaml
+# port-parts/index.yaml
+version: 1
+parts:
+  - name: rj45
+    file: port-parts/rj45.glb
+    opening_mm: [14.1, 13.7]   # 1 to 100
+    depth_mm: 15.3             # at most 200
+    pitch_mm: [14.1, 13.7]     # at most 200
+    port_types: [1000base-t, 10gbase-t]
+    seat_mm: [-1.8, 0.09]      # where a plug sits: out, up
+    sha256: <sha256 of the .glb>
+```
+
+The origin is the middle of the opening, with +Z out. Leave out the front plate, because Danbyte cuts the hole. A `cover:<name>` in it is a dust cap.
+
+## Rack types {#rack-types-from-a-pack}
+
+A rack type of the public library, with `outer_width_mm`, `outer_depth_mm`, `rail_depth_mm` and a `look:`:
+
+```yaml
+manufacturer: Generic
+model: Generic 42U 600x1000 cabinet
+u_height: 42
+width: 19
+outer_width_mm: 600
+outer_depth_mm: 1000
+rail_depth_mm: 740
+look:
+  kit: CABINET
+  front_door: perforated
+  rear_door: split-perforated
+```
+
+The values are in [Look](../../reference/api/racks.md#look).
+
+## Rack kits {#rack-kits}
+
+A kit is one style of rack in named parts. Danbyte builds every size from it. Model it in place for a rack of 600 × 1,000 mm with 42 units.
+
+```yaml
+name: CABINET
+frame: cabinet          # cabinet, 4-post, 2-post, wall-cabinet
+model3d:
+  file: models/Generic/CABINET.kit.glb
+  far: models/Generic/CABINET.far.glb
+widths_mm: [600, 800]
+depths_mm: [1000, 1200]
+colours: { black: "#1b1c1e", grey: "#c9ccce" }
+pathways:
+  installed: [path:vertical:left:front, path:vertical:right:front]
+```
+
+| Part | |
+|---|---|
+| `post:segment` | One unit of a post. Needed |
+| `post:top`, `post:bottom` | The ends of a post |
+| `beam:width`, `beam:depth`, `corner:top`, `corner:bottom` | The frame, one of each |
+| `top:vented`, `top:solid`, `top:fans`, `top:brush` | The roofs |
+| `base:plinth`, `base:casters`, `base:feet`, `base:plate`, `base:panel` | The bases. `panel` is the bottom of a wall cabinet |
+| `side:panel`, or `side:panel:edge` and `side:panel:infill` | The side. With the last two, the edge keeps its size |
+| `door:<kind>`, or `door:<kind>:stile`, `:rail` and `:infill` | A door: `perforated`, `glass` or `solid`. It needs an empty `hinge` |
+| `door:handle`, `door:hinge`, `door:lock` | Move with the door |
+| `wall:bracket` | The plate of a wall cabinet |
+| `label:u` | One unit of the strip with unit numbers |
+| `channel:0u:<side>:<face>` | An empty where a vertical PDU hangs, with `danbyte_depth` and `danbyte_len_u`. A `pdu:bracket` can be under it |
+| `path:vertical:<side>:<face>` | A cable manager. Its empty `path` has `danbyte_inner_w`, `danbyte_inner_d` and `danbyte_kind` |
+| `path:vertical:<side>:<face>:cover` | Its cover |
+| `entry:<top, bottom or side>:<name>` | An opening for cables, with `danbyte_w`, `danbyte_h` and `danbyte_kind` |
+
+| Property | |
+|---|---|
+| `danbyte_stretch` | The part is stretched along `x`, `y`, `z` or a mix, in Blender's axes |
+| `danbyte_ref_mm` | How long the part is modelled, 1,000 by default. Its holes then keep their size |
+| `danbyte_tile_mm` | One tile of the texture |
+| `danbyte_open` | The side cables enter: `front`, `rear`, `inner`, `outer` or `ends` |
+| `danbyte_pitch_mm` | The distance between fingers |
+
+- `danbyte_kind` is `finger`, `d-ring`, `channel` or `lacing` for a manager, and `open`, `brush`, `gland` or `sealed` for an entry. In a kit, all `danbyte_` sizes are in millimetres.
+- The material `FRAME` gets the color of the rack.
+- Put the depth you modelled first in `depths_mm`.
+- Managers that aren't under `installed` are there but hidden, until a rack shows them.

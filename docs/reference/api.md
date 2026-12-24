@@ -39,7 +39,7 @@ so the interactive docs work on **airgapped** installs with no CDN access.
   matter what the owning user may do - the right choice for reporting,
   inventory pulls, and AI assistants.
   With **Propose only** a write goes into a change set instead of live, answered
-  with `202` and `"proposed": true` ([how](../features/change-sets.md#propose-only)). Tokens are created and revoked from a
+  with `202` and `"proposed": true` ([how](../features/change-sets/propose.md)). Tokens are created and revoked from a
   signed-in session only: a request authenticated with a token can't create,
   list or revoke tokens. One user holds at most 25 unexpired tokens
   (`API_MAX_TOKENS_PER_USER`, see [Settings](settings.md#drf)); creating
@@ -54,7 +54,7 @@ a CSRF token, are not in the OpenAPI schema, and never accept a token.
 | Endpoint | Who | Body | Answer |
 |---|---|---|---|
 | `POST /api/auth/password/change/` | Signed-in session with a local password. A request with an `Authorization` header is refused with 403. | `current_password`, `new_password` | 200 `{ok, sessions_ended}`; 400 with `current_password` or `new_password` messages, or `detail` for a directory/SSO account; 429 when the sign-in lockout is reached. |
-| `POST /api/auth/password-reset/` | Anyone, when [reset by email](../features/permissions.md#forgot-password-reset-by-email) is on; 404 otherwise. | `identifier` (username or email) | Always the same 200 `{detail}`; 429 past the sign-in limits. |
+| `POST /api/auth/password-reset/` | Anyone, when [reset by email](../features/sign-in.md#forgot-password-reset-by-email) is on; 404 otherwise. | `identifier` (username or email) | Always the same 200 `{detail}`; 429 past the sign-in limits. |
 | `POST /api/auth/password-reset/confirm/` | Anyone with a link from the mail; 404 when reset is off. | `uid`, `token`, `password` | 200 `{ok}`; 400 `detail` for a bad or used link, `password` messages for a weak one. Ends every session and signs nobody in. |
 
 `GET /api/me/` says whether the sign-in page offers the reset
@@ -268,7 +268,7 @@ The facets per list:
   `utilization` (the default, fullest first), `used`, `reserved`, `free`.
   The rows are the roll-up's (`/api/devices/port-utilization/`, unchanged).
 - **Lifecycle** (`/api/lifecycle/`): see
-  [Lifecycle overview](../features/lifecycle-overview.md#api).
+  [Lifecycle overview](api/lifecycle.md#lifecycle).
 - **MAC list**: `vendor` (by name), `location` (the learned site by name,
   `__nosite__`, `__none__`), `interfaces`, `ips`, `description` (each `yes` /
   `no`: carried by an interface, an IP, a MAC object), `tags`.
@@ -521,7 +521,7 @@ consecutive calls of at most that many.
 **`"background": true`** hands a list of more than 200 ids, up to 100,000, to a
 background run: the answer is `202` with `{"run": {...}}`, and
 `GET /api/background-runs/<id>/` says how far it is (see
-[Import & export](../features/import-export.md#from-a-script)). The run makes
+[Import & export](api/import-export.md#from-a-script)). The run makes
 the same call with a part of the ids at a time, as you, so permissions and checks are the
 same - but each part stands on its own: a value refused for a later part stops
 the run there and what was done stays. Objects a delete keeps are counted in
@@ -654,190 +654,6 @@ that changed since are left alone and named in `skipped`
 Not covered: bookmarks, saved filters, dashboards, panel layouts, LDAP group
 mappings and the settings endpoints. Floor plan parts and planned changes keep
 their own check, which answers `409`.
-
-## Renumbering a prefix
-
-`POST /api/prefixes/<id>/renumber/` with `{"new_prefix":
-"2001:db8:1230::/60", "dry_run": true}` moves the prefix, everything inside it
-and the references to it to the new network (see
-[Prefixes](../features/prefix-crud.md#renumbering-a-prefix)). `dry_run`
-defaults to `true`; `false` applies it in one transaction. It needs change on
-the prefix.
-
-`"background": true` hands a renumber of more than 500 prefixes and addresses to
-a [background run](../features/import-export.md): the answer is
-`202` with a `run`, and `503` when there is no job queue and it is too large
-without one. A smaller one is answered directly. Without `background`, more than
-5,000 answer `400`: that takes longer than a request may.
-
-While a run works, a write to a prefix, address or range in the old or the new
-network answers `409` with the code `renumbering`.
-
-Otherwise both answer:
-
-```json
-{
-  "prefix": {"id": "…", "cidr": "2001:db8:abc0::/60"},
-  "new_prefix": "2001:db8:1230::/60",
-  "dry_run": true, "applied": false,
-  "counts": [{"kind": "ipaddress", "label": "IP addresses", "count": 12}],
-  "total": 31, "truncated": false,
-  "changes": [{"kind": "ipaddress", "id": "…", "label": "gw.v10",
-               "field": "ip_address", "old": "2001:db8:abc0:1::1",
-               "new": "2001:db8:1230:1::1"}],
-  "unchanged_counts": [{"kind": "dhcpscope", "label": "DHCP scopes", "count": 1}],
-  "unchanged_total": 1,
-  "unchanged": [{"kind": "dhcpscope", "id": "…", "label": "…", "value": "…",
-                 "reason": "On a DHCP server: change it there, the next sync follows."}],
-  "linked": [{"kind": "fhrpgroup", "label": "Fhrp groups", "count": 2}],
-  "hidden_total": 0
-}
-```
-
-`changes` has one row per changed field and `unchanged` one per reference;
-each list holds at most 2,000 rows, with the full figure in `total` and
-`unchanged_total`. A different family or length, a host address, the
-current network, a `vrf_id`, or a prefix, address or range already in the
-new network answers `400` under `new_prefix`. A kind the caller may not
-change, or a row outside their sites, answers `403` naming it - for the
-preview too. Nothing is written by a refusal.
-
-Every row in `changes`, `unchanged` and `linked` is one the caller may view,
-by the same rule as that object's own API (an ARP sighting through its device
-or VM and `macaddress` view, a BMC endpoint or SNMP binding through its
-target). The others are only counted, all kinds together, in `hidden_total`:
-no address, label or id. A row the renumber would rewrite that the caller
-can't view refuses it with `403` ("N objects you can't view"), and a
-conflicting prefix, address or range they can't view is not named in the
-`400`. Rows counted in `hidden_total` on a successful renumber are references
-left unchanged, which the apply answer counts too.
-
-## Free space in prefixes
-
-Four calls find and fill the free space inside prefixes (see
-[Prefixes](../features/prefix-crud.md#free-space-in-the-list)). Free space is
-computed against every prefix of the tenant and VRF, so a block offered is
-really free; blocks are offered only inside prefixes the caller may view,
-and space a prefix the caller may not view takes is not offered, named or
-counted. IPv6 space under a `/64` or shorter is offered in whole `/64`s
-unless a longer length is asked for.
-
-**The list.** `GET /api/prefixes/?free=1` adds, beside `results`, the free
-blocks of the parents on that page (containers and prefixes with children):
-
-```json
-{
-  "count": 4, "next": null, "previous": null, "results": [ … ],
-  "free": [{"kind": "free", "cidr": "10.20.2.0/23", "prefixlen": 23,
-            "family": 4, "parent": "<prefix id>", "vrf": null}],
-  "free_totals": {"<prefix id>": 6}
-}
-```
-
-`length=29` lists free blocks of exactly that size instead of the largest
-aligned ones; `scope=<cidr>` keeps to a block; `strategy=first|best` orders
-them (lowest address, or smallest free block first); `limit` is per parent
-(8 without a length, 16 with, at most 256). `free_totals` counts every free
-block of each parent, and only parents that have one. `count` and paging are
-unchanged. Without `free=1` these parameters are unknown (see
-[Unknown query parameters](#unknown-query-parameters)).
-
-**Available.** `GET /api/prefixes/available/?length=29` answers free blocks
-as a list:
-
-```json
-[{"cidr": "10.0.0.16/29", "prefixlen": 29, "family": 4,
-  "parent": {"id": "…", "cidr": "10.0.0.0/24"},
-  "vrf": {"id": "…", "name": "CUST"}}]
-```
-
-| Parameter | Meaning |
-|---|---|
-| `length` | The size; without it, the largest aligned free blocks. |
-| `within` | One parent: its id, or its CIDR in `vrf` (the global table without `vrf`). Without it, every container or parent the caller may view. |
-| `scope` | A CIDR the blocks must sit in. |
-| `vrf`, `site` | Narrow the parents (`vrf=global` for the global table). |
-| `strategy` | `first` (default, lowest address) or `best` (the smallest free block that holds one). |
-| `limit` | Default 16, at most 256. |
-
-A `within` the caller can't see, a scope outside it or a length larger than
-it answers `400`.
-
-**Allocate.** `POST /api/prefixes/<id>/allocate/` with `{"length": 29}` and
-any prefix fields (`description`, `status_id`, `vlan_id`, `site_id`,
-`tag_ids`, `custom_fields` …; the site defaults to the parent's) creates the
-next free child and answers `201` with the prefix, like a create. `scope`
-and `strategy` work as above; `cidr` and `vrf_id` are refused. It holds a
-row lock on the parent and every prefix above it while it picks and creates,
-so two callers never get the same block. No room answers `409` under
-`length`, naming the largest free block. It needs add on prefixes and view
-on the parent (else `404`); a site-limited caller may create only in their
-own site's space (`403`). The change log's cause is *Allocated in
-&lt;parent&gt;*. A plain `POST /api/prefixes/` takes the same lock on the
-prefixes holding its `cidr` before it is validated, so it waits for an
-allocation in that space and is then refused as a duplicate, or the
-allocation picks the next block. A `PUT` or `PATCH` that changes `cidr` or
-`vrf_id`, a `bulk-update/` that sets `vrf_id`, and an import row
-(`/api/io/prefix/import/`) that creates a prefix or changes its CIDR or VRF
-take it too, on the prefixes holding where the prefix lands.
-
-Each prefix's `permissions` carries `add_child` next to `change` and
-`delete`: whether the caller may create a prefix inside it. It is `false`
-for a site-limited caller when the prefix, or one holding it, is shared or
-another site's - the creates above would be refused.
-
-**Plan.** `POST /api/prefixes/<id>/plan/`:
-
-```json
-{"requests": [{"count": 2, "length": 24, "description": "servers-{n}"},
-              {"count": 5, "length": 29, "keep_together": true}],
- "scope": "10.0.0.0/22", "strategy": "first", "reserve_growth": false,
- "dry_run": true}
-```
-
-Each request takes `count`, `length` and optionally `description` (`{n}`
-numbers it), `status_id`, `vlan_id`, `site_id`, `location_id`, `tag_ids` and
-`keep_together`. Requests are placed largest first, aligned; at most 1,024
-subnets. It answers:
-
-```json
-{"parent": {"id": "…", "cidr": "10.0.0.0/22"}, "scope": "10.0.0.0/22",
- "strategy": "first", "dry_run": true, "applied": false, "fits": false,
- "items": [{"request": 0, "n": 1, "length": 24, "cidr": "10.0.1.0/24",
-            "description": "servers-1", "reason": null},
-           {"request": 0, "n": 2, "length": 24, "cidr": null, "description": "servers-2",
-            "reason": "No free /24 left in 10.0.0.0/22; largest free block is /25."}],
- "reserved": [],
- "strip": {"root": "10.0.0.0/22", "used": [[0.0, 0.125]],
-           "planned": [[0.25, 0.5]], "reserved": []},
- "created": []}
-```
-
-`strip` holds fractions of the scope for drawing. `dry_run` defaults to
-`true`; `false` creates every item in one transaction under the same lock as
-allocate, or nothing: a request that doesn't fit, or a field error on any
-item, answers `400`. Send the preview's CIDRs as `cidrs` and the apply
-answers `409` if the free space changed in between. The answer then has
-`applied: true` and `created: [{id, cidr}]`; each change-log entry has the
-cause *Planned in &lt;parent&gt;*. Permissions are those of allocate, and a
-site-limited caller is refused (`403`) on the preview too.
-
-**A site's address space.** `POST /api/prefixes/site-space/`:
-
-```json
-{"site_id": "…", "space": "10.20.64.0 - 10.20.111.255", "vrf_id": null,
- "status_id": "…", "role_id": "…", "description": "Hall 5", "dry_run": true}
-```
-
-`space` is a prefix or a from-to range, which becomes the fewest aligned
-prefixes; more than 32 is a `400`. `site_id` is required. It answers `cidrs`,
-`first`, `last`, `size` and `created`. `dry_run` defaults to `true`; `false`
-creates every prefix with the other fields, all or none, each through the
-normal create and logged with the cause *Added as address space*. None gets a gateway
-address. The preview is that create rolled back, so it refuses what the create
-would. It needs
-`add` on prefixes. A prefix that exists is a `400` on `space`; a site, or an
-overlap, outside a site-limited caller's sites is a `403`, on the preview too.
 
 ## Generating the schema offline
 

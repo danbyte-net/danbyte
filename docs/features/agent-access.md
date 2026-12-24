@@ -35,7 +35,7 @@ need a tenant admin.
 
 With writes on, [**Settings → Changes → Changes by tokens, scripts and assistants →
 Assistants**](../reference/app-settings.md#changes-write-mode) can keep them to **Propose only**: what an assistant changes goes into
-a [change set](change-sets.md#propose-only) for a person to review and merge.
+a [change set](change-sets/propose.md) for a person to review and merge.
 
 Turning the first one on adds **Integrations → Agent access**, where you
 connect a client, set limits and read the call log.

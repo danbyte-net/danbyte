@@ -74,7 +74,7 @@ Rules tab opens the same list.
   Without them it reads *Not available*: build your own with your roles. With
   more than 10,000 cables the last two are counted once they are added.
 - A **gateway** is the prefix's own gateway field, an address in it whose IP
-  role is a gateway, or an [FHRP group](ipam-objects.md)'s virtual IP. Turn off
+  role is a gateway, or an [FHRP group](../ipam/vlans.md)'s virtual IP. Turn off
   **Automatic gateway** on a prefix that needs none.
 
 The rules you add are ordinary rules of your tenant: edit, switch off or
@@ -101,9 +101,9 @@ Adding rules needs *add* on compliance rules, and updating them *change*.
 
 Rules are also asked *before* a change is made, in two places:
 
-- the **review** of a [change set](change-sets.md#compliance): the whole set at
+- the **review** of a [change set](change-sets.md#review): the whole set at
   once, so a switch and its two uplinks added together are judged together;
-- **Apply** on a [planned change](planning.md#compliance).
+- **Apply** on a [planned change](planning/changes.md#apply-it).
 
 Both run the change for real, look, and undo it. Listed is only what is new:
 
@@ -222,7 +222,7 @@ suits every chosen type.
 | **End-of-life status** | The platform's [end-of-life status](end-of-life-data.md#compliance-rules) is not the one picked. Devices and virtual machines only. | What it fails on: *End of life*, *Support ending or ended*, or *No end-of-life data*; **Include installed software** also fails on the [installed software](applications.md#installed-software) (off by default) |
 | **Support coverage** | The device's [support coverage](support-coverage.md#compliance-rules) is not one the check fails on. Devices only. | What it fails on: *Expired or not covered*, *Expiring, expired or not covered*, or *Expired* (a device that never had cover passes) |
 | **Software target** | The object's [software version](lifecycle.md#software-target) equals its platform's target version. Passes when the platform has no target. Devices and virtual machines only. | Optionally **Fail without a version**, so a blank software version fails too (otherwise it passes) |
-| **Known vulnerabilities** | The object has no open [vulnerability match](vulnerabilities.md#compliance-rule) that meets the condition, leaving out matches an [exception](vulnerabilities.md#exceptions) covers. Devices and virtual machines only. | What it fails on (`vuln_fail_on`): *In CISA KEV* (`kev`), *Priority fix first* (`fix_first`), *Priority high or fix first* (`high`), or *CVSS score at or over* (`cvss`, with `cvss_min` from 0.1 to 10). **Also by version only** (`vuln_version_only`, off): count [matches by the version in a banner](service-discovery.md#what-a-banner-says-about-vulnerabilities) as well |
+| **Known vulnerabilities** | The object has no open [vulnerability match](vulnerabilities.md#compliance-rule) that meets the condition, leaving out matches an [exception](vulnerabilities/exceptions.md) covers. Devices and virtual machines only. | What it fails on (`vuln_fail_on`): *In CISA KEV* (`kev`), *Priority fix first* (`fix_first`), *Priority high or fix first* (`high`), or *CVSS score at or over* (`cvss`, with `cvss_min` from 0.1 to 10). **Also by version only** (`vuln_version_only`, off): count [matches by the version in a banner](service-discovery.md#what-a-banner-says-about-vulnerabilities) as well |
 
 | **Uplinks** | The device reaches enough different devices of the roles you pick ([below](#uplinks)). Devices only. | **At least**, the **device roles**, and **Count stack members separately** |
 | **Power on two feeds** | The device's power supplies lead to two feeds ([below](#power-feeds)). Devices only. | - |
@@ -544,7 +544,7 @@ back to the Compliance page. Clean objects show nothing.
 
 The Violations table, the top offenders and the rule's Results table are
 standard data tables, so they carry the app-wide **Export** menu
-(HTML / CSV / Print to PDF). See [Exporting tables](exporting-tables.md).
+(HTML / CSV / Print to PDF). See [Exporting tables](import-export.md#download-a-table).
 
 ## API
 

@@ -161,7 +161,7 @@ interface {{ i.name }}
 
 Template context: `device`, `config_context` (merged), `interfaces`,
 `ip_addresses`, and `routing` (static routes, policies, keychains - see
-[Routing](routing.md#rendering-a-config)); address filters such as
+[Routing](routing-templates.md#rendering-a-config)); address filters such as
 `netmask` and `cidr` are listed under
 [export templates](export-templates.md#address-filters). The device's
 **Config → Render config** box renders this on

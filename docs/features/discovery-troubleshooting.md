@@ -125,7 +125,7 @@ The vulnerability data's last run (on the **Vulnerability data** card) ends
 *failed* with the products or batches that did not arrive; what did arrive
 is kept. In server mode the next start within 20 hours resumes it. Check
 that the server may reach OSV (and Microsoft, for Windows), or a mirror you
-set ([what is contacted](vulnerabilities.md#what-is-contacted)).
+set ([what is contacted](vulnerabilities/data.md#what-is-contacted)).
 
 ### An Outpost says it needs a newer version
 

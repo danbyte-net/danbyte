@@ -6,8 +6,8 @@ icon: lucide/workflow
 
 A network port on a [device](site.md) - physical (a switch port, a NIC) or
 virtual (a sub-interface, LAG, loopback). Interfaces terminate
-[cables](../dcim/cabling.md), carry [IP addresses](ip-address.md) and
-[VLANs](vlan.md), and are what monitoring, discovery, and the topology views
+[cables](../dcim/cabling.md), carry [IP addresses](../ipam/ip-addresses.md) and
+[VLANs](../architecture/addresses.md), and are what monitoring, discovery, and the topology views
 reason about.
 
 ## Fields
@@ -19,7 +19,7 @@ its device.
 
 ### Module
 
-Read-only. The installed [module](../dcim/device-catalog.md#module-types)
+Read-only. The installed [module](../dcim/device-catalog/modules.md)
 that created this interface (`module_id`), or empty for the device's own
 ports. Removing the module removes the interfaces it owns.
 
@@ -33,7 +33,7 @@ the name fans out into one interface per number.
 The media type (`1000base-t`, `10gbase-x-sfpp`, …) from the standard
 taxonomy. Drives the faceplate rendering and the speed-capability colouring.
 The virtual types - `virtual`, `bridge`, `lag` and `vxlan` (a VXLAN netdev a
-[VTEP membership](../features/routing.md#overlay-evpn-and-vxlan) can point
+[VTEP membership](../features/routing/overlay.md#overlay-evpn-and-vxlan) can point
 at) - have no physical port and always save as virtual.
 
 ### Enabled
@@ -46,7 +46,7 @@ Free-text note shown on rows and the detail page.
 
 ### Tags
 
-Tenant-scoped [tags](tag.md).
+Tenant-scoped [tags](../architecture/tags-and-custom-fields.md).
 
 ## Switching & routing
 
@@ -58,7 +58,7 @@ every VLAN). Blank for routed ports.
 
 ### Untagged VLAN
 
-The access / native [VLAN](vlan.md).
+The access / native [VLAN](../architecture/addresses.md).
 
 ### Tagged VLANs
 
@@ -66,7 +66,7 @@ The VLANs carried tagged on a trunk. Only valid in *Tagged* mode.
 
 ### VRF
 
-The [VRF](vrf.md) this interface routes in. Empty = the Global table.
+The [VRF](../architecture/addresses.md) this interface routes in. Empty = the Global table.
 
 ## State
 
@@ -93,7 +93,7 @@ clears itself when a real cable is attached.
 
 ### Reservation
 
-A [port reservation](port-reservation.md) holding this (uncabled) port -
+A [port reservation](../dcim/cabling.md#port-reservations) holding this (uncabled) port -
 who claimed it, the note, and since when. Read-only here; managed through
 the reserve actions or `/api/port-reservations/`.
 
@@ -114,7 +114,7 @@ the faceplate and rack port labels, export templates and the device report.
   when no access port reports it, and topology treats it as an infrastructure
   link.
 - `never_uplink` (Never) - never an uplink, whatever the automatic
-  [uplink rules](../features/snmp-discovery.md#uplinks) say (an LLDP switch
+  [uplink rules](../features/snmp-discovery/macs.md#uplinks) say (an LLDP switch
   neighbour, a LAG, more learned MACs than *Uplink if more than*).
 
 Both off is Automatic. Both on is refused (400).

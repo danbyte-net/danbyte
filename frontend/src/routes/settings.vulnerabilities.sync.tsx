@@ -305,7 +305,7 @@ function VulnerabilitySyncPage() {
           the nginx site, or choose another source.{" "}
           <a
             className="link"
-            href={docsUrl("features/vulnerabilities/#browser-mode")}
+            href={docsUrl("features/vulnerabilities/data/#browser-mode")}
             target="_blank"
             rel="noreferrer"
           >

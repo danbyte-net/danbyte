@@ -151,7 +151,7 @@ the IP tabs of a device, interface or prefix included, read it as null.
 ## Outpost endpoints
 
 Authenticated with the Outpost's Bearer token, not a user; described on
-[Outposts](../monitoring/outposts.md#discovery-on-an-outpost).
+[Outposts](discovery-outposts.md).
 
 | Method, path | Purpose |
 |---|---|

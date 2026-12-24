@@ -68,7 +68,7 @@ now. From 0.22 most periodic jobs run in `danbyte-scheduler`, which shows as a
 service; only backups, prune, ACME renewal and auto-upgrade are timers. Its
 jobs are switched off with `DANBYTE_SCHEDULER_OFF` and run by hand with
 `manage.py run_scheduler --run <job>` (see
-[Periodic jobs](../getting-started/installation.md#periodic-jobs)). `a` restarts every unit that is running (never starting a stopped
+[Periodic jobs](../getting-started/run-the-server.md#periodic-jobs)). `a` restarts every unit that is running (never starting a stopped
 one) and `B` starts a [rebuild](#rebuild) on the maintenance tab, where its
 steps stream. A key that needs shift is drawn with the shift arrow on its
 cap (`⇧B`).
@@ -200,7 +200,7 @@ and stops if that is the version already running - the upgrade script
 insists on a version, and git's own ordering would put `-rc` above the
 final.
 
-Starts [the upgrade](../getting-started/upgrading.md#what-an-upgrade-does) the
+Starts [the upgrade](../architecture/upgrades.md#the-steps) the
 way the Updates page does: `manage.py start_upgrade` takes the app's upgrade
 lock and launches `danbyte-upgrade.service`, as the service account, then this
 command follows it step by step until it is done or rolled back (Ctrl-C stops
@@ -337,7 +337,7 @@ does not install one into nginx; that is still `tls install`.
 The web UI has its own path to the same result: [**Settings → Network → Site certificate**](app-settings.md#network-certificate) gets one from Let's Encrypt or regenerates a self-signed pair
 and drops it in `deploy/nginx/certs/` for the root `danbyte-tls.path` unit
 to apply (see [the site's own
-certificate](../monitoring/certificates.md#the-sites-own-certificate)).
+certificate](../monitoring/certificates/site.md)).
 `danbyte tls install deploy/nginx/certs/` installs such a drop by hand on a
 host without the unit.
 

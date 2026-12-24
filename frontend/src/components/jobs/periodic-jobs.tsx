@@ -44,8 +44,8 @@ import {
 
 const SWITCH = "PATCH /api/jobs/periodic/{}/"
 const RUN = "POST /api/jobs/periodic/{}/run/"
-const OFF_DOCS = "getting-started/installation/#switch-a-job-off"
-const DOWN_DOCS = "getting-started/installation/#periodic-jobs"
+const OFF_DOCS = "getting-started/run-the-server/#switch-a-job-off"
+const DOWN_DOCS = "getting-started/run-the-server/#periodic-jobs"
 
 const STATUS = {
   ok: { label: "OK", variant: "success" },

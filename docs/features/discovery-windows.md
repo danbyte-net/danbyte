@@ -267,7 +267,7 @@ it. Discovery reads the host's build and UBR, so the test is exact: a Windows
 Server 2022 host at `10.0.20348.2849` is affected by a CVE Microsoft fixed in
 `10.0.20348.5870`. These matches say **Via: OS build**. How builds are
 compared and what is stored is on [Known vulnerabilities: Windows
-hosts](vulnerabilities.md#windows-hosts-microsoft-data).
+hosts](vulnerabilities/mappings.md#windows-hosts-microsoft-data).
 
 ### Which product a host is
 
