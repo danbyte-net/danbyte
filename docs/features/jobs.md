@@ -60,7 +60,20 @@ up. The scheduler starts them, not the queue. Each row has:
 - when it runs next, by the clock of the Danbyte server,
 - whether it is on.
 
-Failed jobs come first. Choose a name to see its last 20 runs and what each said.
+Failed and late jobs come first. Choose a name to see its last 20 runs and what each said.
+
+### A job is late {#late}
+
+A red **Late** takes the place of the last result when a job that is on missed its
+turns:
+
+| Job | Late after |
+|---|---|
+| Runs every few minutes | Three missed turns |
+| Runs at a time of the day | One hour past its time |
+
+A job that still runs is not late. After a restart of the scheduler, or when you
+switch a job on, the count starts again.
 
 ### Switch a job on or off
 
@@ -95,8 +108,17 @@ that is off on the server. A job that is already running is not started twice.
 
 ### When the scheduler is not running
 
-The tab says so at the top, with how to start it. Nothing on the tab runs until
-then. [Periodic jobs](../getting-started/run-the-server.md#periodic-jobs) has more
+The tab says at the top how long it hasn't run, with the command to start it.
+Nothing on the tab runs until then. When it says that Redis does not answer,
+Danbyte can't tell: look at Redis first.
+
+After ten minutes every superuser gets a notification under the bell and an email,
+and another one when the scheduler runs again. The email goes to the recipients of
+the [summary email for all tenants](../reference/app-settings.md#email-digest), or
+to the superusers when there are none. A restart, an upgrade and a restore tell
+nobody.
+
+Your own monitoring can [watch it too](../getting-started/run-the-server.md#watch-the-scheduler). [Periodic jobs](../getting-started/run-the-server.md#periodic-jobs) has more
 about the scheduler.
 
 ### Who sees what
@@ -108,7 +130,7 @@ administrator sees when a job ran and how it ended, and not its messages.
 
 | Request | |
 |---|---|
-| `GET /api/jobs/periodic/` | The jobs, and whether the scheduler runs |
+| `GET /api/jobs/periodic/` | The jobs with `late`, `scheduler_running` (null: Redis does not answer) and `scheduler_last_run` |
 | `GET /api/jobs/periodic/<name>/` | One job with its last runs |
 | `PATCH /api/jobs/periodic/<name>/` with `{"on": false}` | Switch it (superusers) |
 | `POST /api/jobs/periodic/<name>/run/` | Run it now (superusers) |

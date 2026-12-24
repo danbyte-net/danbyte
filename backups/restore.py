@@ -21,6 +21,7 @@ from django.core.management import call_command
 from django.db import connection, connections
 from django.utils import timezone
 
+from core import scheduler_watch
 from core.errors import public_error
 from core.upgrade import _acquire_upgrade_lock, _release_upgrade_lock, _upgrade_running
 
@@ -333,6 +334,7 @@ def run_restore(restore_id: str) -> RestoreRun | None:
             replace_database(paths["db"])
             call_command("migrate", interactive=False, verbosity=0)
             _reinstate(snapshot)
+            scheduler_watch.forget()
             run.step_end(detail="restored and migrated")
 
             run.step_start("reconcile")

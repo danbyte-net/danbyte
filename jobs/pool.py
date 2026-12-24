@@ -19,6 +19,8 @@ from redis import ConnectionPool
 from rq.queue import Queue
 from rq.worker_pool import ForkProcess, WorkerData, WorkerPool
 
+from core import scheduler_watch
+
 #: Work nobody waits for at the screen, and work that may take hours.
 BACKGROUND = ("low", "discovery")
 HELPER_JOBS = 25
@@ -63,6 +65,7 @@ class Pool(WorkerPool):
         super().__init__(*args, **kwargs)
         self.roles: dict[str, str] = {}
         self._looked = 0.0
+        self._watched = 0.0
         self.kept = [q for q in self._queue_names if q not in BACKGROUND]
         # Only for a pool that serves both kinds of queue.
         self.reserved = (reserved_share(self.num_workers)
@@ -111,6 +114,9 @@ class Pool(WorkerPool):
                     self.start_worker(role=HELPER)
             except Exception:  # noqa: BLE001 - Redis away: look again in a moment
                 self.log.warning("Could not look at the queues", exc_info=True)
+        if time.monotonic() - self._watched >= scheduler_watch.LOOK_EVERY:
+            self._watched = time.monotonic()
+            scheduler_watch.look()
 
     def low_is_stranded(self) -> bool:
         """Jobs on ``low`` and every worker that takes them inside a
