@@ -1102,7 +1102,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "'self' blob:. Until then the site map shows raster tiles."
         ),
         snippet=_NGINX_MAP_CSP,
-        docs="features/site-map/#vector-basemap-and-label-language",
+        docs="features/site-map/tiles/#vector-basemap-and-label-language",
         platforms=("systemd",),
         check=_map_csp_allows_vector,
         host=True,

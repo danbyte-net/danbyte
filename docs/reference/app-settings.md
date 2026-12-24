@@ -378,7 +378,7 @@ The background of the site map.
 | **Attribution** | The credit shown on the map. | Empty: the OpenStreetMap credit |
 | **Label language** | The language of the names on the map. Users can choose another. | English |
 
-More: [Vector basemap and label language](../features/site-map.md#vector-basemap-and-label-language).
+More: [Vector basemap and label language](../features/site-map/tiles.md#vector-basemap-and-label-language).
 
 ### Raster tiles {#devices-raster-tiles}
 
@@ -394,7 +394,7 @@ Used when the map type is raster tiles, and in browsers without WebGL.
 | **Satellite URL** |  | Empty: Esri World Imagery |
 | **Satellite attribution** | Shown with the satellite map. | Empty |
 
-More: [Map tiles - read this before heavy use](../features/site-map.md#map-tiles-read-this-before-heavy-use).
+More: [Map tiles](../features/site-map/tiles.md#map-tiles-read-this-before-heavy-use).
 
 ## Sign-in {#sign-in}
 
@@ -1505,7 +1505,7 @@ Level: you. Who: every user.
 | **Space map, IPv6** | The smallest prefix the space map shows. | /128 |
 | **Site map language** | The language of the names on the map. | Auto |
 
-More: [Vector basemap and label language](../features/site-map.md#vector-basemap-and-label-language).
+More: [Vector basemap and label language](../features/site-map/tiles.md#vector-basemap-and-label-language).
 
 ### Table layouts {#prefs-table-layouts}
 

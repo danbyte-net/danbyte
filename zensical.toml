@@ -36,7 +36,11 @@ nav = [
     { "Change sets" = "features/change-sets.md" },
     { "Maintenance" = "features/maintenance.md" },
     { "Deliveries" = "features/deliveries.md" },
-    { "Blueprints" = "features/blueprints.md" },
+    { "Blueprints" = [
+      "features/blueprints.md",
+      { "Write a blueprint" = "features/blueprints/write.md" },
+      { "Format of a blueprint" = "features/blueprints/format.md" },
+    ] },
     { "Sites" = "models/site.md" },
     { "Sites overview" = "features/site-overview.md" },
     { "Regions & locations" = "features/regions-locations.md" },
@@ -115,7 +119,10 @@ nav = [
     { "SBOM" = "features/sbom.md" },
   ] },
   { "Maps" = [
-    { "Site map" = "features/site-map.md" },
+    { "Site map" = [
+      "features/site-map.md",
+      { "Map tiles" = "features/site-map/tiles.md" },
+    ] },
     { "Floor plans" = [
       "features/floor-plans.md",
       { "Placing equipment" = "features/floor-plans/equipment.md" },
@@ -257,6 +264,8 @@ nav = [
       { "Inventory" = "reference/api/inventory.md" },
       { "Stacks and stations" = "reference/api/stacks-and-stations.md" },
       { "Sites and places" = "reference/api/sites.md" },
+      { "Site map" = "reference/api/site-map.md" },
+      { "Blueprints" = "reference/api/blueprints.md" },
       { "Power and cooling" = "reference/api/facilities.md" },
       { "Device library" = "reference/api/model-packs.md" },
     ] },
@@ -287,6 +296,8 @@ nav = [
       { "Inventory" = "architecture/inventory.md" },
       { "Stacks and stations" = "architecture/stacks-and-stations.md" },
       { "Power and cooling" = "architecture/facilities.md" },
+      { "Site map" = "architecture/site-map.md" },
+      { "Blueprints" = "architecture/blueprints.md" },
       { "Model packs" = "architecture/model-packs.md" },
     ] },
     { "Data model" = [

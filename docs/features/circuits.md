@@ -248,7 +248,7 @@ and `?type=<id>`.
 
 ## Link speed on the site map
 
-The [site map](site-map.md#link-speed) works out how fast
+The [site map](../reference/api/site-map.md#link-speed) works out how fast
 each line between two sites - or from a site to a provider network - is
 from what you have already recorded. The
 first figure it finds wins, and it says which one it used:

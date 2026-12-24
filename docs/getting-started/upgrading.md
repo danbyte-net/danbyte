@@ -804,7 +804,7 @@ site you manage yourself needs the `/assets/` block and the
 `$danbyte_asset_cache` map from `deploy/nginx/danbyte.prod.conf.template`.
 
 From 0.20 the Site map can draw a [vector
-basemap](../features/site-map.md#vector-basemap-and-label-language). Its
+basemap](../features/site-map/tiles.md#vector-basemap-and-label-language). Its
 tiles come over `fetch` and it runs a web worker, so the CSP gains
 `https://vector.openstreetmap.org` in `connect-src` and
 `worker-src 'self' blob:`. The step *Let the Site map load vector tiles*
