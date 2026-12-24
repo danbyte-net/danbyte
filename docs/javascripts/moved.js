@@ -438,6 +438,16 @@ const MOVED = {
     "the-catalog": "features/reports/#sensitivity-label",
     "the-starter-labels": "features/reports/#sensitivity-label",
   },
+  "features/tags-and-custom-fields/": {
+    "managing-tags": "features/tags-and-custom-fields/#tags",
+    "unique-names": "features/tags-and-custom-fields/#tags",
+    "seeing-where-a-tag-is-used": "features/tags-and-custom-fields/#tags",
+    "tags-in-the-api": "reference/api/tags-and-custom-fields/",
+    "field-types": "features/tags-and-custom-fields/#custom-fields",
+    "which-objects-can-have-custom-fields": "features/tags-and-custom-fields/#custom-fields",
+    "adding-a-custom-field": "features/tags-and-custom-fields/#custom-fields",
+    "open-a-group": "features/tags-and-custom-fields/#custom-field-groups",
+  },
 }
 
 function followMoved() {

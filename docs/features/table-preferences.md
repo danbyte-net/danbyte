@@ -20,7 +20,9 @@ Every list in Danbyte works the same way. Here is how to choose the columns, fil
 3. Drag a column to move it.
 4. Press **Save**.
 
-**Reset** goes back to the layout you had from the start. Your layout is only for you, in all browsers.
+**Reset** goes back to the layout you started with. Your layout is only for you, in all browsers.
+
+![The Columns menu: the shown columns with a tick, a grip to drag them and a pin](../assets/lists/columns.png){ width="380" }
 
 **Available** has every field of the object, those of related objects such as the region of a site, and your
 [custom fields](tags-and-custom-fields.md).

@@ -36,7 +36,7 @@ You need *add* on virtual machines.
 
 ## The VM's page {#the-detail-page}
 
-The tabs are those of a [device](../dcim/devices.md#the-device-page): **Overview**, **IPs**, **Components** and **Certificates**, then groups for
+The tabs are those of a [device](../dcim/devices.md#the-device-page): **Overview**, **IPs** and **Components**, then groups for
 monitoring, connections, software and records. A virtual router has its [routing](routing.md#routing-on-virtual-machines) there. The header shows the
 status, the power state and what monitoring says. **Connect** opens a session, for users with *connect* on virtual machines.
 

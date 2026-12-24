@@ -27,6 +27,8 @@ Here you write down how your routers and firewalls forward: static routes, BGP, 
 - **For the whole tenant.** Prefix lists, communities, routing policies, peer groups, areas, keychains and BFD profiles have a name and are used on
   many devices. Add them under **Routing**.
 
+![The Routing tab of a leaf switch, with a BGP instance for each VRF, its address families and its sessions](../assets/routing/routing-tab.png)
+
 ## Static routes {#static-routes}
 
 1. Open **Routing → Static routes** and press **Add static route**. Or start on the device's **Routing** tab.

@@ -10,6 +10,8 @@ A board has columns, and tasks that move through them. A task can point to any o
 
 Drag a task to another column. The faces at the top of the board show only the tasks of that user.
 
+![A board with the columns Backlog, To do, In progress and Done, and a card for each task with its priority and due date](../../assets/planning/board.png)
+
 ### Columns {#task-statuses-columns}
 
 Press **Add column** after the last one, or manage them for all boards under **Customize → Statuses → Task statuses**.

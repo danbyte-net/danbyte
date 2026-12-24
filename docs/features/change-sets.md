@@ -64,6 +64,8 @@ The review tries every change and undoes it again.
 
 A row also says what comes with it, such as *With 28 interfaces*.
 
+![A change set after its review: what it does in a sentence, then each object that is added or changed, with the old and the new value](../assets/planning/change-set.png)
+
 If another open set changes the same object, the page says so. Whichever is merged second gets a conflict.
 
 The review also asks your [compliance rules](compliance.md#before-saving). What would newly fail is listed at the top. A rule can stop the merge. Someone with

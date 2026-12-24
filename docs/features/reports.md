@@ -27,6 +27,8 @@ A PDF report prints devices, prefixes, addresses or a topology map as clean tabl
 
 A large report takes a while. Keep the dialog open until it is done.
 
+![The PDF report dialog with paper, columns, grouping and what to include](../assets/lists/pdf-report.png){ width="560" }
+
 | Option | What it does |
 |---|---|
 | **Group by** | A table for each status, site or role. Prefixes are grouped by VRF, with the smaller ones indented |

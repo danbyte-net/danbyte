@@ -255,6 +255,7 @@ nav = [
       { "Prefixes and addresses" = "reference/api/prefixes.md" },
       { "Reports" = "reference/api/reports.md" },
       { "Routing" = "reference/api/routing.md" },
+      { "Tags and custom fields" = "reference/api/tags-and-custom-fields.md" },
       { "Virtual machines" = "reference/api/virtual-machines.md" },
       { "VPN" = "reference/api/vpn.md" },
     ] },
@@ -284,6 +285,7 @@ nav = [
       { "Planning and change sets" = "architecture/planning.md" },
       { "Prefixes and addresses" = "architecture/addresses.md" },
       { "Reports" = "architecture/reports.md" },
+      { "Tags and custom fields" = "architecture/tags-and-custom-fields.md" },
       { "Tenants and VRFs" = "architecture/tenant-vrf.md" },
       { "Tenant settings" = "architecture/tenant-settings.md" },
       { "Virtual machines" = "architecture/virtual-machines.md" },
@@ -295,7 +297,6 @@ nav = [
       { "Device dependency" = "models/device-dependency.md" },
       { "Port reservation" = "models/port-reservation.md" },
       { "Routing" = "models/routing.md" },
-      { "Tag" = "models/tag.md" },
     ] },
     { "Design" = [
       { "Visual language" = "design/visual-language.md" },
@@ -391,4 +392,4 @@ custom_checkbox = true
 # page and keeps its #anchor. A single section that moved goes in
 # docs/javascripts/moved.js.
 [project.plugins.redirects]
-redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md", "features/tree-and-sections.md" = "features/prefix-crud.md#the-list", "features/gateway-autospawn.md" = "features/prefix-crud.md#gateway", "models/prefix.md" = "architecture/addresses.md", "models/ip-address.md" = "ipam/ip-addresses.md", "models/vrf.md" = "architecture/addresses.md", "models/vlan.md" = "architecture/addresses.md", "features/ipam-objects.md" = "ipam/vlans.md", "features/search-and-macs.md" = "ipam/mac-addresses.md", "features/vm-groups.md" = "features/clusters.md#vm-groups", "features/exporting-tables.md" = "features/import-export.md#download-a-table", "features/spec-sheets.md" = "features/reports.md#spec-sheets", "features/sensitivity-labels.md" = "features/reports.md#sensitivity-label" }
+redirect_maps = { "access/index.md" = "features/permissions.md", "architecture/sot-authoring-gaps.md" = "architecture/synced-objects.md", "connectivity/index.md" = "features/circuits.md", "monitoring/index.md" = "features/monitoring.md", "organization/index.md" = "models/site.md", "reference/icons.md" = "architecture/shadcn-tokens.md", "reference/url-routes.md" = "architecture/overview.md", "working-with-data/index.md" = "features/table-preferences.md", "features/tree-and-sections.md" = "features/prefix-crud.md#the-list", "features/gateway-autospawn.md" = "features/prefix-crud.md#gateway", "models/prefix.md" = "architecture/addresses.md", "models/ip-address.md" = "ipam/ip-addresses.md", "models/vrf.md" = "architecture/addresses.md", "models/vlan.md" = "architecture/addresses.md", "features/ipam-objects.md" = "ipam/vlans.md", "features/search-and-macs.md" = "ipam/mac-addresses.md", "features/vm-groups.md" = "features/clusters.md#vm-groups", "features/exporting-tables.md" = "features/import-export.md#download-a-table", "features/spec-sheets.md" = "features/reports.md#spec-sheets", "features/sensitivity-labels.md" = "features/reports.md#sensitivity-label", "models/tag.md" = "architecture/tags-and-custom-fields.md" }

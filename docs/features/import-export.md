@@ -25,6 +25,8 @@ Every list can be saved as a file, changed in a spreadsheet and imported again. 
 
 You need *add* for new rows and *change* for the others, and only rows at your own sites can be changed.
 
+![The import dialog after the check: four rows checked, two new, one to update and one with an error that is named](../assets/lists/import-check.png){ width="560" }
+
 - A row with an error is left out, and the others are imported. **Only if every row is fine** imports nothing then.
 - The first 200 rows are checked at once. **Check all rows** checks the rest.
 - Columns that aren't in the file don't change. An empty cell empties the field.
@@ -40,8 +42,7 @@ CSV, Excel or JSON file, or paste the text.
 
 ## How rows are matched
 
-1. By `id`.
-2. Without one, by what makes the object unique:
+A row with an `id` changes that object. Without an `id`, Danbyte looks for the object by these columns:
 
 | Object | Columns |
 |---|---|
@@ -53,9 +54,7 @@ CSV, Excel or JSON file, or paste the text.
 | Location | slug, `site` |
 | Port or interface | `device`, `name` |
 
-3. If nothing matches, a new object is added.
-
-An empty `vrf` means Global. If `site` isn't in the file at all, it isn't compared. A row that fits two objects is refused.
+If nothing matches, a new object is added. An empty `vrf` means Global. If `site` isn't in the file at all, it isn't compared. A row that fits two objects is refused.
 
 ## What to write in a cell
 
