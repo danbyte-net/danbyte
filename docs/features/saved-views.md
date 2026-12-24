@@ -52,6 +52,7 @@ tags in (core, edge) and name not matches "^lab-"
 
 - A dot goes to a related object: `site.region`, `custom_fields.owner`.
 - Put a value with spaces in quotes.
+- In the builder, open **Field** and type a part of the name. Enter takes it and goes on to the value.
 - The builder can have groups in three levels.
 
 [Compliance rules](compliance/checks.md#scope-and-conditions) use the same.
