@@ -412,6 +412,8 @@ export function EntryIcon({
 const NAV_HOME: Record<string, string> = {
   "/blueprint-deployments": "/blueprints",
   "/io-systems": "/stations",
+  "/tag-rules": "/rules",
+  "/compliance-rules": "/rules",
 }
 
 export function navPath(pathname: string): string {
@@ -1513,6 +1515,12 @@ export const sections: NavSection[] = [
             url: "/compliance",
             icon: ShieldCheck,
             objectType: "compliancerule",
+          },
+          {
+            title: "Rules",
+            url: "/rules",
+            icon: SlidersHorizontal,
+            anyOf: ["tag", "compliancerule"],
           },
           {
             // Ungated: the API row-scopes entries to what the caller may

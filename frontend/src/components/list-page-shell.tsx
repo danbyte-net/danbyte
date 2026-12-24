@@ -57,6 +57,7 @@ import {
 
 export function ListPageShell({
   title,
+  tabs,
   embedded,
   backTo,
   backLabel,
@@ -72,6 +73,8 @@ export function ListPageShell({
   children,
 }: {
   title: string
+  /** Views of the same list, beside its title. */
+  tabs?: ReactNode
   /** Inside a page that shows its own heading (a tab): the title is not
    * drawn a second time. */
   embedded?: boolean
@@ -180,6 +183,7 @@ export function ListPageShell({
             ) : (
               !embedded && <h1 className="text-base font-semibold">{title}</h1>
             )}
+            {tabs}
             {count !== undefined && (
               <Badge variant={cap ? "warning" : "secondary"}>
                 {cap ? listCapCount(count, cap) : count}

@@ -266,20 +266,20 @@ function PlaceRow({
 export const WHAT_IS_WHAT =
   "Everyone names roles in their own way. Say what yours are, once for all rule packs."
 
-/** The Rules tab's button, to change an answer later. */
-export function WhatIsWhatButton() {
-  const [open, setOpen] = useState(false)
+/** To change an answer later. */
+export function WhatIsWhatDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+}) {
   return (
-    <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        What is what
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="3xl">
-          <WhatIsWhatBody onDone={() => setOpen(false)} />
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="3xl">
+        <WhatIsWhatBody onDone={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
   )
 }
 

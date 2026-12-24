@@ -12029,8 +12029,10 @@ export interface ComplianceRule {
   fail_tags?: Tag[]
   /** Set while it was checked and passes. */
   pass_tags?: Tag[]
-  /** Hosts with a tag of this rule; null when it sets none. */
-  tagged_hosts?: number | null
+  /** Hosts with the tag for failing, and with the one for passing; null when it
+   * has no such tag. */
+  fail_tagged?: number | null
+  pass_tagged?: number | null
   /** The tag rule it was made from with "Also not allowed". */
   made_from?: { id: string; name: string } | null
   /** The pack it was added from, and the parts edited since. */
@@ -24774,6 +24776,7 @@ export interface TagRule {
     id: string
     name: string
     severity: ComplianceSeverity
+    enabled: boolean
   } | null
   /** Hosts with a tag of this rule, of those you may view. */
   hosts: number

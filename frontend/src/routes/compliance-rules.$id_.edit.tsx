@@ -19,7 +19,7 @@ function EditRulePage() {
   const nav = useNavigate()
   const { draft } = Route.useSearch()
   const made = useRuleDraft("compliancerule", draft, id)
-  const back = () => nav({ to: "/compliance", search: { tab: "rules" } })
+  const back = () => nav({ to: "/rules" })
 
   const q = useQuery({
     queryKey: ["compliance-rule", id],
@@ -29,10 +29,7 @@ function EditRulePage() {
   return (
     <EditPageShell
       wide
-      crumbs={[
-        { label: "Compliance", to: "/compliance" },
-        { label: "Edit rule" },
-      ]}
+      crumbs={[{ label: "Rules", to: "/rules" }, { label: "Edit rule" }]}
       title="Edit compliance rule"
     >
       {made.gone && <DraftGone />}

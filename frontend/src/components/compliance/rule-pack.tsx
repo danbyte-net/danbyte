@@ -14,7 +14,6 @@ import { useMe } from "@/lib/use-me"
 import { DataTable } from "@/components/data-table"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -72,7 +71,7 @@ export function applyLabel(add: number, update: number): string {
   return `Add ${n(add, "rule")}`
 }
 
-/** The packs, for the Rules tab's button. */
+/** The packs, with how many of their rules have something new. */
 export function useRulePacks(enabled = true) {
   return useQuery({
     queryKey: ["compliance-packs"],
@@ -239,31 +238,38 @@ export function RulePackStart() {
   )
 }
 
-/** The Rules tab's button: the pack's rules, with a count when the pack has
- * something new. */
-export function RulePackButton() {
-  const [open, setOpen] = useState(false)
-  const packs = useRulePacks()
+/** The pack's rules, to add from or to update. */
+export function RulePackDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+}) {
+  const packs = useRulePacks(open)
   const pack = packs.data?.packs.find((p) => p.key === DATA_QUALITY)
-  if (!pack) return null
   return (
-    <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        Rule pack
-        {pack.updates > 0 && (
-          <Badge variant="secondary">{n(pack.updates, "update")}</Badge>
-        )}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="5xl">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="5xl">
+        {pack ? (
           <RulePackDialogBody
             title={pack.name}
             description={pack.description}
-            onDone={() => setOpen(false)}
+            onDone={() => onOpenChange(false)}
           />
-        </DialogContent>
-      </Dialog>
-    </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>Rule pack</DialogTitle>
+              <DialogDescription className="sr-only">
+                Checks to add
+              </DialogDescription>
+            </DialogHeader>
+            {packs.isError ? <QueryError error={packs.error} /> : <Loading />}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 

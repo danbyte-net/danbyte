@@ -135,7 +135,9 @@ export function ComplianceOverview({
         <Kpi
           label="Rules"
           value={t.rules}
-          onClick={() => nav({ to: "/compliance", search: { tab: "rules" } })}
+          onClick={() =>
+            nav({ to: "/rules", search: { kind: "checks" } as never })
+          }
         />
         <Kpi
           label="Passing"

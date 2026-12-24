@@ -15,14 +15,11 @@ function NewRulePage() {
   const nav = useNavigate()
   const { draft } = Route.useSearch()
   const made = useRuleDraft("compliancerule", draft)
-  const back = () => nav({ to: "/compliance", search: { tab: "rules" } })
+  const back = () => nav({ to: "/rules" })
   return (
     <EditPageShell
       wide
-      crumbs={[
-        { label: "Compliance", to: "/compliance" },
-        { label: "New rule" },
-      ]}
+      crumbs={[{ label: "Rules", to: "/rules" }, { label: "New rule" }]}
       title="New compliance rule"
       subtitle="Assert a property over your data."
     >

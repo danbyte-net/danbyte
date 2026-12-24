@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { RefreshCw, ShieldCheck } from "lucide-react"
 
@@ -11,7 +11,6 @@ import { SegmentedTabs } from "@/components/segmented-tabs"
 import { TimeCell } from "@/components/cells/time-ago"
 import { ComplianceOverview } from "@/components/compliance/compliance-overview"
 import { useConnectionRun } from "@/components/compliance/connection-run"
-import { RulesTab } from "@/components/compliance/rules-tab"
 import { ViolationsTab } from "@/components/compliance/violations-tab"
 import { normalizeComplianceSearch } from "@/components/compliance/compliance-search"
 import type {
@@ -25,13 +24,21 @@ export {
   SEV_VARIANT,
   ruleSummary,
 } from "@/components/compliance/compliance-shared"
-export { DeleteRule } from "@/components/compliance/delete-rule-dialog"
 
-/** `/compliance` - Overview (default), Violations and Rules. Every filter is
+/** `/compliance` - Overview (default) and Violations. Every filter is
  * URL state: `/compliance?tab=violations&rule=<id>&state=open`. */
 export const Route = createFileRoute("/compliance")({
   component: CompliancePage,
   validateSearch: normalizeComplianceSearch,
+  // The Rules tab is a page of its own now.
+  beforeLoad: ({ search: { tab, by } }) => {
+    if (tab === "rules")
+      throw redirect({
+        to: "/rules",
+        search: { kind: "checks", by } as never,
+        replace: true,
+      })
+  },
 })
 
 function CompliancePage() {
@@ -48,7 +55,7 @@ function CompliancePage() {
       }),
     })
 
-  // Overview and Rules read the summary; Violations the full list. Both
+  // Overview reads the summary; Violations the full list. Both
   // run the same live evaluation, so neither refetches on focus.
   const summary = useQuery({
     queryKey: ["compliance-summary"],
@@ -82,13 +89,6 @@ function CompliancePage() {
           items={[
             { value: "overview", label: "Overview" },
             { value: "violations", label: "Violations", count: open || null },
-            {
-              value: "rules",
-              label: "Rules",
-              count: summary.data
-                ? summary.data.totals.rules + summary.data.totals.disabled_rules
-                : null,
-            },
           ]}
         />
         <div className="ml-auto flex items-center gap-2">
@@ -125,11 +125,6 @@ function CompliancePage() {
       {tab === "violations" && (
         <div className="flex min-h-0 flex-1 flex-col bg-background">
           <ViolationsTab query={evaluation} />
-        </div>
-      )}
-      {tab === "rules" && (
-        <div className="flex min-h-0 flex-1 flex-col bg-background">
-          <RulesTab summary={summary} />
         </div>
       )}
     </div>

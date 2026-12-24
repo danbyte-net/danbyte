@@ -64,6 +64,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
+import { invalidateRules } from "@/components/rules/rules"
+
 import { previewColumns } from "./preview-columns"
 
 interface Step {
@@ -250,8 +252,7 @@ export function TagRuleForm({
             body: JSON.stringify(body),
           }),
     onSuccess: (saved) => {
-      void qc.invalidateQueries({ queryKey: ["tag-rules"] })
-      void qc.invalidateQueries({ queryKey: ["tag-rule"] })
+      invalidateRules(qc)
       toast.success(`Saved ${saved.name}`)
       onSaved(saved)
     },

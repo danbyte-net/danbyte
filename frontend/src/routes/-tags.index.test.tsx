@@ -111,6 +111,8 @@ beforeEach(() => {
     if (path.startsWith("/api/tags/duplicates/")) return Promise.resolve(DUPS)
     if (path.includes("/merge/"))
       return Promise.resolve({ moved: 3, already_tagged: 0, into: TAGS[0] })
+    if (path.includes("-rules/"))
+      return Promise.resolve({ count: 0, results: [], next: null })
     return Promise.resolve({ count: TAGS.length, results: TAGS, next: null })
   })
 })

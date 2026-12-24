@@ -162,6 +162,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/certificate-requests": "monitoring/certificates/",
   "/compliance": "features/compliance/",
   "/compliance-rules": "features/compliance/",
+  "/rules": "features/rules/",
   "/config-drift": "features/iac-runner/",
   "/automation-targets": "features/iac-runner/",
   "/deploy-runs": "features/iac-runner/",

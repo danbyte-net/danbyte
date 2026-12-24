@@ -285,7 +285,6 @@ const ROWS: Row[] = [
 
   // ─── Customize ─────────────────────────────────────────────────────────
   ["tags", "Tags", "Customize", "/api/tags/"],
-  ["tag-rules", "Automatic tags", "Customize", "/api/tag-rules/"],
   ["custom-fields", "Custom fields", "Customize", "/api/custom-fields/"],
   ["custom-field-groups", "Custom field groups", "Customize", "/api/custom-field-groups/"],
   ["sensitivity-labels", "Sensitivity labels", "Customize", "/api/sensitivity-labels/", { ioType: "sensitivitylabel" }],
@@ -299,7 +298,8 @@ const ROWS: Row[] = [
 
   // ─── Governance & access ───────────────────────────────────────────────
   ["audit-log", "Audit log", "Governance", "/api/changelog/"],
-  ["compliance-rules", "Compliance rules", "Governance", "/api/compliance-rules/"],
+  // Two lists in one.
+  ["rules", "Rules", "Governance", null],
   ["compliance-violations", "Compliance violations", "Governance", null],
   ["compliance-top-offenders", "Compliance top offenders", "Governance", null],
   ["users", "Users", "Access", "/api/users/"],
