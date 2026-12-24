@@ -950,6 +950,9 @@ function PrtgConnectionForm({
   const [autoApply, setAutoApply] = useState(
     connection?.auto_apply_registration ?? false
   )
+  const [provisionScope, setProvisionScope] = useState<string>(
+    connection?.provision_scope ?? "policies"
+  )
   const [pruneDevices, setPruneDevices] = useState(
     connection?.prune_devices ?? false
   )
@@ -1056,6 +1059,7 @@ function PrtgConnectionForm({
                   send_tags: sendTags,
                   tag_site_role: tagSiteRole,
                   auto_apply_registration: autoApply,
+                  provision_scope: provisionScope,
                   prune_devices: pruneDevices,
                   ...(layout ?? {}),
                   delete_default_remove: deleteRemove,
@@ -1364,6 +1368,20 @@ function PrtgConnectionForm({
                 info="On: planned devices and their sensors are created in PRTG without a person - after each planning pass, and right after a device or VM is set to Monitor in PRTG. Moves to the group a policy names are applied too. It never removes anything, except a retirement rule's delete that allows it. Off: every planned change waits there for Apply."
                 checked={autoApply}
                 onChange={setAutoApply}
+              />
+              <FormSelect
+                label="Which devices"
+                info="What Danbyte considers for PRTG. A device set to Monitor in PRTG is always one of them."
+                value={provisionScope}
+                onChange={(v) => setProvisionScope(v ?? "policies")}
+                options={[
+                  {
+                    value: "policies",
+                    label: "Every device the policies match",
+                  },
+                  { value: "checks", label: "Devices with a PRTG check" },
+                ]}
+                error={fieldErrors.provision_scope}
               />
               <FormCheckbox
                 label="Propose removing devices"

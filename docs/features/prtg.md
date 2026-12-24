@@ -737,7 +737,7 @@ from monitoring. *Register all* only ever adds devices to PRTG, so it says
 nothing about a device PRTG already has. VM templates are not a case of
 their own: virtualization sync leaves them out unless told to import them.
 
-When the connection's **provisioning scope** is *Devices with a PRTG check*,
+When **Which devices** on the connection is *Devices with a PRTG check*,
 only objects carrying a `prtg` check on one of the connection's engines are
 considered; *Monitor in PRTG* still wins. The default, *Every device the
 policies match*, considers every object.
