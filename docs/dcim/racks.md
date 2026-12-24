@@ -42,7 +42,7 @@ You can't make a rack smaller than its devices allow. The message names those th
 A rack type is a model of rack. It gives new racks their sizes, budgets and look. Add them under **DCIM → Racks & cabinets → Rack types**, or press
 **Import from library**.
 
-A type can also have **accessories**, usually its two vertical PDUs. Tick **Create accessories** when you add a rack, and they are made as devices with their
+A type can also have **accessories**, usually its two vertical PDUs. Tick **Create … accessories** when you add a rack, and they are made as devices with their
 outlets, named after the rack. It needs *add* on devices at the site.
 
 When you change a type, its racks keep what they have. To copy the changes to a rack:

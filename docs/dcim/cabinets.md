@@ -7,6 +7,8 @@ icon: lucide/rows-4
 A cabinet holds devices on DIN rails: a control cabinet with a PLC, a distribution board, a small switch box on a wall. Its places are measured in
 millimetres and not in rack units. Find cabinets under **DCIM → Racks & cabinets → Cabinets**.
 
+![A cabinet with three rails, and a PLC and its modules on the first](../assets/cabinets/plate.png)
+
 ## Add a cabinet
 
 1. Press **Add cabinet**. Fill in **Name** and **Site**.

@@ -7,6 +7,8 @@ icon: lucide/circuit-board
 A station is a PLC and its modules in the order of their slots: the CPU, the power supply and the I/O modules. Each module stays a [device](devices.md) with its own serial number, firmware and place in a
 [cabinet](cabinets.md). Find stations under **DCIM → Devices → Stations**.
 
+![A station: a power supply, the controller and four I/O modules in slots 0 to 5](../assets/cabinets/station.png)
+
 ## Create a station
 
 1. Press **Add**, or **New station** on the page of the CPU.
