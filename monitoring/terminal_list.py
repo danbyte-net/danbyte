@@ -20,6 +20,7 @@ import time
 from datetime import UTC, datetime
 
 from asgiref.sync import sync_to_async
+from django.conf import settings
 from django.core.cache import cache
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -121,7 +122,10 @@ def _visible(request) -> list[dict]:
     from auth_api.permissions import can_manage_admin, can_manage_deployment
 
     from .ssh_terminal_consumer import _HOSTS
+    from .terminal_login import FORBIDDEN
 
+    if not settings.TERMINAL_ALLOWED:
+        raise PermissionDenied(FORBIDDEN)
     user, tenant = request.user, _get_active_tenant(request)
     whole = can_manage_deployment(user) and getattr(request.auth, "tenant_id", None) is None
     if not whole and (tenant is None or not can_manage_admin(user, tenant)):

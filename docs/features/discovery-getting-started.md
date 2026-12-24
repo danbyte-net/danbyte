@@ -39,6 +39,7 @@ Open **Monitoring → Discovery → Profiles** and press **Add profile**.
 | **Hosts at once**, **Per-host timeout** | 4 hosts and 60 seconds, unless you change it |
 | **Credential** | A shared login to try first. Else leave it |
 | **Accept automatically** | [Which findings](discovery-findings.md#accept-automatically) need nobody to accept them |
+| **Map software to its product** | [Which applications](discovery-findings.md#map-software) it maps for vulnerabilities |
 | **Authorisation** | Who allowed it, and the ticket. Your name and the time are saved with it |
 
 The tab **Hosts** then shows what it would read. It contacts nothing. A host with *No credential* needs a login.
@@ -51,6 +52,8 @@ Danbyte only signs in to a host whose key you have accepted.
 2. Open **Host keys**, [compare the keys](discovery-credentials.md#reviewing-host-keys), tick them and press
     **Accept N keys**.
 3. Press **Run now** again.
+
+To start several profiles, tick them in the list and press **Run now**. One that can't start says why.
 
 ### 4. See the result {#a8-find-the-packages-and-cves}
 

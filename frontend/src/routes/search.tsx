@@ -25,12 +25,13 @@ import {
   SearchHitStatus,
 } from "@/components/search-hit-context"
 import { usePageTitle } from "@/lib/page-title"
+import { decodeText } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/search")({
   validateSearch: (
     s: Record<string, unknown>
   ): { q: string; type?: string; all?: 1 } => ({
-    q: typeof s.q === "string" ? s.q : "",
+    q: decodeText(s.q),
     ...(typeof s.type === "string" && s.type ? { type: s.type } : {}),
     // Every site's results while a working site is chosen.
     ...(s.all === 1 || s.all === "1" ? { all: 1 as const } : {}),

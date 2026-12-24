@@ -1,9 +1,12 @@
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 
 import { api } from "@/lib/api"
 import type { HostUpdate, HostUpdatePage, HostUpdatesState } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { useListSearch } from "@/lib/url-filters"
+import { useMe } from "@/lib/use-me"
 import { FilterPanelScope } from "@/components/filter-panel"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -19,6 +22,9 @@ import { InfoTip } from "@/components/ui/info-tip"
 
 // The Updates tab on a Windows device or VM (#451): the updates its last read
 // found, newest first. A list that was never read is said, not shown as empty.
+
+/** Up to here a filter panel takes more room than it saves. */
+const FEW = 20
 
 const PATH: Record<PackageHost, string> = {
   device: "devices",
@@ -42,8 +48,13 @@ export function UpdatesTab({ kind, id }: { kind: PackageHost; id: string }) {
   })
   const known = head.data?.updates
   const source = known?.source ?? ""
-  const columns = useMemo(() => buildHostUpdateColumns({ source }), [source])
   const rows = useMemo(() => q.data?.results ?? [], [q.data])
+  // The registry has no kind, and "Cumulative update" is the name already.
+  const kinds = rows.some((r) => r.kind && r.kind !== "Cumulative update")
+  const columns = useMemo(
+    () => buildHostUpdateColumns({ source, kinds }),
+    [source, kinds]
+  )
   const {
     rail,
     columns: wired,
@@ -57,7 +68,7 @@ export function UpdatesTab({ kind, id }: { kind: PackageHost; id: string }) {
   if (!known.read_at) return <NotRead known={known} />
   if (rows.length === 0) return <EmptyState title="No updates installed." />
   return (
-    <FilterPanelScope rail={rail} inTable>
+    <FilterPanelScope rail={rail} inTable startClosed={rows.length < FEW}>
       <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
         {rail}
         <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
@@ -84,7 +95,7 @@ export function UpdatesTab({ kind, id }: { kind: PackageHost; id: string }) {
             data={filteredRows}
             total={q.data?.count}
             columns={wired}
-            flexColumn="kind"
+            flexColumn={kinds ? "kind" : "update"}
             searchable
             searchPlaceholder="Search updates…"
             exportName={TABLE_ID[kind]}
@@ -93,6 +104,22 @@ export function UpdatesTab({ kind, id }: { kind: PackageHost; id: string }) {
         </div>
       </div>
     </FilterPanelScope>
+  )
+}
+
+/** The Overview's "36 days ago", as the way to the tab. */
+export function OsUpdated({ day }: { day: string }) {
+  const { canDo } = useMe()
+  const search = useListSearch()
+  if (!canDo("installedsoftware", "view")) return <DayAgo value={day} />
+  return (
+    <Link
+      to="."
+      search={{ ...search, tab: "updates" } as never}
+      className="link"
+    >
+      <DayAgo value={day} />
+    </Link>
   )
 }
 

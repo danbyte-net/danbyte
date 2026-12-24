@@ -42,7 +42,13 @@ export function HostKeyQuestion({
   return (
     <div className="space-y-4">
       <div className="space-y-1 text-sm">
-        <p className={q.changed === "key" ? "text-warning font-medium" : ""}>
+        <p
+          className={
+            q.changed === "key"
+              ? "font-medium text-amber-600 dark:text-amber-400"
+              : ""
+          }
+        >
           {said}
         </p>
         <p className="text-muted-foreground">{known}</p>

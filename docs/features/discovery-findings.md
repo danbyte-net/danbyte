@@ -11,12 +11,19 @@ accept it, and Danbyte records it. Or you let Danbyte accept them for you.
 
 1. Open **Monitoring → Discovery → Findings**.
 2. Tick the ones you want and press **Accept**. Or press **Ignore** on a row.
+   For all pages, tick the box at the top, then press **Select all**.
 3. If you made a mistake, press **Undo** in the message.
 
 What can't be accepted stays ticked, with the reason. More than 200 at a time run in the background.
 
 Findings of one device or VM are also on its own page, on the tabs **Services** and **Software**, under
 **Found, not accepted yet**.
+
+The tab **Findings** of a profile or a run only has its own. A line there says how many more there are, with a link to
+all of them.
+
+To set a platform on many hosts at once, choose the platform under **Platform** in the filters. The page of a platform
+also says on how many more hosts it was found. **Review** opens those.
 
 | Finding | What accepting adds |
 |---|---|
@@ -64,19 +71,38 @@ accepts a host key, or adds a device or VM. What somebody ignored, took back or 
 
 The run says how many it accepted. The change log says *Accepted by discovery profile …, authorised by …*.
 
-### Map software to its product {#map-software-to-its-product}
+### Map software to its product {#map-software}
 
-Below **Accept automatically** you choose whether the application is also
-[mapped](vulnerabilities/mappings.md) for known vulnerabilities:
+Software is only checked for [vulnerabilities](vulnerabilities/mappings.md) when its application is mapped to a product. **Map software to its product**, beside **Accept automatically**, does that too:
 
 | Choice | Maps |
 |---|---|
 | **Off** | Nothing |
-| **When the source names the product** | What the scan recognised, or the application's own CPE or package URL |
-| **Also by name, with one clear match** | Also by the name of the application, when the maker fits too and nothing else does |
+| **When the source names the product** | What the scan rule, or the application's own package URL or CPE, names. The default |
+| **Also by name, with one clear match** | Also by the name of the application, when nothing else comes near |
 
-When two sources name different products, it is left to you. So is a product that no CVE names. A mapping you made,
-turned off or took back isn't touched. The mapping says **Automatic**, with the reason.
+It works only while findings are accepted automatically. A mapping it made says **Automatic**, and you can [take it back](#take-back-what-was-accepted). One that somebody made, turned off or ignored is never changed. Where the sources don't agree, it is left to you.
+
+The user who authorised the profile needs *change* on applications.
+
+## Values beside a field {#found-values}
+
+When a source reads another value than the one that is recorded, it stands beside the field on the **Overview**. Press **Accept** to record it, or **Ignore** to hide it until something changes.
+
+![Beside Platform it says that Windows 11 26H2 was found, with Accept and Ignore](../assets/discovery/platform-found.png){ width="560" }
+
+It is in the edit form too. **Use** fills in the field, and **Add and use** makes the platform first if you don't have it.
+
+![Under Platform in the form: Found Windows 11 26H2, Add and use](../assets/discovery/platform-found-form.png){ width="506" }
+
+| Field | Read by | Shown when |
+|---|---|---|
+| Platform | Installed software | Yours doesn't fit the system |
+| Software version | Installed software, SNMP, Oxidized, hypervisors | You typed another one |
+| Serial number of a device | Zabbix, hypervisors | It is empty or another one |
+| DNS name of the primary address | The certificate on one of its ports | It is empty |
+
+After you accept a software version, it follows its source by itself. These values are never accepted automatically.
 
 ## Take back {#take-back-what-was-accepted}
 
@@ -94,14 +120,16 @@ Under *Found on* in the filters you find them.
 certificate and the site filled in. The services then move to it. A scan never makes a device by itself.
 
 !!! warning "A platform can bring a login"
-    When accepting **Set platform** makes a [shared login](device-access/logins.md#shared-credentials) cover the host,
-    the row names that login first. From then on, that login can be used there.
+    When accepting **Set platform** makes a [shared login](device-access/logins.md#shared-credentials) cover hosts,
+    Danbyte asks first. It names each login once, with the number of hosts. From then on, the login can be used there.
 
 ## Permissions {#permissions}
 
 | To | You need |
 |---|---|
 | See them | *view* on IP addresses. For those from packages, *view* on installed software |
+| Accept a platform, software version or serial number | *change* on the host. *Add* on platforms to make one |
+| Accept a DNS name | *change* on the address |
 | Accept or ignore a service | *add* on services, for that host |
 | Accept or ignore software | *add* on installed software, and on applications if it is new |
 | Accept or ignore a link | *change* on installed software |

@@ -188,6 +188,8 @@ const ROWS: Row[] = [
   ["support-contract-devices", "Support contract · Devices", "Software & lifecycle", "/api/devices/", sub],
   ["lifecycle", "Lifecycle", "Software & lifecycle", null],
   ["lifecycle-versions", "Lifecycle · Versions", "Software & lifecycle", null],
+  ["windows-updates", "Windows updates", "Software & lifecycle", null],
+  ["windows-update-hosts", "Windows update · Hosts", "Software & lifecycle", null, sub],
   ["eol-products", "End-of-life products", "Software & lifecycle", "/api/eol/custom-products/", { ioType: "eolproduct" }],
   ["eol-product-cycles", "End-of-life product · Cycles", "Software & lifecycle", null, sub],
   ["eol-product-applications", "End-of-life product · Applications", "Software & lifecycle", "/api/applications/", sub],
@@ -220,7 +222,7 @@ const ROWS: Row[] = [
   ["dependency-media", "Dependency media", "DCIM", "/api/dependency-media/", { ioType: "dependencymedium" }],
   ["medium-dependencies", "Medium · Dependencies", "DCIM", "/api/device-dependencies/", sub],
   ["dependency-proposals", "Suggested dependencies", "DCIM", null],
-  ["fiber-cables", "Fiber cables", "DCIM", "/api/cables/"],
+  ["fiber-cables", "Fibre cables", "DCIM", "/api/cables/"],
   ["port-reservations", "Port reservations", "DCIM", "/api/port-reservations/"],
   ["port-utilization", "Port utilization", "DCIM", null],
   ["floor-plan-stacks", "Floor plans", "DCIM", "/api/floor-plan-stacks/"],
@@ -282,6 +284,7 @@ const ROWS: Row[] = [
 
   // ─── Customize ─────────────────────────────────────────────────────────
   ["tags", "Tags", "Customize", "/api/tags/"],
+  ["tag-rules", "Automatic tags", "Customize", "/api/tag-rules/"],
   ["custom-fields", "Custom fields", "Customize", "/api/custom-fields/"],
   ["custom-field-groups", "Custom field groups", "Customize", "/api/custom-field-groups/"],
   ["sensitivity-labels", "Sensitivity labels", "Customize", "/api/sensitivity-labels/", { ioType: "sensitivitylabel" }],
@@ -428,9 +431,12 @@ const ROWS: Row[] = [
   ["inventory-host-keys", "Discovery · Host keys to review", "Integrations", null, sub],
   // Service scan (#451 B3): computed proposals and nested evidence.
   ["discovery-findings", "Discovery · Findings", "Integrations", null],
+  ["discovery-accepted", "Discovery · Accepted findings", "Integrations", null],
   ["discovery-services", "Discovery · Open ports", "Integrations", null],
   ["device-packages", "Device · Packages", "Software & lifecycle", null, sub],
   ["vm-packages", "Virtual machine · Packages", "Software & lifecycle", null, sub],
+  ["device-updates", "Device · Updates", "Software & lifecycle", null, sub],
+  ["vm-updates", "Virtual machine · Updates", "Software & lifecycle", null, sub],
 
   // ─── Planning & system ─────────────────────────────────────────────────
   ["planning-boards", "Boards", "Planning", "/api/planning/boards/"],

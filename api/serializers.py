@@ -1016,9 +1016,17 @@ class TagSerializer(NumIdModelSerializer):
     # Kept minimal on purpose: this is embedded read-only in every taggable
     # object's serializer (Prefix, IP, VRF, …). Do NOT add a usage count here
     # - it would fire one COUNT per tag per row on every list page.
+    automatic = serializers.SerializerMethodField(help_text=(
+        "Set by a rule: ``{since, rules: [{id, name, kind}]}``, kind ``tag_rule`` or "
+        "``compliance_rule``. null = set by hand."))
+
+    def get_automatic(self, obj) -> dict | None:
+        # Read with the object's tags (core.tag_manager); a tag on its own has none.
+        return getattr(obj, "automatic", None)
+
     class Meta:
         model = Tag
-        fields = ["id", "name", "slug", "color", "text_color"]
+        fields = ["id", "name", "slug", "color", "text_color", "automatic"]
         list_serializer_class = TagListSerializer
 
 
@@ -1245,7 +1253,7 @@ class VLANSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Custom
 
         if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
             raise serializers.ValidationError(
-                "Enter a 7-char hex colour like #10b981, or leave it empty."
+                "Enter a 7-char hex color like #10b981, or leave it empty."
             )
         return value.lower()
 
@@ -1581,6 +1589,12 @@ class VRFSerializer(DocumentCountSerializerMixin, OwningSiteSerializerMixin, Obj
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", queryset=Tag.objects.all(),
         write_only=True, required=False, many=True,
+    )
+
+    enforce_unique = serializers.BooleanField(
+        required=False,
+        help_text="Has no effect: a prefix or address is always unique in its VRF. "
+                  "Kept for existing scripts.",
     )
 
     # The list viewset annotates these once per page (#196); a lone instance
@@ -6269,13 +6283,13 @@ class TopologyViewSerializer(NumIdModelSerializer):
             self._choice(
                 region.get("layout"), self.BAND_LAYOUTS, f"{where}.layout"
             )
-            # A #rrggbb colour, or neutral. Anything else a string can hold
+            # A #rrggbb color, or neutral. Anything else a string can hold
             # saves as neutral rather than refusing the whole view.
             color = region.get("color")
             if color not in (None, ""):
                 if not isinstance(color, str):
                     raise serializers.ValidationError(
-                        f"{where}.color must be a #rrggbb colour or null"
+                        f"{where}.color must be a #rrggbb color or null"
                     )
                 color = color.lower()
                 region["color"] = color if self.REGION_COLOR_RE.match(color) else None
@@ -7968,16 +7982,16 @@ class FiberSettingsSerializer(serializers.ModelSerializer):
         if value is None:
             return value
         if not (1 <= len(value) <= 24):
-            raise serializers.ValidationError("Palette needs 1–24 colours.")
+            raise serializers.ValidationError("Palette needs 1–24 colors.")
         cleaned = []
         for c in value:
             name = str(c.get("name", "")).strip()
             hex_ = str(c.get("hex", "")).strip()
             if not name:
-                raise serializers.ValidationError("Every colour needs a name.")
+                raise serializers.ValidationError("Every color needs a name.")
             if not re.match(r"^#[0-9A-Fa-f]{6}$", hex_):
                 raise serializers.ValidationError(
-                    f"“{hex_}” isn't a 6-digit hex colour."
+                    f"“{hex_}” isn't a 6-digit hex color."
                 )
             cleaned.append({"name": name, "hex": hex_.upper()})
         return cleaned
@@ -8830,7 +8844,7 @@ class RackLookSerializerMixin(serializers.Serializer):
         if value in (None, ""):
             if isinstance(self.instance, RackType) or (
                     self.instance is None and self.Meta.model is RackType):
-                raise serializers.ValidationError("Pick a colour.")
+                raise serializers.ValidationError("Pick a color.")
             return None
         try:
             return clean_colour(value)
@@ -11919,7 +11933,7 @@ def hex_color_or_blank(value: str) -> str:
 
     if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
         raise serializers.ValidationError(
-            "Enter a 7-char hex colour like #10b981, or leave it empty."
+            "Enter a 7-char hex color like #10b981, or leave it empty."
         )
     return (value or "").lower()
 
@@ -11964,7 +11978,7 @@ def area_name_style(value) -> dict:
             out["color"] = hex_color_or_blank(c)
         except serializers.ValidationError:
             raise serializers.ValidationError(
-                "color must be a #rrggbb colour, or blank for Auto."
+                "color must be a #rrggbb color, or blank for Auto."
             ) from None
     if "plate" in value:
         if not isinstance(value["plate"], bool):

@@ -145,7 +145,9 @@ class TwoKindsTests(ApiBase):
     def test_without_the_right_to_logins_it_does_not_run(self):
         p = self.both()
         self.member("scan", {"inventoryprofile": ["view", "scan"], "device": ["view"]})
-        self.send("post", f"{URL}{p.pk}/run/", {}, 403)
+        said = self.send("post", f"{URL}{p.pk}/run/", {}, 403)["detail"]
+        self.assertIn("needs view on Device credentials", said)
+        self.assertIn("a profile with only Open ports", said)
         r = self.send("post", f"{URL}bulk-run/", {"ids": [str(p.pk)]})
         self.assertEqual((r["started"], len(r["refused"])), ([], 1))
 

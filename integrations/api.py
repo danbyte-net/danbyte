@@ -222,7 +222,7 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "kind", "kind_display", "enabled", "base_url",
                   "script", "script_name",
                   "job_template_id", "token", "token_set", "ssl_verify",
-                  "extra_vars", "auto_on_change", "object_types",
+                  "extra_vars", "auto_on_change", "drift_check", "object_types",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "kind_display", "token_set", "script_name",
                             "created_at", "updated_at"]
@@ -231,7 +231,8 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
 class AutomationTargetViewSet(BulkEditMixin, TenantScopedViewSet):
     queryset = AutomationTarget.objects.all().order_by("name")
     serializer_class = AutomationTargetSerializer
-    # The endpoint and the token belong to one target: not bulk edits.
+    # The endpoint and the token belong to one target: not bulk edits. Nor is
+    # ``drift_check``: each job has to be looked at before it runs on a schedule.
     bulk_edit = BulkEditSpec(fields=("enabled", "auto_on_change"), tags=False)
 
     def get_queryset(self):

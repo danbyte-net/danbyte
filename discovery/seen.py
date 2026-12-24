@@ -69,7 +69,7 @@ def touch_installs(tenant, run, now) -> None:
     made = {m["id"]: seen[finding] for finding, rec in AcceptedFinding.objects.filter(
         tenant=tenant, undone_at__isnull=True, finding__in=list(seen)).values_list(
         "finding", "made") for m in rec if m["type"] == "api.installedsoftware"}
-    with by_the_system("Another version seen by a service scan"):
+    with by_the_system("Another version seen in a scan of open ports"):
         for i in InstalledSoftware.objects.filter(
                 tenant=tenant, pk__in=list(made), source="discovery",
                 version_source="banner").select_related("application"):

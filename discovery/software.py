@@ -36,7 +36,8 @@ from django.utils import timezone
 
 from core import numbers
 
-CAUSE = "Package inventory"
+#: Entries from before 0.22 say "Package inventory".
+CAUSE = "Installed software"
 _EPOCH = re.compile(r"^\d+:")
 _APK_REL = re.compile(r"-r\d+$")
 

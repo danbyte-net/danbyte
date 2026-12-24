@@ -19,13 +19,16 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import {
+  asksHosts,
+  saysNotInstalled,
   blankRule,
   fromTreeWithPaths,
   nodeForPath,
   toTree,
   treeId,
 } from "@/lib/filter-expr"
-import type { TreeGroup, TreeRule } from "@/lib/filter-expr"
+import { useDebounced } from "@/lib/use-debounced"
+import type { Expr, TreeGroup, TreeRule } from "@/lib/filter-expr"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -37,6 +40,7 @@ import {
   FormFooter,
   FormSection,
   FormSelect,
+  FormTags,
   FormText,
   FormTextarea,
   useFieldErrors,
@@ -50,6 +54,7 @@ import {
 import type { FieldSpec } from "@/components/filter-expression"
 import {
   OBJECT_TYPE_LABEL,
+  OneUserNote,
   countOf,
   invalidateCompliance,
 } from "@/components/compliance/compliance-shared"
@@ -137,7 +142,7 @@ const SEV_VARIANT: Record<
   "destructive" | "warning" | "secondary"
 > = { critical: "destructive", warning: "warning", info: "secondary" }
 
-const SEVERITIES: SelectOption[] = (
+export const SEVERITIES: SelectOption[] = (
   ["critical", "warning", "info"] as ComplianceSeverity[]
 ).map((s) => ({
   value: s,
@@ -211,15 +216,6 @@ function errorMap(tree: TreeGroup, errors: ExprError[] | undefined) {
   return out
 }
 
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
-
 export function ComplianceRuleForm({
   rule,
   onSaved,
@@ -250,6 +246,9 @@ export function ComplianceRuleForm({
   )
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
   const [blocks, setBlocks] = useState(rule?.blocks ?? false)
+  const [failTags, setFailTags] = useState<number[]>(
+    rule?.fail_tags?.map((t) => t.id) ?? []
+  )
   const [field, setField] = useState(rule?.field ?? "")
   const [pattern, setPattern] = useState(rule?.pattern ?? "")
   const [tag, setTag] = useState(rule?.tag ?? "")
@@ -355,6 +354,7 @@ export function ComplianceRuleForm({
     severity,
     enabled,
     blocks,
+    fail_tag_ids: types.some((t) => PLATFORM_TYPES.has(t)) ? failTags : [],
     field: LEGACY.has(check) ? field : "",
     pattern: check === "regex" ? pattern : "",
     tag: check === "required_tag" || check === "coverage" ? tag : "",
@@ -411,6 +411,7 @@ export function ComplianceRuleForm({
           "vuln_version_only",
           "min_count",
           "uplink_roles",
+          "fail_tag_ids",
         ].some((k) => k in b)
       ) {
         const msg = handleApiError(err)
@@ -808,6 +809,19 @@ export function ComplianceRuleForm({
         )}
       </FormSection>
 
+      {!rule?.made_from && types.some((t) => PLATFORM_TYPES.has(t)) && (
+        <FormSection title="Tag" card>
+          <FormTags
+            label="While this fails, add tag"
+            hint="On devices and virtual machines"
+            value={failTags}
+            onChange={setFailTags}
+            creatable
+            error={fieldErrors.fail_tag_ids}
+          />
+        </FormSection>
+      )}
+
       <PreviewStrip body={body} />
 
       <FormFooter
@@ -841,7 +855,11 @@ export function vulnFields(
  * half a second after the rule stops changing, with a sample of the failing
  * objects per type. Counts only what you may view. Never blocks saving. */
 function PreviewStrip({ body }: { body: Record<string, unknown> }) {
-  const key = JSON.stringify({ ...body, name: undefined })
+  const key = JSON.stringify({
+    ...body,
+    name: undefined,
+    fail_tag_ids: undefined,
+  })
   const debounced = useDebounced(key, 500)
   const [showSample, setShowSample] = useState(false)
   const ready =
@@ -900,7 +918,10 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
             </span>
             {byType.some(([, r]) => r.unknown) && (
               <span className="whitespace-nowrap text-muted-foreground">
-                unknown{" "}
+                {asksHosts(body.condition as Expr | null) ||
+                asksHosts(body.scope as Expr | null)
+                  ? "not checked"
+                  : "unknown"}{" "}
                 {byType
                   .map(([, r]) => (r.unknown ?? 0).toLocaleString())
                   .join(" · ")}
@@ -922,6 +943,10 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
           <span className="text-muted-foreground">Counting…</span>
         )}
       </div>
+      {(saysNotInstalled(body.condition as Expr | null) ||
+        saysNotInstalled(body.scope as Expr | null)) && (
+        <OneUserNote className="mt-2" />
+      )}
       {showSample && q.data && !q.data.error && (
         <div className="mt-2 grid gap-3 @md:grid-cols-2">
           {byType
@@ -935,6 +960,11 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
                   {r.sample.map((s) => (
                     <li key={s.id} className="flex gap-2">
                       <span className="truncate">{s.repr}</span>
+                      {s.detail && (
+                        <span className="truncate text-muted-foreground">
+                          {s.detail}
+                        </span>
+                      )}
                       {s.site_name && (
                         <span className="text-muted-foreground">
                           {s.site_name}

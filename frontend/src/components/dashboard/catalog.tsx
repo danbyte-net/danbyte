@@ -486,7 +486,7 @@ export const CATALOG: WidgetDef[] = [
   },
   {
     id: "top-prefixes",
-    title: "Top prefixes by utilisation",
+    title: "Top prefixes by utilization",
     description: "Busiest subnets",
     render: (d) => <TopPrefixes data={d.top_prefixes} />,
   },

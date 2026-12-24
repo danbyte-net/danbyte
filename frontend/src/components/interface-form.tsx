@@ -570,7 +570,7 @@ export function InterfaceForm({
             />
             <div className="grid gap-3 @md:grid-cols-2">
               <FormColor
-                label="Label colour"
+                label="Label color"
                 hint="Blank uses the deployment's"
                 value={labelColor}
                 onChange={setLabelColor}

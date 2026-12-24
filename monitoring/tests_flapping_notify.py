@@ -43,7 +43,7 @@ class Base(TestCase):
         prefix = Prefix.objects.create(
             tenant=self.tenant, cidr="10.0.0.0/24", status=status_for(self.tenant, "container")
         )
-        self.ip = IPAddress.objects.create(tenant=self.tenant, ip_address="10.0.0.41", prefix=prefix)
+        self.ip = IPAddress.objects.create(tenant=self.tenant, ip_address="10.0.0.61", prefix=prefix)
         self.template = CheckTemplate.objects.create(
             tenant=self.tenant, name="port 9990", slug="port-9990", kind=CheckKind.TCP
         )
@@ -82,7 +82,7 @@ class FlappingNoticeTests(Base):
         self.assertEqual(swept["flagged"], 1)
         self.assertEqual(len(mail.outbox), 1)
         msg = mail.outbox[0]
-        self.assertIn("Flapping: 10.0.0.41 · port 9990", msg.subject)
+        self.assertIn("Flapping: 10.0.0.61 · port 9990", msg.subject)
         self.assertIn("stopped mailing each change", msg.body)
         html = msg.alternatives[0][0]
         self.assertIn("Last changes", html)
@@ -98,7 +98,7 @@ class FlappingNoticeTests(Base):
         self.state.refresh_from_db()
         self.assertEqual(clear_flapping([self.state], user), 1)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("Not flapping: 10.0.0.41", mail.outbox[0].subject)
+        self.assertIn("Not flapping: 10.0.0.61", mail.outbox[0].subject)
         self.assertIn("ops confirmed", mail.outbox[0].body)
 
     def test_settling_sends_the_all_clear(self):
@@ -109,7 +109,7 @@ class FlappingNoticeTests(Base):
         )
         sweep_flapping(timezone.now() + timedelta(hours=2))
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("Settled: 10.0.0.41", mail.outbox[0].subject)
+        self.assertIn("Settled: 10.0.0.61", mail.outbox[0].subject)
 
     def test_webhook_channels_get_an_event(self):
         NotificationChannel.objects.create(
@@ -123,7 +123,7 @@ class FlappingNoticeTests(Base):
             post.assert_called_once()
             payload = post.call_args.kwargs["json"]
             self.assertEqual(payload["transitions"][0]["event"], "flapping")
-            self.assertEqual(payload["transitions"][0]["target_ip"], "10.0.0.41")
+            self.assertEqual(payload["transitions"][0]["target_ip"], "10.0.0.61")
 
     def test_out_of_scope_channels_are_not_told(self):
         other = Prefix.objects.create(

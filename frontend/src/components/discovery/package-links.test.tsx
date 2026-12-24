@@ -227,6 +227,7 @@ describe("inventory findings", () => {
       "host",
       "port",
       "kind",
+      "platform",
       "confidence",
       "source",
       "evidence",

@@ -4,7 +4,7 @@ icon: lucide/monitor
 
 # Discovery: Windows hosts
 
-Danbyte reads the build, hotfixes, programs and server roles of a Windows host, over SSH or WinRM. It then knows exactly
+Danbyte reads the build, updates, programs and server roles of a Windows host, over SSH or WinRM. It then knows exactly
 which CVEs are fixed, from Microsoft's own data.
 
 An ordinary user on the host is enough for most of it.
@@ -73,7 +73,7 @@ Windows PowerShell 5.1, which Windows Server 2016 and Windows 10 and later have.
 | Release, edition and build | Yes | Yes |
 | Programs | Yes | Yes |
 | Architecture | Yes | Yes |
-| Hotfixes | Yes | From the registry. A cumulative update then has its build and no KB number |
+| Updates | Yes | From the registry. A cumulative update then has its build and no KB number |
 | Roles and features of a server | Yes | No |
 
 The tab **Packages** says for each what happened, such as *the account may not read them*.
@@ -92,11 +92,34 @@ The user can then ask WMI for everything there that ordinary users of the host m
 
 ## See the result {#what-is-stored}
 
-On the device or VM, **Software → Packages** has the build, hotfixes and programs. **Software → Vulnerabilities** has
-the CVEs, with *OS build* under **Via**.
+On the device or VM, **Software → Packages** has the build and the programs, and **Software → Updates** the
+[updates](#updates). **Software → Vulnerabilities** has the CVEs, with *OS build* under **Via**.
 
-- Programs aren't compared with CVEs. To do that, [map the application](vulnerabilities/mappings.md) to a product.
-- Danbyte doesn't propose a platform for Windows hosts. Set it yourself.
+Programs aren't compared with CVEs. To do that, [map the application](vulnerabilities/mappings.md) to a product.
+
+### Updates {#updates}
+
+**Software → Updates** lists the updates of the host, the newest first. At the top is when it was last updated, and when Danbyte read it. The KB number leads to Microsoft's page.
+
+![The updates of a Windows PC, with KB number, build and day](../assets/discovery/windows-updates.png)
+
+An update without a KB number has its **Build**. With [Microsoft's data](#getting-the-data), Danbyte adds the number when it knows it.
+{ #no-updates }
+
+| You see | Do this |
+|---|---|
+| *The account may not read the updates.* | [Give it the right to](#give-one-account-the-right-to-ask-wmi) |
+| *The updates could not be read.* | Read the host again. The error of Windows is below it |
+| *The updates are not known yet.* | Read the host again. If an Outpost reads it, update the Outpost first |
+| *The last read of this host did not get them* | The list is from an earlier read. Point at the icon for the reason |
+
+To see which hosts have a KB, or weren't updated for long, use [Windows updates](windows-updates.md).
+
+### Platform {#platform}
+
+A read suggests the platform of the release, such as *Windows 11 26H2* or *Windows Server 2022*. It stands [beside the field](discovery-findings.md#found-values), and nothing changes until you accept it.
+
+Use one platform for each release, because support ends for each on its own day. Enterprise and Education are supported a year longer, so they get their own, such as *Windows 11 24H2 Enterprise*. If you only have a general platform, *Windows 11* or *Windows Server*, that is used.
 
 ### OS build not matched {#which-product-a-host-is}
 

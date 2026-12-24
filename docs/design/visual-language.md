@@ -29,7 +29,7 @@ a lot of data fast - typography and spacing serve that, not decoration.
   stale side and has been corrected here rather than the token. Blue is for
   *primary action and selection only* - it is not decoration, and it never
   carries meaning that belongs to a status colour.
-- **One selection colour.** Anything meaning "this is the selected thing" uses
+- **One selection color.** Anything meaning "this is the selected thing" uses
   `--primary`. Canvas surfaces (3D, floor plan, site map, topology) can't read
   CSS variables today and hard-code `#0ea5e9` in ~19 places, which is a
   *different* blue - so selection currently reads as two colours depending on
@@ -882,6 +882,11 @@ Every object detail page follows one tab convention (source of truth:
 Never render Change log (`ChangeLogPanel`) or Journal (`JournalPanel`) - or a
 wall of attribute fields - inline in the header. Attributes go in the Overview
 tab's `KvCard`s; history and journal are always their own tabs.
+
+## Tags {#tags}
+
+`TagBadge` draws every tag. One that someone set is filled with its colour. One that a rule sets is an outline in its
+colour, with a tooltip that names the rule. No icon: at 11 px on a strong colour it was a smudge.
 
 ## The detail hero
 

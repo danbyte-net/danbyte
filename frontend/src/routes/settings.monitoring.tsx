@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import {
   AddressDiscoveryCard,
   AlertingCard,
+  CertificateAlertsCard,
   FlappingCard,
   HostDiscoveryCard,
   MacTrackingCard,
@@ -52,6 +53,9 @@ export const Route = createFileRoute("/settings/monitoring")({
               </Shown>
               <Shown card="monitoring.flapping">
                 <FlappingCard />
+              </Shown>
+              <Shown card="monitoring.certificates">
+                <CertificateAlertsCard />
               </Shown>
             </SettingsGrid>
           ),

@@ -559,9 +559,9 @@ class ApiRouteTests(TestCase):
         self.assertIn("danbyte.example.com", sandbox.hosts_file(route).split("\n")[0])
 
     def test_an_address_becomes_loopback_inside(self):
-        route = sandbox.api_route("http://10.0.0.41:8001")
+        route = sandbox.api_route("http://10.0.0.61:8001")
         self.assertEqual(route.url, "http://127.0.0.1:8001")
-        self.assertEqual(route.target, ("10.0.0.41", 8001))
+        self.assertEqual(route.target, ("10.0.0.61", 8001))
 
     def test_a_blocked_port_is_not_used_inside(self):
         route = sandbox.api_route("http://backend:6379")

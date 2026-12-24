@@ -77,7 +77,7 @@ const PLANNED: PrtgChange[] = [
     id: "p2",
     kind: "move_device",
     kind_display: "Move in PRTG",
-    device: { id: "d2", name: "db-zabbix" },
+    device: { id: "d2", name: "zabbix-01" },
     virtual_machine: null,
     key: "",
     detail: {
@@ -105,7 +105,7 @@ const PLANNED: PrtgChange[] = [
     id: "p3",
     kind: "add_sensor",
     kind_display: "Add sensor in PRTG",
-    device: { id: "d3", name: "db-dev01" },
+    device: { id: "d3", name: "web-01" },
     virtual_machine: null,
     key: "danbyte-def-abc",
     detail: {

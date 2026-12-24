@@ -24,6 +24,8 @@ The endpoints behind [devices](../../dcim/devices.md). Every field with its type
 ## Rules
 
 - Writes use `*_id` fields, such as `device_type_id` and `site_id`.
+- `os_updated_on` is the day of the newest [update](../../features/windows-updates.md) on the device, and
+  `?os_updated_older_than=60` lists those with an older one. Virtual machines have both too.
 - `POST /api/devices/` refuses a name with a range. Use `bulk-create/`.
 - A failed `bulk-create/` answers 400 with `failed`, a list of names and their errors.
 - Bulk calls exist for each component, such as `POST /api/interfaces/bulk-update/` with `{"ids", "fields"}`. See

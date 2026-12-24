@@ -264,7 +264,7 @@ import {
   PackagesTab,
   usePackagesTab,
 } from "@/components/discovery/packages-tab"
-import { UpdatesTab } from "@/components/discovery/updates-tab"
+import { OsUpdated, UpdatesTab } from "@/components/discovery/updates-tab"
 
 const DEVICE_TABS = [
   "overview",
@@ -1308,6 +1308,14 @@ function DeviceOverview({
           {
             label: "OS support",
             value: <LifecycleBar item={d.platform} />,
+          } satisfies KvRow,
+        ]
+      : []),
+    ...(d.os_updated_on
+      ? [
+          {
+            label: "OS last updated",
+            value: <OsUpdated day={d.os_updated_on} />,
           } satisfies KvRow,
         ]
       : []),

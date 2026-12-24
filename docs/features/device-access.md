@@ -96,6 +96,11 @@ terminals, except for how many there may be.
 A terminal also ends within seconds when you sign out, change your password or may no longer connect to the host. The
 same happens when your account is deactivated, the login is deleted or the terminal is turned off.
 
+### Forbid it on the server {#terminal-forbidden}
+
+To make sure that nobody can turn the terminal on, not even a superuser, put `DANBYTE_TERMINAL_ALLOWED=False` in `.env`
+on the Danbyte server. See [Server settings](../reference/settings.md#terminal).
+
 ### Close someone's terminal {#open-terminals}
 
 The same settings card lists all open terminals, with the user, the host and the last input. **Close** ends one, with a
@@ -106,6 +111,7 @@ The same settings card lists all open terminals, with the user, the host and the
 
 | You see | Do this |
 |---|---|
+| **Allow the SSH terminal** can't be ticked | It is [turned off on the server](#terminal-forbidden) |
 | It never connects | The web server must send `/ws/` to the service `danbyte-ws`. The nginx file of the installer does |
 | The host key has changed | Find out why first. Then accept the new key |
 | The login is refused | It is tried only once, so that your account isn't locked. Correct it and connect again |

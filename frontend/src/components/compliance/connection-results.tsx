@@ -9,6 +9,7 @@ import type {
   ComplianceRule,
   ConnectionState,
 } from "@/lib/api"
+import { saysNotInstalled } from "@/lib/filter-expr"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,6 +20,7 @@ import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { connectionResultColumns } from "@/components/columns/compliance-columns"
 
+import { OBJECT_TYPE_LABEL, OneUserNote } from "./compliance-shared"
 import { useConnectionRun } from "./connection-run"
 
 const PAGE = 50
@@ -33,10 +35,15 @@ const EMPTY: Record<ConnectionState, string> = {
 export function ConnectionResults({
   rule: r,
   notChecked,
+  hosts = false,
 }: {
   rule: ComplianceRule
   notChecked?: string | null
+  /** The rule asks what hosts have: judged now, for one object type at a time. */
+  hosts?: boolean
 }) {
+  const types = r.object_types.length ? r.object_types : [r.object_type]
+  const [type, setType] = useState(types[0])
   const search: { state?: unknown } = useSearch({ strict: false })
   const nav = useNavigate()
   const state: ConnectionState =
@@ -51,6 +58,7 @@ export function ConnectionResults({
     page: String(page),
     page_size: String(PAGE),
     search: find.trim(),
+    ...(hosts ? { object_type: type } : {}),
   }).toString()
   const q = useQuery({
     queryKey: ["compliance-rule-results", r.id, params],
@@ -79,10 +87,27 @@ export function ConnectionResults({
           }}
           items={[
             { value: "failed", label: "Failed", count: counts?.failed },
-            { value: "unknown", label: "Unknown", count: counts?.unknown },
+            {
+              value: "unknown",
+              label: hosts ? "Not checked" : "Unknown",
+              count: counts?.unknown,
+            },
             { value: "passed", label: "Passed", count: counts?.passed },
           ]}
         />
+        {hosts && types.length > 1 && (
+          <SegmentedTabs
+            value={type}
+            onValueChange={(v) => {
+              setPage(1)
+              setType(v)
+            }}
+            items={types.map((t) => ({
+              value: t,
+              label: OBJECT_TYPE_LABEL[t] ?? t,
+            }))}
+          />
+        )}
         <div className="relative w-56">
           <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -108,18 +133,24 @@ export function ConnectionResults({
               </Link>
             </Button>
           )}
-          <Button
-            writes="POST /api/compliance/run/"
-            size="sm"
-            variant="outline"
-            onClick={start}
-            disabled={checking || !r.enabled}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            {checking ? "Checking…" : "Check now"}
-          </Button>
+          {!hosts && (
+            <Button
+              writes="POST /api/compliance/run/"
+              size="sm"
+              variant="outline"
+              onClick={start}
+              disabled={checking || !r.enabled}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          )}
         </div>
       </div>
+      {hosts &&
+        (saysNotInstalled(r.condition) || saysNotInstalled(r.scope)) && (
+          <OneUserNote className="mb-3" />
+        )}
       {q.isError ? (
         <QueryError error={q.error} />
       ) : !q.data ? (
@@ -129,7 +160,12 @@ export function ConnectionResults({
           title={
             !r.enabled
               ? "This rule is disabled."
-              : notChecked || (find.trim() ? "No objects match." : EMPTY[state])
+              : notChecked ||
+                (find.trim()
+                  ? "No objects match."
+                  : hosts && state === "unknown"
+                    ? "Every host was read."
+                    : EMPTY[state])
           }
         />
       ) : (

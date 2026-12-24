@@ -44,7 +44,7 @@ class ReasonTextTests(_Plan):
         self.assertEqual(want.reason_issue["code"], "excluded")
 
     def test_already_linked_with_register_all(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.conn.register_all = True
         self.conn.save()
         want = decide(self.conn, d, self.ctx(), linked=True)

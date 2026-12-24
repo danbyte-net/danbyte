@@ -917,7 +917,10 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         if "inventory" in profile.kinds and not self.request.user.is_superuser \
                 and not rbac.has_action(self.request.user, profile.tenant, "devicecredential",
                                         "view"):
-            raise PermissionDenied("You need permission to view device credentials.")
+            text = "This reads installed software, so it needs view on Device credentials."
+            if "service_scan" in profile.kinds:
+                text += " For the ports alone, use a profile with only Open ports."
+            raise PermissionDenied(text)
 
     @extend_schema(summary="Run several profiles now", tags=["discovery"],
                    request=OpenApiTypes.OBJECT,

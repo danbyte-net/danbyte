@@ -300,6 +300,7 @@ AUDITED_MODELS = [
     "integrations.DeviceConfigVersion",
     # Governance config.
     "compliance.ComplianceRule",
+    "compliance.TagRule",
     "compliance.CompliancePack",
     "compliance.ComplianceTriage",
     "compliance.EolSettings",

@@ -64,7 +64,7 @@ def build_digest(tenant, since) -> dict:
         for r in firing.values("severity").annotate(n=Count("id"))
     }
     top_alerts = sorted(
-        firing.select_related("target_ip", "template"),
+        firing.select_related("target_ip", "template", "watched_endpoint"),
         key=lambda a: (_SEV_RANK.get(a.severity, 9), -a.opened_at.timestamp()),
     )[:10]
 
@@ -179,9 +179,10 @@ def _build_chains(win_qs):
 
 
 def _target_label(obj) -> str:
+    where = getattr(obj, "where", None)
     ip = getattr(obj, "target_ip", None)
     tpl = getattr(obj, "template", None)
-    ip_s = ip.ip_address if ip else "-"
+    ip_s = where or (ip.ip_address if ip else "-")
     tpl_s = f" · {tpl.name}" if tpl else ""
     return f"{ip_s}{tpl_s}"
 

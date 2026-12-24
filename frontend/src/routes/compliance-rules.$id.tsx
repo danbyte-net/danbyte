@@ -26,10 +26,12 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { TagList } from "@/components/cells/tag-list"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { asksHosts } from "@/lib/filter-expr"
 import { useMe } from "@/lib/use-me"
 import {
   ObjectLink,
@@ -96,6 +98,9 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   const violations = useRuleViolations(r.id)
   // A connection check is read from its last background run.
   const connected = CONNECTION_CHECKS.has(r.check_type)
+  const hosts =
+    r.check_type === "expression" &&
+    (asksHosts(r.condition) || asksHosts(r.scope))
   const judgedAt = connected
     ? violations.data?.result?.checked_at
     : violations.data?.evaluated_at
@@ -176,9 +181,10 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
             <Markdown source={r.remediation} />
           </div>
         )}
-        {connected ? (
+        {connected || hosts ? (
           <ConnectionResults
             rule={r}
+            hosts={hosts}
             notChecked={violations.data?.result?.not_checked}
           />
         ) : (
@@ -228,6 +234,30 @@ function RuleOverview({
   const rule: KvRow[] = [
     { label: "Enabled", value: r.enabled ? "Yes" : "No" },
     { label: "Blocks merging", value: r.blocks ? "Yes" : "No" },
+    ...(r.made_from
+      ? [
+          {
+            label: "Made from tag rule",
+            value: (
+              <Link
+                to="/tag-rules/$id"
+                params={{ id: r.made_from.id }}
+                className="link"
+              >
+                {r.made_from.name}
+              </Link>
+            ),
+          },
+        ]
+      : []),
+    ...(r.fail_tags?.length
+      ? [
+          {
+            label: "Tag while failing",
+            value: <TagList tags={r.fail_tags} />,
+          },
+        ]
+      : []),
     {
       label: "Severity",
       value: <SeverityBadge severity={r.severity} />,

@@ -1,3 +1,5 @@
+import logging
+
 from django.apps import AppConfig
 
 
@@ -21,6 +23,11 @@ class MonitoringConfig(AppConfig):
             block_internal=getattr(settings, "CHECK_BLOCK_INTERNAL", False),
             allowlist=getattr(settings, "SSRF_ALLOWLIST", None),
         )
+
+        if not settings.TERMINAL_ALLOWED_UNDERSTOOD:
+            logging.getLogger(__name__).error(
+                "DANBYTE_TERMINAL_ALLOWED is neither True nor False, so the SSH terminal is "
+                "turned off. Correct it in .env and restart danbyte-ws and the web server.")
 
         # One handler per workflow signal for every external monitor; the
         # systems register what they want called (monitoring.external.hooks).

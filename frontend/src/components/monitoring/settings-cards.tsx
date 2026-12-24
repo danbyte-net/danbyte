@@ -352,7 +352,7 @@ export function ReverseDnsCard() {
                 info="IP addresses, separated with commas, asked in this order. Empty uses the DNS servers of the Danbyte server. Outposts are not used for this."
                 value={draft.dns_resolvers ?? []}
                 onChange={(v) => set("dns_resolvers", v)}
-                placeholder="10.0.0.45, 10.0.0.46"
+                placeholder="10.0.0.65, 10.0.0.66"
               />
             </div>
           )}
@@ -486,6 +486,61 @@ export function AlertingCard() {
                 label="After (minutes)"
                 value={draft.escalate_after_minutes}
                 onChange={(v) => set("escalate_after_minutes", v)}
+              />
+            </div>
+          )}
+        </>
+      )}
+    </MonitoringCard>
+  )
+}
+
+export function CertificateAlertsCard() {
+  return (
+    <MonitoringCard
+      title="Certificates"
+      description="Alerts before a certificate expires: on addresses that a check reads, on watched endpoints, and for certificates you assigned to an object."
+      fields={[
+        "cert_expiry_alerts_enabled",
+        "cert_expiry_warning_days",
+        "cert_expiry_critical_days",
+        "cert_binding_stale_days",
+      ]}
+    >
+      {({ draft, set }) => (
+        <>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={draft.cert_expiry_alerts_enabled}
+              onCheckedChange={(v) => set("cert_expiry_alerts_enabled", !!v)}
+            />
+            <span className="text-sm font-medium">
+              Alert before a certificate expires
+            </span>
+          </label>
+          {draft.cert_expiry_alerts_enabled && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <NumberField
+                label="Warning"
+                unit="days"
+                min={1}
+                info="Days before the end. Certificates that are renewed later than this alert each time."
+                value={draft.cert_expiry_warning_days}
+                onChange={(v) => set("cert_expiry_warning_days", v)}
+              />
+              <NumberField
+                label="Critical"
+                unit="days"
+                value={draft.cert_expiry_critical_days}
+                onChange={(v) => set("cert_expiry_critical_days", v)}
+              />
+              <NumberField
+                label="Not seen for"
+                unit="days"
+                min={1}
+                info="After that, an address no longer counts as using the certificate. A watched endpoint gets an alert that its certificate can't be read."
+                value={draft.cert_binding_stale_days}
+                onChange={(v) => set("cert_binding_stale_days", v)}
               />
             </div>
           )}

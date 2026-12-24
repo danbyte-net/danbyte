@@ -207,7 +207,7 @@ class DeviceProfileSerializer(
     def validate_color(self, value):
         if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
             raise serializers.ValidationError(
-                "Enter a 7-char hex colour like #10b981, or leave it empty.")
+                "Enter a 7-char hex color like #10b981, or leave it empty.")
         return (value or "").lower()
 
     def validate_application_group_ids(self, value):

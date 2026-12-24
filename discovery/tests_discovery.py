@@ -1034,7 +1034,7 @@ class BulkRunTests(ApiBase):
         out = self.run_all(inv, scan)
         self.assertEqual([r["profile"]["name"] for r in out["started"]], ["scan"])
         self.assertEqual(out["refused"][0]["reason"],
-                         "You need permission to view device credentials.")
+                         "This reads installed software, so it needs view on Device credentials.")
 
     def test_a_limit(self):
         self.login(self.su)

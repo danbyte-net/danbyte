@@ -9,7 +9,7 @@ import type {
   ComplianceSeverity,
   ComplianceTriageState,
 } from "@/lib/api"
-import { isListExpr } from "@/lib/filter-expr"
+import { isListExpr, matchText } from "@/lib/filter-expr"
 import { cn } from "@/lib/utils"
 
 /** A rule's severity → its Badge variant. One badge per severity. */
@@ -167,6 +167,8 @@ export function exprSummary(
       .join(` ${e.op} `)
     return parent && parent !== e.op ? `(${inner})` : inner
   }
+  if (e.kind === "has")
+    return `${e.negated ? "no " : ""}${matchText(e.match, refs)}`
   const label = fieldWord(e.field)
   if (e.kind === "empty") return `${label} ${e.negated ? "set" : "empty"}`
   if (isListExpr(e)) {
@@ -309,6 +311,16 @@ export function ViolationDetail({
     >
       {text}
     </Link>
+  )
+}
+
+/** Beside every "is not installed": what it can't know. */
+export function OneUserNote({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-[12px] text-muted-foreground", className)}>
+      On Windows, programs that a user installed only for themselves are not
+      seen.
+    </p>
   )
 }
 

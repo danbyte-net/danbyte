@@ -16,6 +16,7 @@ All are under **Settings → Monitoring → Discovery → Host discovery**, exce
 | **WinRM over HTTPS** | The tenant | Off | For [Windows](discovery-windows.md#over-winrm) |
 | **nmap** | The tenant | Off | For [open ports](service-discovery.md#the-nmap-engine) |
 | **Accept findings automatically** | The tenant | Off | For profiles [without a choice of their own](discovery-findings.md#accept-automatically) |
+| **Map software to its product** | The tenant | When the source names the product | With the one above: [which applications it maps](discovery-findings.md#map-software) |
 | **Never scan these prefixes** | The tenant | Empty | [Left alone](discovery-safety.md#deny-subnets) by everything in Discovery |
 
 Discovery works when both of the first two are on. If you turn one off, its pages and schedules stop, and the CVEs found

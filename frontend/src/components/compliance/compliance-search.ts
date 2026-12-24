@@ -1,3 +1,4 @@
+import { decodeText } from "@/lib/url-filters"
 import type { ComplianceSeverity, ComplianceSummary } from "@/lib/api"
 
 import { SEVERITY_LABEL, SEVERITY_RANK } from "./compliance-shared"
@@ -57,7 +58,7 @@ export function normalizeComplianceSearch(
     s.tab === "violations" || s.tab === "rules" ? s.tab : "overview"
   return {
     tab,
-    q: optStr(s.q),
+    q: decodeText(s.q) || undefined,
     severity: optStr(s.severity),
     type: optStr(s.type),
     rule: optStr(s.rule),
@@ -66,7 +67,7 @@ export function normalizeComplianceSearch(
     tag: optStr(s.tag),
     state: optStr(s.state),
     group: s.group === "rule" ? "rule" : undefined,
-    rq: optStr(s.rq),
+    rq: decodeText(s.rq) || undefined,
     failing: s.failing === "1" || s.failing === 1 ? "1" : undefined,
     by: s.by === "type" || s.by === "severity" ? s.by : undefined,
   }

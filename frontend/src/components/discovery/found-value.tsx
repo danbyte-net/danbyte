@@ -161,7 +161,11 @@ export function FoundPlatformHint({
     mutationFn: async (f: DiscoveryFinding) => {
       const p = await api<{ id: string; name: string }>("/api/platforms/", {
         method: "POST",
-        body: JSON.stringify({ ...scope, name: f.proposal.platform_name }),
+        body: JSON.stringify({
+          ...scope,
+          name: f.proposal.platform_name,
+          manufacturer_id: f.proposal.manufacturer_id ?? undefined,
+        }),
       })
       if (f.proposal.eol)
         // The platform is there either way: its dates can be set on its page.
@@ -179,8 +183,8 @@ export function FoundPlatformHint({
     onError: (e) => apiErrorToast(e),
   })
   const f = findings.find((x) => x.place === "platform")
-  if (!f || (f.proposal.platform && f.proposal.platform.id === value))
-    return null
+  const found = f?.proposal.platform?.id ?? make.data?.id
+  if (!f || (value !== null && found === value)) return null
   const there = f.proposal.platform
   return (
     <HintLine finding={f}>
@@ -188,7 +192,11 @@ export function FoundPlatformHint({
         <UseButton onClick={() => onUse(there.id)} />
       ) : canDo("platform", "add") ? (
         <UseButton
-          writes="POST /api/platforms/"
+          writes={
+            f.proposal.eol
+              ? "PUT /api/eol/platforms/{}/"
+              : "POST /api/platforms/"
+          }
           disabled={make.isPending}
           onClick={() => make.mutate(f)}
         >
@@ -210,7 +218,7 @@ function UseButton({
       type="button"
       size="xs"
       variant="link"
-      className="h-auto p-0 text-xs text-primary"
+      className="h-auto p-0 text-xs text-foreground underline"
       {...props}
     >
       {children}

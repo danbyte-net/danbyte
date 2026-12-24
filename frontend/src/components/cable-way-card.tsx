@@ -147,7 +147,7 @@ export function CableWayCard({ cableId }: { cableId: string }) {
     <section className="rounded-lg border border-border p-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-          Way
+          Route in racks
         </h3>
         {est?.length_mm != null && (
           <span className="text-sm whitespace-nowrap text-muted-foreground">
@@ -375,7 +375,7 @@ function WayDialog({
     <Dialog open={!!row} onOpenChange={onOpenChange}>
       <DialogContent size="lg">
         <DialogHeader>
-          <DialogTitle>Way in {row?.rack.name}</DialogTitle>
+          <DialogTitle>Route in {row?.rack.name}</DialogTitle>
         </DialogHeader>
         {pathways.isLoading ? (
           <Loading />
@@ -515,7 +515,7 @@ function WayDialog({
             <FormFooter
               onCancel={() => onOpenChange(false)}
               submitting={save.isPending}
-              submitLabel="Save way"
+              submitLabel="Save route"
             />
           </form>
         )}

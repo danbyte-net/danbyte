@@ -2,7 +2,7 @@
 
 PostgreSQL's ``inet`` keeps a mask it is given, and Django checks an address
 only in ``full_clean()``. An ORM write that skipped it (a shell, a script)
-stored ``192.173.199.250/24``; ``ipaddress.ip_address()`` rejects that value,
+stored ``203.0.113.250/24``; ``ipaddress.ip_address()`` rejects that value,
 and the prefix's address list failed with a 500. The field now drops the mask
 on every write, reads one left in the database as the bare host, and api 0185
 normalises the rows already stored with one.
@@ -70,8 +70,8 @@ class InetKeepsAMaskTests(TestCase):
         as the text ``ipaddress.ip_address()`` rejects. A full-length mask is
         not shown."""
         with connection.cursor() as cur:
-            cur.execute("SELECT '192.173.199.250/24'::inet, '192.0.2.1/32'::inet")
-            self.assertEqual(cur.fetchone(), ("192.173.199.250/24", "192.0.2.1"))
+            cur.execute("SELECT '203.0.113.250/24'::inet, '192.0.2.1/32'::inet")
+            self.assertEqual(cur.fetchone(), ("203.0.113.250/24", "192.0.2.1"))
 
 
 class WriteDropsTheMaskTests(_Fixture, TestCase):

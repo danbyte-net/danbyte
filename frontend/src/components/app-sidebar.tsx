@@ -112,6 +112,8 @@ import {
   Shapes,
   Cable,
   Library,
+  MonitorDown,
+  Spline,
 } from "lucide-react"
 
 import {
@@ -891,6 +893,12 @@ export const sections: NavSection[] = [
             objectType: "cable",
           },
           {
+            title: "Fibre cables",
+            url: "/fiber-cables",
+            icon: Spline,
+            objectType: "cable",
+          },
+          {
             title: "Dependencies",
             url: "/device-dependencies",
             icon: GitFork,
@@ -951,6 +959,13 @@ export const sections: NavSection[] = [
             icon: ShieldAlert,
             anyOf: ["device", "virtualmachine"],
             feature: "vulnerabilities",
+          },
+          {
+            title: "Windows updates",
+            url: "/windows-updates",
+            icon: MonitorDown,
+            objectType: "installedsoftware",
+            integration: ["discovery"],
           },
           {
             title: "End-of-life products",
@@ -1570,7 +1585,7 @@ export const sections: NavSection[] = [
             icon: LayoutGrid,
             objectType: "floortiletype",
           },
-          { title: "Fibre colours", url: "/fiber", icon: CableIcon },
+          { title: "Fibre colors", url: "/fiber", icon: CableIcon },
         ],
       },
       {

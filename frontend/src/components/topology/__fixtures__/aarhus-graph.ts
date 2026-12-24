@@ -94,7 +94,7 @@ export const aarhusGraph: TopologyGraph = {
           name: "Server",
           color: "#10b981",
         },
-        primary_ip: "10.0.0.42",
+        primary_ip: "10.0.0.62",
       },
     },
     {

@@ -99,7 +99,11 @@ it("lists one state, with the counts of all three", async () => {
   )
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ConnectionResults rule={{ id: "r", enabled: true } as ComplianceRule} />
+      <ConnectionResults
+        rule={
+          { id: "r", enabled: true, object_types: ["device"] } as ComplianceRule
+        }
+      />
     </QueryClientProvider>
   )
   expect(await screen.findByText("No network cables recorded")).toBeTruthy()

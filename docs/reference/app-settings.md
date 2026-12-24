@@ -348,7 +348,7 @@ Which rack pathways a cable goes through.
 |---|---|---|
 | **When Danbyte finds a route** | **Suggest**: the route counts after someone accepts it. **Save**: it is saved when both ends are set. A route you set yourself is never changed. | Suggest |
 
-More: [Cable ways](../dcim/racks/cables.md#cable-ways).
+More: [Cable routes](../dcim/racks/cables.md#cable-ways).
 
 ### Card lines {#devices-card-lines}
 
@@ -555,7 +555,7 @@ SSH sessions to devices and VMs in the browser. The card also lists the open ter
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Allow the SSH terminal** | Users need the connect permission on the device or VM. Off closes open terminals. | Off |
+| **Allow the SSH terminal** | Users need the connect permission on the device or VM. Off closes open terminals. Nobody can turn it on while the server [forbids it](settings.md#terminal). | Off |
 | **Terminals per user** |  | 5 |
 | **Terminals in total** |  | 50 |
 | **Close after (minutes without input)** |  | 30 |
@@ -746,14 +746,16 @@ More: [Reverse-DNS enrichment](../monitoring/checks.md#reverse-dns).
 **Settings → Monitoring → Checks → Config drift**  
 Level: all tenants. Who: administrators of all tenants.
 
-Compares the config of devices with the expected config.
+Starts the automation targets marked **Use for scheduled drift checks**, for every device of
+their tenant. If none is marked, nothing starts.
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Check on a schedule** |  | Off |
+| **Start on a schedule** |  | Off |
 | **Every (minutes)** | 1 to 10080 (one week). | 60 |
+| **Starts** | The marked targets, with their tenant. To add one, edit the target. | None |
 
-More: [The flow](../features/iac-runner.md#the-flow).
+More: [Let Danbyte start the check](../features/iac-runner.md#scheduled-drift-checks).
 
 ### Alerting {#monitoring-alerting}
 
@@ -791,6 +793,22 @@ When a check that goes up and down counts as flapping.
 
 More: [Flapping](../monitoring/alerts.md#flapping).
 
+### Certificates {#monitoring-certificates}
+
+**Settings → Monitoring → Alerts → Certificates**  
+Level: tenant. Who: administrators of the tenant.
+
+Alerts before a certificate expires.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Alert before a certificate expires** | Off resolves the certificate alerts there are. | On |
+| **Warning** | Days before the end. | 30 |
+| **Critical** | Days before the end. Not more than the warning. | 7 |
+| **Not seen for** | Days after which an address no longer counts as using the certificate, and a watched endpoint gets an alert that it can't be read. | 7 |
+
+More: [Expiry alerting](../monitoring/certificates.md#expiry-alerting).
+
 ### Address discovery {#monitoring-address-discovery}
 
 **Settings → Monitoring → Discovery → Address discovery**  
@@ -824,6 +842,7 @@ Reads packages and open ports of devices and VMs. Changes on this card are saved
 | **WinRM over HTTPS** |  | Off |
 | **nmap** | Uses nmap to recognize services better. It must be installed on the server first. | Off |
 | **Accept findings automatically** | For discovery profiles without a setting of their own. | Off |
+| **Map software to its product** | With the one above: which applications are mapped too, so that they are checked for vulnerabilities. | When the source names the product |
 | **Never scan these prefixes** | One prefix per line, in any VRF. | Empty |
 
 More: [Switches in Danbyte](../features/discovery-settings.md#switches-in-danbyte).

@@ -57,7 +57,8 @@ def _role(role):
 
 
 def _tags(obj):
-    return [{"id": t.id, "name": t.name, "color": t.color or ""} for t in tags_of(obj)]
+    return [{"id": t.id, "name": t.name, "color": t.color or "",
+             "automatic": getattr(t, "automatic", None)} for t in tags_of(obj)]
 
 
 def _type_label(model, field, value):

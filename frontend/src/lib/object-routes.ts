@@ -100,6 +100,7 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "compliance.compliancerule": "/compliance-rules/$id",
   "compliance.eolproduct": "/eol-products/$id",
   "core.tag": "/tags/$id",
+  "compliance.tagrule": "/tag-rules/$id",
   "core.tenant": "/tenants/$id",
   "customization.customfield": "/custom-fields/$id",
   "customization.customfieldgroup": "/custom-field-groups/$id",
@@ -149,6 +150,9 @@ export function changeLogRoute(objectType: string): string | undefined {
 // never one of them (the status page is api.status, #553).
 const LEGACY_LABELS = new Set(["api.ipstatus"])
 
+// Saved right away and never planned: no Planning tab.
+const NOT_PLANNED = new Set(["compliance.tagrule"])
+
 /** `/devices/<uuid>` → `{ objectType: "api.device", id }`, by inverting the
  * detail-route table. Null on anything that isn't an object detail page. */
 export function objectForPath(
@@ -158,7 +162,7 @@ export function objectForPath(
   if (!m) return null
   const route = `/${m[1]}/$id`
   for (const [label, to] of Object.entries(OBJECT_DETAIL_ROUTES)) {
-    if (to === route && !LEGACY_LABELS.has(label))
+    if (to === route && !LEGACY_LABELS.has(label) && !NOT_PLANNED.has(label))
       return { objectType: label, id: m[2] }
   }
   return null
@@ -214,6 +218,7 @@ const LIST_TYPES: Record<string, string[]> = {
   "/cables": ["cable"],
   "/config-drift": ["device"],
   "/vulnerabilities": ["device"],
+  "/windows-updates": ["device"],
   "/racks/elevations": ["rack"],
   "/dhcp-scopes": ["dhcpscope"],
   "/dhcp-reservations": ["dhcpreservation"],

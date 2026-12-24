@@ -53,11 +53,22 @@ A line with `-` is missing on the device, one with `+` is too much.
 The device's **Config** tab shows what a runner sees of it. The calls are on [Automation API](../reference/api/automation.md#inventory).
 { #groups-and-interfaces-network-automation }
 
-## Let Danbyte start the check {#scheduled}
+## Let Danbyte start the check {#scheduled-drift-checks}
+{ #scheduled }
 
-Instead of a timer on the runner, turn on [**Settings → Monitoring → Checks → Config drift**](../reference/app-settings.md#monitoring-drift). Danbyte then starts all your [automation targets](automation-targets.md) with the event `drift`, every hour unless you change it. Your runner must know that event.
+Instead of a timer on the runner, Danbyte can start your [automation targets](automation-targets.md) on a schedule, for every device of their tenant.
 
-!!! warning "It starts every target"
-    A target that pushes config must do nothing for `drift`. A script that runs as "the person who runs it" fails, since there is no person.
+1. Make sure the target's job only reads the devices and reports.
+2. Edit the target and turn on **Use for scheduled drift checks**.
+3. Turn on [**Settings → Monitoring → Checks → Config drift**](../reference/app-settings.md#monitoring-drift). The card lists the targets it starts.
+
+!!! warning "Never for a job that writes config"
+    It would write to every device at each run.
+
+The job gets `"event": "drift"` and `"dry_run": true`. A webhook also gets the header `X-Danbyte-Event: deploy.drift`. A script must run as its owner, since no person starts it.
+
+AWX starts the job in check mode when the template has **Prompt on launch** for the job type. If not, the type of the template counts, so set it to **Check**. The deploy run says which one it was.
+
+In check mode Ansible skips `uri` tasks, and with them the report to Danbyte. Give those tasks `check_mode: false`.
 
 How it works inside: [Automation: how it works](../architecture/automation.md#config-drift).

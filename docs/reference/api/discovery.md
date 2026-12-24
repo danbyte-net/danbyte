@@ -16,7 +16,7 @@ All but `status/` answer 404 while Discovery is off for the installation or the 
 |---|---|
 | `GET status/` | Whether Discovery is on, for the installation and the tenant |
 | `PATCH deployment/` | `enabled`, for all tenants. 409 while `DANBYTE_DISCOVERY_ENABLED` is set |
-| `GET settings/`, `PATCH settings/` | `deny_subnets` (at most 500), `transports` (`ssh_key`, `ssh_password`, `winrm`), `nmap`, `auto_accept` and `auto_map` |
+| `GET settings/`, `PATCH settings/` | `deny_subnets` (at most 500), `transports` (`ssh_key`, `ssh_password`, `winrm`), `nmap`, `auto_accept` and `auto_map` (`off`, `named`, `name`) |
 
 The switch of the tenant is `discovery_enabled` on `/api/integrations/settings/`.
 
@@ -26,7 +26,7 @@ The switch of the tenant is `discovery_enabled` on `/api/integrations/settings/`
 |---|---|
 | `profiles/` | `kinds` is a list of `service_scan` (open ports) and `inventory` (installed software). Filter: `kind` |
 | `POST profiles/<id>/run/` | **Run now**. 202 with the first run, and all of them in `runs`: one for each of `kinds`. 409 with the reason when it can't. `accept_new_host_keys` for one run |
-| `POST profiles/bulk-run/` | `ids`, at most 100. The answer has `started` and `refused`, each refused one with its reason |
+| `POST profiles/bulk-run/` | `ids`, at most 100. The answer has `started` and `refused`, each refused one with its reason. Never accepts new host keys |
 | `GET profiles/<id>/hosts/` | What it would read, and why not. Contacts nothing. `kind` picks one of the two |
 | `GET profiles/<id>/host-keys/` | Keys that wait to be accepted |
 | `POST profiles/bulk-update/`, `POST profiles/bulk-delete/` | Only `enabled` can be changed for many |
@@ -72,8 +72,12 @@ Following neighbours is on the [SNMP page](snmp.md#neighbours). `POST runs/<id>/
 | Call | What it does |
 |---|---|
 | `GET /api/devices/<id>/packages/`, `GET /api/virtual-machines/<id>/packages/` | The packages. `os` has the system, and `windows_parts` what could be read |
+| `GET /api/devices/<id>/updates/`, `GET /api/virtual-machines/<id>/updates/` | The updates, the newest first. `updates` has the `state` of the last read (`read`, `refused`, `failed` or `unknown`), `read_at` and `last_updated_on` |
+| `GET /api/windows-updates/` | Every update that some host has, with the number of `hosts` |
+| `GET /api/windows-updates/<KB or build>/` | One update: the `builds` that brought it and the number of hosts for each `verdict` |
+| `GET /api/windows-updates/<KB or build>/hosts/` | Every Windows host with its `verdict`: `installed`, `newer`, `missing`, `not_listed`, `unknown` or `other_release`. Filter with `f_verdict` |
 | `GET services/` | Open ports. `current=false` also gives closed ones |
-| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept |
+| `GET findings/` | What waits. `kind`, `ignored=true`, `acceptable=true` for those you may accept, `platform` for the hosts found with that platform. For `version`, `serial` and `dns_name`, `proposal` has `value`, `current` and `sources` |
 | `POST findings/accept/` | `ids`, 1 to 500. With `background: true` up to 50,000, and 202 above 200 |
 | `POST findings/ignore/` | `ids`, and `ignore` |
 | `GET findings/accepted/` | What was accepted. Filters: `run`, `profile`, `automatic` |

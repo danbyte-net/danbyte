@@ -8430,11 +8430,11 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
 
     def set_services(self, services) -> None:
         """Exactly these, in the change log as one change of the list."""
-        from audit.bulk import log_list_change
+        from audit.bulk import log_field_change
 
         was = sorted(str(s) for s in self.services.all())
         self.services.set(services)
-        log_list_change(self, "services", was, sorted(str(s) for s in services))
+        log_field_change(self, "services", was, sorted(str(s) for s in services))
 
     def add_service(self, service) -> None:
         self.set_services([*self.services.all(), service])
