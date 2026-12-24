@@ -33,6 +33,7 @@ Reading needs *view* on compliance rules.
 - On a rule, `error` says why it is broken, and `not_checked` why there was nothing to judge.
 - `fail_tag_ids` and `pass_tag_ids` are the tags that a device or virtual machine has while it fails or passes the rule. They need *change* on tags and on
   those hosts.
+- `fail_tagged` and `pass_tagged` are how many hosts have those tags, of those you may view. They are `null` without such a tag.
 - `action` is `acknowledge`, `snooze` (needs `until`) or `clear`, for 1,000 items at most. All are done or none.
 
 ## Trees {#expression-trees}

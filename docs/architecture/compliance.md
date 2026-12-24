@@ -64,6 +64,17 @@ signal. The nightly run finds those.
 `compliance/subjects.py` joins interfaces with what is installed on a host, so that rules, tag rules and the form ask in
 one place.
 
+## One list for two kinds {#one-list}
+
+Tag rules and compliance rules are two models with two permissions. **Governance → Rules** reads both lists and joins them in the
+browser (`components/rules/rules.ts`): a compliance rule with `made_from` goes on the line of its tag rule. A joined endpoint
+would need the rights of both kinds in one query, and a tenant has hundreds of rules, not thousands. So sorting and filters
+stay in the browser as well. A check whose tag rule the reader can't see keeps a line of its own.
+
+The number on a line is about one group of hosts: those with the tag for a tag rule, those that fail for a check. The two
+tags of a check are counted apart, never added up. `tagged_counts` counts all rules of a list in the same number of queries.
+How many hosts are not checked is slower, so the list asks for it after the lines are there.
+
 ## Connections {#connections}
 
 These read all cables of the tenant, so they run in the background and are stored: at 02:45 by the scheduler's

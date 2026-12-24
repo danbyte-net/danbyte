@@ -3,6 +3,7 @@ import type { ComplianceSeverity, ComplianceSummary } from "@/lib/api"
 
 import { SEVERITY_LABEL, SEVERITY_RANK } from "./compliance-shared"
 
+/** `rules` is only read, from old links: the route sends them to `/rules`. */
 export type ComplianceTab = "overview" | "violations" | "rules"
 export type RuleGrouping = "none" | "type" | "severity"
 
@@ -32,7 +33,7 @@ export interface ComplianceSearch {
   rq?: string
   /** Overview: `1` hides the rules that pass. */
   failing?: "1"
-  /** Overview and Rules: group the rules. */
+  /** Overview: group the rules. */
   by?: Exclude<RuleGrouping, "none">
 }
 

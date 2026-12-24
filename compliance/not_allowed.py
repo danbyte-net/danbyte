@@ -61,8 +61,9 @@ def of(rule) -> ComplianceRule | None:
     return ComplianceRule.objects.filter(tag_rule=rule).first()
 
 
-def follow(rule, severity: str | None) -> ComplianceRule | None:
-    """Make, change or delete it, after ``rule`` was saved. ``severity`` None: none."""
+def follow(rule, severity: str | None, switch: bool = False) -> ComplianceRule | None:
+    """Make, change or delete it, after ``rule`` was saved. ``severity`` None: none.
+    ``switch``: also on or off with it. Somebody may have only one of the two on."""
     have = of(rule)
     if severity is None:
         if have is not None:
@@ -75,6 +76,7 @@ def follow(rule, severity: str | None) -> ComplianceRule | None:
         check_type="expression")
     row.object_types, row.object_type = list(rule.object_types), rule.object_types[0]
     row.scope, row.condition, row.severity = scope, condition, severity
-    row.enabled = rule.enabled
+    if have is None or switch:
+        row.enabled = rule.enabled
     row.save()
     return row

@@ -38,7 +38,7 @@ import {
   RuleResult,
   isFailing,
 } from "@/components/columns/compliance-columns"
-import { DeleteRule } from "@/components/compliance/delete-rule-dialog"
+import { RuleDialog } from "@/components/rules/rule-dialog"
 import { ConnectionResults } from "@/components/compliance/connection-results"
 import {
   CONNECTION_CHECKS,
@@ -87,7 +87,7 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   const { canDo } = useMe()
   const canEdit = canDo("compliancerule", "change")
   const canDelete = canDo("compliancerule", "delete")
-  const [deleting, setDeleting] = useState<ComplianceRule | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [rawTab, setTab] = useUrlTab<
     "overview" | "results" | "affected" | "journal" | "history"
   >("overview")
@@ -107,8 +107,8 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
 
   return (
     <DetailShell
-      backTo="/compliance"
-      backLabel="Compliance"
+      backTo="/rules"
+      backLabel="Rules"
       title={r.name}
       presence={{ type: "compliancerule", id: r.id }}
       edit={
@@ -116,7 +116,7 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
           <EditButton to="/compliance-rules/$id/edit" params={{ id: r.id }} />
         )
       }
-      remove={canDelete && <DeleteButton onClick={() => setDeleting(r)} />}
+      remove={canDelete && <DeleteButton onClick={() => setDeleting(true)} />}
       hero={
         <DetailHero
           title={r.name}
@@ -209,10 +209,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
         />
       </DetailTab>
 
-      <DeleteRule
-        rule={deleting}
-        onOpenChange={(o) => !o && setDeleting(null)}
-        onDeleted={() => nav({ to: "/compliance", search: { tab: "rules" } })}
+      <RuleDialog
+        what="delete"
+        target={deleting ? { name: r.name, check: r } : null}
+        onOpenChange={setDeleting}
+        onDone={() => nav({ to: "/rules" })}
       />
     </DetailShell>
   )
@@ -252,19 +253,23 @@ function RuleOverview({
       : []),
     ...(
       [
-        ["Tag while failing", r.fail_tags],
-        ["Tag while passing", r.pass_tags],
+        ["Tag while failing", r.fail_tags, r.fail_tagged],
+        ["Tag while passing", r.pass_tags, r.pass_tagged],
       ] as const
-    ).flatMap(([label, tags]) =>
+    ).flatMap(([label, tags, on]) =>
       tags?.length
         ? [
             {
               label,
               value: (
-                <span className="inline-flex flex-wrap gap-1">
+                <span className="inline-flex flex-wrap items-center gap-1">
                   {tags.map((t) => (
                     <TagBadge key={t.id} tag={t} byRule />
                   ))}
+                  <span className="num ml-1 text-muted-foreground">
+                    on {(on ?? 0).toLocaleString()}{" "}
+                    {on === 1 ? "host" : "hosts"}
+                  </span>
                 </span>
               ),
             },

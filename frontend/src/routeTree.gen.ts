@@ -100,6 +100,7 @@ import { Route as RouteTargetsRouteImport } from './routes/route-targets'
 import { Route as RoutingKeychainsRouteImport } from './routes/routing-keychains'
 import { Route as RoutingPoliciesRouteImport } from './routes/routing-policies'
 import { Route as RpkiCachesRouteImport } from './routes/rpki-caches'
+import { Route as RulesRouteImport } from './routes/rules'
 import { Route as SavedFiltersRouteImport } from './routes/saved-filters'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SensitivityLabelsRouteImport } from './routes/sensitivity-labels'
@@ -1143,6 +1144,11 @@ const RoutingPoliciesRoute = RoutingPoliciesRouteImport.update({
 const RpkiCachesRoute = RpkiCachesRouteImport.update({
   id: '/rpki-caches',
   path: '/rpki-caches',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RulesRoute = RulesRouteImport.update({
+  id: '/rules',
+  path: '/rules',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SavedFiltersRoute = SavedFiltersRouteImport.update({
@@ -4195,6 +4201,7 @@ export interface FileRoutesByFullPath {
   '/routing-keychains': typeof RoutingKeychainsRouteWithChildren
   '/routing-policies': typeof RoutingPoliciesRouteWithChildren
   '/rpki-caches': typeof RpkiCachesRouteWithChildren
+  '/rules': typeof RulesRoute
   '/saved-filters': typeof SavedFiltersRoute
   '/search': typeof SearchRoute
   '/sensitivity-labels': typeof SensitivityLabelsRouteWithChildren
@@ -4813,6 +4820,7 @@ export interface FileRoutesByTo {
   '/port-utilization': typeof PortUtilizationRoute
   '/preferences': typeof PreferencesRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rules': typeof RulesRoute
   '/saved-filters': typeof SavedFiltersRoute
   '/search': typeof SearchRoute
   '/set-password': typeof SetPasswordRoute
@@ -5475,6 +5483,7 @@ export interface FileRoutesById {
   '/routing-keychains': typeof RoutingKeychainsRouteWithChildren
   '/routing-policies': typeof RoutingPoliciesRouteWithChildren
   '/rpki-caches': typeof RpkiCachesRouteWithChildren
+  '/rules': typeof RulesRoute
   '/saved-filters': typeof SavedFiltersRoute
   '/search': typeof SearchRoute
   '/sensitivity-labels': typeof SensitivityLabelsRouteWithChildren
@@ -6159,6 +6168,7 @@ export interface FileRouteTypes {
     | '/routing-keychains'
     | '/routing-policies'
     | '/rpki-caches'
+    | '/rules'
     | '/saved-filters'
     | '/search'
     | '/sensitivity-labels'
@@ -6777,6 +6787,7 @@ export interface FileRouteTypes {
     | '/port-utilization'
     | '/preferences'
     | '/reset-password'
+    | '/rules'
     | '/saved-filters'
     | '/search'
     | '/set-password'
@@ -7438,6 +7449,7 @@ export interface FileRouteTypes {
     | '/routing-keychains'
     | '/routing-policies'
     | '/rpki-caches'
+    | '/rules'
     | '/saved-filters'
     | '/search'
     | '/sensitivity-labels'
@@ -8121,6 +8133,7 @@ export interface RootRouteChildren {
   RoutingKeychainsRoute: typeof RoutingKeychainsRouteWithChildren
   RoutingPoliciesRoute: typeof RoutingPoliciesRouteWithChildren
   RpkiCachesRoute: typeof RpkiCachesRouteWithChildren
+  RulesRoute: typeof RulesRoute
   SavedFiltersRoute: typeof SavedFiltersRoute
   SearchRoute: typeof SearchRoute
   SensitivityLabelsRoute: typeof SensitivityLabelsRouteWithChildren
@@ -8972,6 +8985,13 @@ declare module '@tanstack/react-router' {
       path: '/rpki-caches'
       fullPath: '/rpki-caches'
       preLoaderRoute: typeof RpkiCachesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rules': {
+      id: '/rules'
+      path: '/rules'
+      fullPath: '/rules'
+      preLoaderRoute: typeof RulesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/saved-filters': {
@@ -14769,6 +14789,7 @@ const rootRouteChildren: RootRouteChildren = {
   RoutingKeychainsRoute: RoutingKeychainsRouteWithChildren,
   RoutingPoliciesRoute: RoutingPoliciesRouteWithChildren,
   RpkiCachesRoute: RpkiCachesRouteWithChildren,
+  RulesRoute: RulesRoute,
   SavedFiltersRoute: SavedFiltersRoute,
   SearchRoute: SearchRoute,
   SensitivityLabelsRoute: SensitivityLabelsRouteWithChildren,

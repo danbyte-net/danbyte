@@ -52,6 +52,35 @@ const entries = (s: Section | undefined) =>
 const menuOf = (menu: Section[], l: SidebarLayout | null) =>
   placeSidebar(menu, l).main
 
+describe("the Rules entry, new beside Compliance", () => {
+  const audit = (...ids: string[]) => [
+    sec("governance", ["/certificates"], ids),
+  ]
+  const saved = layout({
+    items: { governance: ["/jobs", "/audit-log", "/compliance"] },
+  })
+
+  it("comes after Compliance in a menu somebody ordered before", () => {
+    const menu = audit("/compliance", "/rules", "/audit-log", "/jobs")
+    expect(entries(menuOf(menu, saved)[0])[1]).toEqual([
+      "/jobs",
+      "/audit-log",
+      "/compliance",
+      "/rules",
+    ])
+    // Compliance hidden: the rules are a page of their own.
+    expect(
+      entries(menuOf(menu, setHidden(saved, "/compliance", true))[0])[1]
+    ).toEqual(["/jobs", "/audit-log", "/rules"])
+  })
+
+  it("is there for somebody who doesn't see Compliance", () => {
+    expect(entries(menuOf(audit("/rules", "/audit-log"), saved)[0])[1]).toEqual(
+      ["/rules", "/audit-log"]
+    )
+  })
+})
+
 describe("parseLayout", () => {
   it("reads a stored layout", () => {
     expect(

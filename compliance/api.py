@@ -265,7 +265,10 @@ class _RuleListSerializer(serializers.ListSerializer):
         request = self.context.get("request")
         tenant = _get_active_tenant(request) if request is not None else None
         if tenant is not None:
+            from .auto_tags import tagged_counts
+
             self.context["refs_cache"] = refs_for(items, tenant, request.user)
+            self.context["tagged_cache"] = tagged_counts(request, tenant, items)
         return [self.child.to_representation(item) for item in items]
 
 
@@ -291,9 +294,11 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
     pass_tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="pass_tags", many=True, required=False, write_only=True,
         queryset=Tag.objects.all())
-    tagged_hosts = serializers.SerializerMethodField(
-        help_text="How many hosts have a tag of this rule, of those you may view. null when "
-                  "it sets none.")
+    fail_tagged = serializers.SerializerMethodField(
+        help_text="How many hosts have the tag for failing, of those you may view. null when "
+        "the rule has no such tag."
+    )
+    pass_tagged = serializers.SerializerMethodField(help_text="The same for the tag for passing.")
     made_from = serializers.SerializerMethodField(
         help_text="The tag rule it was made from with Also not allowed: ``{id, name}``.")
     pack = serializers.SerializerMethodField(
@@ -310,7 +315,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
             "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles",
             "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
-            "pass_tags", "pass_tag_ids", "tagged_hosts", "made_from",
+            "pass_tags", "pass_tag_ids", "fail_tagged", "pass_tagged",
+            "made_from",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "checked_at"]
@@ -318,13 +324,19 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
     def get_object_type_label(self, obj) -> str:
         return type_label(obj.types)
 
-    def get_tagged_hosts(self, obj) -> int | None:
-        from .auto_tags import tagged_hosts
+    def _tagged(self, obj) -> tuple[int, int]:
+        cache = self.context.setdefault("tagged_cache", {})
+        if obj.pk not in cache:
+            from .auto_tags import tagged_counts
 
-        request = self.context.get("request")
-        if request is None or not (obj.fail_tags.all() or obj.pass_tags.all()):
-            return None
-        return tagged_hosts(request, obj)
+            cache |= tagged_counts(self.context["request"], obj.tenant, [obj])
+        return cache[obj.pk]
+
+    def get_fail_tagged(self, obj) -> int | None:
+        return self._tagged(obj)[0] if self.context.get("request") and obj.fail_tags.all() else None
+
+    def get_pass_tagged(self, obj) -> int | None:
+        return self._tagged(obj)[1] if self.context.get("request") and obj.pass_tags.all() else None
 
     def get_made_from(self, obj) -> dict | None:
         return {"id": str(obj.tag_rule_id), "name": obj.tag_rule.name} if obj.tag_rule_id \
@@ -591,7 +603,9 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             problems.append("Only devices and virtual machines get tags.")
         for slug in ("tag", *hosts):
             if not rbac.has_action(user, tenant, slug, "change"):
-                problems.append("You need change on tags and on the hosts this rule looks at.")
+                problems.append(
+                    "This rule sets tags. You need the right to change tags and the hosts it "
+                    "looks at.")
                 break
         problems += [refused(t, doors) for t in tags if (doors := doors_of(t))]
         shell = ComplianceRule(

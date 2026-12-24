@@ -5,7 +5,6 @@ import type {
   ComplianceConnectionResult,
   ComplianceOffender,
   CompliancePackRule,
-  ComplianceRule,
   ComplianceRuleResult,
   ComplianceSeverity,
   ComplianceViolation,
@@ -27,7 +26,6 @@ import {
   ViolationDetail,
   countByType,
   countOf,
-  ruleSummary,
 } from "@/components/compliance/compliance-shared"
 import { PersonLink } from "@/components/user-avatar"
 
@@ -547,75 +545,6 @@ export function offenderColumns(): ColumnDef<ComplianceOffender>[] {
         >
           {row.original.violations}
         </Link>
-      ),
-    },
-  ]
-}
-
-// ─── Rules ───────────────────────────────────────────────────────────────────
-
-/** The Rules tab: each rule with its condition, severity and live result. */
-export function ruleColumns({
-  results,
-}: {
-  results: Map<string, ComplianceRuleResult>
-}): ColumnDef<ComplianceRule>[] {
-  return [
-    {
-      id: "rule",
-      accessorKey: "name",
-      header: ({ column }) => <SortHeader column={column} label="Rule" />,
-      cell: ({ row }) => (
-        <RuleLink id={row.original.id} name={row.original.name} />
-      ),
-    },
-    {
-      id: "severity",
-      accessorFn: (r) => sevSort(r.severity),
-      header: ({ column }) => <SortHeader column={column} label="Severity" />,
-      cell: ({ row }) => (
-        <SeverityBadge
-          severity={row.original.severity}
-          quiet={!isFailing(results.get(row.original.id))}
-        />
-      ),
-    },
-    {
-      id: "result",
-      accessorFn: (r) => {
-        const res = results.get(r.id)
-        if (!r.enabled || !res) return -1
-        return (
-          (res.open ?? res.violations) * 10 +
-          (res.violations > 0 ? sevSort(r.severity) : 0)
-        )
-      },
-      header: ({ column }) => <SortHeader column={column} label="Result" />,
-      cell: ({ row }) => (
-        <RuleResult
-          rule={results.get(row.original.id)}
-          enabled={row.original.enabled}
-        />
-      ),
-    },
-    {
-      id: "applies",
-      accessorKey: "object_type_label",
-      header: ({ column }) => <SortHeader column={column} label="Applies to" />,
-      cell: ({ row }) => (
-        <span className="text-muted-foreground">
-          {row.original.object_type_label}
-        </span>
-      ),
-    },
-    {
-      id: "check",
-      accessorFn: (r) => ruleSummary(r),
-      header: "Check",
-      cell: ({ row }) => (
-        <span className="text-[12px] text-muted-foreground">
-          {ruleSummary(row.original)}
-        </span>
       ),
     },
   ]

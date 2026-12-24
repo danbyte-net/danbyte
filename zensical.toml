@@ -235,6 +235,7 @@ nav = [
       { "Danbyte's own" = "monitoring/certificates/site.md" },
     ] },
     { "SSH host keys" = "monitoring/ssh-host-keys.md" },
+    { "Rules" = "features/rules.md" },
     { "Compliance" = [
       { "Overview" = "features/compliance.md" },
       { "What rules can check" = "features/compliance/checks.md" },

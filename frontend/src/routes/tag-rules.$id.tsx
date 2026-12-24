@@ -20,12 +20,9 @@ import { KvCard } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
-import { DeleteTagRule } from "@/components/tag-rules/delete-tag-rule"
+import { RuleDialog } from "@/components/rules/rule-dialog"
 import { TagRuleHostList } from "@/components/tag-rules/tag-rule-hosts"
-import {
-  TagRuleState,
-  TagRuleSteps,
-} from "@/components/tag-rules/tag-rules-tab"
+import { TagRuleState, TagRuleSteps } from "@/components/columns/rule-columns"
 
 export const Route = createFileRoute("/tag-rules/$id")({
   component: TagRulePage,
@@ -55,17 +52,17 @@ function TagRuleBody({ rule: r }: { rule: TagRule }) {
   const nav = useNavigate()
   const { canDo } = useMe()
   const canEdit = canDo("tag", "change")
-  const [deleting, setDeleting] = useState<TagRule | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [tab, setTab] = useUrlTab<"overview" | "hosts" | "history">("overview")
   return (
     <DetailShell
-      backTo="/tags"
-      backLabel="Tags"
+      backTo="/rules"
+      backLabel="Rules"
       title={r.name}
       edit={
         canEdit && <EditButton to="/tag-rules/$id/edit" params={{ id: r.id }} />
       }
-      remove={canEdit && <DeleteButton onClick={() => setDeleting(r)} />}
+      remove={canEdit && <DeleteButton onClick={() => setDeleting(true)} />}
       hero={
         <DetailHero
           title={r.name}
@@ -91,12 +88,15 @@ function TagRuleBody({ rule: r }: { rule: TagRule }) {
       <DetailTab value="history">
         <ChangeLogPanel objectType="compliance.tagrule" objectId={r.id} />
       </DetailTab>
-      <DeleteTagRule
-        rule={deleting}
-        onOpenChange={(o) => !o && setDeleting(null)}
-        onDeleted={() =>
-          nav({ to: "/tags", search: { tab: "automatic" } as never })
+      <RuleDialog
+        what="delete"
+        target={
+          deleting
+            ? { name: r.name, tag: r, check: r.not_allowed ?? undefined }
+            : null
         }
+        onOpenChange={setDeleting}
+        onDone={() => nav({ to: "/rules" })}
       />
     </DetailShell>
   )

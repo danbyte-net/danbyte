@@ -18,7 +18,10 @@ function NewTagRulePage() {
   return (
     <EditPageShell
       wide
-      crumbs={[{ label: "Tags", to: "/tags" }, { label: "New automatic tag" }]}
+      crumbs={[
+        { label: "Rules", to: "/rules" },
+        { label: "New automatic tag" },
+      ]}
       title="New automatic tag"
       subtitle="Danbyte adds the tag to the hosts that match, and takes it off when they no longer do."
     >
@@ -36,9 +39,7 @@ function NewTagRulePage() {
               search: { tab: "hosts" } as never,
             })
           }
-          onCancel={() =>
-            nav({ to: "/tags", search: { tab: "automatic" } as never })
-          }
+          onCancel={() => nav({ to: "/rules" })}
         />
       )}
     </EditPageShell>

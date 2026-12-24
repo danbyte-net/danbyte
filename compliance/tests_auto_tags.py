@@ -437,8 +437,8 @@ class FailTagTests(Base):
         auto_tags.run(self.tenant.pk)
         self.assertEqual(self.tagged()["pc"], ["Blue*"])
         listed = self.client.get(self.COMPLIANCE).json()["results"][0]
-        self.assertEqual((listed["tagged_hosts"], [t["name"] for t in listed["pass_tags"]]),
-                         (2, ["Blue"]))
+        self.assertEqual([t["name"] for t in listed["pass_tags"]], ["Blue"])
+        self.assertEqual((listed["fail_tagged"], listed["pass_tagged"]), (0, 2))
 
     def test_tags_for_passing_that_are_refused(self):
         for body, field in (
