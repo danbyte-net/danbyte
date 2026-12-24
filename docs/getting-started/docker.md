@@ -175,6 +175,8 @@ The button under [**Settings → Updates**](../reference/app-settings.md#updates
 
 The database is changed when `backend` starts, which can take up to 30 minutes. The other services wait for it. If some aren't running afterwards, run `up -d` again.
 
+**To go back**, the database has to go back too. Restore the backup from before the upgrade in an installation of the old release: check out its tag, or put it in `DANBYTE_IMAGE_TAG`. The old code doesn't work with a database that the new one changed.
+
 If the backend stops with a list of prefixes, see [Prefixes the upgrade can't repair](upgrading.md#prefixes-the-upgrade-cant-repair).
 
 ## When something doesn't work

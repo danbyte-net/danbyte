@@ -56,7 +56,8 @@ Use **Jobs → Scheduled**. See [Jobs](../features/jobs.md). From the server:
 
 ```bash
 .venv/bin/python manage.py run_scheduler --list --bare-metal
-.venv/bin/python manage.py run_scheduler --run dispatch
+.venv/bin/python manage.py run_scheduler --run dispatch      # here, now
+.venv/bin/python manage.py run_scheduler --request digest    # by the scheduler
 ```
 
 To keep a job off by a file, name it in `DANBYTE_SCHEDULER_OFF` in `.env`, with commas between names, and restart `danbyte-scheduler` and `danbyte-web`. The switch in **Jobs** then

@@ -101,7 +101,36 @@ sudo make -C /root/danbyte-vX.Y.Z host-sync APP=/opt/danbyte/danbyte
 | A list of prefixes | They aren't valid addresses, see [below](#prefixes-the-upgrade-cant-repair) | |
 | Django's admin pages have no style | nginx can't read the files | `danbyte maintenance collectstatic` |
 
-If `recover` fails too, it lists what isn't running and the commands to start it. As the last way out, restore the backup taken before the upgrade: `danbyte backup restore <id> --yes`.
+### When Danbyte stays stopped {#by-hand}
+
+Do these in order, and stop when it runs again. Log in as the service user first, so that the commands go to its services. This works wherever Danbyte is installed:
+
+```bash
+sudo -iu danbyte
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+cd ~/danbyte
+```
+
+1. **Finish the upgrade or take it back.** As root: `sudo danbyte upgrade recover`. It restores the database and starts what ran before.
+2. **Start what is still stopped:**
+
+    ```bash
+    make install-prod-services
+    systemctl --user daemon-reload
+    systemctl --user enable --now danbyte-web danbyte-ws danbyte-frontend-prod danbyte-workers danbyte-fastlane danbyte-scheduler
+    curl -s http://127.0.0.1:8000/api/health/
+    ```
+
+3. **Restore the backup** from before the upgrade: `danbyte backup list`, then `danbyte backup restore <id> --yes`.
+
+If every new upgrade says *already running*, and the button doesn't help, see first that none is, and then remove what an old one left:
+
+```bash
+ps -eo pid,cmd | grep -E "danbyte-upgrade|upgrade-bundle|upgrade/stage" | grep -v grep
+rm -f ~/danbyte/.upgrade.lock ~/danbyte/.upgrade.lock.guard ~/danbyte/.upgrade-status.json ~/danbyte/.upgrade-bundle.tar.gz
+```
+
+Don't check out an older release by hand. Its code doesn't fit the database that the new one changed, and only the restore puts both back.
 
 ### Prefixes the upgrade can't repair {#prefixes-the-upgrade-cant-repair}
 

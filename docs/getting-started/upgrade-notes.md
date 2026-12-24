@@ -62,6 +62,8 @@ It could happen with Docker, and when `migrate` was run by hand.
     .venv/bin/python manage.py prefix_loss_report --dump danbyte.dump
     ```
 
+    With Docker, copy the dump in first: `docker compose cp danbyte.dump backend:/tmp/danbyte.dump`.
+
 3. Make them again by hand or by import, or restore that backup. A restore loses everything changed since.
 
 Restoring hasn't been tried on a real 0.19. Try it on a copy first.
@@ -79,6 +81,24 @@ sudo -u danbyte XDG_RUNTIME_DIR=/run/user/$(id -u danbyte) systemd-run --user \
 ```
 
 **Docker, to 0.17.0:** go to 0.17.1 or later. 0.17.0 answers every request with an error, because of where the backups were stored.
+
+## Rights that upgrades changed {#rights}
+
+What an upgrade did to the permissions you already had. A role that somebody had edited stays as it is. Coming from 0.16, all of them hold for you.
+
+| To | What changed |
+|---|---|
+| 0.17 | **All object types** no longer includes users, groups and permissions. Permissions of administrators got the three by name. Others lost them |
+| 0.17 | If nobody could manage users after that, those who could got *Kept user management (0.17 upgrade)*. Put them in the group Administrator, then delete it |
+| 0.18 | Administrator sees service credits and contract costs |
+| 0.18 | Site roles can see their site, and services, NAT rules, VLAN groups, IP ranges, stacks and support coverage. Those that see only their site can also see the catalogs |
+| 0.19 | Site roles: installed software, application flows, application groups, device profiles, PRTG links and sensors, rooms, floor plan parts, cooling, routing, building outlines, sensitivity labels |
+| 0.20 | Site roles: exceptions for vulnerabilities, dependencies of devices |
+| 0.21 | Site roles: ways for cables in racks, accessories, ports and power ports of modules |
+| 0.22 | Administrator can deploy blueprints, and approve change sets. Whoever could change change sets can merge them |
+| 0.22 | Site roles: deliveries, planned changes, blueprints to look at, stations, I/O systems, prefix roles, cables with both ends at the site |
+
+A site role from before 0.22 can't change **local** device roles, platforms, profiles and label templates, nor one from before 0.21 local module types. Make the role again while [site separation](../access/site-separation.md) is on.
 
 ## Installations from before the log files {#turn-on-vardanbyte-logging}
 
