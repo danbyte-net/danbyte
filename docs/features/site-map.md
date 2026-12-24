@@ -6,6 +6,8 @@ icon: lucide/map
 
 The site map shows your sites on a map of the world, with the circuits, tunnels and cables between them and whether something is down. Find it under **Maps → Site map**.
 
+![Four sites with the circuits between them, each with its speed](../assets/maps/site-map.png)
+
 An administrator chooses where the map itself comes from. See [Map tiles](site-map/tiles.md).
 
 ## Put your sites on the map {#placing-things}

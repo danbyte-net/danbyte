@@ -24,7 +24,7 @@ Press **Link or file…** for something that isn't in the list. It takes:
 
 A file can be 2 MB. Whatever Danbyte can't use is listed after the import.
 
-**Stackable** is for switches that can be in a stack. It changes the first number of each port name to the member's number, so one type fits every member. See
+**Can be stacked** is for switches that can be in a stack. It changes the first number of each port name to the member's number, so one type fits every member. See
 [Names in a stack](../virtual-chassis.md#position-aware-interface-names).
 
 ### Without internet access

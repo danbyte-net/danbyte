@@ -61,7 +61,7 @@ The delivery's page has **Activity** with all that happened, and whether each em
 
 ## Checks on the way {#monitoring-on-the-way}
 
-A device that is on its way is still checked, and gives alerts. To stop that, tick **Pause checks** on the planned status that you send with, under **Customize → Statuses**.
+A device that is on its way is still checked, and gives alerts. To stop that, tick **Pauses checks** on the planned status that you send with, under **Customize → Statuses**.
 
 ## Permissions {#rights}
 
