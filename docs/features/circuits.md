@@ -62,7 +62,7 @@ A provider network is the other end of a line that doesn't end at one of your si
 
 | Map | Shows |
 |---|---|
-| [Topology](topology.md#provider-networks) | A provider network as a card, with a line to each connected device. A circuit between two of your sites is a dashed line {: #circuits-between-two-sites-on-the-topology } |
+| [Topology](topology/layers.md#provider-networks) | A provider network as a card, with a line to each connected device. A circuit between two of your sites is a dashed line {: #circuits-between-two-sites-on-the-topology } |
 | [Site map](site-map.md#provider-networks) | A provider network in the middle of the sites it serves |
 
 A line is only drawn when both ends are known: connected by cable, or on a VM.
@@ -75,7 +75,7 @@ The site map shows a speed on each line. For a circuit it uses the first of thes
 2. the port speeds of the ends, the slower one. With an upstream speed it shows both, `100/20M`
 3. the speed of the interfaces it is connected to, the slower one
 
-See [Link speed on the site map](site-map.md#link-speed) for cables and tunnels.
+See [Link speed on the site map](../reference/api/site-map.md#link-speed) for cables and tunnels.
 
 ## Follow the availability {#circuit-slas}
 

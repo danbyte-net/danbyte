@@ -52,7 +52,7 @@ without a row; [Settings → Devices & maps → Floor plans → Cable lengths](.
 [stored routes and lengths](../features/floor-plans/cables.md#lengths)).
 `cable_ways_mode(tenant)` returns `"propose"` (the default, no row) or
 `"record"` from `cable_ways_mode`: whether a cable's
-[way through a rack](../dcim/racks.md#cable-ways) waits to be accepted or
+[way through a rack](../dcim/racks/cables.md#cable-ways) waits to be accepted or
 is recorded when the cable's ends are set ([Settings → Devices & maps → Floor plans → Cable routes](../reference/app-settings.md#devices-cable-routes)).
 `document_extra_extensions` is the tenant's own list of
 [document file types](../features/documents.md#file-types) on top of the

@@ -607,7 +607,7 @@
       "scopes": ["tenant"],
       "tab": "devices",
       "was": ["/settings/tenant#rack-capacity"],
-      "docs": "dcim/racks/#rack-elevations"
+      "docs": "dcim/racks/#capacity"
     },
     {
       "key": "devices.saved-configs",
@@ -732,7 +732,7 @@
       "scopes": ["deployment"],
       "was": ["/settings/maps#map-tiles", "/settings/maps#raster-tiles"],
       "tab": "site-map",
-      "docs": "features/site-map/#map-tiles-read-this-before-heavy-use"
+      "docs": "features/site-map/tiles/#map-tiles-read-this-before-heavy-use"
     },
     {
       "key": "devices.tile-popup",
@@ -791,7 +791,7 @@
       "scopes": ["deployment", "tenant"],
       "tab": "topology",
       "was": ["/settings/topology#card-lines"],
-      "docs": "features/topology/#card-lines"
+      "docs": "features/topology/diagram/#card-lines"
     },
     {
       "key": "devices.street-map",
@@ -817,7 +817,7 @@
       "scopes": ["deployment"],
       "was": ["/settings/maps#basemap", "/settings/maps#street-map"],
       "tab": "site-map",
-      "docs": "features/site-map/#vector-basemap-and-label-language"
+      "docs": "features/site-map/tiles/#vector-basemap-and-label-language"
     },
     {
       "key": "devices.panels",
@@ -843,7 +843,7 @@
       ],
       "fields": ["When Danbyte finds a route"],
       "tab": "floor-plans",
-      "docs": "dcim/racks/#cable-ways"
+      "docs": "dcim/racks/cables/#cable-ways"
     },
     {
       "key": "sign-in.providers",
@@ -2403,7 +2403,7 @@
       "fields": ["Space map, IPv4", "Space map, IPv6", "Site map language"],
       "scopes": ["user"],
       "was": ["/preferences#site-map", "/preferences#space-map"],
-      "docs": "features/site-map/#vector-basemap-and-label-language"
+      "docs": "features/site-map/tiles/#vector-basemap-and-label-language"
     },
     {
       "key": "prefs.password",

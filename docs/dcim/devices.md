@@ -34,7 +34,7 @@ You need *add* on devices at that site.
 | **Order reference**, **Expected on** | For equipment on order. The **Arrival** filter in the list shows what is due or late, while the status is [Planned](../features/catalogs-and-settings.md#statuses) {: #equipment-on-order } |
 | **Warranty end** | See [Support & warranty coverage](../features/support-coverage.md) |
 | **Width**, **Height**, **Depth (mm)** | Only when it differs from the type. Used on floor plans and in 3D {: #size } |
-| **Icon**, **Topology card** | How it looks on [floor plans](../features/floor-plans/equipment.md#icon-tiles) and the [topology map](../features/topology.md#card-lines) |
+| **Icon**, **Topology card** | How it looks on [floor plans](../features/floor-plans/equipment.md#icon-tiles) and the [topology map](../features/topology/diagram.md#card-lines) |
 | **Local context data** | JSON for templates, for this device only. It wins over every [config context](../features/config-contexts.md#local-context-data) and isn't copied with a clone {: #local-context-data } |
 | **PRTG** | While PRTG is on: follow the policies, always monitor, or never. See [PRTG](../features/prtg/register.md#registering-devices-and-vms) |
 

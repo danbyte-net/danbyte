@@ -19,7 +19,7 @@ its device.
 
 ### Module
 
-Read-only. The installed [module](../dcim/device-catalog.md#module-types)
+Read-only. The installed [module](../dcim/device-catalog/modules.md)
 that created this interface (`module_id`), or empty for the device's own
 ports. Removing the module removes the interfaces it owns.
 
@@ -93,7 +93,7 @@ clears itself when a real cable is attached.
 
 ### Reservation
 
-A [port reservation](port-reservation.md) holding this (uncabled) port -
+A [port reservation](../dcim/cabling.md#port-reservations) holding this (uncabled) port -
 who claimed it, the note, and since when. Read-only here; managed through
 the reserve actions or `/api/port-reservations/`.
 

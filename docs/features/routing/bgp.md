@@ -6,7 +6,7 @@ BGP has three parts in Danbyte: the **instance** on a device, its **sessions** w
 |---|---|
 | Add route maps and prefix lists | [Policies](policies.md) |
 | Drop routes that RPKI finds invalid | [RPKI](rpki.md) |
-| See the sessions as a map | [Routing on the topology](../topology.md#routing-view) |
+| See the sessions as a map | [Routing on the topology](../topology/routing.md#routing-view) |
 
 ## Set up BGP {#set-up-bgp}
 

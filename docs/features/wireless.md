@@ -5,7 +5,7 @@ icon: lucide/wifi
 # Wireless
 
 A wireless LAN is a Wi-Fi network (SSID) with its security settings and the VLAN it leads to. Find them under **Wireless → Wireless LANs**.
-Access points are [devices](../dcim/devices.md), and their antennas are on [Device types](../dcim/device-catalog.md#antennas).
+Access points are [devices](../dcim/devices.md), and their antennas are on [Device types](../dcim/device-catalog/components.md#antennas).
 
 ## Add a wireless LAN {#add-a-wireless-lan-ssid}
 

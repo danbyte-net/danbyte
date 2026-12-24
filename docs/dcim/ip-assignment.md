@@ -2,96 +2,49 @@
 icon: lucide/link
 ---
 
-# Assigning IP addresses
+# IP addresses on interfaces
 
-There are two ways to put an IP address on an interface, and you can do both
-without leaving the device or interface page. Each interface row on the device's
-**Interfaces** tab has two buttons, and the interface detail page has the same
-two on its **IP addresses** tab:
+Each interface on a device's **Interfaces** tab has two buttons, and so has its **IP addresses** tab.
 
-- **+ Add IP** - create a brand-new IP address and attach it here.
-- **Assign IP** - attach an IP that **already exists** in Danbyte.
+| Button | For |
+|---|---|
+| **Add IP** | An address that isn't in Danbyte yet |
+| **Assign IP** | An address that is already there |
 
-The device's edit form has both too, for the device itself - see
-[IP addresses while editing](devices.md#edit-ips).
+## Add a new address {#add-a-new-ip}
 
-## Add a new IP
+1. Press **Add IP** at the interface.
+2. Pick the prefix under **Subnet**. Filter by site or VRF if the list is long.
+3. Type the rest of the address, or press **Next free**.
+4. Save.
 
-Click **+ Add IP**. The IP form opens already knowing which device and interface
-you're working on, so you only fill in the address itself.
+The prefix is needed because it says in which VRF and at which site the address is.
+{ #why-you-pick-a-subnet-first }
 
-### Why you pick a subnet first
+In a prefix with ranges you can also pick a range. When the prefix [only gives out addresses from its ranges](../ipam/ranges.md#ip-ranges), you must.
 
-Every IP address belongs to a **subnet** (prefix), and the subnet is what tells
-Danbyte the **VRF** and **site** the address lives in. Typing just `1.1.1.1/24`
-isn't enough - nothing in that string says which VRF or which site it belongs to.
+### Networks between two sites {#tunnel-and-transit-networks-between-sites}
 
-So the form opens with a **Subnet** picker. To find the right one quickly:
+A tunnel or a WAN link belongs to two sites. Leave the site of its prefix empty, and it can be picked at both. For a prefix that has a site, choose **Any site** in the filter.
 
-1. (Optional) narrow by **Site** and/or **VRF**.
-2. Pick the **Subnet** - the list filters to subnets in that site/VRF.
-3. The network part of the address is filled in for you; just type the host part.
-   A subnet that holds IP ranges offers a **Range** field - pick one to get
-   its free addresses as one-click picks and a **Next free** button. On a
-   subnet that [allocates only from its ranges](../ipam/ranges.md#ip-ranges)
-   the pick is required and an address outside every range is refused.
-4. Set status, role, DNS name, etc., and save.
+## Assign an address that exists {#assign-an-existing-ip}
 
-### Tunnel and transit networks between sites
+1. Press **Assign IP** at the interface.
+2. Filter by site, VRF or prefix, or type a part of the address or the DNS name.
+3. Pick it and press **Assign**.
 
-A point-to-point network - a WireGuard, GRE or IPsec tunnel, a WAN link, a
-router-to-router transit /30 - has ends at two sites, so it belongs to
-neither. Leave the prefix's **site empty**: it then sits in the shared
-space, and the subnet pickers list it for a device at any site alongside
-that site's own subnets. A prefix that was given a site still works from the
-other end - pick **Any site** in the picker's site filter and it appears;
-the API never refused it.
+Only addresses without a device are shown. Turn off **Hide assigned** to see all. Assigning one that is in use moves it here.
 
-## Assign an existing IP
+You can also start from the address, and set its device and interface on its form.
+{ #seeing-whats-attached }
 
-Click **Assign IP** to open the picker. Because a large network can hold
-**millions** of addresses, the picker never lists them all - you narrow it down:
+## The switch a host is behind {#switch-switch-port-link-l2-edge}
 
-1. Filter by **Site**, **VRF**, and/or **Subnet**.
-2. Or type part of an **address or DNS name** in the search box.
-3. Pick the address from the (capped) results list and click **Assign**.
+An address also has **Switch** and **Switch port**: the access port through which the host is reached. Set them on the address, or let SNMP suggest them.
+{ #discovering-it-from-snmp-accept-manually }
 
-**Hide assigned** is ticked by default, so the list shows only addresses that
-are on no device, interface or VM. Untick it to see every address; the picker
-then shows where each one is attached, and assigning it here moves it.
+1. [Poll the switch](../features/snmp-discovery.md#poll-a-device).
+2. Open its **SNMP** tab. The suggestions are in the list of differences.
+3. Press **Accept** at each, or **Sync all**.
 
-## Seeing what's attached
-
-Wherever interfaces are listed, the **IP addresses** column shows the addresses
-on each port, so it's obvious which interfaces are in use. The interface detail
-page's **IP addresses** tab lists that port's addresses in the full IP table -
-the same columns, designation menu and buttons as the device's **IPs** tab. See
-[The interface detail page](interfaces.md#the-interface-detail-page).
-
-!!! tip "The other direction still works"
-    You can also start from the IP itself: open or create an IP, and set its
-    **device** and **interface** on the IP form. All roads lead to the same place.
-
-## Switch / switch-port link (L2 edge)
-
-Separately from the interface an IP is *configured on* (above), you can record
-which **access switch** and **physical port** a host is reached *through* - the
-L2 edge. Two columns, **Switch** and **Switch port**, appear on the IP table
-(on a device's or an interface's IP tab they start hidden - turn them on in the
-**Columns** menu), and the IP form has a **Switch** device picker with a
-dependent **Switch port** dropdown (pick the switch - or a stack member - then
-its port). Setting the port keeps the switch in sync with the port's device; a
-virtual chassis is shown alongside the port when the device is a stack member.
-Set it manually, or via the API (`switch_id` / `switch_interface_id` on
-`/api/ips/`).
-
-### Discovering it from SNMP (accept manually)
-
-Danbyte can *suggest* the switch/port from a switch's SNMP data - it never writes
-it automatically (Danbyte is your source of truth). Polling a switch collects
-its **ARP table** (IP → MAC) and its **MAC-address / bridge-forwarding table**
-(MAC → port); joining them yields *"IP 10.0.0.5 is behind SW1 · Gi0/1"*. These
-appear as **switch link** suggestions in the switch device's **SNMP drift**
-inbox (Device → SNMP), where you **Accept** each one (or **Sync all**) exactly
-like other discovered facts. Accepting sets the IP's Switch + Switch port. This
-runs through the normal SNMP path, so it works both locally and via Outposts.
+Danbyte finds them from the ARP table and the MAC table. Nothing is changed until you accept.

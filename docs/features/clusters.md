@@ -19,7 +19,7 @@ be deleted.
 
 The cluster's page lists its VMs, VM groups and hosts. A host is a device whose **Cluster** is this one, or that one of its VMs runs on.
 
-On the [topology](topology.md#grouped-clusters), **Group clusters** draws the hosts as one card.
+On the [topology](topology/diagram.md#grouped-clusters), **Group clusters** draws the hosts as one card.
 
 ### The site of the VMs {#site-and-the-vms-on-it}
 

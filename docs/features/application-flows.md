@@ -247,7 +247,7 @@ search are kept in the URL, so **Copy link** shares the map as arranged;
 and do not hold application maps yet.
 
 **Export** writes PNG, SVG, PDF or draw.io, or prints - the
-[topology's export](topology.md#pdf-export-api), with the same paper and
+[topology's export](../reference/api/topology.md#pdf-export-api), with the same paper and
 *Title and legend* choices, drawn from the map's data (every card, as
 arranged, in the print theme). The PDF comes from `POST
 /api/diagram/export/pdf/` with `"kind": "application-flows"`, which needs

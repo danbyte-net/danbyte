@@ -20,7 +20,7 @@ You need *add* on tunnels. A name can be used once.
 | Field | Worth knowing |
 |---|---|
 | **Status** | *Planned*, *Active* or *Disabled* |
-| **Capacity** | How fast the path is, such as `500M` or `1G`. A number alone is kbps. Danbyte doesn't work it out. The [site map](site-map.md#link-speed) shows it {: #capacity } |
+| **Capacity** | How fast the path is, such as `500M` or `1G`. A number alone is kbps. Danbyte doesn't work it out. The [site map](../reference/api/site-map.md#link-speed) shows it {: #capacity } |
 | **Group** | Keeps tunnels together, for example for one customer. Add groups under **VPN → Tunnel groups** |
 
 A group or profile with tunnels can't be deleted.

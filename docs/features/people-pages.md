@@ -2,31 +2,42 @@
 icon: lucide/circle-user-round
 ---
 
-# People's pages
+# Users' pages
 
-Click somebody's name to see who they are, how to reach them and what they are working on. Your own is at the bottom of the menu, under **Your page**.
+Click the name of a user anywhere to open their page: how to reach them, when they work and what is open for them. Your own is in the menu at the bottom left, **Your page**.
 
-| Tab | What it shows |
+| Tab | What it has |
 |---|---|
-| **Overview** | Address, phone, working hours, sites, and what is open for them |
-| **Change sets**, **Work** | Their change sets, tasks, planned changes and deliveries |
-| **Activity** | What they have changed |
-| **Access** | For administrators: groups, permissions, tokens and sign-ins |
+| **Overview** | Phone, email, working hours, last seen, sites, and the number of open tasks |
+| **Change sets** | Those they made, submitted or approved |
+| **Work** | Open tasks, changes and deliveries, and the [blueprints](blueprints.md) they deployed |
+| **Activity** | Their lines in the [change log](change-log.md) |
+| **Access** | Groups, permissions, API tokens and how they sign in. Only for administrators |
 
-You see only what you may see elsewhere. The page gives nobody new rights.
+## What you see {#who-sees-what}
+
+The page never shows more than you may see elsewhere.
+
+- Email and phone need *view* on contacts, and the user must be a [contact](contacts.md).
+- Tasks, change sets and activity are only those you may view. Administrators see all of them in the tenant.
+- What you may not view is left out, and never shown as 0.
 
 ## Working hours {#working-hours}
 
-Fill them in under **Preferences → Profile → Working hours**. Others then see whether you are available now. If you are a [contact](contacts.md#working-hours), its hours are the same.
+Set your own under **Preferences → Profile → Working hours**, with your time zone. Your page then says **Available now**, or when you are back. When you are also a contact, both have the same hours.
 
 ## Last seen {#last-seen}
 
-The last time somebody used a Danbyte page. Only that one time is kept, never a history. Danbyte doesn't store which pages anybody looked at.
+Danbyte keeps one time for each user: when they last used the mouse or keyboard on a page. Pages that refresh by themselves, scripts and API tokens don't count.
 
-A superuser can turn it off under [**Settings → Sites & people → Last seen**](../reference/app-settings.md#people-last-seen). The stored times are then deleted.
+A superuser can turn it off under **Settings → Sites & people → Last seen**. All stored times are then deleted.
 
-## Turn the pages off
+## What is not recorded {#what-isnt-recorded}
 
-Under [**Settings → Sites & people → Site separation → User pages**](../reference/app-settings.md#people-separation), for all or for one tenant. Administrators can still open them.
+Danbyte doesn't keep which pages someone looked at, how long they worked, or a score of any kind.
 
-The calls are on [Users and permissions API](../reference/api/access.md#people).
+## Turn the pages off {#turning-the-pages-off}
+
+An administrator can do it under [**Settings → Sites & people → Site separation → User pages**](../reference/app-settings.md#people-separation). Only administrators then open the pages of others.
+
+Use the API: [Sites and places API](../reference/api/sites.md#people).

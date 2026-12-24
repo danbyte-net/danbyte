@@ -237,7 +237,7 @@ The colors for the use of space, power and ports: on racks, floor plans and the 
 | **Amber above** | Percent. | 80 |
 | **Red above** | Percent. Must be higher than amber. | 95 |
 
-More: [Rack elevations](../dcim/racks.md#rack-elevations).
+More: [Capacity](../dcim/racks.md#capacity).
 
 ### Saved device configs {#devices-saved-configs}
 
@@ -348,7 +348,7 @@ Which rack pathways a cable goes through.
 |---|---|---|
 | **When Danbyte finds a route** | **Suggest**: the route counts after someone accepts it. **Save**: it is saved when both ends are set. A route you set yourself is never changed. | Suggest |
 
-More: [Cable ways](../dcim/racks.md#cable-ways).
+More: [Cable ways](../dcim/racks/cables.md#cable-ways).
 
 ### Card lines {#devices-card-lines}
 
@@ -362,7 +362,7 @@ The lines on a device card in the topology diagram.
 | **All devices** | Which lines, and in which order. | The built-in list |
 | **Device roles** | A role can have lines of its own, or only the name. | As all devices |
 
-More: [Card lines](../features/topology.md#card-lines).
+More: [Card lines](../features/topology/diagram.md#card-lines).
 
 ### Street map {#devices-street-map}
 
@@ -378,7 +378,7 @@ The background of the site map.
 | **Attribution** | The credit shown on the map. | Empty: the OpenStreetMap credit |
 | **Label language** | The language of the names on the map. Users can choose another. | English |
 
-More: [Vector basemap and label language](../features/site-map.md#vector-basemap-and-label-language).
+More: [Vector basemap and label language](../features/site-map/tiles.md#vector-basemap-and-label-language).
 
 ### Raster tiles {#devices-raster-tiles}
 
@@ -394,7 +394,7 @@ Used when the map type is raster tiles, and in browsers without WebGL.
 | **Satellite URL** |  | Empty: Esri World Imagery |
 | **Satellite attribution** | Shown with the satellite map. | Empty |
 
-More: [Map tiles - read this before heavy use](../features/site-map.md#map-tiles-read-this-before-heavy-use).
+More: [Map tiles](../features/site-map/tiles.md#map-tiles-read-this-before-heavy-use).
 
 ## Sign-in {#sign-in}
 
@@ -1505,7 +1505,7 @@ Level: you. Who: every user.
 | **Space map, IPv6** | The smallest prefix the space map shows. | /128 |
 | **Site map language** | The language of the names on the map. | Auto |
 
-More: [Vector basemap and label language](../features/site-map.md#vector-basemap-and-label-language).
+More: [Vector basemap and label language](../features/site-map/tiles.md#vector-basemap-and-label-language).
 
 ### Table layouts {#prefs-table-layouts}
 
