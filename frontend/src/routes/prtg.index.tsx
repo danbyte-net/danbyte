@@ -1341,7 +1341,7 @@ function PrtgConnectionForm({
             <FormColumn>
               <FormCheckbox
                 label="Send credentials"
-                info="A device Danbyte creates gets the SNMP profile and Windows login Danbyte holds for it, as device settings with inheritance off. PRTG never returns them."
+                info="A device Danbyte creates gets the SNMP profile and Windows login Danbyte holds for it, as device settings with inheritance off. PRTG hides passwords, but shows an SNMP community in readable text to users who may see the device's settings there."
                 checked={sendCredentials}
                 onChange={setSendCredentials}
               />

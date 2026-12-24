@@ -1198,6 +1198,10 @@ Danbyte holds for it, as device settings with inheritance off, through
 | SNMP profile v3 | `snmpversion` `V3`, `snmpuser`, `snmpauthmode` (`authpHMACMD596`, `authpHMACSHA96`, `authpHMACSHA224` … `authpHMACSHA512`), `snmpauthpass`, `snmpencmode` (`DESPrivProtocol`, `AESPrivProtocol`, `AES192PrivProtocol`, `AES256PrivProtocol`), `snmpencpass`, `snmpcontext` |
 | Windows login | `windowsconnection`: `windowslogindomain`, `windowsloginusername`, `windowsloginpassword` |
 
+!!! warning "An SNMP community is readable in PRTG"
+    PRTG shows it in readable text to users who may see the device's settings there.
+    Passwords and SNMP v3 keys stay hidden.
+
 PRTG 26.3 accepted every one of these in the lab. It reads passwords back as
 `*********`, but an SNMP community comes back in clear through API v2, so
 Danbyte never records what PRTG returns there. On a seed-copy server the
