@@ -510,13 +510,10 @@ def move_devices(devices, target, *, reason: str = "") -> int:
     addresses stay as they are. The caller checked rights and shape."""
     from audit.context import cause
 
-    n = 0
+    from .bulk_save import save_many
+
     with cause((reason or f"Moved to {target.name}")[:255]):
-        for d in devices:
-            d.device_type = target
-            d.save(update_fields=["device_type", "updated_at"])
-            n += 1
-    return n
+        return save_many(devices, device_type=target)
 
 
 @transaction.atomic

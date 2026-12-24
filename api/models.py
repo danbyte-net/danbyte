@@ -2099,40 +2099,9 @@ def diff_device_components(device) -> dict[str, dict[str, list[str]]]:
     dt = device.device_type
     if dt is None:
         return {}
-    pos = device.vc_position
-    markers = marker_referenced_names(dt)
-    # Installed modules' interfaces and power ports belong to the modules, not the type: they
-    # are never extras (#333). Owned ones are matched by FK; the rendered
-    # names also cover module interfaces from before ownership was recorded.
-    module_names: dict[str, set[str]] = {k.key: set() for k in _module_kinds()}
-    for module in device.modules.select_related(
-        "device", "module_bay", "module_type"
-    ):
-        for key, names in module_component_names(module).items():
-            module_names[key].update(names)
-    out: dict[str, dict[str, list[str]]] = {}
-    for dev_rel, tmpl_rel, positional in _SYNC_KINDS:
-        expected = {
-            render_component_name(t.name, pos) if positional else t.name
-            for t in getattr(dt, tmpl_rel).all()
-        }
-        # Faceplate/photo markers are expectations too: a marked port with no
-        # template still means "this device has that port".
-        for raw in markers.get(dev_rel, ()):
-            expected.add(render_component_name(raw, pos) if positional else raw)
-        manager = getattr(device, dev_rel)
-        actual = set(manager.values_list("name", flat=True))
-        add = sorted(expected - actual)
-        if dev_rel in module_names:
-            own = set(
-                manager.filter(module__isnull=True).values_list("name", flat=True)
-            )
-            extra = sorted(own - expected - module_names[dev_rel])
-        else:
-            extra = sorted(actual - expected)
-        if add or extra:
-            out[dev_rel] = {"add": add, "extra": extra}
-    return out
+    from .component_diff import diffs
+
+    return next(diffs([device], dt))[1]
 
 
 def sync_device_components(device, *, remove_extra: bool = False) -> dict:
