@@ -53,6 +53,8 @@ For PostgreSQL, two `NULL` aren't the same. Without `nulls_distinct=False`, the 
 
 ## Deleting a tenant {#deleting}
 
-Objects have `on_delete=CASCADE` for the tenant, but catalogs such as statuses, roles, VRFs and sites have `PROTECT`, so that no single line can take a customer away. The delete goes through these in order, in one transaction.
+Objects have `on_delete=CASCADE` for the tenant, but catalogs such as statuses, roles, VRFs and sites have `PROTECT`, so that no single line can take a customer away. The delete goes through these in order, in one transaction. Where a row protects its parent of the same model, such as a device profile, the lowest level goes first.
+
+The files that the deleted rows name go after the commit (`core/stored_files.py`), so a delete that fails keeps them. A file that a row of any tenant still names stays, and nothing outside `MEDIA_ROOT` is touched. A file that can't be deleted is written to the log. A model with a new `FileField` is covered without more code. A file that is only named somewhere else, such as in a JSON field, is not.
 
 `TenantGroup` belongs to the organization and not to a tenant. It can't be its own parent. A name without Latin letters gets the slug `group`, `group-2` and so on.

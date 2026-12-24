@@ -129,25 +129,12 @@ def delete_base_map_file(sender, instance, **kwargs):
     (a site or tenant delete cascades)."""
     from django.db import transaction
 
-    from .floor_plan_layers import FloorPlan
+    from core.stored_files import delete_unnamed
 
     name = instance.image.name if instance.image else ""
-    if not name:
-        return
-
-    def go():
-        from django.core.files.storage import default_storage
-
-        # A picture another floor still shows (a plan's own picture that
-        # became its map in api 0256 is never shared, but be safe).
-        if FloorPlan.objects.filter(background_image=name).exists():
-            return
-        try:
-            default_storage.delete(name)
-        except OSError:
-            pass
-
-    transaction.on_commit(go)
+    # A picture another floor still shows stays.
+    if name:
+        transaction.on_commit(lambda: delete_unnamed([name]))
 
 
 @receiver(post_save, sender="api.Prefix", dispatch_uid="api.dashboard_prefix_saved")
