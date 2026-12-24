@@ -1481,6 +1481,7 @@ def os_dict(f: HostOsFact | None) -> dict | None:
             "edition": f.edition, "display_version": f.display_version,
             "installation_type": f.installation_type, "architecture": f.architecture,
             "hotfixes": f.hotfixes or [], "features": f.features or [],
+            "windows_parts": f.windows_parts or {},
             "transport": f.transport, "collected_at": f.collected_at}
 
 

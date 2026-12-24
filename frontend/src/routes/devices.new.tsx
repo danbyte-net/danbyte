@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import { DeviceForm } from "@/components/device-form"
+import { startedFrom, useAddressStart } from "@/components/discovery/add-host"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { Spinner } from "@/components/ui/spinner"
 import { EmptyState } from "@/components/empty-state"
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/devices/new")({
     clone?: string
     profile?: string
     neighbour?: string
+    address?: string
   } & PlanSearch => ({
     ...(typeof s.rack === "string" ? { rack: s.rack } : {}),
     ...(s.mount === "side_left" || s.mount === "side_right"
@@ -57,6 +59,8 @@ export const Route = createFileRoute("/devices/new")({
     ...(typeof s.profile === "string" ? { profile: s.profile } : {}),
     // "Add this device" on a neighbour nobody documented (#581).
     ...(typeof s.neighbour === "string" ? { neighbour: s.neighbour } : {}),
+    // "Add as device" on an address without one.
+    ...(typeof s.address === "string" ? { address: s.address } : {}),
     ...planSearch(s),
   }),
 })
@@ -76,7 +80,10 @@ function NewDevicePage() {
     clone,
     profile,
     neighbour,
+    address,
   } = Route.useSearch()
+  const startQ = useAddressStart(address, "device")
+  const start = startQ.data
   const neighborQ = useQuery({
     queryKey: ["neighbour", neighbour],
     queryFn: () =>
@@ -101,14 +108,18 @@ function NewDevicePage() {
       subtitle={
         seen && seen.state !== "hidden"
           ? `${seen.label}, seen on ${seen.seen_by?.label ?? seen.device.name} ${seen.port_name}.`
-          : cloning
-            ? "Pre-filled from an existing device - give it a new name, serial, and rack placement."
-            : "A physical device - its type, site, and status."
+          : start
+            ? startedFrom(start)
+            : cloning
+              ? "Pre-filled from an existing device - give it a new name, serial, and rack placement."
+              : "A physical device - its type, site, and status."
       }
     >
       {neighbour && neighborQ.isError ? (
         <QueryError error={neighborQ.error} />
-      ) : neighbour && !seen ? (
+      ) : startQ.isError ? (
+        <QueryError error={startQ.error} />
+      ) : (neighbour && !seen) || (address && !start) ? (
         <Loading />
       ) : seen && !seen.prefill ? (
         <EmptyState title="This neighbour is documented already.">
@@ -125,21 +136,24 @@ function NewDevicePage() {
           neighbor={
             seen?.prefill ? { ...seen, prefill: seen.prefill } : undefined
           }
+          addressId={start?.id}
           initial={
-            rack || device_type || site || cabinet || profile
-              ? {
-                  rackId: rack,
-                  position,
-                  face,
-                  mount,
-                  deviceTypeId: device_type,
-                  siteId: site,
-                  cabinetId: cabinet,
-                  dinRailId: din_rail,
-                  dinOffset: din_offset,
-                  profileIds: profile ? [profile] : undefined,
-                }
-              : undefined
+            start
+              ? { name: start.name, siteId: start.site_id ?? undefined }
+              : rack || device_type || site || cabinet || profile
+                ? {
+                    rackId: rack,
+                    position,
+                    face,
+                    mount,
+                    deviceTypeId: device_type,
+                    siteId: site,
+                    cabinetId: cabinet,
+                    dinRailId: din_rail,
+                    dinOffset: din_offset,
+                    profileIds: profile ? [profile] : undefined,
+                  }
+                : undefined
           }
           clone={cloning ? cloneQ.data?.initial : undefined}
           onSavedMany={() =>
@@ -162,7 +176,7 @@ function NewDevicePage() {
               return
             }
             nav({ to: "/devices/$id", params: { id: d.id } })
-            if (neighbour) return
+            if (neighbour || address) return
             // The moment ports are wanted is right after creating the box.
             toast("Give it ports?", {
               action: {
@@ -172,7 +186,11 @@ function NewDevicePage() {
               },
             })
           }}
-          onCancel={() => nav({ to: neighbour ? "/neighbours" : "/devices" })}
+          onCancel={() =>
+            address
+              ? nav({ to: "/ips/$id", params: { id: address } })
+              : nav({ to: neighbour ? "/neighbours" : "/devices" })
+          }
         />
       )}
     </EditPageShell>

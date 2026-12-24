@@ -44,6 +44,7 @@ export const runKind = (run: BackgroundRun) =>
 
 const KIND: Partial<Record<string, string>> = {
   accept: "Accept",
+  findings: "Accept",
   export: "Export",
   edit: "Edit",
   delete: "Delete",
@@ -86,6 +87,7 @@ export function useBackgroundRun(id: string) {
   const query = useQuery({
     queryKey: ["background-run", id],
     queryFn: () => backgroundRun(id),
+    enabled: !!id,
     refetchInterval: (q) =>
       q.state.data && isRunActive(q.state.data) ? 1000 : false,
   })
@@ -206,7 +208,7 @@ export function RunPanel({
   const left =
     run.kind === "import"
       ? "failed"
-      : run.kind === "accept"
+      : ["accept", "findings"].includes(run.kind)
         ? "not accepted"
         : "kept"
   const stopping = run.cancelling || (act.isPending && active)
@@ -278,7 +280,7 @@ export function RunPanel({
                 <Download />{" "}
                 {run.kind === "import"
                   ? "Failed rows"
-                  : run.kind === "accept"
+                  : ["accept", "findings"].includes(run.kind)
                     ? "Not accepted"
                     : "Kept objects"}
               </a>

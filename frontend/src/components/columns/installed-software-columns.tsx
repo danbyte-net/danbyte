@@ -8,6 +8,7 @@ import { dash } from "@/components/cells/dash"
 import { EolBadge, eolColumn } from "@/components/cells/eol-cell"
 import { LifetimeBar } from "@/components/cells/lifecycle-cell"
 import { timeAgoColumn } from "@/components/cells/time-ago"
+import { severalPorts } from "@/components/columns/service-scan-columns"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
@@ -195,13 +196,23 @@ export function buildInstalledSoftwareColumns<
       header: ({ column }) => <SortHeader column={column} label="Service" />,
       cell: ({ row }) =>
         row.original.service ? (
-          <Link
-            to="/services/$id"
-            params={{ id: row.original.service.id }}
-            className="link"
-          >
-            {row.original.service.name}
-          </Link>
+          <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+            <Link
+              to="/services/$id"
+              params={{ id: row.original.service.id }}
+              className="link"
+            >
+              {row.original.service.name}
+            </Link>
+            <span className="font-mono text-xs text-muted-foreground">
+              {row.original.service.protocol}/
+              {row.original.service.ports.join(", ")}
+            </span>
+          </span>
+        ) : row.original.on_ports ? (
+          <span className="text-xs whitespace-nowrap text-muted-foreground">
+            {severalPorts(row.original.on_ports)}
+          </span>
         ) : (
           dash
         ),
@@ -349,7 +360,7 @@ export function buildInstalledSoftwareColumns<
           {SOFTWARE_SOURCE_LABELS[row.original.source] ?? row.original.source}
         </Badge>
       ),
-      meta: { label: "Source", defaultHidden: true },
+      meta: { label: "Source" },
     }),
     last_seen: () => ({
       ...timeAgoColumn<T>({
@@ -357,7 +368,7 @@ export function buildInstalledSoftwareColumns<
         header: "Last seen",
         get: (r) => r.last_seen,
       }),
-      meta: { label: "Last seen", defaultHidden: true },
+      meta: { label: "Last seen" },
     }),
     description: () => ({
       id: "description",

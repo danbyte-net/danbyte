@@ -24,6 +24,9 @@ from __future__ import annotations
 
 from django.db import models
 
+from core.batch_memo import active as batching
+from core.batch_memo import remember
+
 from .engine_drivers import driver_claims_kind, engine_usable
 from .models import (
     MonitoringEngine,
@@ -94,9 +97,22 @@ STAMPED_SOURCE_EXPR = models.Case(
 )
 
 
+def _bindings(tenant) -> dict:
+    """``{(scope, object id): engine}`` of every binding that counts."""
+    out: dict = {}
+    for b in MonitoringEngineBinding.objects.filter(tenant=tenant).select_related("engine"):
+        if engine_usable(b.engine):
+            out.setdefault((b.scope, b.object_id), b.engine)
+    return out
+
+
 def _binding_engine(tenant, scope, object_id):
     if not object_id:
         return None
+    if batching():
+        # Many addresses: the tenant's bindings once, not one per address.
+        return remember(("engine-bindings", tenant.pk), [MonitoringEngineBinding, MonitoringEngine],
+                        lambda: _bindings(tenant)).get((scope, object_id))
     b = (
         MonitoringEngineBinding.objects.filter(
             tenant=tenant, scope=scope, object_id=object_id
@@ -130,6 +146,11 @@ def _location_chain_engine(tenant, location_id):
     so a child location set to inherit falls through to its parent."""
     if not location_id:
         return None
+    return remember(("engine-location", location_id), [MonitoringEngineBinding, MonitoringEngine],
+                    lambda: _walk_locations(tenant, location_id))
+
+
+def _walk_locations(tenant, location_id):
     from api.models import Location
 
     seen = set()
@@ -174,8 +195,10 @@ def engine_for_ip(ip) -> MonitoringEngine:
         site_id = ip.site_id or (ip.prefix.site_id if ip.prefix_id else None)
         engine = _binding_engine(tenant, MonitoringEngineBinding.SCOPE_SITE, site_id)
     if engine is None:
-        engine = _default_engine(tenant)
-    return engine or MonitoringEngine.local_for(tenant)
+        engine = remember(
+            ("engine-default", tenant.pk), [MonitoringEngine, MonitoringSettings],
+            lambda: _default_engine(tenant) or MonitoringEngine.local_for(tenant))
+    return engine
 
 
 def engines_for_prefixes(prefixes) -> dict:

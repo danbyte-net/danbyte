@@ -81,7 +81,8 @@ class BulkRunTests(RunCase):
             runs.work(run["id"])
         run = self.get(run["id"])
         self.assertEqual(run["counts"], {"deleted": 5, "skipped": 1})
-        self.assertEqual(run["issues"], [{"row": 5, "name": "r4", "error": "In use."}])
+        self.assertEqual(run["issues"], [{"row": 5, "name": "r4", "error": "In use.",
+                                          "id": str(rows[4].pk)}])
         text = b"".join(self.client.get(
             f"/api/background-runs/{run['id']}/failed-rows/").streaming_content).decode()
         self.assertIn("r4,In use.", text)

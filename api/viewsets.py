@@ -4441,9 +4441,7 @@ def _device_rows(*, one: bool = False, counts: bool = False):
     """The device viewset's base queryset.
 
     ``one`` reads a single device - the detail read and every one-device
-    route under it (its tabs' endpoints, a write): the address count by index
-    rather than by join (see api.ip_usage), which otherwise hashed every
-    interface in the database for each of them, and no ordering. ``counts``
+    route under it (its tabs' endpoints, a write), without an order. ``counts``
     adds the stack and every tab count (api.detail_counts), so the device
     page's payload is one query plus its prefetches, not two dozen COUNTs."""
     from profiles.models import DeviceProfileAssignment
@@ -4504,12 +4502,6 @@ def _device_rows(*, one: bool = False, counts: bool = False):
             install_count_annotated=_count_of(InstalledSoftware, "device"),
         )
     )
-    if one:
-        # Every address the device uses, not only those assigned to it, by
-        # index for one device. A list counts its page in one query instead
-        # (api.ip_usage.attach_address_counts): as a subquery per row it read
-        # every address of the tenant for each row (#455).
-        qs = qs.annotate(ip_count_annotated=ip_usage.address_count("device", one=True))
     if counts:
         # The backing VM (an intended router VM) rides the same row: a reverse
         # one-to-one join instead of a query of its own.
@@ -8541,10 +8533,6 @@ class VirtualMachineViewSet(
             )
         elif self.is_table_view():
             qs = self.table_include_needs(qs)
-        if one:
-            # Every address the VM uses, for its IPs tab (api/ip_usage.py), by
-            # index. A list counts its page in one query instead (#455).
-            qs = qs.annotate(ip_count_annotated=ip_usage.address_count("vm", one=True))
         if self.action == "retrieve":
             qs = qs.annotate(**detail_counts.vm_annotations())
         if self.request:
@@ -9786,14 +9774,16 @@ class ServiceViewSet(TenantScopedViewSet):
     def get_queryset(self):
         qs = (
             super().get_queryset()
-            .select_related("device__primary_ip", "virtual_machine__primary_ip", "ip_address")
-            .prefetch_related(TAGS, "check_assignments")
+            .select_related("tenant", "device__primary_ip", "virtual_machine__primary_ip",
+                            "ip_address")
+            .prefetch_related(TAGS, "check_assignments", "installed_software__application")
         )
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:
                 qs = qs.filter(name__icontains=s) | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
-            for key, field in (("device", "device_id"), ("vm", "virtual_machine_id")):
+            for key, field in (("device", "device_id"), ("vm", "virtual_machine_id"),
+                               ("ip_address", "ip_address_id")):
                 v = self.request.query_params.get(key)
                 if v:
                     qs = qs.filter(**{field: v})

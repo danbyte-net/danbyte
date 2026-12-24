@@ -433,15 +433,15 @@ class InventoryFindingsApiTests(ApiBase):
                              {"ids": [fid, "application:nginx"]}, format="json")
         self.assertEqual(r.data["created"], [])
         reasons = {x["id"]: x["reason"] for x in r.data["refused"]}
-        self.assertIn("virtualmachine.change", reasons[fid])
-        self.assertIn("application.add", reasons["application:nginx"])
+        self.assertIn("permission to change a", reasons[fid])
+        self.assertIn("permission to add applications", reasons["application:nginx"])
         r = self.client.post("/api/discovery/findings/ignore/", {"ids": [fid]}, format="json")
         self.assertEqual(r.data["done"], [])
         # Change on the host, but no platform add: a new platform is refused.
         self.member("chg", {"virtualmachine": ["view", "change"],
                             "installedsoftware": ["view"]}, sites=[self.site])
         r = self.client.post("/api/discovery/findings/accept/", {"ids": [fid]}, format="json")
-        self.assertIn("platform.add", r.data["refused"][0]["reason"])
+        self.assertIn("add the platform Debian 13", r.data["refused"][0]["reason"])
         self.assertFalse(Platform.objects.filter(tenant=self.tenant, name="Debian 13").exists())
         # A host at another site is not found at all.
         other = f"platform:virtual_machine:{self.b.pk}"

@@ -1525,6 +1525,8 @@ export interface IPAddress {
   is_oob_for_device?: boolean
   /** Certificate assignments on the address - detail responses only. */
   certificate_count?: number
+  /** Services on the address - detail responses only. */
+  service_count?: number
   description: string
   reservation_note: string
   custom_fields: Record<string, unknown>
@@ -3269,7 +3271,14 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The end-of-life cycle; derived from the version unless set by hand. */
   cycle: string
   cycle_manual: boolean
-  service: { id: string; name: string } | null
+  service: {
+    id: string
+    name: string
+    protocol: ServiceProtocol
+    ports: number[]
+  } | null
+  /** Without a service because a scan sees it on this many ports; 0 else. */
+  on_ports: number
   release_date: string | null
   end_of_support: string | null
   /** End-of-life status of the (application, cycle); null while off. */
@@ -9562,6 +9571,15 @@ export interface Service {
       latency_ms: number | null
     }[]
   } | null
+  /** What answers on it. */
+  software: { id: string; name: string; version: string }[]
+  /** Where it came from and when a scan last saw its port. `closed`: the
+   * last scan did not find the port open. */
+  seen: {
+    source: "manual" | "discovery"
+    last_seen: string | null
+    closed: boolean
+  }
   description: string
   tags: Tag[]
   custom_fields: Record<string, unknown>
@@ -15253,7 +15271,7 @@ export interface BackgroundRun {
 
 export interface BackgroundRunDetail extends BackgroundRun {
   /** The first failed rows; a bulk edit or delete names the object it left. */
-  issues: { row: number; error: string; name?: string }[]
+  issues: { row: number; error: string; name?: string; id?: string }[]
 }
 
 const RUNS = "/api/background-runs/"
@@ -17713,6 +17731,21 @@ export interface SiteMapCable {
   capacity?: SiteMapCapacity | null
   links?: SiteMapLink[]
   link_count?: number
+}
+
+/** Many cables between the same two sites, or inside one: a line with a
+ * number, whose cables are listed by `?between=<site>,<site>`. */
+export interface SiteMapCableBundle {
+  id: string
+  a: { site_id: string; name: string; lat: number; lng: number }
+  z: { site_id: string; name: string; lat: number; lng: number }
+  count: number
+}
+
+/** `GET /api/site-map/cables/`. */
+export interface SiteMapCables {
+  cables: SiteMapCable[]
+  bundles?: SiteMapCableBundle[]
 }
 
 export interface CableRouteWritePayload {
@@ -22575,9 +22608,12 @@ export interface ObservedService {
   run: string | null
 }
 
+export type FindingPlace = "services" | "software" | "platform"
+
 export type FindingKind =
   | "service"
   | "software"
+  | "join"
   | "cpe"
   // From the package inventory (#451).
   | "platform"
@@ -22614,7 +22650,12 @@ export interface FindingEvidence {
 export interface DiscoveryFinding {
   id: string
   kind: FindingKind
-  host: { kind: "device" | "virtual_machine"; id: string; name: string } | null
+  /** `ip_address`: an address without a device or VM. */
+  host: {
+    kind: "device" | "virtual_machine" | "ip_address"
+    id: string
+    name: string
+  } | null
   title: string
   proposal: {
     name?: string
@@ -22623,6 +22664,8 @@ export interface DiscoveryFinding {
     application?: { id: string; name: string } | null
     application_name?: string
     version?: string
+    /** `software`: the ports of the host the product answers on. */
+    on_ports?: number
     identifier?: string
     /** `platform`: the tenant's platform (null: create one), its name, the
      * host's platform now and the end-of-life cycle it gets. */
@@ -22646,11 +22689,37 @@ export interface DiscoveryFinding {
   packages?: FindingPackageEvidence[]
   confidence: ServiceConfidence
   ignored: boolean
+  /** Whether the reader may accept it. */
+  can_accept: boolean
+  /** Where on the host's page its result would stand. */
+  place: FindingPlace
+  /** `platform`: the shared logins that cover the host once it is accepted;
+   * "" for one the reader may not see. */
+  logins?: string[]
   evidence: FindingEvidence[]
+}
+
+/** `POST /api/discovery/findings/accept/`. */
+export interface FindingsAccepted {
+  created: { finding: string; kind: FindingKind; accepted: string }[]
+  /** Findings whose object was there already. */
+  already: string[]
+  refused: { id: string; title: string; reason: string }[]
 }
 
 export interface FindingsPage extends Paginated<DiscoveryFinding> {
   totals: Record<FindingKind, number>
+  /** Open ports on addresses that no device or VM has. */
+  without_host: { ports: number; addresses: number }
+}
+
+/** What a new device or VM for an address starts from. */
+export interface AddressHostStart {
+  id: string
+  ip_address: string
+  name: string
+  name_from: "dns" | "certificate" | ""
+  site_id: string | null
 }
 
 /** A host as a profile's scope resolves now (`.../hosts/`). */
@@ -22826,6 +22895,25 @@ export interface HostPackage {
   cves?: { count: number; severity: VulnSeverity | "" } | null
 }
 
+export interface WindowsHotfix {
+  /** "KB5044281"; "" for a cumulative update from the registry, which has a
+   * `build` ("26300.10251") and no KB number. */
+  id: string
+  build?: string
+  description: string
+  installed_on: string
+}
+
+export type WindowsPartName =
+  "hotfixes" | "features" | "architecture" | "programs"
+
+export interface WindowsPart {
+  state: "read" | "refused" | "failed" | "not_applicable"
+  source: "" | "cim" | "registry"
+  /** Windows' own code, short. */
+  error: string
+}
+
 export interface HostOsFact {
   os_id: string
   version_id: string
@@ -22842,8 +22930,11 @@ export interface HostOsFact {
    * `Server Core`, `Client`) and the OS architecture (`x64`, `arm64`, `x86`). */
   installation_type: string
   architecture: string
-  hotfixes: { id: string; description: string; installed_on: string }[]
+  hotfixes: WindowsHotfix[]
   features: string[]
+  /** Windows: whether each part was read. Empty for a read from before that
+   * was asked. */
+  windows_parts: Partial<Record<WindowsPartName, WindowsPart>>
   transport: InventoryTransport | ""
   collected_at: string
 }

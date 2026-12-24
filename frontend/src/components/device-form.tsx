@@ -86,6 +86,7 @@ import { jsonObjectText, parseJsonObject } from "@/lib/json-object"
 import { invalidateCabinetDeviceViews } from "@/lib/cabinets"
 import { invalidatePortCounts } from "@/lib/port-utilization"
 import { invalidateNeighbors } from "@/lib/neighbors"
+import { invalidateAddressHost } from "@/components/discovery/add-host"
 import {
   NeighborConnectionSection,
   startConnection,
@@ -150,6 +151,7 @@ export interface DeviceFormProps {
   /** Pre-fill rack placement (create only) - e.g. "+ Add here" from an empty
    * rack unit arrives with rack/position/face already chosen. */
   initial?: {
+    name?: string
     rackId?: string
     position?: number
     face?: "" | "front" | "rear"
@@ -187,6 +189,9 @@ export interface DeviceFormProps {
   /** Create only: the neighbour this device is (#581). Saving adds both
    * ports and the cable with it. */
   neighbor?: NeighborDetail & { prefill: NeighborPrefill }
+  /** Create only: the address this one device is for. Saving gives it the
+   * address, with the services on it. */
+  addressId?: string
 }
 
 /** The form's own field values, by state name. */
@@ -207,6 +212,7 @@ export function DeviceForm({
   handle,
   ipSection,
   neighbor,
+  addressId,
 }: DeviceFormProps) {
   const { canDo, siteSeparation, editableSites } = useMe()
   const isEdit = !!device
@@ -239,12 +245,16 @@ export function DeviceForm({
   )
   const [sendAfter, setSendAfter] = useState(false)
 
-  const [name, setName] = useState(device?.name ?? neighbor?.prefill.name ?? "")
+  const [name, setName] = useState(
+    device?.name ?? initial?.name ?? neighbor?.prefill.name ?? ""
+  )
   const [connection, setConnection] = useState(() =>
     neighbor ? startConnection(neighbor.prefill) : null
   )
   // A `[a-b]` range in a new device's name creates one device per name.
-  const rangeNames = isEdit || neighbor ? [] : expandNameRange(name.trim())
+  // One device: a neighbour, or the one behind an address.
+  const single = !!neighbor || !!addressId
+  const rangeNames = isEdit || single ? [] : expandNameRange(name.trim())
   const isRange = rangeNames.length > 1
   const [deviceTypeId, setDeviceTypeId] = useState<string | null>(
     seed?.device_type?.id ??
@@ -931,15 +941,20 @@ export function DeviceForm({
             method: "POST",
             body: JSON.stringify({ ...payload, connection }),
           })
-        : await saveObject<Device>({
-            objectType: "api.device",
-            endpoint: "/api/devices/",
-            id: isEdit ? device!.id : undefined,
-            base: device,
-            payload,
-            // Planning a range stages one create per name.
-            names: isRange ? rangeNames : undefined,
-          })
+        : addressId
+          ? await api<Device>(`/api/discovery/addresses/${addressId}/device/`, {
+              method: "POST",
+              body: JSON.stringify(payload),
+            })
+          : await saveObject<Device>({
+              objectType: "api.device",
+              endpoint: "/api/devices/",
+              id: isEdit ? device!.id : undefined,
+              base: device,
+              payload,
+              // Planning a range stages one create per name.
+              names: isRange ? rangeNames : undefined,
+            })
       await bindingDrafts.commit()
       await scanExempt.commit()
       await groupsDraft.commit({ kind: "device", id: saved.id })
@@ -974,6 +989,7 @@ export function DeviceForm({
         qc.invalidateQueries({ queryKey: ["topology"] })
         qc.invalidateQueries({ queryKey: ["device-topology"] })
       }
+      if (addressId) invalidateAddressHost(qc)
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       if (showPrtgSaveToast(saved.prtg_plan))
         qc.invalidateQueries({ queryKey: ["prtg-plan"] })
@@ -1780,7 +1796,13 @@ export function DeviceForm({
         />
       )}
       <FormFooter
-        writes={neighbor ? "POST /api/monitoring/neighbors/{}/add/" : undefined}
+        writes={
+          neighbor
+            ? "POST /api/monitoring/neighbors/{}/add/"
+            : addressId
+              ? "POST /api/discovery/addresses/{}/device/"
+              : undefined
+        }
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={
@@ -1791,7 +1813,7 @@ export function DeviceForm({
               : "Create device"
         }
         secondary={
-          isEdit || neighbor ? undefined : (
+          isEdit || single ? undefined : (
             <Button
               type="button"
               variant="outline"

@@ -146,11 +146,14 @@ def observed_state(device, tenant):
     """The drift engine's loader: the newest facts for the device from a
     connection still asking for them, or None. Turning the switch off stops
     the opinions rather than leaving the last ones standing."""
-    return (
-        PrtgHostFacts.objects.filter(
-            device=device, tenant=tenant, connection__read_inventory=True,
-            connection__enabled=True,
-        )
-        .order_by("-polled_at")
-        .first()
-    )
+    return observed_states([device], tenant).get(device.pk)
+
+
+def observed_states(devices, tenant) -> dict:
+    """:func:`observed_state` for many devices, by device id."""
+    out: dict = {}
+    for row in PrtgHostFacts.objects.filter(
+            device__in=devices, tenant=tenant, connection__read_inventory=True,
+            connection__enabled=True).order_by("-polled_at"):
+        out.setdefault(row.device_id, row)
+    return out

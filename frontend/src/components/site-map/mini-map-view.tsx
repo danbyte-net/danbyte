@@ -10,12 +10,13 @@ import {
   type GeoBoundary,
   type Paginated,
   type RiskLevel,
-  type SiteMapCable,
+  type SiteMapCables,
   type SiteMapConnection,
   type SiteMapPayload,
 } from "@/lib/api"
 import { buildConnectionsLayer } from "@/components/site-map/connections-layer"
 import {
+  buildDrawnBundles,
   buildDrawnCables,
   buildDrawnCablesLayer,
 } from "@/components/site-map/cable-geo-route"
@@ -103,7 +104,7 @@ export default function MiniMap({
   })
   const cablesQ = useQuery({
     queryKey: ["site-map-cables"],
-    queryFn: () => api<{ cables: SiteMapCable[] }>("/api/site-map/cables/"),
+    queryFn: () => api<SiteMapCables>("/api/site-map/cables/"),
     staleTime: 60_000,
   })
   const routesQ = useQuery({
@@ -115,8 +116,13 @@ export default function MiniMap({
 
   const data = mapQ.data
   const drawnCables = useMemo(
-    () =>
-      buildDrawnCables(cablesQ.data?.cables ?? [], routesQ.data?.results ?? []),
+    () => [
+      ...buildDrawnCables(
+        cablesQ.data?.cables ?? [],
+        routesQ.data?.results ?? []
+      ),
+      ...buildDrawnBundles(cablesQ.data?.bundles ?? []),
+    ],
     [cablesQ.data, routesQ.data]
   )
 

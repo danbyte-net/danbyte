@@ -46,7 +46,7 @@ _OWN = re.compile(
 #: POSTs that only read: the question is too long for a URL.
 _ASKS = re.compile(
     r"^/api/(?:search|topology|diagram/export/pdf|routing/topology|topology/routing|device-leds"
-    r"|regions/parse-boundary|monitoring/status|monitoring/sla-status"
+    r"|regions/parse-boundary|monitoring/(?:status|sla-status|snmp-drift)"
     r"|blueprints/(?:[^/]+/plan|check)|dependencies/suggest"
     r"|(?:export-templates|virtual-machines)/[^/]+/render"
     r"|(?:.+/)?(?:preview|report|export|export/pdf|export/report|export/report/tables"

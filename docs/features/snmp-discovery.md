@@ -499,6 +499,11 @@ Outposts), or `503` when no RQ worker listens or Redis is down;
 `GET /api/monitoring/snmp-drift/bulk-runs/<run_id>/` returns its progress to
 the user who started it.
 
+`GET /api/monitoring/snmp-drift/` compares every polled device, which takes seconds with
+thousands of them. `POST` the same address with `{"devices": [id, ...]}` or
+`{"interfaces": [id, ...]}` for those only, as the lists do for the rows on screen. With
+more than 500 devices the page refreshes every five minutes instead of every 30 seconds.
+
 Both tabs answer the same question - *does reality match intent?* - from the two
 sources Danbyte has (your runner, and SNMP).
 

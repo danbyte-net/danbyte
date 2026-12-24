@@ -6,7 +6,8 @@ icon: lucide/monitor
 
 A package inventory reads a Windows host's OS build, hotfixes, server
 features and installed programs, over SSH or over WinRM with a client
-certificate. Windows CVEs then come from Microsoft's own advisory data,
+certificate. A [standard account](#what-a-standard-account-can-read) is enough for
+most of it. Windows CVEs then come from Microsoft's own advisory data,
 matched by the exact build. Profiles, scope and authorisation work as for
 Linux hosts ([Package inventory](discovery-packages.md)).
 
@@ -136,54 +137,120 @@ one line):
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 $cv=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-$os=$null; try { $os=Get-CimInstance Win32_OperatingSystem } catch {}
-$hf=@(); try { $hf=@(Get-CimInstance Win32_QuickFixEngineering | ForEach-Object {
+# Runs one part, and notes 'ok' or the error that kept it from being read
+$st=@{}
+function W($n,$b) { try { $r=@(& $b); $st[$n]='ok'; $r } catch {
+  $st[$n]=[string]$_.FullyQualifiedErrorId+'|'+[string]$_.CategoryInfo.Category } }
+$os=W os { Get-CimInstance Win32_OperatingSystem }
+$ar=W environment { (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE }
+$hf=@(W hotfixes { Get-CimInstance Win32_QuickFixEngineering | ForEach-Object {
   [pscustomobject]@{ id=[string]$_.HotFixID; description=[string]$_.Description;
-                     installed_on=[string]$_.InstalledOn } }) } catch {}
-$pr=@()
+                     installed_on=[string]$_.InstalledOn } } })
+$pk=@()
+if ($st['hotfixes'] -ne 'ok') { $pk=@(W packages {
+  $k=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages')
+  if (-not $k) { throw 'NoPackagesKey' }
+  foreach ($n in @($k.GetSubKeyNames() -match '^Package_for_(KB|RollupFix)')) {
+    $s=$k.OpenSubKey($n)
+    if ($s) {
+      if (@(112,128) -contains $s.GetValue('CurrentState')) {
+        [pscustomobject]@{ name=[string]$n; high=$s.GetValue('InstallTimeHigh'); low=$s.GetValue('InstallTimeLow') } }
+      $s.Close() } } }) }
+$pr=@(); $pe=@()
 foreach ($v in @(@('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','x64'),
                  @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','x86'))) {
   $a=$v[1]
-  $pr+=@(Get-ItemProperty $v[0] -ErrorAction SilentlyContinue |
+  $pr+=@(Get-ItemProperty $v[0] -ErrorAction SilentlyContinue -ErrorVariable +pe |
     Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName } |
     ForEach-Object { [pscustomobject]@{ name=[string]$_.DisplayName;
       version=[string]$_.DisplayVersion; publisher=[string]$_.Publisher; arch=$a } }) }
-$fe=@(); try { $fe=@(Get-CimInstance Win32_ServerFeature | ForEach-Object { [string]$_.Name }) } catch {}
-[pscustomobject]@{ schema=1; product_name=[string]$cv.ProductName; edition_id=[string]$cv.EditionID;
+$st['programs']=<'ok', or '|PermissionDenied' when a key in $pe was refused>
+$fe=@()
+if ([string]$cv.InstallationType -ne 'Client') {
+  $fe=@(W features { Get-CimInstance Win32_ServerFeature | ForEach-Object { [string]$_.Name } }) }
+[pscustomobject]@{ schema=2; product_name=[string]$cv.ProductName; edition_id=[string]$cv.EditionID;
   display_version=[string]$cv.DisplayVersion; release_id=[string]$cv.ReleaseId;
   current_build=[string]$cv.CurrentBuildNumber; ubr=$cv.UBR;
   installation_type=[string]$cv.InstallationType;
   caption=<Win32_OperatingSystem Caption>; version=<its Version>;
-  architecture=<its OSArchitecture>;
-  hotfixes=$hf; programs=$pr; features=$fe } | ConvertTo-Json -Depth 4 -Compress
+  architecture=<its OSArchitecture>; environment_architecture=[string]$ar; parts=$st;
+  hotfixes=$hf; packages=$pk; programs=$pr; features=$fe } | ConvertTo-Json -Depth 4 -Compress
 ```
 
-It reads the `CurrentVersion` registry key, the CIM classes
-`Win32_OperatingSystem`, `Win32_QuickFixEngineering` (what `Get-HotFix`
-reads) and `Win32_ServerFeature` (Windows Server roles and features, empty
-elsewhere), and the 64-bit and 32-bit Uninstall keys. No writes, no other
-cmdlets. It is written for Windows PowerShell 5.1, which Windows Server 2016
-and later and Windows 10 and 11 ship. A standard account can read all of it.
+It reads registry keys (`CurrentVersion`, the 64-bit and 32-bit Uninstall keys, the
+machine's environment, and the servicing packages when WMI refuses the hotfixes) and
+three WMI classes: `Win32_OperatingSystem`, `Win32_QuickFixEngineering` (what
+`Get-HotFix` reads) and, on Windows Server, `Win32_ServerFeature`. It writes nothing.
+It is made for Windows PowerShell 5.1, which Windows Server 2016 and later and
+Windows 10 and 11 have.
 
-The answer must be that JSON document with `schema` 1 and a build number;
-anything else fails the host. Strings are stripped of control characters and
+### What a standard account can read {#what-a-standard-account-can-read}
+
+Windows treats an account that signs in over SSH or WinRM as a remote one. By default
+[only administrators may ask WMI from remote](https://learn.microsoft.com/en-us/troubleshoot/windows-server/system-management-components/scenario-guide-troubleshoot-wmi-connectivity-access-issues#allow-users-to-access-a-specific-wmi-namespace),
+so WMI refuses a standard account. The registry is still open to it.
+
+| Fact | Administrator | Standard account |
+|---|---|---|
+| Release, edition, build, UBR | yes | yes, from the registry |
+| Programs | yes | yes, from the registry |
+| Architecture | yes, from WMI | yes, from the registry |
+| Hotfixes | yes, from WMI | from the registry, see below |
+| Roles and features of Windows Server | yes, from WMI | no |
+
+The page says for each part what happened: a number when it was read, *No hotfixes*
+when Windows said there are none, and *the account may not read them* when it was
+refused. *Not known* is a host that was last read before Danbyte asked this.
+
+**Hotfixes from the registry** are the servicing packages under
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages`
+that Windows marks as
+[installed or permanent](https://learn.microsoft.com/en-us/archive/blogs/tip_of_the_day/tip-of-the-day-cbs-servicing-states-chart-refresher).
+The page says *from the registry*. A cumulative update has its build there, such as
+`26300.10251`, and no KB number. The list can differ from the one of `Get-HotFix`.
+
+#### Give one account the right to ask WMI
+
+You need this for the KB numbers of cumulative updates, and for the roles of Windows
+Server. Don't make the account an administrator for it. One permission is enough,
+**Remote Enable** on the WMI namespace `Root\CIMV2`. As an administrator on the host:
+
+1. Run `wmimgmt.msc`. Right-click **WMI Control** and choose **Properties**.
+2. On the **Security** tab choose **Root**, then **CIMV2**, and press **Security**.
+3. Add the account that Danbyte signs in with. Tick **Enable Account** and **Remote
+   Enable**, and nothing else.
+4. Read the host again. If WMI still refuses, or says *Invalid class*, restart the
+   host once.
+
+These are Microsoft's steps to
+[allow a user access to a WMI namespace](https://learn.microsoft.com/en-us/windows/win32/wmisdk/securing-a-remote-wmi-connection#allowing-users-access-to-a-specific-wmi-namespace);
+others use them for
+[the same refusal over SSH](https://github.com/microsoft/vscode-remote-release/issues/2648).
+The account can then ask WMI about everything in that namespace that standard users of
+the host can see, not only hotfixes.
+
+The answer must be that JSON document with a build number. `schema` is 2; an Outpost
+from before 0.22 sends 1, which has no `parts` and is still read. Anything else fails
+the host. Strings are stripped of control characters and
 capped.
 
 ## What is stored
 
 | Fact | Example |
 |---|---|
-| Product, edition | `Windows Server 2022 Standard`, `ServerStandard` |
+| Name, edition | `Windows 11 Pro 26H2`, `Professional`; `Microsoft Windows Server 2022 Standard`, `ServerStandard`. The registry of Windows 11 still says *Windows 10*, so a client is named by its build: from 22000 on it is Windows 11 |
 | Release | `21H2` (`DisplayVersion`, else `ReleaseId`) |
 | Build and UBR | kept together with the NT version the host reports, as `10.0.20348.2849` (`6.3.9600.22824` on Server 2012 R2, `6.2.9200.…` on 2012); this is also the host's running version |
 | Installation type | `Server` (shown as *Desktop Experience*), `Server Core`, `Client` |
 | OS architecture | `x64`, `arm64` or `x86`, whatever spelling the host used |
-| Hotfixes | KB numbers with description and install date, at most 2,000 |
-| Server features | at most 1,000 names |
+| Hotfixes | KB numbers with description and install date, at most 2,000; a cumulative update from the registry has its build instead |
+| Server features | at most 1,000 names; there are none on Windows 10 and 11 |
+| What could be read | for hotfixes, features, architecture and programs: read, refused, failed or not applicable, from WMI or the registry, with the short error of Windows |
 | Programs | at most 20,000, as packages of type `generic`: `pkg:generic/windows/<name>@<version>?arch=x64`, with the publisher; `x64` for the native Uninstall key, `x86` for `WOW6432Node` |
 
-The **Packages** tab shows the build, release, installation type,
-architecture and hotfix count (hover for the KB numbers) above the list, and
+The **Packages** tab shows the name, build, installation type, architecture and
+hotfixes (hover for the KB numbers), the roles of a server, and what the account may
+not read, above the list, and
 either *N open OS-build CVEs* or *OS build not matched*.
 
 Programs are inventory: they are never matched against OSV, which has no

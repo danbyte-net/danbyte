@@ -154,7 +154,8 @@ def run_detail(request, run_id):
         return _gone()
     named = run.kind != "import"
     issues = [{"row": i.number, "error": i.message,
-               "name": str(i.data.get("name", "")) if named else ""}
+               "name": str(i.data.get("name", "")) if named else "",
+               "id": str(i.data.get("id", "")) if named else ""}
               for i in run.issues.all()[:ISSUES_SHOWN]]
     return Response({**run_json(run, request), "issues": issues})
 

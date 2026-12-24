@@ -55,13 +55,16 @@ User = get_user_model()
 # vulnerability_summary rides on the row itself, #451).
 # And two for whether site separation is on (#610): the tenant's settings, the
 # installation's.
-DEVICE_DETAIL_QUERIES = 10
+# And the addresses it uses: a question of its own, so that each part of it has
+# an index (api.ip_usage).
+DEVICE_DETAIL_QUERIES = 11
 # The VM's: the user, the tenant, the VM row with its tab counts, then its
 # tags, disks and device profiles, the end-of-life settings, and whether
 # vulnerability data is on.
 # And two for whether site separation is on (#610): the tenant's settings, the
 # installation's.
-VM_DETAIL_QUERIES = 10
+# And the addresses it uses, as for the device.
+VM_DETAIL_QUERIES = 11
 
 DEVICE_COUNTS = (
     "interface_count", "ip_count", "hardware_count", "console_count", "power_count",
@@ -211,16 +214,16 @@ class DeviceDetailQueryTests(_Base):
         self.assertEqual(body["routing_count"], 4 + 4 + 8)
         self.assertEqual(body["virtual_chassis"]["member_count"], 2)
 
-    def test_a_device_route_reads_its_row_by_index(self):
-        """Every route under one device reads the row with the address count
-        by index - the list's join form hashed every interface there is."""
+    def test_a_device_route_does_not_count_addresses(self):
+        """Every route under one device reads its row; the addresses are only
+        counted where the number is shown."""
         device = Device.objects.create(tenant=self.tenant, name="sw1", device_type=self.dt)
         with CaptureQueriesContext(connection) as ctx:
             r = self.client.get(f"/api/devices/{device.id}/interfaces/")
         self.assertEqual(r.status_code, 200, r.content)
         row = next(q["sql"] for q in ctx.captured_queries
                    if q["sql"].startswith('SELECT "api_device"."created_at"'))
-        self.assertIn('."assigned_interface_id" IN (SELECT', row)
+        self.assertFalse('FROM "api_ipaddress"' in row)
 
 
 class VmDetailQueryTests(_Base):

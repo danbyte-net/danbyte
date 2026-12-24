@@ -427,6 +427,7 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
             "failed" if errors else "ok")
         InventoryRun.objects.filter(pk=run.pk).update(
             status=status, finished_at=timezone.now(), counts=counts, errors=errors[:50])
+        after_run(run.pk)
         return counts
     targets, work, errors = inventory_work(run, profile, user=user, now=now)
     read = []
@@ -482,7 +483,25 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
         _recompute(tenant, changed_hosts)
     if windows_products:
         _fetch_windows(windows_products)
+    after_run(run.pk)
     return counts
+
+
+def after_run(run_id) -> None:
+    """What follows once every host of a run is stored, on the server or by
+    Outposts. The run is over: a failure here is logged and changes nothing
+    about it."""
+    from . import seen
+    from .models import InventoryRun
+
+    run = InventoryRun.objects.select_related("tenant").filter(pk=run_id).first()
+    if run is None:
+        return
+    try:
+        if run.kind == "service_scan":
+            seen.touch_installs(run.tenant, run, run.finished_at or timezone.now())
+    except Exception:  # noqa: BLE001
+        log.exception("discovery: keeping what run %s saw current failed", run_id)
 
 
 def host_timeout(profile) -> float:
