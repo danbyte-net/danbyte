@@ -218,6 +218,9 @@ class DnsApiTests(APITestCase):
         # And it lists back under this tenant.
         listed = self.client.get(f"/api/dns-records/?zone={zone_id}").json()
         self.assertEqual(listed["count"], 1)
+        # There is no server to read it from.
+        live = self.client.get(f"/api/dns-zones/{zone_id}/records/")
+        self.assertEqual(live.status_code, 400, live.content)
 
     def test_records_endpoint_filters(self):
         self.zone.sync = True

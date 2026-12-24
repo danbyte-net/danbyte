@@ -39,7 +39,7 @@ Click a DNS name anywhere. You see every address and record with that name, also
 
 ## Limits
 
-- Only A, AAAA and PTR are compared and written. Of the others, a zone shows the live content with **Show all record types (live)**.
+- Only A, AAAA and PTR are compared and written. Of the others, a zone shows the live content on its tab **Live records**. A zone you made in Danbyte has no server and no such tab.
 - Zones from a server can't be deleted here. They would come back.
 - DNSSEC isn't handled.
 

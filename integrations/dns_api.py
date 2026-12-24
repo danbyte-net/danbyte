@@ -149,6 +149,10 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
     def records(self, request, pk=None):
         """The zone's records, straight off the server (capped at 500)."""
         zone = self.get_object()
+        if zone.connection is None:
+            raise ValidationError(
+                {"detail": "This zone is kept in Danbyte and has no server to ask."}
+            )
         script = f"""
 @(Get-DnsServerResourceRecord -ZoneName {ps_str(zone.name)} -ErrorAction Stop |
   Select-Object -First 500 HostName, @{{n='rtype';e={{[string]$_.RecordType}}}},
