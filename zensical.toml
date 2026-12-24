@@ -320,6 +320,7 @@ nav = [
   ] },
   { "Reference" = [
     { "REST API" = "reference/api.md" },
+    { "Filter and sort lists" = "reference/api/list-filters.md" },
     { "API by area" = [
       { "Applications" = "reference/api/applications.md" },
       { "Automation" = "reference/api/automation.md" },
@@ -376,6 +377,7 @@ nav = [
     { "Overview" = "architecture/overview.md" },
     { "Stack" = "architecture/stack.md" },
     { "How it works" = [
+      { "API" = "architecture/api.md" },
       { "Applications" = "architecture/applications.md" },
       { "Automation" = "architecture/automation.md" },
       { "Blueprints" = "architecture/blueprints.md" },

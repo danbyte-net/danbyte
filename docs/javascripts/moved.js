@@ -661,6 +661,14 @@ const MOVED = {
   "reference/api/": {
     "renumbering-a-prefix": "reference/api/prefixes/#renumber",
     "free-space-in-prefixes": "reference/api/prefixes/#free-space",
+    "first-time-setup": "features/onboarding/#api",
+    "grouping": "reference/api/#areas",
+    "sorting-and-facets-on-the-big-lists": "reference/api/list-filters/",
+    "mac-list": "reference/api/list-filters/#mac-list",
+    "unknown-fields-in-a-write": "reference/api/#write",
+    "catalog-names-and-slugs": "reference/api/#write",
+    "generating-the-schema-offline": "reference/api/#authenticating",
+    "where-it-lives": "reference/api/",
   },
   "features/prtg/": {
     "how-danbyte-talks-to-prtg": "architecture/prtg/#two-apis",

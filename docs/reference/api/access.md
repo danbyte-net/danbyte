@@ -43,3 +43,15 @@ Somebody whose name you may not see reads `{"hidden": true, "name": "Another use
 | `GET /api/<catalog>/?usable_at=<site id>` | What a site can use |
 
 A row that names an entry of another site from before the rule has `local_elsewhere` with the entry's name and site.
+
+## Passwords {#passwords}
+
+These are for the sign-in page. They need a browser session and its CSRF token, and refuse API tokens.
+
+| Call | What it does |
+|---|---|
+| `POST /api/auth/password/change/` | `current_password`, `new_password`. Answers `sessions_ended` |
+| `POST /api/auth/password-reset/` | `identifier`. Always the same answer. 404 when [it is off](../../features/sign-in.md#forgot-password-reset-by-email) |
+| `POST /api/auth/password-reset/confirm/` | `uid`, `token`, `password` |
+
+`GET /api/me/` has `password_source`: `local`, `ldap`, `sso` or `none`.
