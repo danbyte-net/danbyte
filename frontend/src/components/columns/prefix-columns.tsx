@@ -351,13 +351,13 @@ export function buildPrefixColumns<T extends Prefix = Prefix>(
       id: "utilisation",
       accessorKey: "utilisation_pct",
       header: ({ column }) => (
-        <SortHeader column={column} label="Utilisation" />
+        <SortHeader column={column} label="Utilization" />
       ),
       cell: ({ row }) => <UtilCell pct={row.original.utilisation_pct} />,
       meta: {
         facet: {
           kind: "range",
-          label: "Utilisation",
+          label: "Utilization",
           get: (r: T) => r.utilisation_pct,
           min: 0,
           max: 100,

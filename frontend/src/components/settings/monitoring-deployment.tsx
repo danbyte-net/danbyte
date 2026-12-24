@@ -24,16 +24,7 @@ export function ConfigDriftCard() {
   return (
     <SettingsCard
       title="Config drift"
-      description={
-        <>
-          Compares the config of devices with the expected config. Set up a
-          target first, under{" "}
-          <Link to="/automation-targets" className="underline">
-            Integrations
-          </Link>
-          .
-        </>
-      }
+      description="Starts the automation targets marked for it, for every device of their tenant. Each reads the devices and reports what differs."
       onSave={() =>
         save.mutate({
           key: "drift",
@@ -63,7 +54,7 @@ export function ConfigDriftCard() {
       }
     >
       <FormCheckbox
-        label="Check on a schedule"
+        label="Start on a schedule"
         checked={enabled}
         onChange={setEnabled}
       />
@@ -79,6 +70,33 @@ export function ConfigDriftCard() {
           />
         </Field>
       )}
+      <Field label="Starts">
+        {data.config_drift_targets.length > 0 ? (
+          <ul className="space-y-1 text-[13px]">
+            {data.config_drift_targets.map((t) => (
+              <li key={t.id}>
+                <Link
+                  to="/automation-targets/$id"
+                  params={{ id: t.id }}
+                  className="link"
+                >
+                  {t.name}
+                </Link>{" "}
+                <span className="text-muted-foreground">{t.tenant}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[13px] text-muted-foreground">
+            None chosen, so nothing starts. Turn on Use for scheduled drift
+            checks on an{" "}
+            <Link to="/automation-targets" className="link">
+              automation target
+            </Link>
+            .
+          </p>
+        )}
+      </Field>
     </SettingsCard>
   )
 }

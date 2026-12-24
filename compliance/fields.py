@@ -57,6 +57,9 @@ REF_MODELS: dict[str, RefModel] = {
     "virtualmachinegroup": RefModel("api.VirtualMachineGroup", "/api/vm-groups/", "",
                                     "VM group"),
     "device": RefModel("api.Device", "/api/devices/?picker=1", "", "device"),
+    "application": RefModel("api.Application", "/api/applications/?picker=1", "", "application"),
+    "applicationgroup": RefModel("api.ApplicationGroup", "/api/application-groups/?picker=1", "",
+                                 "application group"),
 }
 
 _PROFILE_STATES = (
@@ -251,6 +254,19 @@ def _prefix_vlan_site(values):
     return qs.values("pk")
 
 
+def _installed(tenant, object_type: str) -> list[FieldDef]:
+    """What a host has (:mod:`compliance.installed`)."""
+    from .installed import SUBJECTS
+
+    if object_type not in ("device", "virtualmachine"):
+        return []
+    return [
+        FieldDef(key=s.key, label=s.label, kind="has", text=False, clean=s.clean,
+                 sets=lambda match, s=s: s.sets(tenant, object_type, match))
+        for s in SUBJECTS.values()
+    ]
+
+
 def _static_fields(object_type: str) -> list[FieldDef]:
     """The type's own fields, custom fields aside."""
     model = model_for(object_type)
@@ -396,8 +412,9 @@ class Registry:
 
     def of(self, object_type: str) -> dict[str, FieldDef]:
         if object_type not in self._by_type:
-            fields = _static_fields(object_type) + _cf_fields(
-                self.tenant, object_type, self._cfs()
+            fields = (
+                _static_fields(object_type) + _installed(self.tenant, object_type)
+                + _cf_fields(self.tenant, object_type, self._cfs())
             )
             self._by_type[object_type] = {f.key: f for f in fields}
         return self._by_type[object_type]
@@ -440,6 +457,25 @@ def type_field(types: list[str]) -> FieldDef:
     )
 
 
+def _has_payload(key: str) -> dict:
+    """What the form asks of a ``has`` field."""
+    from .installed import SUBJECTS
+    from .version_match import CMPS
+
+    s = SUBJECTS[key]
+    parts = []
+    for p in s.parts:
+        part = {"key": p.key, "label": p.label, "kind": p.kind, "ref": None,
+                "choices": [{"value": v, "label": label} for v, label in p.choices]}
+        if p.kind == "version":
+            part["choices"] = [{"value": v, "label": label} for v, label in CMPS.items()]
+        if p.ref:
+            r = REF_MODELS[p.ref]
+            part["ref"] = {"model": p.ref, "api": r.api, "badge": r.badge, "noun": r.noun}
+        parts.append(part)
+    return {"op_labels": {"has": s.has, "has_none": s.has_none}, "parts": parts}
+
+
 def payload(registry: Registry, types: list[str]) -> list[dict]:
     """The fields endpoint's rows: names and shapes only, never data."""
     out = []
@@ -453,8 +489,21 @@ def payload(registry: Registry, types: list[str]) -> list[dict]:
             "ref": None,
             "choices": [{"value": v, "label": label} for v, label in f.choices],
         }
+        if f.kind == "has":
+            row |= _has_payload(key)
         if f.ref:
             r = REF_MODELS[f.ref]
             row["ref"] = {"model": f.ref, "api": r.api, "badge": r.badge, "noun": r.noun}
         out.append(row)
     return out
+
+
+def refs_of(node: dict, field: FieldDef) -> list[tuple[str, str, str]]:
+    """``(ref model, id, path under the leaf)`` of every catalog row a leaf names."""
+    if node.get("kind") == "has":
+        from .installed import SUBJECTS
+
+        return [(ref, v, "match") for ref, v in SUBJECTS[field.key].refs(node["match"])]
+    if field.ref and node.get("cmp") in ("in", "not_in"):
+        return [(field.ref, v, f"values.{i}") for i, v in enumerate(node.get("values") or ())]
+    return []

@@ -661,7 +661,7 @@ function PrefixOverview({
           } satisfies KvRow,
         ]
       : []),
-    { label: "Utilisation", value: <UtilPct pct={p.utilisation_pct} /> },
+    { label: "Utilization", value: <UtilPct pct={p.utilisation_pct} /> },
     {
       label: "Used",
       value: (

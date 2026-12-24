@@ -1,9 +1,14 @@
 import { useMemo, useState } from "react"
-import { Check, ChevronsUpDown, X } from "lucide-react"
+import { Link } from "@tanstack/react-router"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { Check, ChevronsUpDown, Plus, X } from "lucide-react"
 
-import type { TagOption } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { Tag, TagOption } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { useFieldControlProps } from "@/components/ui/field-control"
+import { apiErrorToast } from "@/lib/api-toast"
+import { TagBadge } from "@/components/cells/tag-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { GlobalTagChip } from "@/components/cells/global-tag-chip"
 import {
@@ -32,6 +37,10 @@ export interface TagMultiSelectProps {
   onChange: (next: number[]) => void
   className?: string
   placeholder?: string
+  /** The object's tags as it was loaded: one a rule set can't be taken off here. */
+  current?: Tag[]
+  /** Offer to make a tag of a name nobody uses yet. */
+  creatable?: boolean
 }
 
 export function TagMultiSelect({
@@ -40,10 +49,23 @@ export function TagMultiSelect({
   onChange,
   className,
   placeholder = "Add tags…",
+  current,
+  creatable = false,
 }: TagMultiSelectProps) {
   const [open, setOpen] = useState(false)
   const valueSet = useMemo(() => new Set(value), [value])
-  const selected = options.filter((o) => valueSet.has(o.id))
+  const byRule = new Map(
+    (current ?? []).filter((t) => t.automatic).map((t) => [t.id, t])
+  )
+  const selected = options.filter(
+    (o) => valueSet.has(o.id) && !byRule.has(o.id)
+  )
+  const [search, setSearch] = useState("")
+  const name = search.trim()
+  const isNew =
+    creatable &&
+    name !== "" &&
+    !options.some((o) => o.name.toLowerCase() === name.toLowerCase())
   const fieldProps = useFieldControlProps({}, { withOwnText: true })
 
   function toggle(id: number) {
@@ -55,6 +77,12 @@ export function TagMultiSelect({
 
   return (
     <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+      {[...byRule.values()].map((t) => (
+        <span key={t.id} className="inline-flex items-center gap-1.5">
+          <TagBadge tag={t} />
+          <RuleLinks tag={t} />
+        </span>
+      ))}
       {selected.map((t) => (
         <span key={t.id} className="inline-flex items-center gap-1">
           <ColorBadge
@@ -90,11 +118,27 @@ export function TagMultiSelect({
         </PopoverTrigger>
         <PopoverContent align="start" className="w-64 p-0">
           <Command>
-            <CommandInput placeholder="Search tags…" className="h-8 text-xs" />
+            <CommandInput
+              placeholder={creatable ? "Search or add a tag…" : "Search tags…"}
+              className="h-8 text-xs"
+              value={search}
+              onValueChange={setSearch}
+            />
             <CommandList>
-              <CommandEmpty>No tags.</CommandEmpty>
+              <CommandEmpty>{isNew ? null : "No tags."}</CommandEmpty>
+              {isNew && (
+                <CreateTag
+                  name={name}
+                  onDone={(tag) => {
+                    onChange([...value, tag.id])
+                    setSearch("")
+                    setOpen(false)
+                  }}
+                />
+              )}
               <CommandGroup>
                 {options.map((t) => {
+                  if (byRule.has(t.id)) return null
                   const isSel = valueSet.has(t.id)
                   return (
                     <CommandItem
@@ -122,4 +166,58 @@ export function TagMultiSelect({
       </Popover>
     </div>
   )
+}
+
+/** Makes the tag that was typed and nobody uses yet. */
+function CreateTag({
+  name,
+  onDone,
+}: {
+  name: string
+  onDone: (tag: Tag) => void
+}) {
+  const qc = useQueryClient()
+  const create = useMutation({
+    mutationFn: () =>
+      api<Tag>("/api/tags/", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      }),
+    onSuccess: async (tag) => {
+      await qc.invalidateQueries({ queryKey: ["tags-picker"] })
+      void qc.invalidateQueries({ queryKey: ["tags"] })
+      onDone(tag)
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+  return (
+    <CommandGroup forceMount>
+      <CommandItem
+        forceMount
+        value={`new ${name}`}
+        disabled={create.isPending}
+        onSelect={() => create.mutate()}
+      >
+        <Plus className="h-3.5 w-3.5" />
+        Add tag “{name}”
+      </CommandItem>
+    </CommandGroup>
+  )
+}
+
+/** To the rule that set a tag: there a host can be left out. */
+function RuleLinks({ tag }: { tag: Tag }) {
+  return tag.automatic?.rules.map((r) => (
+    <Link
+      key={r.id}
+      to={r.kind === "tag_rule" ? "/tag-rules/$id" : "/compliance-rules/$id"}
+      params={{ id: r.id }}
+      search={
+        (r.kind === "tag_rule" ? { tab: "hosts" } : { tab: "results" }) as never
+      }
+      className="link text-[12px]"
+    >
+      {r.name}
+    </Link>
+  ))
 }

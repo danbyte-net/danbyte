@@ -48,6 +48,7 @@ export function AutomationTargetForm({
   const [autoOnChange, setAutoOnChange] = useState(
     target?.auto_on_change ?? false
   )
+  const [driftCheck, setDriftCheck] = useState(target?.drift_check ?? false)
   const [extraVars, setExtraVars] = useState(
     target?.extra_vars && Object.keys(target.extra_vars).length
       ? JSON.stringify(target.extra_vars, null, 2)
@@ -66,6 +67,7 @@ export function AutomationTargetForm({
     setToken("")
     setSslVerify(target.ssl_verify)
     setAutoOnChange(target.auto_on_change)
+    setDriftCheck(target.drift_check)
     setExtraVars(
       Object.keys(target.extra_vars ?? {}).length
         ? JSON.stringify(target.extra_vars, null, 2)
@@ -95,6 +97,7 @@ export function AutomationTargetForm({
         job_template_id: kind === "awx" ? jobTemplateId.trim() : "",
         ssl_verify: sslVerify,
         auto_on_change: autoOnChange,
+        drift_check: driftCheck,
         extra_vars: extra,
         object_types: ["device"],
       }
@@ -220,6 +223,12 @@ export function AutomationTargetForm({
           checked={autoOnChange}
           onChange={setAutoOnChange}
           hint="Fire automatically when a device changes"
+        />
+        <FormCheckbox
+          label="Use for scheduled drift checks"
+          checked={driftCheck}
+          onChange={setDriftCheck}
+          hint="Only for jobs that check and never change a device"
         />
         <FormTextarea
           label="Extra vars (JSON)"

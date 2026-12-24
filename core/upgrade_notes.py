@@ -687,6 +687,19 @@ def _named(pairs) -> list[dict]:
     return links(pairs)
 
 
+def _scheduled_drift_targets() -> list:
+    """The targets the schedule starts. Before 0.22 it started every one, so
+    the upgrade kept them on where it was in use."""
+    from integrations.dispatch_drift import drift_targets
+
+    from .models import DeploymentSettings
+
+    if not DeploymentSettings.load().config_drift_enabled:
+        return []
+    return [{"page": f"/automation-targets/{t.pk}", "label": f"{t.name} ({t.tenant.name})"}
+            for t in drift_targets()]
+
+
 def _agreements_that_change() -> list:
     from monitoring.sla_stale import differing
 
@@ -829,6 +842,21 @@ NOTES: tuple[UpgradeNote, ...] = (
         docs="features/permissions/#which-tenants",
         check=lambda: not _kept_a_tenant(),
         links=lambda: _named(_kept_a_tenant()),
+    ),
+    UpgradeNote(
+        id="0.22.0-drift-targets",
+        version="0.22.0",
+        title="Look at what the scheduled drift check starts",
+        body=(
+            "Config drift on a schedule starts automation targets for all devices of "
+            "their tenant. Until now it started every enabled target, also one whose job "
+            "writes configuration. Now a target must say that it is for this, and the ones "
+            "below were kept on. Open each and see what its job does. If it can change a "
+            "device, turn off Use for scheduled drift checks."
+        ),
+        docs="features/iac-runner/#scheduled-drift-checks",
+        check=lambda: not _scheduled_drift_targets(),
+        links=_scheduled_drift_targets,
     ),
     UpgradeNote(
         id="0.22.0-down-for-long",

@@ -9,6 +9,7 @@ from django.db import models, transaction
 from taggit.managers import TaggableManager
 from taggit.models import GenericUUIDTaggedItemBase, TagBase
 
+from core.tag_manager import TagsManager
 from monitoring.secrets import EncryptedJSONField
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -126,6 +127,9 @@ class TaggedItem(GenericUUIDTaggedItemBase):
         on_delete=models.CASCADE,
         related_name="tagged_items",
     )
+    #: Set by a rule (``compliance.auto_tags``): ``{"since": iso time, "rules":
+    #: [{"id", "name", "kind"}]}``. None = set by hand. Only the engine writes it.
+    automatic = models.JSONField(null=True, blank=True, editable=False)
 
 
 class TimestampedModel(models.Model):
@@ -218,7 +222,7 @@ class CustomFieldsMixin(models.Model):
 class TaggableMixin(models.Model):
     """Adds tags via the custom Tag/TaggedItem models (color-aware)."""
 
-    tags = TaggableManager(blank=True, through=TaggedItem)
+    tags = TaggableManager(blank=True, through=TaggedItem, manager=TagsManager)
 
     class Meta:
         abstract = True

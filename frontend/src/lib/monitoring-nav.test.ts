@@ -5,9 +5,11 @@ import {
   legacyHref,
   legacyMonitoringTarget,
   LEGACY_VIEWS,
+  knownTab,
   monitoringSearch,
   STATUS_VIEWS,
 } from "./monitoring-nav"
+import { CONFIG_TABS } from "@/components/monitoring/configuration/tabs"
 
 const href = (raw: Record<string, unknown>, hash?: string) => {
   const t = legacyMonitoringTarget(raw)
@@ -105,5 +107,12 @@ describe("monitoringSearch", () => {
         nope: "x",
       })
     ).toEqual({ view: "history", to_status: "down", page: "2" })
+  })
+
+  it("open their first tab for one that doesn't exist", () => {
+    expect(knownTab("nope", STATUS_VIEWS)).toBe("overview")
+    expect(knownTab(undefined, STATUS_VIEWS)).toBe("overview")
+    expect(knownTab("history", STATUS_VIEWS)).toBe("history")
+    expect(knownTab("nope", CONFIG_TABS, "prefixes")).toBe("prefixes")
   })
 })

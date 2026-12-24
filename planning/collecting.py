@@ -47,7 +47,7 @@ _OWN = re.compile(
 _ASKS = re.compile(
     r"^/api/(?:search|topology|diagram/export/pdf|routing/topology|topology/routing|device-leds"
     r"|regions/parse-boundary|monitoring/(?:status|sla-status|snmp-drift)"
-    r"|blueprints/(?:[^/]+/plan|check)|dependencies/suggest"
+    r"|blueprints/(?:[^/]+/plan|check)|dependencies/suggest|compliance/installed"
     r"|(?:export-templates|virtual-machines)/[^/]+/render"
     r"|(?:.+/)?(?:preview|report|export|export/pdf|export/report|export/report/tables"
     r"|lint|validate|cable-schedule/pdf))/$")

@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
-import { CHECKS_VIEWS, monitoringSearch } from "@/lib/monitoring-nav"
+import { CHECKS_VIEWS, knownTab, monitoringSearch } from "@/lib/monitoring-nav"
 import type { ChecksView } from "@/lib/monitoring-nav"
 import { ChecksList } from "@/components/monitoring/checks-list"
 import { MonitoringTabs } from "@/components/monitoring/monitoring-tabs"
@@ -15,7 +15,7 @@ export const Route = createFileRoute("/monitoring_/checks/")({
 })
 
 function ChecksPage() {
-  const view: ChecksView = Route.useSearch().view ?? "checks"
+  const view: ChecksView = knownTab(Route.useSearch().view, CHECKS_VIEWS)
   const nav = useNavigate()
   return (
     <MonitoringTabs

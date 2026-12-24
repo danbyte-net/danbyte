@@ -179,6 +179,25 @@ def log_tag_change(instance, added=(), removed=()) -> None:
     _entry(instance, ChangeAction.UPDATE, changes, user, current_request_id()).save()
 
 
+def log_field_change(instance, name: str, old, new) -> None:
+    """Record a change to something that is no column of the row: its tags by step."""
+    if old != new:
+        _entry(instance, ChangeAction.UPDATE, {name: {"old": old or None, "new": new or None}},
+               current_user(), current_request_id()).save()
+
+
+def log_automatic_tags(changes) -> None:
+    """Record what rules did to tags, one entry per object: ``[(object, added, removed,
+    rule names)]``. Nobody's name stands on it, the rule's does."""
+    ChangeLogEntry.objects.bulk_create([
+        _entry(obj, ChangeAction.UPDATE, {
+            "tags": {"old": sorted(removed) or None, "new": sorted(added) or None},
+            "set_by_rule": ", ".join(sorted(rules)),
+        }, None, current_request_id())
+        for obj, added, removed, rules in changes
+    ], batch_size=1000)
+
+
 def log_tag_merge(moved, dropped, source_name: str, target_name: str) -> None:
     """One UPDATE entry per object a tag merge touched, shaped like
     :func:`log_tag_change`: ``moved`` objects swapped ``source`` for

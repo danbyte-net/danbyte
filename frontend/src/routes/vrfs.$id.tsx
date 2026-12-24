@@ -247,7 +247,6 @@ function VrfOverview({ vrf: v, humanIds }: { vrf: VRF; humanIds: boolean }) {
     },
     { label: "Prefixes", value: <span className="num">{v.prefix_count}</span> },
     { label: "IPs", value: <span className="num">{v.ip_count}</span> },
-    { label: "Enforce unique", value: v.enforce_unique ? "Yes" : "No" },
   ]
   const routeTargets: KvRow[] = [
     { label: "Import targets", value: rtValue(v.import_targets) },

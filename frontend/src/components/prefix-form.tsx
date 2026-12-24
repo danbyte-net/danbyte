@@ -386,7 +386,7 @@ export function PrefixForm({
             />
             <FormCheckbox
               label="Allocate only from ranges"
-              hint="Next available, free rows, pools and utilisation come from the IP ranges inside this prefix; an address outside them is refused. For a provider's slice of a subnet that isn't yours."
+              hint="Next available, free rows, pools and utilization come from the IP ranges inside this prefix; an address outside them is refused. For a provider's slice of a subnet that isn't yours."
               checked={allocateFromRanges}
               onChange={setAllocateFromRanges}
             />

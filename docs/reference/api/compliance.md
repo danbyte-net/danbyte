@@ -14,10 +14,11 @@ Reading needs *view* on compliance rules.
 | `/api/compliance-rules/` | Rules. `scope` and `condition` are [trees](#expression-trees), `null` for none. `refs` names what they point at |
 | `POST /api/compliance-rules/preview/` | Tests a rule without saving it. At most 25 objects of each type as a sample |
 | `GET /api/compliance/fields/?object_types=…` | The fields and operators for these types |
+| `POST /api/compliance/installed/` | What is on your hosts now, at most 50, with `hosts` for each. With `search` it gives names, without it versions |
 | `GET /api/compliance/summary/` | The overview: totals, one row for each rule, and `top_offenders` |
 | `GET /api/compliance/evaluate/` | The violations, 5,000 at most. Filters below |
 | `GET /api/compliance-rules/<id>/violations/` | The objects that fail one rule |
-| `GET /api/compliance-rules/<id>/results/` | Stored results of a [check on connections](../../features/compliance/checks.md#connections). `state` is `failed`, `unknown` or `passed` |
+| `GET /api/compliance-rules/<id>/results/` | Results of a [check on connections](../../features/compliance/checks.md#connections) or a rule on [software](../../features/compliance/software.md). `state` is `failed`, `unknown` or `passed` |
 | `GET /api/compliance/run/`, `POST /api/compliance/run/` | How the background run stands, and asking for one |
 | `GET /api/compliance/devices/<id>/` | One device. It also needs *view* on it |
 | `GET /api/compliance/packs/`, `GET /api/compliance/packs/<key>/` | Rule packs, and what each rule would find. Saves nothing |
@@ -27,6 +28,8 @@ Reading needs *view* on compliance rules.
 - `evaluate/` can be narrowed with `severity`, `object_type`, `rule`, `object`, `site`, `tag`, `state` and `q`. The
   totals stay whole.
 - On a rule, `error` says why it is broken, and `not_checked` why there was nothing to judge.
+- `fail_tag_ids` are the tags that a device or virtual machine has while it fails the rule. It needs *change* on tags and on
+  those hosts.
 - `action` is `acknowledge`, `snooze` (needs `until`) or `clear`, for 1,000 items at most. All are done or none.
 
 ## Trees {#expression-trees}
@@ -52,6 +55,33 @@ Reading needs *view* on compliance rules.
 
 A wrong tree is refused with 400, and the `path` of each fault. Every id must belong to the tenant and be one that you
 may view.
+
+### Software, services and ports {#has}
+
+```json
+{
+  "kind": "has",
+  "field": "package",
+  "negated": true,
+  "match": {
+    "names": ["IGSS*"],
+    "version": {"cmp": "lte", "value": "11"}
+  }
+}
+```
+
+- `field` is `package`, `software`, `service` or `port`.
+- `negated: true` means "is not installed", or "is not open".
+- `cmp` is `is`, `is_not`, `lt`, `lte`, `gt`, `gte`, `between` (with `to`) or `unknown`.
+
+| `field` | Parts of `match` |
+|---|---|
+| `package` | `names`, `version`, `publisher`, `seen_within` in days |
+| `software` | `names`, `version`, `applications` and `groups` as ids |
+| `service` | `names`, `ports`, `protocol`, `monitored` |
+| `port` | `ports`, `products`, `version`, `protocol`, `accepted` |
+
+At most 20 names and 50 ports.
 
 ## Filters in the address of the page {#filters-live-in-the-url}
 

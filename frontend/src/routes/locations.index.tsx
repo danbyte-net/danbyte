@@ -112,7 +112,7 @@ function LocationsPage() {
         rename={false}
         clone={false}
         fields={[
-          { key: "color", label: "Marker colour", kind: "color" },
+          { key: "color", label: "Marker color", kind: "color" },
           { key: "icon", label: "Marker icon", kind: "icon" },
         ]}
       />

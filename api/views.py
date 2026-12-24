@@ -1305,54 +1305,6 @@ def _autospawn_gateway(prefix, *, request=None):
 # ─── Map-picker modal (used inside the prefix-create form) ───────────────
 
 
-# ─── IP create + role action ─────────────────────────────────────────────
-
-
-def _next_free_address(prefix):
-    """Find the lowest unregistered host address in the prefix.
-
-    Returns a string or None. Skips already-registered IPs.
-    """
-    net = prefix.network
-    if net is None:
-        return None
-    registered = set(prefix.ip_addresses.values_list("ip_address", flat=True))
-    if net.version == 4 and net.num_addresses > 2:
-        for host in net.hosts():
-            if str(host) not in registered:
-                return str(host)
-    elif net.version == 4:
-        for host in net:
-            if str(host) not in registered:
-                return str(host)
-    else:
-        # IPv6 - sample the first usable
-        try:
-            return str(next(net.hosts()))
-        except StopIteration:
-            return None
-    return None
-
-
-def _make_gateway(prefix, ip):
-    """Set ``ip`` as the gateway for ``prefix``: clear any prior gateway role
-    on siblings, sync ``prefix.gateway`` to this address.
-    """
-    gateway_role = _tenant_gateway_role(prefix.tenant)
-    if gateway_role is None:
-        return
-    # Clear gateway role from other IPs in the same prefix.
-    IPAddress.objects.filter(
-        prefix=prefix, role=gateway_role
-    ).exclude(pk=ip.pk).update(role=None)
-    if ip.role_id != gateway_role.id:
-        ip.role = gateway_role
-        ip.save(update_fields=["role", "updated_at"])
-    if prefix.gateway != ip.ip_address:
-        prefix.gateway = ip.ip_address
-        prefix.save(update_fields=["gateway", "updated_at"])
-
-
 # ─── Export ────────────────────────────────────────────────────────────────
 
 

@@ -162,7 +162,8 @@ class Factory:
             kw.update(id=self.zubo_contact, name="Zubo Hiddenson", email="zubo@example.com")
         if model._meta.label_lower == "monitoring.checkassignment":
             kw["prefix"] = self.get(apps.get_model("api.Prefix"))
-        if model._meta.label_lower == "profiles.deviceprofileassignment":
+        if model._meta.label_lower in ("profiles.deviceprofileassignment",
+                                       "compliance.tagruleexception"):
             kw["device"] = self.get(apps.get_model("api.Device"))
         try:
             with transaction.atomic():

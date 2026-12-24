@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 // takes the page along. On a phone these have one that may shrink.
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8")
-const SHRINKS = "max-md:grid-cols-[minmax(0,1fr)"
+const SHRINKS = /[ "](max-md:)?grid-cols-\[minmax\(0,1fr\)/g
 
 describe("pages that fit a phone", () => {
   it.each([
@@ -13,6 +13,6 @@ describe("pages that fit a phone", () => {
     ["a deployment", "./blueprint-deployments.$id.tsx", 1],
     ["the blueprint builder", "../components/blueprints/builder.tsx", 2],
   ])("%s", (_page, path, times) => {
-    expect(read(path).split(SHRINKS).length - 1).toBe(times)
+    expect(read(path).match(SHRINKS)?.length).toBe(times)
   })
 })

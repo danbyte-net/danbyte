@@ -233,7 +233,7 @@ export function VlanForm({
 
         <FormColor
           label="Color"
-          hint="Colours the VLAN's badge and topology rail"
+          hint="Colors the VLAN's badge and topology rail"
           value={color}
           onChange={setColor}
           error={fieldErrors.color}

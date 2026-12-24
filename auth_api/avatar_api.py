@@ -50,14 +50,14 @@ class MyAvatar(APIView):
         request.user.profile = profile
         return Response(avatars.avatar_for(request.user))
 
-    @extend_schema(summary="Pick your colour", tags=["auth"],
+    @extend_schema(summary="Pick your color", tags=["auth"],
                    request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
     def patch(self, request):
         color = request.data.get("color", "") if isinstance(request.data, dict) else None
         if color is None:
             color = ""
         if not isinstance(color, str) or (color and color not in avatars.PALETTE):
-            raise ValidationError({"color": "Not a colour of the palette."})
+            raise ValidationError({"color": "Not a color of the palette."})
         profile = _own_profile(request.user)
         profile.avatar_color = color
         profile.save(update_fields=["avatar_color", "updated_at"])
