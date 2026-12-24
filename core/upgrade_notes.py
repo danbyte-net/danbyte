@@ -842,7 +842,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "figure. To keep the old rule for a contract that says so, edit the SLA and "
             "set Down for long counts as to Not measured."
         ),
-        docs="features/sla/#counting-rules",
+        docs="features/sla/rules/#counting-rules",
         check=lambda: not _agreements_that_change(),
         links=_agreements_that_change,
     ),

@@ -26,7 +26,7 @@ What you have recorded in Danbyte at that moment:
 
 Packages that [Discovery](discovery.md) reads are not in it, unless you made applications of them.
 
-To record many installs, [import](applications.md#import-export) a file, assign an
+To record many installs, [import](../reference/api/applications.md#import-files) a file, assign an
 [application group](applications.md#application-groups), or let a tool such as Ansible send them to the
 [API](../reference/api/lifecycle.md#sbom-ansible).
 

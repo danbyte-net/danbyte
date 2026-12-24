@@ -25,7 +25,7 @@ export function SlaStaleChange({
             ? `Before: ${now}. After: ${then}.`
             : `This period: ${now}. With the new rule: ${then}.`)}{" "}
       <a
-        href={docsUrl("features/sla/#counting-rules")}
+        href={docsUrl("features/sla/rules/#counting-rules")}
         target="_blank"
         rel="noreferrer"
         className="link"

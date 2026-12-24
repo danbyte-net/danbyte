@@ -21,7 +21,7 @@ Somebody who breaks into Danbyte this way still can't change your devices.
 4. Let the runner read each device and send its config, now and then. There is a [playbook for Ansible](../automation/runner-examples.md#ansible).
 { #where-do-i-click-orientation }
 
-If somebody stored a config by hand on the device's **Config** tab, it is compared until the next report. See [Stored configs](stored-configs.md#drift).
+If somebody stored a config by hand on the device's **Config** tab, it is compared until the next report. See [Stored configs](../architecture/configs.md#stored).
 
 ## Read the result {#where-it-shows-up}
 

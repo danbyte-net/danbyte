@@ -92,7 +92,7 @@ You see the pages your permissions allow. **Settings** and **Engines** need an a
 Availability is the time up divided by the time up and down. Degraded counts as up. Time that wasn't measured, such as
 unknown or skipped, is left out and shown as **coverage**, so a check that didn't run never reads as 100 %.
 
-Stale counts as down on every page, however long it lasts. An [SLA](sla.md#counting-rules) has its own setting for it.
+Stale counts as down on every page, however long it lasts. An [SLA](sla/rules.md#counting-rules) has its own setting for it.
 
 | Data | Kept for |
 |---|---|
@@ -119,8 +119,6 @@ away for an evening. A few minutes, such as an upgrade, aren't counted either fo
 An Outpost can also run but be cut off from its own network. It then reports every host as down. Danbyte can't tell
 the difference, so mark that time yourself: **Monitoring → Engines → Not measured**, with a reason. This is possible for
 the time results are kept, and for the built-in engine too.
-
-Danbyte notices this from 0.22 on. Time before that isn't changed.
 
 ## Stop checking an address, or start over {#excluding-an-address}
 

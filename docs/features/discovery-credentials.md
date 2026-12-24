@@ -4,191 +4,80 @@ icon: lucide/key-round
 
 # Discovery: logins and host keys {#discovery-credentials-and-host-keys}
 
-A package inventory sends a login to every host it reads. This page
-says which login a host gets, where the secret lives, and how Danbyte
-makes sure it sends it to the right host. A service scan sends no login
-and uses none of this.
+To read the packages of a host, Danbyte must sign in to it. This page says which login it uses, and how it makes sure
+that the password goes to the right host. A service scan needs none of this.
 
-!!! info "Where to find it"
-    - A host's own logins: the **Logins** card on the
-      **Logins** tab of a device or a VM.
-    - Shared logins: **DCIM → Device access → Logins**.
-    - Pinning one on a profile: **Login** in the profile dialog.
-    - Keys to review: the **Host keys** tab of a profile or a run.
-    - All recorded keys of one host: the **SSH host keys** panel on a
-      device's **Certificates & keys** tab, a VM's **Certificates** tab.
-    - The transport switches: [**Settings → Monitoring → Discovery → Host discovery**](../reference/app-settings.md#monitoring-host-discovery).
+## Give the hosts a login {#host-credentials-and-shared-credentials}
 
-## Host logins and shared logins {#host-credentials-and-shared-credentials}
+Add an **SSH key**, an **SSH password** or a **WinRM certificate**:
 
-Discovery logs in with three login kinds: **SSH key**, **SSH password**
-and **WinRM certificate**. Each can be held two ways:
+- on one device or VM, under **Access → Logins**;
+- or for many hosts, under **DCIM → Device access → Shared logins**. See [Logins for devices](device-access/logins.md).
 
-- a **device login** on one device or VM - its own login;
-- a **shared login** for many hosts, with a **Scope** of **Devices**,
-  **Virtual machines**, **Roles**, **Device types**, **Platforms**,
-  **Sites** and **Tags**. A host matches when it has one of the picked
-  values in every list that is filled in; with every list empty it matches
-  nothing unless **All hosts** is on. The fields and their permissions are
-  on [Device access: shared logins](device-access/logins.md#shared-credentials).
+Use an ordinary user without root or `sudo`. Reading the packages needs
+[no more](discovery-packages.md#least-privilege). Never use root.
 
-**Username** is required for an SSH key or SSH password (a WinRM
-certificate names none: the host maps the certificate to its account).
-Nothing guesses `root`: an older SSH login saved without one is
-skipped for every host, with *The login has no username.*, and the
-next login is used. Give it an ordinary account ([least privilege](discovery-packages.md#least-privilege)).
+### Which login a host gets {#which-login-a-host-gets}
 
-### Which login a host gets
+1. The host's own logins.
+2. The login that the profile names under **Credential**.
+3. The shared logins that cover the host, the lowest **Weight** first.
 
-For each host, when the run starts, Danbyte lists the logins that may be
-tried:
+In each of these a key goes before a password, and a certificate last. At most three are tried.
 
-1. the host's own device login of each kind that is switched on (one
-   per kind, the first by name);
-2. the shared login the profile pins under **Login** (the picker
-   lists enabled SSH keys, SSH passwords and WinRM certificates, grouped by
-   kind), while it is enabled and its transport is switched on. It goes to
-   hosts outside its own scope only when whoever chose it, or last changed the
-   profile's hosts, holds *change* on it. Both ask to
-   [prove it's you](../access/prove-its-you.md). Profiles from before 0.22 go on
-   as they were until one of the two is changed;
-3. every enabled shared login whose scope matches the host, or that was
-   [given to it](device-access/logins.md#machines-given-one-by-one): lowest
-   **Weight** first (default 100); on a tie the scope that names more
-   dimensions, then the name.
+After a refused *key* the next one is tried. After a refused *password* Danbyte stops, so that no account gets locked.
+It only goes on if the shared login has **Try the next login if this one is refused**.
 
-Within each of those three groups a key comes before a password, and a
-WinRM certificate after both (WinRM only while it is switched on). Inside a
-kind the order above holds, so among the matching shared logins the
-lowest weight goes first. So the host's own SSH password is tried before
-any shared SSH key. At most the first **three** are kept. A host with no
-accepted SSH host key loses its SSH logins at this point
-([below](#host-keys)); when nothing is left it is *Host key not accepted*,
-and when the list was empty to begin with it is *No login*.
+- With **Run now**, only logins that you may view are used.
+- The login named in a profile goes to all hosts of the profile. To name one you need *change* on it, else it only goes
+  to the hosts it covers. Danbyte asks you to [prove it's you](../access/prove-its-you.md).
+- The run says which login read each host. Point at **Transport** to see what else was tried.
 
-Then the logins are tried in order, and the next one only when:
+## Choose how it may sign in {#transports}
 
-| The login answered | Next one tried |
-|---|---|
-| Unreachable, timed out | only on the other transport family (SSH down → the next WinRM login, and the other way); the logins on the family that did not answer are skipped |
-| Refused, after an SSH key | yes: no password was sent yet |
-| Refused, after a password or certificate | only when its shared login has **Try the next login if this one is refused** on |
-| Anything else (read, host key refused, unsupported, failed) | no |
+An administrator of the tenant turns these on and off under **Settings → Monitoring → Discovery → Host discovery**.
 
-**Try the next login if this one is refused** is off by default and exists only on shared
-logins: trying one password after another against the same account is
-how accounts get locked out. With it off, a refused password ends that host
-for this run.
-
-A run started with **Run now** uses only the logins the person who
-pressed it may view (*view* on device logins and on shared logins,
-site scope included); a pinned login they may not view is left out. A
-scheduled run uses every login the profile's authorisation covers.
-
-The run's host list says which login read each host - *Host's own* or
-*Shared · name* - and, on hover over **Transport**, each one tried and what it
-answered. Never the secret.
-
-### Where the secret lives
-
-A login's secret is held in the configured secret store (the local
-encrypted store or Vault), managed or external, exactly as for other device
-logins ([Device access](device-access/logins.md#device-credentials)). It is
-write-only: the API never returns it, and **reveal** needs its own
-permission.
-
-Discovery reads the secret from the store when the run connects, holds it in
-memory for that connection, and drops it. It is never written to the run, its
-host results, the work queued for an Outpost, or the log. A secret that
-cannot be read leaves the host *No login* (*The password or key of the login
-can't be read.*). How a secret reaches an Outpost is on
-[On an Outpost](discovery-outposts.md#credentials-on-an-outpost).
-
-The SSH connection uses only that one login: no ssh-agent, no keys or
-configuration from the server account, no GSS, host-based or
-keyboard-interactive login.
-
-## Transports
-
-| Switch | Default | Logs in with |
+| Switch | Default | |
 |---|---|---|
-| **SSH key login** | on | *SSH key*, only to a host whose SSH host key was accepted |
-| **SSH password login** | on | *SSH password*, the same; off stops every password login, Linux and Windows, own and shared |
-| **WinRM over HTTPS** | off | *WinRM certificate*, Windows hosts only, server certificate verified ([Windows hosts](discovery-windows.md#over-winrm)) |
+| **SSH key login** | On | |
+| **SSH password login** | On | Off stops every login with a password, on Linux and Windows |
+| **WinRM over HTTPS** | Off | Only for [Windows](discovery-windows.md#over-winrm) |
 
-A transport that is off is skipped for every host; the host's row says
-*Switched off* for it. Tenant admins change them.
+## Accept the host keys {#host-keys}
 
-## Host keys
+Another computer could answer in place of your host and collect the password. So Danbyte signs in over SSH only when
+somebody has accepted the host's key for that
+[address and port](../monitoring/ssh-host-keys.md#accepted-for-an-address). It looks at the key before it sends
+anything.
 
-A host that is not who it claims to be could collect the login sent to
-it. So Danbyte logs in over SSH only to a host whose SSH host key a person
-**accepted**: uploaded by hand, or observed and then accepted, in the
-[SSH host-key inventory](../monitoring/ssh-host-keys.md). The key is checked
-during the SSH handshake, before any login is sent.
+### Check and accept {#reviewing-host-keys}
 
-It counts [for the address and port it was accepted for](../monitoring/ssh-host-keys.md#accepted-for-an-address).
-A host that has another address since is *Host key not accepted*, and its result
-says so and names who can accept it.
+1. Press **Run now** once. Danbyte collects the keys, without signing in.
+2. Open the tab **Host keys** on the profile or the run.
+3. Compare each fingerprint with the one on the host: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
+4. Tick those that are the same and press **Accept N keys**. At most 500 at a time.
 
-Keys reach the inventory as *observed*, never accepted, from:
+| Mark | Means |
+|---|---|
+| **Differs from accepted key** | The host shows another key than before. Find out why, then accept it on the host's own page |
+| **Accepted for** an address | It was accepted for another address. Only accept it if you know that the host has moved |
 
-- a package inventory run, for each host it left alone as *No login* or
-  *Host key not accepted* (and that passed every rule before those): a key
-  exchange, no login;
-- a host that presents a key different from its accepted one: the run marks
-  it *Host key not accepted* and records the key it presented;
-- a service scan's SSH greeting, for an address that belongs to a device or
-  VM;
-- the SSH monitoring check.
+You need *change* on SSH host keys, and Danbyte asks you to prove it's you.
 
-### Reviewing host keys
-
-The **Host keys** tab of a profile or a run lists the keys its hosts
-presented that nobody accepted yet: host, address, type, SHA256 fingerprint,
-first and last seen. Check each fingerprint against the host (for example
-`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on Linux), tick the ones
-that match and press **Accept N keys**. The next run reads those hosts.
-
-- Seeing the list needs *view* on SSH host keys; accepting needs *change*,
-  inside your site scope. Each key accepted is in the change log.
-- A key that differs from an accepted key of the same type on its host is
-  marked **Differs from accepted key** and cannot be accepted from this list.
-  Check the host, then accept it on the host's own **SSH host keys** panel.
-- A key accepted for another address is marked **Accepted for** that address.
-  Accept it only when you know the host moved.
-- Accepting asks you to [prove it's you](../access/prove-its-you.md) when an SSH
-  login is kept; an API token has to be allowed to read stored secrets.
-- One accept takes at most 500 keys.
-
-### Accept new host keys on first use
-
-The **Run now** dialog has a box, **Accept new host keys**, unticked every
-time it opens. Ticked, a host with **no accepted key at all** has the key it
-presents on this run accepted, and the login goes ahead on that same
-connection - pinned to that key, so a second handshake cannot swap it, and
-later logins to the same host in the run are pinned to it too.
+### Accept without checking {#accept-new-host-keys-on-first-use}
 
 !!! danger "Not advised"
-    Whoever answers that first contact is trusted. If something sits between
-    Danbyte and the host - a spoofed address, an intercepting device - its
-    key is accepted and it receives the login. Reviewing fingerprints
-    under **Host keys** is the safe way.
+    With **Accept new host keys** in the dialog **Run now**, whatever answers first is trusted. If something sits
+    between Danbyte and the host, it gets the password.
 
-The rules:
+It only counts for hosts without any accepted key, only for this run, and never for scheduled runs. A host that shows
+another key than the accepted one is still refused. The change log has each key that was accepted, with your name.
 
-- A host that has an accepted key and presents a different one, or that has
-  another address since, is refused, ticked or not; nothing is overwritten.
-- It asks you to prove it's you; an API token has to be allowed to read stored
-  secrets.
-- It needs *change* on SSH host keys as well as *scan*, checked when you
-  press **Run now** and again when the run starts. Hosts outside your site
-  scope for SSH host keys stay *Host key not accepted*.
-- Scheduled runs never do it, and it is never a profile setting.
-- Each key accepted this way is in the change log as you, with the run named
-  as the cause; the host's row says **Key accepted on first use**, and the
-  run's summary *N keys accepted on first use*.
-- It works the same on an Outpost.
-- `DANBYTE_DISCOVERY_ALLOW_FIRST_USE_KEYS=False` removes the box from the
-  whole deployment and the API refuses it
-  ([Settings](discovery-settings.md#environment-variables)).
+An administrator of the server can take the choice away for everyone with
+`DANBYTE_DISCOVERY_ALLOW_FIRST_USE_KEYS=False`.
+
+## Where the password is {#where-the-secret-lives}
+
+In the [secret store](../access/secret-store.md). Danbyte reads it when it connects and forgets it afterwards. It is
+never in the run, the log or the work that waits for an Outpost. For Outposts, see
+[Discovery on an Outpost](discovery-outposts.md#credentials-on-an-outpost).

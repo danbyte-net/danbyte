@@ -87,6 +87,7 @@ objects:
       role: core-switch
       rack: rack
       position: 40
+      face: front
   - device:
       ref: "sw{{ index }}"
       count: "{{ switches }}"
@@ -95,6 +96,7 @@ objects:
       role: access-switch
       rack: rack
       position: "{{ index }}"
+      face: front
   - cable:
       count: "{{ switches }}"
       a: {device: "sw{{ index }}", port: Gi1/0/48}
@@ -135,11 +137,22 @@ objects:
 
 ```yaml
 parameters:
-  guest: {type: boolean, label: Guest Wi-Fi, default: true}
+  base:   {type: text, label: Second octet, required: true, pattern: "[0-9]{1,3}"}
+  guest:  {type: boolean, label: Guest Wi-Fi, default: true}
+  status: {type: choice, label: Status, choices: [active, reserved], default: reserved}
 
 objects:
+  - vlan: {ref: users, vid: 10, name: users}
+  - vlan: {ref: voice, vid: 20, name: voice}
   - vlan: {ref: guest, vid: 30, name: guest, when: "{{ guest }}"}
-  - prefix: {when: "{{ guest }}", prefix: "10.0.30.0/24", vlan: guest}
+  - prefix: {prefix: "10.{{ base }}.10.0/24", vlan: users, status: "{{ status }}"}
+  - prefix: {prefix: "10.{{ base }}.20.0/24", vlan: voice, status: "{{ status }}"}
+  - prefix:
+      when: "{{ guest }}"
+      prefix: "10.{{ base }}.30.0/24"
+      vlan: guest
+      status: "{{ status }}"
+      description: Guest Wi-Fi, internet only
 ```
 
 ## Example: a blueprint in a blueprint {#two-wiring-closets-on-one-floor}

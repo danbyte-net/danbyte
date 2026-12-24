@@ -101,6 +101,22 @@ every time, instead of taking it from each other at each poll.
 
 Sightings aren't in the change log, send no webhooks and aren't in the search index, since they change with every poll.
 
+## Neighbours {#neighbours}
+
+LLDP and CDP come with each poll, and one neighbour on one port is one row. It is matched by MAC address, then
+management address, then name. What comes later only narrows down what came first. If more than one device is left, a
+user chooses, and that choice outlives the polls.
+
+Following neighbours is a Discovery run, so that its ranges, authorisation and window apply. An announced address is
+never trusted:
+
+- Only one address for each neighbour and two switches for each port are tried, so that an announcement can't be used to
+  scan.
+- Only one login is tried. A box that lies learns no more than that.
+- An announcement names no VRF, so an address that is denied in one VRF counts in all.
+- A device gets at most 60 seconds, and one that was polled within the hour isn't read again.
+- What an Outpost polls is on another network. Its last poll is used, and nothing behind it is contacted.
+
 ## Hardware
 
 ### BMC {#redfish}
