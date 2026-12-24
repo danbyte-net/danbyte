@@ -16,6 +16,8 @@ from api.models import (
     VRF,
     Cable,
     Circuit,
+    Cluster,
+    ClusterType,
     Contact,
     Device,
     DeviceType,
@@ -27,6 +29,7 @@ from api.models import (
     Provider,
     Rack,
     Site,
+    VirtualMachine,
     VLANGroup,
 )
 from api.test_utils import status_for
@@ -548,7 +551,6 @@ class EveryTypeRoundTripTests(APITestCase):
 
         quiet = io.StringIO()
         call_command("seed_demo", stdout=quiet)
-        call_command("seed_homelab", tenant="acme", stdout=quiet)
         call_command("seed_fabric", stdout=quiet)
         call_command("seed_multisite", stdout=quiet)
         cls.admin = User.objects.create_user("rt", password="x", is_superuser=True)
@@ -598,6 +600,9 @@ class EveryTypeRoundTripTests(APITestCase):
         semi = Tag.objects.create(tenant=t, name="rt;semi", slug="rt-semi")
         legacy = Tag.objects.create(tenant=None, name="rt-legacy", slug="rt-legacy")
         sa.tags.add(semi, legacy)
+        cluster = Cluster.objects.create(
+            tenant=t, name="rt-cl", type=ClusterType.objects.create(tenant=t, name="rt-ct", slug="rt-ct"))
+        VirtualMachine.objects.create(tenant=t, name="rt-vm", cluster=cluster)
 
     def _snapshot(self, handler, tenant):
         from api.io import _is_taggable

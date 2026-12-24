@@ -38,7 +38,7 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 |---|---|
 | Look straight at it | **Front** or **Rear** |
 | Go closer to a device | Double-click it |
-| See the cables | **Cable ways**: **Show**, **Ghost** or **Hide** |
+| See the cables | **Cable routes**: **Show**, **Ghost** or **Hide** |
 | Hide the transceivers and plugs | **Pluggables** |
 | Save a picture | **PNG** |
 

@@ -351,7 +351,7 @@ export function ReverseDnsCard() {
                 info="IP addresses, separated with commas, asked in this order. Empty uses the DNS servers of the Danbyte server. Outposts are not used for this."
                 value={draft.dns_resolvers ?? []}
                 onChange={(v) => set("dns_resolvers", v)}
-                placeholder="10.0.0.45, 10.0.0.46"
+                placeholder="10.0.0.65, 10.0.0.66"
               />
             </div>
           )}

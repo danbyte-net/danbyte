@@ -269,7 +269,7 @@ describe("monitoring settings: Nameservers", () => {
         return {
           ...SETTINGS,
           dns_sync_enabled: true,
-          dns_resolvers: ["10.0.0.45"],
+          dns_resolvers: ["10.0.0.65"],
         }
       if (init?.method === "PATCH") return JSON.parse(String(init.body))
       return { results: [] }
@@ -285,12 +285,12 @@ describe("monitoring settings: Nameservers", () => {
     const input = (await screen.findByLabelText(
       "Nameservers"
     )) as HTMLInputElement
-    expect(input.value).toBe("10.0.0.45")
+    expect(input.value).toBe("10.0.0.65")
     // The comma stays while the next address is still to come.
-    fireEvent.change(input, { target: { value: "10.0.0.45," } })
-    expect(input.value).toBe("10.0.0.45,")
-    fireEvent.change(input, { target: { value: "10.0.0.45, 10.0.0.46" } })
-    expect(input.value).toBe("10.0.0.45, 10.0.0.46")
+    fireEvent.change(input, { target: { value: "10.0.0.65," } })
+    expect(input.value).toBe("10.0.0.65,")
+    fireEvent.change(input, { target: { value: "10.0.0.65, 10.0.0.66" } })
+    expect(input.value).toBe("10.0.0.65, 10.0.0.66")
     fireEvent.click(screen.getByRole("button", { name: "Save Reverse DNS" }))
     await vi.waitFor(() =>
       expect(
@@ -299,7 +299,7 @@ describe("monitoring settings: Nameservers", () => {
     )
     const [, init] = apiMock.mock.calls.find(([, i]) => i?.method === "PATCH")!
     expect(JSON.parse(String(init?.body))).toMatchObject({
-      dns_resolvers: ["10.0.0.45", "10.0.0.46"],
+      dns_resolvers: ["10.0.0.65", "10.0.0.66"],
     })
   })
 })

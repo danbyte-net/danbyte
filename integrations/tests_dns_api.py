@@ -31,12 +31,12 @@ class DnsApiTests(APITestCase):
             credentials={"password": "pw"}, dns_enabled=True,
         )
         self.zone = DnsZone.objects.create(
-            connection=self.conn, name="danbyte.lan", zone_type="Primary"
+            connection=self.conn, name="example.lan", zone_type="Primary"
         )
         prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.77.0.0/24")
         self.ip = IPAddress.objects.create(
             tenant=self.tenant, ip_address="10.77.0.60", prefix=prefix,
-            dns_name="mine.danbyte.lan",
+            dns_name="mine.example.lan",
         )
         self.user = User.objects.create_user("op", password="x")
         UserProfile.objects.create(user=self.user).tenants.add(self.tenant)
@@ -53,8 +53,8 @@ class DnsApiTests(APITestCase):
     def drift(self, **over):
         base = dict(
             zone=self.zone, kind="mismatch", record_type="A", ip="10.77.0.60",
-            ip_address=self.ip, danbyte_name="mine.danbyte.lan",
-            server_name="theirs.danbyte.lan",
+            ip_address=self.ip, danbyte_name="mine.example.lan",
+            server_name="theirs.example.lan",
         )
         base.update(over)
         return DnsDrift.objects.create(**base)
@@ -67,7 +67,7 @@ class DnsApiTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.zone.refresh_from_db()
         self.assertTrue(self.zone.sync)
-        self.assertEqual(self.zone.name, "danbyte.lan")
+        self.assertEqual(self.zone.name, "example.lan")
 
     def test_resolve_accept_mismatch_takes_server_name(self):
         d = self.drift()
@@ -77,7 +77,7 @@ class DnsApiTests(APITestCase):
         )
         self.assertEqual(res.status_code, 200, res.content)
         self.ip.refresh_from_db()
-        self.assertEqual(self.ip.dns_name, "theirs.danbyte.lan")
+        self.assertEqual(self.ip.dns_name, "theirs.example.lan")
         self.assertEqual(DnsDrift.objects.count(), 0)
 
     def test_resolve_accept_missing_record_clears_name(self):
@@ -99,12 +99,12 @@ class DnsApiTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.content)
         push.assert_called_once()
         self.ip.refresh_from_db()
-        self.assertEqual(self.ip.dns_name, "mine.danbyte.lan")
+        self.assertEqual(self.ip.dns_name, "mine.example.lan")
         self.assertEqual(DnsDrift.objects.count(), 0)
 
     def test_import_no_prefix_returns_reason_and_suggestion(self):
         rec = DnsRecord.objects.create(
-            zone=self.zone, name="v6.danbyte.lan", record_type="AAAA",
+            zone=self.zone, name="v6.example.lan", record_type="AAAA",
             data="2a09:5e41:b04:40:9d4:1166:767:5034",
             ip="2a09:5e41:b04:40:9d4:1166:767:5034",
         )
@@ -126,20 +126,20 @@ class DnsApiTests(APITestCase):
     def test_create_managed_record(self):
         res = self.client.post(
             "/api/dns-records/",
-            {"zone": str(self.zone.id), "name": "www.danbyte.lan",
+            {"zone": str(self.zone.id), "name": "www.example.lan",
              "record_type": "A", "data": "10.77.0.20", "ttl": "3600"},
             format="json",
         )
         self.assertEqual(res.status_code, 201, res.content)
-        rec = DnsRecord.objects.get(name="www.danbyte.lan")
+        rec = DnsRecord.objects.get(name="www.example.lan")
         self.assertTrue(rec.managed)
         self.assertEqual(rec.ip, "10.77.0.20")
 
     def test_create_cname_and_txt(self):
         for name, rtype, data in [
-            ("alias.danbyte.lan", "CNAME", "www.danbyte.lan"),
-            ("danbyte.lan", "TXT", "v=spf1 -all"),
-            ("danbyte.lan", "MX", "10 mail.danbyte.lan"),
+            ("alias.example.lan", "CNAME", "www.example.lan"),
+            ("example.lan", "TXT", "v=spf1 -all"),
+            ("example.lan", "MX", "10 mail.example.lan"),
         ]:
             res = self.client.post(
                 "/api/dns-records/",
@@ -154,7 +154,7 @@ class DnsApiTests(APITestCase):
                             ("MX", "mail-without-priority")]:
             res = self.client.post(
                 "/api/dns-records/",
-                {"zone": str(self.zone.id), "name": "x.danbyte.lan",
+                {"zone": str(self.zone.id), "name": "x.example.lan",
                  "record_type": rtype, "data": data},
                 format="json",
             )
@@ -162,11 +162,11 @@ class DnsApiTests(APITestCase):
 
     def test_managed_editable_synced_readonly(self):
         mine = DnsRecord.objects.create(
-            zone=self.zone, name="edit.danbyte.lan", record_type="A",
+            zone=self.zone, name="edit.example.lan", record_type="A",
             data="10.77.0.21", ip="10.77.0.21", managed=True,
         )
         synced = DnsRecord.objects.create(
-            zone=self.zone, name="synced.danbyte.lan", record_type="A",
+            zone=self.zone, name="synced.example.lan", record_type="A",
             data="10.77.0.22", ip="10.77.0.22", managed=False,
         )
         r1 = self.client.patch(
@@ -227,11 +227,11 @@ class DnsApiTests(APITestCase):
             tenant=self.tenant, ip_address="10.9.0.5", prefix=other_prefix
         )
         DnsRecord.objects.create(
-            zone=self.zone, name="a.danbyte.lan", record_type="A",
+            zone=self.zone, name="a.example.lan", record_type="A",
             data="10.77.0.60", ip="10.77.0.60", ip_address=self.ip,
         )
         DnsRecord.objects.create(
-            zone=self.zone, name="b.danbyte.lan", record_type="A",
+            zone=self.zone, name="b.example.lan", record_type="A",
             data="10.9.0.5", ip="10.9.0.5", ip_address=other_ip,
         )
         # All records
@@ -240,12 +240,12 @@ class DnsApiTests(APITestCase):
         # By prefix - only the record whose IP is in that prefix
         res = self.client.get(f"/api/dns-records/?prefix={self.ip.prefix_id}")
         self.assertEqual(res.json()["count"], 1)
-        self.assertEqual(res.json()["results"][0]["name"], "a.danbyte.lan")
+        self.assertEqual(res.json()["results"][0]["name"], "a.example.lan")
         # By ip
         res = self.client.get("/api/dns-records/?ip=10.9.0.5")
         self.assertEqual(res.json()["count"], 1)
         # Search
-        res = self.client.get("/api/dns-records/?search=b.danbyte")
+        res = self.client.get("/api/dns-records/?search=b.example")
         self.assertEqual(res.json()["count"], 1)
 
     def test_records_stay_up_without_toggle(self):
@@ -258,7 +258,7 @@ class DnsApiTests(APITestCase):
         self.zone.sync = True
         self.zone.save(update_fields=["sync"])
         rec = DnsRecord.objects.create(
-            zone=self.zone, name="new.danbyte.lan", record_type="A",
+            zone=self.zone, name="new.example.lan", record_type="A",
             data="10.77.0.88", ip="10.77.0.88",
         )
         res = self.client.post(f"/api/dns-records/{rec.id}/import/")
@@ -266,13 +266,13 @@ class DnsApiTests(APITestCase):
         self.assertTrue(res.json()["ok"])
         rec.refresh_from_db()
         self.assertIsNotNone(rec.ip_address)
-        self.assertEqual(rec.ip_address.dns_name, "new.danbyte.lan")
+        self.assertEqual(rec.ip_address.dns_name, "new.example.lan")
 
     def test_import_no_prefix_reports_error(self):
         self.zone.sync = True
         self.zone.save(update_fields=["sync"])
         rec = DnsRecord.objects.create(
-            zone=self.zone, name="off.danbyte.lan", record_type="A",
+            zone=self.zone, name="off.example.lan", record_type="A",
             data="203.0.113.5", ip="203.0.113.5",
         )
         res = self.client.post(f"/api/dns-records/{rec.id}/import/")
@@ -295,7 +295,7 @@ class DnsApiTests(APITestCase):
         self.zone.sync = True
         self.zone.save(update_fields=["sync"])
         rec = DnsRecord.objects.create(
-            zone=self.zone, name="x.danbyte.lan", record_type="A",
+            zone=self.zone, name="x.example.lan", record_type="A",
             data="10.77.0.88", ip="10.77.0.88",
         )
         self.client.force_login(viewer)
@@ -308,7 +308,7 @@ class DnsApiTests(APITestCase):
         self.zone.save(update_fields=["sync"])
         for i, ip in enumerate(["10.77.0.91", "10.77.0.92", "203.0.113.9"]):
             DnsRecord.objects.create(
-                zone=self.zone, name=f"h{i}.danbyte.lan", record_type="A",
+                zone=self.zone, name=f"h{i}.example.lan", record_type="A",
                 data=ip, ip=ip,
             )
         res = self.client.post(
@@ -325,7 +325,7 @@ class DnsApiTests(APITestCase):
         self.zone.save(update_fields=["sync"])
         recs = [
             DnsRecord.objects.create(
-                zone=self.zone, name=f"s{i}.danbyte.lan", record_type="A",
+                zone=self.zone, name=f"s{i}.example.lan", record_type="A",
                 data=ip, ip=ip,
             )
             for i, ip in enumerate(["10.77.0.93", "10.77.0.94", "10.77.0.95"])
@@ -383,7 +383,7 @@ class DnsApiTests(APITestCase):
 
     def test_create_zone_normalises_and_dedupes(self):
         res = self.client.post("/api/dns-zones/", {
-            "connection": str(self.conn.id), "name": "DANBYTE.LAN.",
+            "connection": str(self.conn.id), "name": "EXAMPLE.LAN.",
         }, format="json")
         self.assertEqual(res.status_code, 400, res.content)  # collides with self.zone
 
@@ -410,29 +410,29 @@ class DnsNamePageTests(DnsApiTests):
         """One name, three A records - two in IPAM, one not."""
         for addr in ("10.77.0.60", "10.77.0.61", "10.77.0.62"):
             DnsRecord.objects.create(
-                zone=self.zone, name="www.danbyte.lan", record_type="A",
+                zone=self.zone, name="www.example.lan", record_type="A",
                 data=addr, ip=addr,
                 ip_address=self.ip if addr == "10.77.0.60" else None,
             )
         # A near-miss that `?search=www` would wrongly return.
         DnsRecord.objects.create(
-            zone=self.zone, name="www01.danbyte.lan", record_type="A",
+            zone=self.zone, name="www01.example.lan", record_type="A",
             data="10.77.0.70", ip="10.77.0.70",
         )
 
     def test_name_filter_is_exact(self):
         self._round_robin()
-        r = self.client.get("/api/dns-records/?name=www.danbyte.lan")
+        r = self.client.get("/api/dns-records/?name=www.example.lan")
         self.assertEqual(r.status_code, 200)
         names = {row["name"] for row in r.json()["results"]}
-        self.assertEqual(names, {"www.danbyte.lan"})
+        self.assertEqual(names, {"www.example.lan"})
         self.assertEqual(len(r.json()["results"]), 3)  # the round robin
 
         # search is the thing it must not behave like
-        loose = self.client.get("/api/dns-records/?search=www.danbyte.lan")
+        loose = self.client.get("/api/dns-records/?search=www.example.lan")
         self.assertEqual(len(loose.json()["results"]), 3)
         self.assertIn(
-            "www01.danbyte.lan",
+            "www01.example.lan",
             {row["name"] for row in
              self.client.get("/api/dns-records/?search=www").json()["results"]},
         )
@@ -440,7 +440,7 @@ class DnsNamePageTests(DnsApiTests):
     def test_name_filter_tolerates_a_trailing_dot(self):
         """FQDNs are written with one; links carry whatever was displayed."""
         self._round_robin()
-        r = self.client.get("/api/dns-records/?name=www.danbyte.lan.")
+        r = self.client.get("/api/dns-records/?name=www.example.lan.")
         self.assertEqual(len(r.json()["results"]), 3)
 
     def test_addresses_table_does_not_go_n_plus_1(self):
@@ -449,12 +449,12 @@ class DnsNamePageTests(DnsApiTests):
         is not what this guards. Adding a nested field that needs its own query
         makes the two counts diverge, and that is the regression to catch."""
         self._round_robin()
-        url = "/api/dns-records/?name=www.danbyte.lan"
+        url = "/api/dns-records/?name=www.example.lan"
         with CaptureQueriesContext(connection) as few:
             self.client.get(url)
         for n in range(63, 70):  # seven more records on the same name
             DnsRecord.objects.create(
-                zone=self.zone, name="www.danbyte.lan", record_type="A",
+                zone=self.zone, name="www.example.lan", record_type="A",
                 data=f"10.77.0.{n}", ip=f"10.77.0.{n}", ip_address=self.ip,
             )
         with CaptureQueriesContext(connection) as many:
@@ -464,7 +464,7 @@ class DnsNamePageTests(DnsApiTests):
 
     def test_ip_detail_carries_status_prefix_and_holder(self):
         self._round_robin()
-        rows = self.client.get("/api/dns-records/?name=www.danbyte.lan").json()
+        rows = self.client.get("/api/dns-records/?name=www.example.lan").json()
         linked = [r for r in rows["results"] if r["ip_detail"]]
         self.assertEqual(len(linked), 1)
         detail = linked[0]["ip_detail"]
@@ -480,9 +480,9 @@ class DnsNamePageTests(DnsApiTests):
         """The fallback for a name that only reverse DNS knows about."""
         IPAddress.objects.create(
             tenant=self.tenant, ip_address="10.77.0.99",
-            prefix=self.ip.prefix, dns_name="mine01.danbyte.lan",
+            prefix=self.ip.prefix, dns_name="mine01.example.lan",
         )
-        r = self.client.get("/api/ips/?dns_name=mine.danbyte.lan")
+        r = self.client.get("/api/ips/?dns_name=mine.example.lan")
         self.assertEqual(r.status_code, 200)
         got = [row["ip_address"] for row in r.json()["results"]]
         self.assertEqual(got, ["10.77.0.60"])  # not the mine01 near-miss
@@ -492,13 +492,13 @@ class DnsNamePageTests(DnsApiTests):
         records what Danbyte knows and must not imply a server-side change."""
         r = self.client.patch(
             f"/api/ips/{self.ip.id}/",
-            {"dns_name": "www.danbyte.lan"}, content_type="application/json",
+            {"dns_name": "www.example.lan"}, content_type="application/json",
         )
         self.assertEqual(r.status_code, 200, r.content)
         self.ip.refresh_from_db()
-        self.assertEqual(self.ip.dns_name, "www.danbyte.lan")
+        self.assertEqual(self.ip.dns_name, "www.example.lan")
         # ...and the name page now finds it by exact name.
-        found = self.client.get("/api/ips/?dns_name=www.danbyte.lan").json()
+        found = self.client.get("/api/ips/?dns_name=www.example.lan").json()
         self.assertEqual(
             [x["ip_address"] for x in found["results"]], ["10.77.0.60"]
         )

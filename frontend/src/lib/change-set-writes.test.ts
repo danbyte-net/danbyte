@@ -55,7 +55,7 @@ const ABOVE: [RegExp, string][] = [
     "Planning on a task: not offered while working in a set",
   ],
   [
-    /(DELETE \/api\/(prtg\/sensor-pins|windows-connections)|PATCH \/api\/prtg\/connections|POST \/api\/monitoring\/policies|POST \/api\/catalyst-changes\/accept-selected|POST \/api\/monitoring\/assignments|PATCH \/api\/monitoring\/(assignments|policies|sla-check-groups)|POST \/api\/device-types\/import-yaml|POST \/api\/virtualization-sources\/\{\}\/sync|POST \/api\/discovery\/findings\/take-back)/,
+    /(PUT \/api\/eol\/platforms|DELETE \/api\/(prtg\/sensor-pins|windows-connections)|PATCH \/api\/prtg\/connections|POST \/api\/monitoring\/policies|POST \/api\/catalyst-changes\/accept-selected|POST \/api\/monitoring\/assignments|PATCH \/api\/monitoring\/(assignments|policies|sla-check-groups)|POST \/api\/device-types\/import-yaml|POST \/api\/virtualization-sources\/\{\}\/sync|POST \/api\/discovery\/findings\/take-back)/,
     "The same button says another write of it, or the one that opens it does",
   ],
 ]

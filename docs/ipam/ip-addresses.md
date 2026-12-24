@@ -26,7 +26,7 @@ You need *add* on IP addresses. An address can exist once in each VRF.
 
 | Field | Worth knowing |
 |---|---|
-| **Subnet** | The prefix. **Site** and **VRF** beside it only make the list shorter |
+| **Prefix** | **Site** and **VRF** beside it only make the list shorter |
 | **Range** | Shown when the prefix has IP ranges. Offers the free addresses in it, and **Next free** |
 | **Mask length** | Only when it differs from the prefix, such as a `/31` link inside a `/24` |
 | **Status** | Where the address is in its life: assigned, reserved. Some statuses ask for a **Reservation note** |

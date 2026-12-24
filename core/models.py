@@ -638,7 +638,7 @@ class DeploymentSettings(SettingsRow):
     # Vault - reached directly (TLS-verified), not via the tenant SSRF guard.
     vault_addr = models.CharField(
         max_length=255, blank=True, default="",
-        help_text="Vault/OpenBao base URL, e.g. https://vault.danbyte.lan:8200.",
+        help_text="Vault/OpenBao base URL, e.g. https://vault.example.lan:8200.",
     )
     vault_mount = models.CharField(
         max_length=64, blank=True, default="danbyte",

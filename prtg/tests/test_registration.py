@@ -3,8 +3,8 @@ policies > register all), sensor profiles, the planned changes and their
 detail, apply refused, the API and its tenant boundary - against the fake
 PRTG on the lab's recordings.
 
-The lab, as the recordings have it: sw-01 (2080, 10.0.0.2) and db-dev01
-(2081, 10.0.0.41) and db-zabbix (2082, 10.0.0.53: Ping v2 2092 and HTTP
+The lab, as the recordings have it: sw-01 (2080, 10.0.0.2) and web-01
+(2081, 10.0.0.61) and zabbix-01 (2082, 10.0.0.73: Ping v2 2092 and HTTP
 2100) directly under the Local Probe (1); gw (2095) in Linux / macOS / Unix
 (55). Groups include Servers (64) under Windows (54) under Network
 Discovery (50) under the Local Probe.
@@ -192,7 +192,7 @@ class PrecedenceTests(_Plan):
         self.conn.register_group_id = LINUX
         self.conn.save()
         fresh = self.device("fresh", "10.0.0.90")
-        linked = self.device("db-zabbix", "10.0.0.53")
+        linked = self.device("zabbix-01", "10.0.0.73")
         self.link(linked, 2082)
         retired = self.device("gone", "10.0.0.92")
         retired.status = Status.objects.create(
@@ -438,8 +438,8 @@ class ProposalTests(_Plan):
         self.assertEqual(self.changes(PrtgChange.ADD_SENSOR), [])
 
     def test_add_sensor_for_a_linked_device(self):
-        d = self.device("db-zabbix", "10.0.0.53")
-        self.read()  # links db-zabbix and imports its Ping v2 and HTTP sensors
+        d = self.device("zabbix-01", "10.0.0.73")
+        self.read()  # links zabbix-01 and imports its Ping v2 and HTTP sensors
         snmp = profile(self.conn, "Std", ("ping", {}, True), ("snmp_uptime", {}, True),
                        ("snmp_cpu", {}, False))
         policy(self.conn, "std", snmp)
@@ -455,7 +455,7 @@ class ProposalTests(_Plan):
         self.assertFalse(self.changes(PrtgChange.CREATE_DEVICE))
 
     def test_remove_sensor_marks_an_unwanted_danbyte_sensor(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         sensor = PrtgSensor.objects.get(objid="2100")
         sensor.tags = ["httpsensor", "danbyte-def-0123456789ab"]
@@ -468,7 +468,7 @@ class ProposalTests(_Plan):
         self.assertEqual(c.detail["tag"], "danbyte-def-0123456789ab")
 
     def test_move_device_when_the_group_differs(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         policy(self.conn, "linux", self.ping, group=LINUX)
         self.plan()
@@ -485,7 +485,7 @@ class ProposalTests(_Plan):
     def test_a_device_waiting_for_its_link_is_not_created(self):
         self.conn.link_mode = PrtgConnection.LINK_REVIEW
         self.conn.save()
-        self.device("db-zabbix", "10.0.0.53")
+        self.device("zabbix-01", "10.0.0.73")
         policy(self.conn, "all", self.ping)
         with mock.patch("prtg.client.PAGE_GAP_SECONDS", 0):
             counts = self.read()
@@ -611,7 +611,7 @@ class ProposalTests(_Plan):
         self.assertEqual(c.detail["host"], "10.0.0.95")
 
     def test_preview_for_one_object(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         snmp = profile(self.conn, "Std", ("ping", {}, True), ("snmp_uptime", {}, True))
         policy(self.conn, "std", snmp, group=LOCAL_PROBE)
@@ -634,7 +634,7 @@ class ProposalTests(_Plan):
         self.assertEqual(out["sensors"][0]["sensor"]["objid"], "2092")
 
     def test_coverage_for_a_linked_device(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()  # Ping v2 2092 and HTTP 2100
         PrtgSensor.objects.filter(objid="2100").update(tags=["danbyte-manual"])
         std = profile(self.conn, "Std", ("ping", {}, True), ("snmp_uptime", {}, True),
@@ -668,7 +668,7 @@ class ProposalTests(_Plan):
         self.assertEqual(row["status"], "skipped")
 
     def test_coverage_marks_old_definitions_and_prtg_sensors(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         PrtgSensor.objects.filter(objid="2100").update(tags=[instance_tag("gone")])
         cov = preview(self.conn, d)["coverage"]

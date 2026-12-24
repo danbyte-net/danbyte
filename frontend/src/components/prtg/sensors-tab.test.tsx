@@ -26,11 +26,11 @@ vi.mock("@/lib/use-me", () => ({
 const LINK = {
   id: "l1",
   connection: "c1",
-  device: { id: "d1", name: "db-dev01" },
+  device: { id: "d1", name: "web-01" },
   virtual_machine: null,
   objid: "2081",
-  name: "db-dev01",
-  host: "10.0.0.41",
+  name: "web-01",
+  host: "10.0.0.61",
   probe_name: "Local Probe",
   group_path: "Lab",
   matched_by: "address",
@@ -536,7 +536,7 @@ describe("PrtgMonitoringRow", () => {
     )
     expect(
       row.querySelector("[data-testid=monitoring-source]")?.textContent
-    ).toContain("db-dev01")
+    ).toContain("web-01")
     expect(
       screen.getByText("3 sensors").closest("a")?.getAttribute("href")
     ).toBe("/devices/d1?tab=sensors")
