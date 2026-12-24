@@ -25,13 +25,68 @@ Until 0.22 each job was a systemd timer that started Python and Django for itsel
 
 In a container the scheduler runs those too, except the upgrade: there the image is what is upgraded.
 
+### Who watches the scheduler {#scheduler-watch}
+
+`run_scheduler` (`core/beat.py`) starts the jobs of `core/schedule.py`. It can't
+report its own end, so others look (`core/scheduler_watch.py`).
+
+| Who looks | When | Why it |
+|---|---|---|
+| Worker pool, its parent process | Every minute | Runs on every installation |
+| Fast lane, in a thread of its own | Every minute | Still there when the workers are not |
+| Web server | On `/api/health/`, `/api/me/` and an Outpost's hello, at most once a minute per process, in a thread | These requests come by themselves |
+
+The WebSocket service does not look: it does nothing while no page is open. There
+is no extra service for this either, as that could stop just the same.
+
+What is kept, and where:
+
+| Key or column | Holds |
+|---|---|
+| Redis `danbyte:schedule:alive` | What the scheduler says of itself, written every 15 seconds, gone after 60 |
+| Redis `danbyte:schedule:last` | When it last wrote that. Stays |
+| Redis `danbyte:schedule:watched` | Taken by the first who looks in a minute |
+| Redis `danbyte:schedule:missing` | Since when the watchers see no scheduler. Gone after five minutes without a look |
+| `DeploymentSettings.scheduler_down_since` | Set while the administrators know of the stop |
+
+- The stop must be seen for ten minutes, not only be old. A server that was off all
+  night has an old last run and a scheduler that is just starting.
+- An upgrade or a restore sets the count back. A restore also empties
+  `scheduler_down_since`, which is from the day of the backup.
+- The stop is in the database because Redis can be emptied, and because one
+  conditional `UPDATE` lets exactly one of several web servers tell it.
+- The email goes out from the process that looked, not through a queue.
+- Without Redis nothing is told. The page and `/api/health/` say `unknown`.
+- `run_scheduler --once` from cron is never there for long, so a last run of less
+  than ten minutes ago counts as running.
+
+While Redis is away the scheduler keeps the slots in memory and takes no locks. It
+looks for Redis every 30 seconds and when a job is due, and then hands both over
+(`Beat._hand_over`), so nothing runs twice after a restart.
+
+`ScheduledTask.is_late` decides about one job. It gets the later of the job's last
+start and the scheduler's own start (`since` in the alive key).
+
 ## Workers
 
 The number of web workers is twice the CPU count and one, at most 8. Each holds a connection, and above that a large server used up PostgreSQL's 100. A connection is kept for `DB_CONN_MAX_AGE`, 60 seconds.
 
 Redis can be slow or gone without stopping the pages. The one value each request reads from the cache is then read from the database, and a call to Redis gives up after 2 seconds.
 
-A quarter of the background workers never takes slow work, see [Jobs](../features/jobs.md#workers-that-are-kept-free).
+### Queues {#queues}
+
+| Queue | For |
+|---|---|
+| `default` | Checks, and what a person waits for: imports, bulk edits, merges, reports |
+| `high` | Syncs that a person started |
+| `low` | Webhooks, deploys, vulnerability matching, scheduled syncs, compliance |
+| `discovery` | Runs of Discovery, up to six hours |
+
+- Every worker takes `default` first. A quarter of them, at least one, never takes `low` or `discovery`.
+- When Discovery holds all that take `low`, one more worker starts. It stops when `low` is empty or after 25 jobs.
+- A long import gives its worker back after a minute when others wait, and goes on from `low`.
+- A tenant has at most a third of the workers of `low` for one kind of follow-up, and vulnerability jobs run one at a time. A worker that is killed keeps its place for a few minutes, until the others clean up.
+- The page of services leaves out units that are installed but neither run nor are turned on. A server links units of development too, and starting those would put two programs on one port.
 
 ## Logs
 
@@ -90,3 +145,16 @@ The ODA File Converter also works, but its licence doesn't allow Danbyte to ship
 **Rendering.** Templates have a limit for time, size and loops, so one can't hold a worker until gunicorn stops it. The limits are checked from the sandbox's own hooks, without a thread. Renders at the same time are counted in a lock file, so a worker that dies gives its place back. All together are one fewer than the web workers, so that one stays free.
 
 **Patterns.** A regular expression can be written so that it takes hours. Each is stopped after a fifth of a second and all in a request after two. In the background a slow one matches nothing, is named in the log, and is left alone for a minute after five times.
+
+## danbyte-admin {#danbyte-admin}
+
+`scripts/danbyte-admin` is one file of Python without packages, so it runs when the virtual environment is broken. It reads systemd, `/proc`, Redis and the health address directly, and asks Django only once and on `R`.
+
+- **User units.** There are no system units. `systemctl --user` as root talks to root's own manager and does nothing, without an error. So it runs through `sudo -u` with `HOME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`.
+- **The list of units** comes from the server, not from `services/`. A server can have units that the repository doesn't know. Development units are left out: `danbyte-infra` would start a second PostgreSQL on the same port.
+- **Off stays off.** `systemctl --user disable` deletes a linked unit file, so the link is put back and the name kept in `~/.config/danbyte/units-off`. Upgrades read that.
+- **Health** is the field `status` and not the HTTP code. That is 200 also when something is wrong, or a watcher would restart an upgrade that is half done.
+- **Upgrades** go through `manage.py start_upgrade`, with the same lock and unit as the page.
+- **Certificates.** The paths are read from the nginx that runs, never guessed: a key in another folder than its certificate is normal, and a pair that doesn't fit only fails at the next reload. Only Danbyte's own site is touched. A pair that certbot links isn't written over. The copies in the application's folder are renewed too, or the next upgrade would bring the old one back.
+- **No shell.** Commands are lists of arguments, and secrets go through the environment, since `/proc` shows arguments to all.
+- It always works from the application's folder, because Django reads `.env` from there.

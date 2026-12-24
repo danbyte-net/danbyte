@@ -86,7 +86,7 @@ Metadata is read again every hour, so a new certificate at the provider doesn't 
 
 The provider's address may be private: an administrator typed it, as with LDAP. It is logged.
 
-**Invites and reset links** go through the mail server of the installation, never a tenant's. Whoever runs a tenant's server could otherwise read them.
+**Invites, codes and reset links** only go through a tenant's mail server when the account works in that tenant alone. See [Mail](tenant-settings.md#what-emails-use-which-relay).
 
 ## Confirm it's you {#prove-its-you}
 

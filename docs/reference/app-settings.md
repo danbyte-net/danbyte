@@ -1181,7 +1181,7 @@ The plugins installed on this server, with a switch for this tenant.
 | **On** | Whether the plugin works in this tenant. | As the plugin says, usually on |
 | **Upload plugin** | Only superusers. The plugin runs its own code on the server. | - |
 
-More: [Installing a plugin](../architecture/plugins.md#installing-a-plugin).
+More: [Installing a plugin](../getting-started/plugins.md).
 
 ## Network {#network}
 

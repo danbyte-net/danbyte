@@ -2,170 +2,57 @@
 icon: lucide/shield-check
 ---
 
-# Tenant + VRF isolation
+# Tenants and VRFs: how it works
 
-The two stacked scopes that make Danbyte safe for MSPs and large enterprises.
+What keeps the data of tenants apart, and how the same network can exist twice.
 
-## Tenant
+## Tenants {#tenant}
 
-A `Tenant` is the **hard isolation boundary**. For an MSP, one tenant per
-customer. For a single-company deployment, one tenant.
+`core.Tenant` is the hard border: one for each customer, or one in all for a company. Its parent is `core.Organization`. Every object has `tenant`, and every queryset is limited to it before anything from the request is used. Objects of several tenants are never shown together, so no list has a column for it.
 
-| | |
-|---|---|
-| **Model** | `core.Tenant` |
-| **PK** | UUID |
-| **Parent** | `core.Organization` (the SaaS install) |
-| **Visibility** | Tenants are *never displayed together*. The UI shows one tenant at a time. |
-| **Switcher** | Sidebar dropdown (Phase 2 - UI hook is in place; lands shortly) |
-| **Session storage** | `request.session['current_tenant_id']` |
+The tenant of a browser is in `request.session["current_tenant_id"]`. An API token has its own.
 
-Every domain object has a `tenant` FK:
+## VRFs {#vrf}
 
-- `Site`, `VRF`, `Prefix`, `IPAddress`, `VLAN`, `Device`, `DeviceType`, `Cable`
+A VRF (`api.VRF`) is a routing table in a tenant. Two prefixes with the same network in different VRFs are both valid. `NULL` is the global table.
 
-There is **no tenant column** in any list - by construction, every list is
-already scoped to a single tenant.
+## Ids in a request {#relations-in-api-writes}
 
-## VRF
+An id in a request is never proof that the object belongs to the caller. Every relation that can be written goes through `TenantScopedPrimaryKeyRelatedField` in `api/serializers.py`. With `TenantScopedModelSerializer`, a serializer has it for all its relations.
 
-A `VRF` is a **routing context** inside a tenant. Two prefixes with identical
-CIDR in different VRFs are valid and distinct - that's the whole point of L3VPN-style
-separation.
+It only finds rows of the active tenant: directly, through a parent (`_PARENT_TENANT_PATH`, such as an interface through its device), or through a connection (`_TENANT_Q`, for synced scopes and zones). With site separation, somebody limited to sites also only finds rows of those sites and common ones.
 
-| | |
-|---|---|
-| **Model** | `api.VRF` |
-| **PK** | UUID |
-| **Fields** | `name`, `rd` (route distinguisher), `description`, `enforce_unique`, `color` |
-| **Parent** | `Tenant` |
+Another tenant's id, another site's and one that doesn't exist all give the same 400, so the answer tells nothing. The checks of permissions still run after it.
 
-`Prefix.vrf`, `IPAddress.vrf` and `IPRange.vrf` are nullable; `NULL` means the
-**Global VRF**.
+`api/tests_isolation_relations.py` goes through every serializer and fails when a relation isn't scoped. The few exceptions are in `ALLOWED_UNSCOPED`, each with its reason.
 
-### The prefix owns the routing context
+## Networks that exist twice
 
-Only `Prefix.vrf` is set directly. An address's and a range's VRF are
-**denormalised** from the prefix they belong to - they exist so a query can
-filter by VRF without a join, and they are kept in step automatically:
+### Only the prefix has one {#the-prefix-owns-the-routing-context}
 
-- saving an `IPAddress` or `IPRange` re-derives its VRF from its prefix;
-- moving a **prefix** into (or out of) a VRF carries every address and range in
-  it along, in one update.
+The VRF of an address and of a range is copied from its prefix, so that a list can filter on it without a join. Saving an address or range copies it again, and moving a prefix moves all that is in it, in one update. An address therefore can't be in another VRF than its prefix.
 
-So there is no way to put an address in a different VRF from its prefix, and no
-state where the two disagree. To move an address between VRFs, move it to a
-prefix in the target VRF.
+A sync works the same way. It looks for a prefix that has the address, and the VRF follows. What can be set is in which VRFs it looks (`api/vrf_placement.py`).
+{ #placing-addresses-that-arrive-from-outside }
 
-### Placing addresses that arrive from outside
-
-The same rule decides where a **synced** address lands: the sync picks a
-containing prefix, and the prefix's VRF follows. So the configurable part is
-*which VRF's prefixes are eligible*, never what VRF to stamp on the address.
-`api/vrf_placement.py` is the single resolver - used by the Proxmox/vCenter,
-Windows DHCP/DNS and SNMP-discovery paths alike. See [where synced addresses
-land](../features/external-sync.md#where-synced-addresses-land).
-
-## The uniqueness trick
-
-The constraint that makes overlapping CIDRs work cleanly:
+### Unique, also without a VRF {#the-uniqueness-trick}
 
 ```python
-class Prefix(models.Model):
-    tenant = FK(Tenant)
-    vrf    = FK(VRF, null=True)
-    cidr   = CharField
-
-    class Meta:
-        constraints = [
-            UniqueConstraint(
-                fields=['tenant', 'vrf', 'cidr'],
-                nulls_distinct=False,                       # ← Postgres 15+
-                name='uniq_prefix_tenant_vrf_cidr',
-            )
-        ]
+UniqueConstraint(
+    fields=["tenant", "vrf", "cidr"],
+    nulls_distinct=False,          # PostgreSQL 15 or later
+    name="uniq_prefix_tenant_vrf_cidr",
+)
 ```
 
-The `nulls_distinct=False` is critical: without it, PostgreSQL would treat two
-`(tenant, NULL, '10.0.10.0/24')` rows as distinct (because two NULLs aren't
-equal in SQL by default). With it, Global behaves like a real VRF for
-uniqueness purposes - exactly one `10.0.10.0/24` is allowed per `(tenant,
-Global)`, and exactly one per `(tenant, production)`, etc.
+For PostgreSQL, two `NULL` aren't the same. Without `nulls_distinct=False`, the same prefix could be in the global table many times. Addresses have the same rule.
 
-Same constraint applies to `IPAddress`: `(tenant, vrf, ip_address)`.
+## Finding the tenant of a request {#resolution}
 
-## Reading the prefix list with VRFs
+`_get_active_tenant(request)` takes the one in the session if it is active and the user may use it, else the first they have. In a job, give the tenant along and check it again: it can have been turned off since.
 
-When `sort=cidr` (the default), the list view groups prefixes by `(vrf,
-family)` before computing depth - so:
+## Deleting a tenant {#deleting}
 
-1. **Depth resets per VRF.** `10.0.0.0/16` in `production` doesn't pretend to
-   parent `10.0.10.0/24` in `lab`.
-2. **Families don't cross.** An IPv4 `/16` never claims an IPv6 child.
-3. **Each VRF gets its own section header** with name, RD, and prefix count.
-4. **Global comes first**, then named VRFs alphabetically.
+Objects have `on_delete=CASCADE` for the tenant, but catalogs such as statuses, roles, VRFs and sites have `PROTECT`, so that no single line can take a customer away. The delete goes through these in order, in one transaction.
 
-```text
-▾ VRF · Global         25 prefixes
-   10.0.0.0/16
-     └ 10.0.10.0/24
-     └ 10.0.20.0/24
-   …
-
-▾ VRF · production     3 prefixes        RD 65001:100
-   10.0.0.0/16                                ← same CIDR, different VRF - fine
-     └ 10.0.10.0/24
-     └ 10.0.20.0/24
-
-▾ VRF · lab            2 prefixes        RD 65001:200
-   10.10.0.0/16
-     └ 10.10.10.0/24
-```
-
-## What gets inherited
-
-When creating a child prefix from a parent's "Add child prefix" button or
-clicking an allocate row in the chooser:
-
-- **VRF** is copied from the parent (so a child of a production prefix lands in `production`)
-- **Site** is copied from the parent
-- **VLAN** is copied from the parent (you can clear it)
-
-The form shows a small green confirmation chip: *"Inheriting site + VLAN from
-parent 10.0.10.0/24"*.
-
-## Relations in API writes
-
-An id in a request body is never proof that the object is the caller's. Every
-writable relation to a tenant-scoped model resolves through
-`TenantScopedPrimaryKeyRelatedField` (`api/serializers.py`); a model
-serializer gets it for all its generated relations by subclassing
-`TenantScopedModelSerializer`. The lookup only finds:
-
-- rows of the **active tenant** - directly, through a parent
-  (`_PARENT_TENANT_PATH`, e.g. an interface through its device), or through
-  a connection for synced DHCP scopes and DNS zones (`_TENANT_Q`);
-- under **enhanced site separation**, for a site-limited editor, rows of the
-  sites they edit or shared (no-site) rows.
-
-Anything else - another tenant's id, another site's object, an id that does
-not exist - is a `400` on that field, worded the same either way so the
-answer leaks nothing. The viewsets' own ownership and RBAC checks still run
-after it.
-
-`api/tests_isolation_relations.py` walks every serializer and fails when a
-writable relation to a tenant-scoped model is not scoped. Its
-`ALLOWED_UNSCOPED` list holds the few deployment-admin surfaces (SSO group
-mappings, backup schedules) that may reference any tenant's rows, each with
-the reason.
-
-## What's enforced where
-
-| Constraint | Where |
-|---|---|
-| Same `(tenant, vrf, cidr)` rejected | `PrefixForm.clean()` (clean error) + DB `UniqueConstraint` (failsafe) |
-| Same `(tenant, vrf, ip_address)` rejected | `IPAddressForm.clean_ip_address()` + DB |
-| IP must fall inside its parent prefix | `IPAddressForm.clean_ip_address()` |
-| CIDR must be valid (canonical form) | `PrefixForm.clean_cidr()` (uses `ipaddress.ip_network`) |
-| Cross-tenant queries | Every view's `Prefix.objects.filter(tenant=tenant)` - soft (caller responsibility); add a `TenantOwnedManager` later for safety |
-| Cross-tenant ids in a write | `TenantScopedPrimaryKeyRelatedField` on every writable relation, guarded by `api/tests_isolation_relations.py` |
+`TenantGroup` belongs to the organization and not to a tenant. It can't be its own parent. A name without Latin letters gets the slug `group`, `group-2` and so on.
