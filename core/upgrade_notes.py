@@ -1003,7 +1003,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "--remote to also delete them in Vault or Key Vault."
         ),
         snippet=_SECRET_CLEANUP,
-        docs="monitoring/certificates/#removing-orphaned-secrets",
+        docs="access/secret-store/#removing-orphaned-secrets",
         check=_no_secret_orphans,
     ),
     UpgradeNote(
@@ -1061,7 +1061,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "nmap. On that server, run sudo /opt/danbyte-outpost/danbyte-outpost "
             "migrate-service-user, or run the installer again."
         ),
-        docs="monitoring/outposts/#discovery-on-an-outpost",
+        docs="features/discovery-outposts/",
         check=_outposts_run_discovery,
     ),
     UpgradeNote(
@@ -1073,7 +1073,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "must allow the hosts of NVD, EPSS and OSV in connect-src."
         ),
         snippet=_NGINX_VULN_CSP,
-        docs="features/vulnerabilities/#browser-mode",
+        docs="features/vulnerabilities/data/#browser-mode",
         platforms=("systemd",),
         check=_vuln_csp_allows_browser_sync,
         host=True,
@@ -1248,7 +1248,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "→ Site certificate. New installations already have it."
         ),
         snippet=_TLS_UNIT,
-        docs="monitoring/certificates/#the-sites-own-certificate",
+        docs="monitoring/certificates/site/",
         platforms=("systemd",),
         check=_tls_unit_installed,
         host=True,
@@ -1262,7 +1262,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "nginx must send /.well-known/acme-challenge/ on port 80 to Danbyte."
         ),
         snippet=_NGINX_ACME,
-        docs="monitoring/certificates/#the-sites-own-certificate",
+        docs="monitoring/certificates/site/",
         platforms=("systemd",),
         check=_acme_proxied,
         host=True,

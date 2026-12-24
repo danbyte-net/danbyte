@@ -603,7 +603,7 @@ Where Danbyte stores passwords, keys and other secrets. Changing the store does 
 | **Vault address, KV v2 mount, Vault token, Allow plain HTTP, Verify TLS certificate** | For Vault. | Mount `danbyte`, certificate verified |
 | **Key Vault URL, Directory (tenant) ID, Application (client) ID, Client secret, Sign-in endpoint** | For Azure Key Vault. | Empty |
 
-More: [The secret store (for issuance keys)](../monitoring/certificates.md#the-secret-store-for-issuance-keys).
+More: [The secret store (for issuance keys)](../access/secret-store.md).
 
 ## Sites & people {#people}
 
@@ -857,7 +857,7 @@ Level: tenant. Who: administrators of the tenant.
 | **Delete MACs not seen for** | Days. | 30 |
 | **Poll devices every** | For all devices that this server polls. Outposts poll their own devices. | Off |
 
-More: [MAC tracking](../features/snmp-discovery.md#mac-settings).
+More: [MAC tracking](../features/snmp-discovery/macs.md#mac-settings).
 
 ### Switch port suggestions {#monitoring-arp-sources}
 
@@ -870,7 +870,7 @@ Suggests the switch port of each IP address, from the ARP and MAC tables.
 |---|---|---|
 | **Routers for the ARP table** | The routers and firewalls of the network. | Empty: the ARP table of each switch |
 
-More: [Switch-link suggestions & the uplink guard](../features/snmp-discovery.md#switch-link-suggestions-the-uplink-guard).
+More: [Switch-link suggestions & the uplink guard](../features/snmp-discovery/drift.md#switch-link-suggestions).
 
 ### MAC vendors {#monitoring-mac-vendors}
 
@@ -967,7 +967,7 @@ Level: all tenants. Who: administrators of all tenants.
 
 A page of its own, opened from the *Vulnerability data* card: your browser downloads the data and gives it to the server.
 
-More: [Browser mode](../features/vulnerabilities.md#browser-mode).
+More: [Browser mode](../features/vulnerabilities/data.md#browser-mode).
 
 ### Support coverage {#lifecycle-coverage}
 
@@ -1211,7 +1211,7 @@ The TLS certificate of the Danbyte website.
 | **Upload certificate** | **Certificate**, **Private key** and, if there is one, the **Certificate chain**. | - |
 | **Renew self-signed automatically** |  | On |
 
-More: [The site's own certificate](../monitoring/certificates.md#the-sites-own-certificate).
+More: [The site's own certificate](../monitoring/certificates/site.md).
 
 ### Notification channels {#network-proxy}
 

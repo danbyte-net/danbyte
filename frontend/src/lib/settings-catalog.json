@@ -1055,7 +1055,7 @@
       ],
       "scopes": ["deployment"],
       "fields": ["Store"],
-      "docs": "monitoring/certificates/#the-secret-store-for-issuance-keys"
+      "docs": "access/secret-store/"
     },
     {
       "key": "security.terminal",
@@ -1374,7 +1374,7 @@
         "Delete MACs not seen for"
       ],
       "tab": "snmp",
-      "docs": "features/snmp-discovery/#mac-settings"
+      "docs": "features/snmp-discovery/macs/#mac-settings"
     },
     {
       "key": "monitoring.schedule",
@@ -1530,7 +1530,7 @@
       ],
       "was": ["/settings/monitoring#switch-link-suggestions"],
       "tab": "snmp",
-      "docs": "features/snmp-discovery/#switch-link-suggestions-the-uplink-guard"
+      "docs": "features/snmp-discovery/drift/#switch-link-suggestions"
     },
     {
       "key": "lifecycle.vulnerabilities",
@@ -1622,7 +1622,7 @@
       "to": "/settings/vulnerabilities/sync",
       "scopes": ["deployment"],
       "was": ["/settings/admin#browser-sync"],
-      "docs": "features/vulnerabilities/#browser-mode"
+      "docs": "features/vulnerabilities/data/#browser-mode"
     },
     {
       "key": "lifecycle.coverage",
@@ -1971,7 +1971,7 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/updates#site-certificate"],
-      "docs": "monitoring/certificates/#the-sites-own-certificate"
+      "docs": "monitoring/certificates/site/"
     },
     {
       "key": "install.version",

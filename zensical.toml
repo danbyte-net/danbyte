@@ -177,7 +177,10 @@ nav = [
       { "Danbyte's own" = "monitoring/certificates/site.md" },
     ] },
     { "SSH host keys" = "monitoring/ssh-host-keys.md" },
-    { "Compliance" = "features/compliance.md" },
+    { "Compliance" = [
+      { "Overview" = "features/compliance.md" },
+      { "What rules can check" = "features/compliance/checks.md" },
+    ] },
     { "Change log" = "features/change-log.md" },
     { "Jobs" = "features/jobs.md" },
   ] },
@@ -258,6 +261,7 @@ nav = [
     { "API by area" = [
       { "Applications" = "reference/api/applications.md" },
       { "Certificates" = "reference/api/certificates.md" },
+      { "Compliance" = "reference/api/compliance.md" },
       { "Configurations" = "reference/api/configs.md" },
       { "Device profiles" = "reference/api/device-profiles.md" },
       { "Devices" = "reference/api/devices.md" },
@@ -283,6 +287,7 @@ nav = [
     { "How it works" = [
       { "Applications" = "architecture/applications.md" },
       { "Certificates" = "architecture/certificates.md" },
+      { "Compliance" = "architecture/compliance.md" },
       { "Configurations" = "architecture/configs.md" },
       { "Devices" = "architecture/devices.md" },
       { "Discovery" = "architecture/discovery.md" },
