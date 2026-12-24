@@ -45,7 +45,8 @@ KEPT = {
     "compliance/eol_sources.py": WIRED, "core/batch_memo.py": REQUEST,
     "core/email.py": CODE, "core/looking.py": REQUEST, "core/numbers.py": REQUEST,
     "core/reserved_ids.py": REQUEST,
-    "core/row_journal.py": CODE, "core/ssrf.py": "the server's settings",
+    "core/row_journal.py": CODE, "core/safe_yaml.py": REQUEST,
+    "core/ssrf.py": "the server's settings",
     "core/timezones.py": CODE, "core/trial.py": REQUEST, "core/upgrade_migrate.py": "an upgrade",
     "core/version.py": "the release and its migrations", "core/whats_new/__init__.py": CODE,
     "customization/object_registry.py": CODE, "danbyte_checks/base.py": WIRED,
@@ -89,6 +90,7 @@ RAW = {
     "monitoring/snmp_schedule.py": "a job", "monitoring/views.py": "a run of checks, by its id",
     "oxidized/schedule.py": "a job", "prtg/reader.py": "a job", "prtg/writer.py": "a job",
     "scripting/runner.py": "a job", "vulnerabilities/jobs.py": "a job",
+    "vulnerabilities/record_ids.py": "a job",
 }
 
 _MUTABLE = re.compile(r"^(dict|set|list|OrderedDict|defaultdict|deque|WeakKeyDictionary|"
