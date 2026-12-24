@@ -155,4 +155,6 @@ A rule also can't ask for a tag that another rule sets. Use what the first rule 
 A rule reaches the hosts that the person who saved it may change. If that person is limited to one site, so is the rule. When
 they lose the right, the rule shows **Stopped** and its tags stay. Save the rule again to run it with your own rights.
 
+With [site separation](../access/site-separation.md) on, you don't see a rule with a tag that belongs to another site.
+
 Use the API: [Tags and custom fields API](../reference/api/tags-and-custom-fields.md#a-tag-rule).

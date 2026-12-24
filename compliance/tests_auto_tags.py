@@ -10,7 +10,7 @@ from django.db import connection
 from api.models import Cluster, ClusterType, Device, VirtualMachine
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
-from core.models import Tag, TaggedItem
+from core.models import DeploymentSettings, Tag, TaggedItem
 from core.tags import TAGS, tags_of
 from discovery.models import HostOsFact, HostPackage
 from monitoring.models import SharedCredential
@@ -276,6 +276,24 @@ class ReachTests(Base):
         r = self.client.post(f"{self.URL}{rule.pk}/exceptions/", {
             "object_type": "device", "object_id": str(self.pc.pk)}, format="json")
         self.assertEqual(r.status_code, 400)
+
+    def test_a_rule_with_another_sites_tag_is_not_shown(self):
+        rule = self.make()
+        own = Tag.objects.create(
+            tenant=self.tenant, name="HQ only", slug="hq-only", owning_site=self.hq)
+        self.login(self.person("tag", "device", "installedsoftware", sites=[self.far]))
+        url = f"{self.URL}{rule.pk}/"
+        self.assertEqual(self.client.get(url).status_code, 200)
+        rule.steps.get().tags.add(own)
+        self.assertEqual(self.client.get(url).status_code, 200)  # tags have no site yet
+        dep = DeploymentSettings.load()
+        dep.enhanced_site_separation = True
+        dep.save()
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.assertNotIn("HQ only", self.client.get(self.URL).content.decode())
+        self.login(self.person("tag", "device", sites=[self.hq], name="hq"))
+        self.assertEqual(self.client.get(url).status_code, 200)
 
     def test_who_may(self):
         rule = self.make()

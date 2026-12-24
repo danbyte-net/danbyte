@@ -802,6 +802,9 @@ class RoutedViewsetsRestrictTests(_RoutedViewBase):
     listed, read and deleted another site's rows."""
 
     maxDiff = None
+    #: Cut by what may be viewed; a change asks for every host the row reaches
+    #: (compliance.tests_auto_tags).
+    BY_THEIR_HOSTS = {"TagRuleViewSet"}
 
     def test_every_site_scoped_viewset_restricts_its_queryset(self):
         scoped = set(SITE_PATHS) | set(CATALOG_SITE_PATHS)
@@ -825,6 +828,8 @@ class RoutedViewsetsRestrictTests(_RoutedViewBase):
                 view = self._view(cls, action, method)
                 with mock.patch.object(rbac, "restrict_queryset", side_effect=record):
                     view.get_queryset()
+                if cls.__name__ in self.BY_THEIR_HOSTS and (slug, "view") in seen:
+                    continue
                 if (slug, verb) not in seen:
                     bypass.append(f"{cls.__module__}.{cls.__name__}.{action} ({slug})")
             checked.add(slug)

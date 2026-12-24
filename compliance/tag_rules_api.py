@@ -299,9 +299,17 @@ class TagRuleViewSet(TenantScopedViewSet):
                        "ready_made_one": "view"}
 
     def get_queryset(self):
-        # Not cut like tags are: a rule has no site, its hosts do.
+        # A rule has no site, its hosts do: changing one asks for the hosts (_covers), not
+        # for its tags. One with a tag the reader may not view is not shown at all.
         tenant = _get_active_tenant(self.request)
-        return self.queryset.filter(tenant=tenant) if tenant else self.queryset.none()
+        if tenant is None:
+            return self.queryset.none()
+        seen = rbac.restrict_queryset(
+            Tag.objects.all(), self.request.user, tenant, "tag", "view")
+        hidden = Tag.objects.filter(rule_steps__rule__tenant=tenant).exclude(
+            pk__in=seen.order_by().values("pk"))
+        return self.queryset.filter(tenant=tenant).exclude(
+            pk__in=TagRuleStep.objects.filter(tags__in=hidden).values("rule"))
 
     def _assert_write_in_site_scope(self, response, action):
         """Not for a rule: it is at no site, and reaches no host its maker can't change."""
