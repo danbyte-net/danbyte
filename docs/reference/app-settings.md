@@ -348,7 +348,7 @@ Which rack pathways a cable goes through.
 |---|---|---|
 | **When Danbyte finds a route** | **Suggest**: the route counts after someone accepts it. **Save**: it is saved when both ends are set. A route you set yourself is never changed. | Suggest |
 
-More: [Cable ways](../dcim/racks.md#cable-ways).
+More: [Cable routes](../dcim/racks.md#cable-ways).
 
 ### Card lines {#devices-card-lines}
 
@@ -1631,7 +1631,7 @@ The logins you save for the SSH terminal. The card is there while users can save
 | **Username** |  | Empty |
 | **Port** |  | 22 |
 | **Password** | Or a **Private key** with its **Passphrase**. | Empty |
-| **Which hosts** | By site, location, role, type, platform, status, tag or cluster. | All hosts you may connect to |
+| **Use first on** | The devices and VMs where this login is offered first. Choose devices, VMs, tags, device roles, device types or sites. | Empty |
 
 More: [Saving one](../features/personal-logins.md#saving-one).
 

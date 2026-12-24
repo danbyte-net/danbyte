@@ -309,7 +309,7 @@ const KIND_SPEC = {
     label: "Proxmox VE",
     short: "Proxmox",
     port: 8006,
-    namePlaceholder: "DB-CLUSTER01",
+    namePlaceholder: "pve-cluster",
     hostPlaceholder: "10.0.0.11",
     hostInfo: "Any cluster node works - the API answers cluster-wide.",
     auth: "token",
