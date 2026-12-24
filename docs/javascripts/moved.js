@@ -373,6 +373,41 @@ const MOVED = {
     "installing": "monitoring/outposts/#installing-an-outpost",
     "status": "architecture/outposts/",
   },
+  "features/lifecycle-overview/": {
+    "sources": "features/lifecycle-overview/",
+    "windows": "features/lifecycle-overview/#the-page",
+    "api": "reference/api/lifecycle/#lifecycle",
+  },
+  "features/lifecycle/": {
+    "what-renders-from-them": "features/lifecycle/#the-fields",
+    "the-lifetime-bar": "features/lifecycle-overview/#the-page",
+    "the-effective-os-date": "architecture/lifecycle/#the-effective-os-date",
+    "reading-the-version-from-snmp": "features/lifecycle/#where-the-running-version-comes-from",
+    "api": "reference/api/lifecycle/",
+  },
+  "features/end-of-life-data/": {
+    "refresh-schedule": "features/end-of-life-data/#turn-it-on",
+    "from-a-package-inventory": "features/end-of-life-data/#map-a-platform",
+    "custom-products-list": "features/end-of-life-data/#custom-products",
+    "where-it-shows": "features/end-of-life-data/#status",
+    "api": "reference/api/lifecycle/#eol",
+    "more-sources": "architecture/lifecycle/#more-sources",
+  },
+  "features/support-coverage/": {
+    "add-devices": "features/support-coverage/#contracts",
+    "hardware-warranty": "features/support-coverage/#contracts",
+    "where-it-shows": "features/support-coverage/#coverage-status",
+    "lifecycle-flags": "features/support-coverage/#coverage-status",
+    "import-and-export": "features/support-coverage/#contracts",
+    "cost": "features/support-coverage/#permissions",
+    "api": "reference/api/lifecycle/#support",
+  },
+  "features/sbom/": {
+    "example-post-installed-packages-from-ansible": "reference/api/lifecycle/#sbom-ansible",
+    "the-document": "architecture/lifecycle/#the-document",
+    "metadata": "reference/api/lifecycle/#sbom",
+    "api": "reference/api/lifecycle/#sbom",
+  },
 }
 
 function followMoved() {
