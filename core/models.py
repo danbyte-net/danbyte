@@ -1066,6 +1066,10 @@ class DeploymentSettings(SettingsRow):
     # added it marks every install that already had data as complete.
     setup_completed_at = models.DateTimeField(null=True, blank=True)
 
+    # Set while the administrators know that the scheduler has stopped: when it
+    # last ran (core/scheduler_watch.py).
+    scheduler_down_since = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         verbose_name = "deployment settings"
         verbose_name_plural = "deployment settings"

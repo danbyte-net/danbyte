@@ -151,11 +151,11 @@ class ReportRulesTests(_EngineBase):
         sep = SlaPeriodResult.objects.get(agreement=self.agreement, period_key="2026-09")
         html = report_html(self.agreement, sep)
         self.assertIn("outages under 0s ignored", html)
-        self.assertIn("stale counts as not measured", html)
+        self.assertIn("down for long counts as down", html)
 
 
 class IncidentRulesTests(_EngineBase):
-    """#266: going blind is an incident only where stale counts as down."""
+    """#266: one that is found stale is an incident where stale counts as down."""
 
     def test_stale_is_counted_apart(self):
         _dev, ip = self.device("leaf1", 1)
@@ -169,8 +169,8 @@ class IncidentRulesTests(_EngineBase):
         self.assertEqual((row.incidents, row.blind_incidents), (1, 2))
         summed = {"incidents": row.incidents, "blind_incidents": row.blind_incidents,
                   "up_s": row.up_s, "down_s": row.down_s, "stale_s": row.stale_s}
-        self.assertEqual(row_figures(summed)["incidents"], 1)
-        self.assertEqual(row_figures(summed, CountingRules(stale="down"))["incidents"], 2)
+        self.assertEqual(row_figures(summed)["incidents"], 2)
+        self.assertEqual(row_figures(summed, CountingRules(stale="unmeasured"))["incidents"], 1)
 
 
 class StoredBoundsTests(_ApiBase):

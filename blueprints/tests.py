@@ -858,7 +858,7 @@ class RegistryTests(SimpleTestCase):
 
 
 class DocExamplesTests(Base):
-    """The examples in docs/features/blueprints.md parse, and the three
+    """The examples in docs/features/blueprints/write.md parse, and the three
     worked examples deploy for real, so the docs can't drift."""
 
     def _blocks(self):
@@ -866,18 +866,22 @@ class DocExamplesTests(Base):
         from pathlib import Path
 
         text = (Path(__file__).resolve().parent.parent
-                / "docs" / "features" / "blueprints.md").read_text()
+                / "docs" / "features" / "blueprints" / "write.md").read_text()
         return re.findall(r"```yaml\n(.*?)```", text, re.S)
 
     def _examples(self):
-        """The blocks under ## Examples, in order."""
+        """The block of each worked example, by the anchor of its heading."""
         import re
         from pathlib import Path
 
         text = (Path(__file__).resolve().parent.parent
-                / "docs" / "features" / "blueprints.md").read_text()
-        section = text.split("\n## Examples\n", 1)[1].split("\n## ", 1)[0]
-        return re.findall(r"```yaml\n(.*?)```", section, re.S)
+                / "docs" / "features" / "blueprints" / "write.md").read_text()
+        out = []
+        for anchor in ("small-branch-office", "a-wiring-closet", "office-vlans-guest-network-optional",
+                       "access-closet-on-an-existing-core", "two-wiring-closets-on-one-floor"):
+            section = text.split(f"{{#{anchor}}}\n", 1)[1].split("\n## ", 1)[0]
+            out.append(re.search(r"```yaml\n(.*?)```", section, re.S).group(1))
+        return out
 
     def _type(self, model, ports):
         mfr = Manufacturer.objects.get(slug="cisco")

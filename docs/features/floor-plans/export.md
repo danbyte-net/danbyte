@@ -1,3 +1,7 @@
+---
+icon: lucide/share
+---
+
 # Floor plans: snapshots, copies and export
 
 ## Take a snapshot of a part {#snapshots}
@@ -46,6 +50,8 @@ Anyone who may see the plan can export it. **Export** has:
 2. Choose the paper: A4, A3, Letter or Tabloid.
 3. Tick what to include: **Plan drawing**, **Cable schedule**, **Inventory**, **Ports summary**.
 4. With the cable schedule, pick cables under **Trace pages** to give each its own page.
+
+![The Export dialog: what to print, the paper and what to include](../../assets/floor-plans/report.png){ width="480" }
 
 **CSV** and **XLSX** hold the tables without the drawing.
 

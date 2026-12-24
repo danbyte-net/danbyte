@@ -709,10 +709,19 @@ def import_owning_site(user, tenant):
     editable = rbac.editable_sites(user, tenant)
     if not isinstance(editable, set):
         return None
+    if not editable:
+        # Changes nothing at any site, such as somebody who only looks after the
+        # catalog (#619): then it is what they may add that counts.
+        adds = [scope for slug in ("devicetype", "moduletype", "racktype")
+                if (scope := rbac.site_scope(user, tenant, slug, "add")) is None or scope]
+        if adds and all(scope is None for scope in adds):
+            return None
+        editable = set().union(*(scope or () for scope in adds))
     if len(editable) != 1:
         raise PermissionDenied(
-            "Site-scoped import needs exactly one editable site - yours "
-            "spans several, so imported types have no home."
+            "Your rights cover several sites, so Danbyte can't tell which site the types "
+            "belong to. Ask an administrator to import them."
+            if editable else "You can't add types at any site."
         )
     return Site.objects.filter(tenant=tenant, pk=next(iter(editable))).first()
 

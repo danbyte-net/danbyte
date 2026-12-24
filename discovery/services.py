@@ -325,6 +325,9 @@ def store(tenant, target, run, found: list, now) -> dict:
         gone_ids = [o.pk for k, o in existing.items() if k not in seen and o.gone_at is None]
         if gone_ids:
             ObservedService.objects.filter(pk__in=gone_ids).update(gone_at=now)
+        from .readings import from_certificates
+
+        from_certificates(tenant, target.host, ip, found, now)
     return {"new": new, "gone": len(gone_ids)}
 
 

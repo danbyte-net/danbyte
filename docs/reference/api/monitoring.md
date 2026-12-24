@@ -1,3 +1,7 @@
+---
+icon: lucide/activity
+---
+
 # Monitoring API
 
 The endpoints behind [monitoring](../../features/monitoring.md). Every field with its type is in the

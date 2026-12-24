@@ -357,7 +357,7 @@
         "/settings/admin#date-and-time",
         "/settings/tenant#date-and-time"
       ],
-      "docs": "features/catalogs-and-settings/#time-zones"
+      "docs": "features/preferences/#time-zones"
     },
     {
       "key": "general.object-numbers",
@@ -543,7 +543,7 @@
       "fields": ["Weight", "Assigned to"],
       "was": ["/settings/table-defaults#layout-presets"],
       "level": "tenant",
-      "docs": "features/table-preferences/#layout-presets-administrators"
+      "docs": "features/table-preferences/#shared-defaults-administrators"
     },
     {
       "key": "tables.menu",
@@ -562,7 +562,7 @@
       ],
       "scopes": ["tenant"],
       "was": ["/settings/table-defaults#sidebar-default"],
-      "docs": "features/catalogs-and-settings/#sidebar"
+      "docs": "features/preferences/#sidebar"
     },
     {
       "key": "devices.faceplates",
@@ -607,7 +607,7 @@
       "scopes": ["tenant"],
       "tab": "devices",
       "was": ["/settings/tenant#rack-capacity"],
-      "docs": "dcim/racks/#rack-elevations"
+      "docs": "dcim/racks/#capacity"
     },
     {
       "key": "devices.saved-configs",
@@ -732,7 +732,7 @@
       "scopes": ["deployment"],
       "was": ["/settings/maps#map-tiles", "/settings/maps#raster-tiles"],
       "tab": "site-map",
-      "docs": "features/site-map/#map-tiles-read-this-before-heavy-use"
+      "docs": "features/site-map/tiles/#map-tiles-read-this-before-heavy-use"
     },
     {
       "key": "devices.tile-popup",
@@ -791,7 +791,7 @@
       "scopes": ["deployment", "tenant"],
       "tab": "topology",
       "was": ["/settings/topology#card-lines"],
-      "docs": "features/topology/#card-lines"
+      "docs": "features/topology/diagram/#card-lines"
     },
     {
       "key": "devices.street-map",
@@ -817,7 +817,7 @@
       "scopes": ["deployment"],
       "was": ["/settings/maps#basemap", "/settings/maps#street-map"],
       "tab": "site-map",
-      "docs": "features/site-map/#vector-basemap-and-label-language"
+      "docs": "features/site-map/tiles/#vector-basemap-and-label-language"
     },
     {
       "key": "devices.panels",
@@ -843,7 +843,7 @@
       ],
       "fields": ["When Danbyte finds a route"],
       "tab": "floor-plans",
-      "docs": "dcim/racks/#cable-ways"
+      "docs": "dcim/racks/cables/#cable-ways"
     },
     {
       "key": "sign-in.providers",
@@ -972,7 +972,7 @@
       "scopes": ["deployment", "tenant"],
       "tab": "ldap",
       "was": ["/settings/directory#connection"],
-      "docs": "features/permissions/#company-directory-ldap-active-directory"
+      "docs": "features/sign-in/#company-directory-ldap-active-directory"
     },
     {
       "key": "sign-in.test",
@@ -995,7 +995,7 @@
         "/settings/directory#test-sign-in"
       ],
       "tab": "ldap",
-      "docs": "features/permissions/#company-directory-ldap-active-directory"
+      "docs": "features/sign-in/#company-directory-ldap-active-directory"
     },
     {
       "key": "sign-in.ldap-groups",
@@ -1020,7 +1020,7 @@
       "scopes": ["deployment", "tenant"],
       "tab": "ldap",
       "was": ["/settings/directory#group-mappings"],
-      "docs": "features/permissions/#company-directory-ldap-active-directory"
+      "docs": "features/sign-in/#company-directory-ldap-active-directory"
     },
     {
       "key": "security.sessions",
@@ -1055,7 +1055,7 @@
       ],
       "scopes": ["deployment"],
       "fields": ["Store"],
-      "docs": "monitoring/certificates/#the-secret-store-for-issuance-keys"
+      "docs": "access/secret-store/"
     },
     {
       "key": "security.terminal",
@@ -1188,7 +1188,7 @@
         "/settings/separation#delegation",
         "/settings/separation#site-access"
       ],
-      "docs": "features/permissions/#letting-site-editors-invite-their-own-viewers"
+      "docs": "features/permissions/#site-roles-local-it-in-one-click"
     },
     {
       "key": "people.last-seen",
@@ -1230,7 +1230,7 @@
       ],
       "scopes": ["tenant"],
       "was": ["/settings/tenant#change-sets"],
-      "docs": "features/change-sets/#approval-rules"
+      "docs": "features/change-sets/approval/#approval-rules"
     },
     {
       "key": "changes.write-mode",
@@ -1252,7 +1252,7 @@
         "/settings/tenant#changes-by-tokens-scripts-and-assistants",
         "/settings/tenant#tokens-scripts-and-assistants"
       ],
-      "docs": "features/change-sets/#propose-only"
+      "docs": "features/change-sets/propose/"
     },
     {
       "key": "monitoring.mac-vendors",
@@ -1271,7 +1271,7 @@
       "scopes": ["deployment"],
       "was": ["/settings/admin#mac-vendors"],
       "tab": "snmp",
-      "docs": "features/search-and-macs/#vendors"
+      "docs": "ipam/mac-addresses/#vendors"
     },
     {
       "key": "monitoring.drift",
@@ -1376,7 +1376,7 @@
         "Delete MACs not seen for"
       ],
       "tab": "snmp",
-      "docs": "features/snmp-discovery/#mac-settings"
+      "docs": "features/snmp-discovery/macs/#mac-settings"
     },
     {
       "key": "monitoring.schedule",
@@ -1532,7 +1532,7 @@
       ],
       "was": ["/settings/monitoring#switch-link-suggestions"],
       "tab": "snmp",
-      "docs": "features/snmp-discovery/#switch-link-suggestions-the-uplink-guard"
+      "docs": "features/snmp-discovery/drift/#switch-link-suggestions"
     },
     {
       "key": "lifecycle.vulnerabilities",
@@ -1624,7 +1624,7 @@
       "to": "/settings/vulnerabilities/sync",
       "scopes": ["deployment"],
       "was": ["/settings/admin#browser-sync"],
-      "docs": "features/vulnerabilities/#browser-mode"
+      "docs": "features/vulnerabilities/data/#browser-mode"
     },
     {
       "key": "lifecycle.coverage",
@@ -1692,7 +1692,7 @@
       ],
       "scopes": ["tenant"],
       "tab": "plugins",
-      "docs": "architecture/plugins/#installing-a-plugin"
+      "docs": "getting-started/plugins/"
     },
     {
       "key": "integrations.proxmox",
@@ -1973,7 +1973,7 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/updates#site-certificate"],
-      "docs": "monitoring/certificates/#the-sites-own-certificate"
+      "docs": "monitoring/certificates/site/"
     },
     {
       "key": "install.version",
@@ -1991,7 +1991,7 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/updates#this-install"],
-      "docs": "getting-started/sbom/#where-to-get-it"
+      "docs": "getting-started/sbom/"
     },
     {
       "key": "install.notes",
@@ -2038,7 +2038,7 @@
         "Days"
       ],
       "scopes": ["deployment"],
-      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
+      "docs": "getting-started/upgrading/#from-danbyte"
     },
     {
       "key": "install.whats-new",
@@ -2047,7 +2047,7 @@
       "page": "updates",
       "keywords": ["highlights", "release notes", "whats new", "after update"],
       "scopes": ["deployment"],
-      "docs": "features/whats-new/#switches"
+      "docs": "features/whats-new/"
     },
     {
       "key": "install.highlights",
@@ -2056,7 +2056,7 @@
       "page": "updates",
       "keywords": ["highlights", "release notes", "whats new", "history"],
       "scopes": ["deployment"],
-      "docs": "features/whats-new/#what-you-see"
+      "docs": "features/whats-new/"
     },
     {
       "key": "install.bundle",
@@ -2073,7 +2073,7 @@
       ],
       "scopes": ["deployment"],
       "was": ["/settings/updates#upgrade-from-a-bundle"],
-      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
+      "docs": "getting-started/upgrading/#from-danbyte"
     },
     {
       "key": "install.releases",
@@ -2082,7 +2082,7 @@
       "page": "updates",
       "keywords": ["changelog", "version", "upgrade", "rollback"],
       "scopes": ["deployment"],
-      "docs": "getting-started/upgrading/#upgrade-to-a-new-version"
+      "docs": "getting-started/upgrading/#from-danbyte"
     },
     {
       "key": "install.services",
@@ -2101,7 +2101,7 @@
       "page": "updates",
       "keywords": ["upgrade report", "upgrade log", "failed upgrade"],
       "scopes": ["deployment"],
-      "docs": "getting-started/upgrading/#what-an-upgrade-does"
+      "docs": "getting-started/upgrading/#when-something-goes-wrong"
     },
     {
       "key": "backups.targets",
@@ -2179,7 +2179,7 @@
       "fields": ["Components", "What to back up", "What to restore"],
       "scopes": ["deployment"],
       "tab": "backups",
-      "docs": "getting-started/backup-restore/#backups"
+      "docs": "getting-started/backup-restore/#schedules"
     },
     {
       "key": "backups.restores",
@@ -2228,7 +2228,7 @@
       ],
       "fields": ["Theme", "Show an icon after links", "Link color"],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#display-preferences"
+      "docs": "features/preferences/#display-preferences"
     },
     {
       "key": "prefs.tables",
@@ -2278,7 +2278,7 @@
       ],
       "fields": ["Timestamps", "Date format", "Clock", "Time zone"],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#time-zones"
+      "docs": "features/preferences/#time-zones"
     },
     {
       "key": "prefs.navigation",
@@ -2307,7 +2307,7 @@
         "Ask before deleting"
       ],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#display-preferences"
+      "docs": "features/preferences/#display-preferences"
     },
     {
       "key": "prefs.task-emails",
@@ -2335,7 +2335,7 @@
         "Site changes"
       ],
       "scopes": ["user"],
-      "docs": "features/planning/#personal-emails-the-bell-mentions"
+      "docs": "features/planning/boards/#personal-emails-the-bell-mentions"
     },
     {
       "key": "prefs.sidebar",
@@ -2352,7 +2352,7 @@
         "navigation"
       ],
       "scopes": ["user"],
-      "docs": "features/catalogs-and-settings/#sidebar"
+      "docs": "features/preferences/#sidebar"
     },
     {
       "key": "prefs.table-layouts",
@@ -2362,7 +2362,7 @@
       "tab": "display",
       "keywords": ["columns", "reset", "layout"],
       "scopes": ["user"],
-      "docs": "features/table-preferences/#where-your-settings-live"
+      "docs": "features/table-preferences/#customizing-a-table"
     },
     {
       "key": "prefs.picture",
@@ -2372,7 +2372,7 @@
       "tab": "profile",
       "keywords": ["avatar", "photo", "initials", "colour"],
       "scopes": ["user"],
-      "docs": "features/permissions/#avatars"
+      "docs": "features/sign-in/#avatars"
     },
     {
       "key": "prefs.working-hours",
@@ -2405,7 +2405,7 @@
       "fields": ["Space map, IPv4", "Space map, IPv6", "Site map language"],
       "scopes": ["user"],
       "was": ["/preferences#site-map", "/preferences#space-map"],
-      "docs": "features/site-map/#vector-basemap-and-label-language"
+      "docs": "features/site-map/tiles/#vector-basemap-and-label-language"
     },
     {
       "key": "prefs.password",
@@ -2416,7 +2416,7 @@
       "keywords": ["password", "sign in"],
       "fields": ["Current password", "New password", "Confirm new password"],
       "scopes": ["user"],
-      "docs": "features/permissions/#changing-your-own-password"
+      "docs": "features/sign-in/#changing-your-own-password"
     },
     {
       "key": "prefs.two-factor",
@@ -2426,7 +2426,7 @@
       "tab": "sign-in",
       "keywords": ["2fa", "totp", "authenticator", "recovery"],
       "scopes": ["user"],
-      "docs": "features/permissions/#two-factor-sign-in-mfa"
+      "docs": "features/sign-in/#two-factor-sign-in-mfa"
     },
     {
       "key": "prefs.my-logins",

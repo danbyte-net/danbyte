@@ -42,6 +42,7 @@ import { IpMonitoring } from "@/components/monitoring/ip-monitoring"
 import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
 import { IpMonitoringSummary } from "@/components/monitoring/ip-monitoring-summary"
+import { WithFound } from "@/components/discovery/found-value"
 import { DnsNameLink } from "@/components/cells/dns-name-link"
 import { QueryError } from "@/components/query-error"
 import { Loading } from "@/components/loading"
@@ -309,7 +310,11 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
     },
     {
       label: "DNS name",
-      value: <DnsNameLink name={ip.dns_name} />,
+      value: (
+        <WithFound findings={found.overview} place="dns_name" empty>
+          <DnsNameLink name={ip.dns_name} />
+        </WithFound>
+      ),
       copy: ip.dns_name,
     },
     {

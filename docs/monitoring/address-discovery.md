@@ -1,3 +1,7 @@
+---
+icon: lucide/locate
+---
+
 # Address discovery
 
 Danbyte can ping your prefixes now and then and add the addresses that answer. It only pings. To read what runs on a host, see
@@ -31,7 +35,7 @@ The button on the prefix says when the next scan is. When it can't run, it says 
 | Outpost not connected | Look at the Outpost under **Monitoring → Engines** |
 | not on this Outpost | An Outpost reached over SSH can't discover |
 | Outpost too old | Update it. It needs 0.3 or later |
-| scheduler not running | [Start it](../getting-started/installation.md#scheduler-not-running) |
+| scheduler not running | [Start it](../getting-started/run-the-server.md#scheduler-not-running) |
 | job is off | [Turn it on](../features/jobs.md#switch-a-job-on-or-off) |
 | last run failed | Read the message under **Jobs** |
 

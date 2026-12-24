@@ -30,6 +30,8 @@ servers and need no internet access.
 A check on an address runs within a minute. A check on a prefix covers every address in it, and starts within
 five minutes. Press **Check now** to run it at once.
 
+![The form for a new check on a prefix](../assets/monitoring/add-check.png){ width="480" }
+
 To cover all switches, or a whole site, use a [policy](../monitoring/checks.md#where-checks-apply) instead.
 
 ## What the statuses mean {#check-states}
@@ -47,7 +49,7 @@ A check changes to down after a number of failures in a row (**Fall**), and to u
 (**Rise**). Degraded shows at once. A down check becomes stale after 10 failed checks, unless you change it under
 **Monitoring → Settings**.
 
-You can give a status another name and colour. See
+You can give a status another name and color. See
 [Naming a monitoring check state](catalogs-and-settings.md#naming-a-monitoring-check-state).
 
 ## Where you see it {#reading-results}
@@ -61,8 +63,7 @@ You can give a status another name and colour. See
 | **Device → Checks** | One row for each monitored address, and the history |
 | The lists of prefixes and devices | The worst status in the **Monitoring** column |
 
-![The Monitoring tab of a prefix: two problems, a square for each address, and the table of addresses](../assets/screens/prefix-monitoring-light.webp#only-light)
-![The Monitoring tab of a prefix: two problems, a square for each address, and the table of addresses](../assets/screens/prefix-monitoring-dark.webp#only-dark)
+![The Monitoring tab of a prefix: two problems, a square for each address, and the table of addresses](../assets/monitoring/prefix.png)
 
 While you look at an address its results update as they arrive.
 
@@ -91,8 +92,7 @@ You see the pages your permissions allow. **Settings** and **Engines** need an a
 Availability is the time up divided by the time up and down. Degraded counts as up. Time that wasn't measured, such as
 unknown or skipped, is left out and shown as **coverage**, so a check that didn't run never reads as 100 %.
 
-Stale counts as down on the address's own **Monitoring** tab. In **Checks** and **Performance** it counts as not measured, so
-the figure there can be higher. An [SLA](sla.md#counting-rules) has its own setting for it.
+Stale counts as down on every page, however long it lasts. An [SLA](sla/rules.md#counting-rules) has its own setting for it.
 
 | Data | Kept for |
 |---|---|
@@ -106,6 +106,19 @@ An administrator of the server can change the first three. See
 stored, `manage.py rollup_checks --backfill 90` builds the figures for the last 90 days.
 
 A **spike** is an answer more than three times slower than usual for that check.
+
+### Time when nobody could look {#not-measured}
+
+Sometimes a check can't run: the Outpost lost its connection, Zabbix or PRTG can't be reached, or the scheduler on
+the Danbyte server was stopped. That time is **not measured**, on every page and in SLAs. In the history it is grey, and
+pointing at it says why, for example *Edge was not connected*.
+
+A check only loses the time in which it should have run at least twice. A daily check loses nothing when an Outpost is
+away for an evening. A few minutes, such as an upgrade, aren't counted either for a check every five minutes.
+
+An Outpost can also run but be cut off from its own network. It then reports every host as down. Danbyte can't tell
+the difference, so mark that time yourself: **Monitoring → Engines → Not measured**, with a reason. This is possible for
+the time results are kept, and for the built-in engine too.
 
 ## Stop checking an address, or start over {#excluding-an-address}
 
@@ -124,7 +137,7 @@ Who did it and why is shown on the tab, and is in the change log and the journal
 
 - [Mail server and address of Danbyte](email.md)
 - [Summary email](email.md#email-digest)
-- [MAC addresses learned by switches](snmp-discovery.md#mac-tables)
+- [MAC addresses learned by switches](snmp-discovery/macs.md)
 - [Names from reverse DNS](../monitoring/checks.md#reverse-dns)
 
 How it works inside: [Monitoring: how it works](../architecture/monitoring.md).

@@ -166,8 +166,12 @@ def me_json(request):
     an anonymous visitor - the React login page calls this on mount, so the
     follow-up ``POST /api/auth/login/`` has a token to send.
     """
+    from core import scheduler_watch
+
     from .password_api import password_source, reset_available
 
+    # The app asks this by itself, whoever is at it.
+    scheduler_watch.glance()
     user = request.user
     if not user.is_authenticated:
         # Branding rides on the anonymous answer - the login page shows the

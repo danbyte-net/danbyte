@@ -30,6 +30,7 @@ import hashlib
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
@@ -706,6 +707,9 @@ class CheckState(TimestampedModel):
         help_text="Which engine runs this check - resolved from the target's "
         "site/location at materialise time (null = the tenant's local engine).",
     )
+    #: Since when this engine runs it; null: always. What another engine missed
+    #: before that is not its (:mod:`monitoring.gaps`).
+    engine_since = models.DateTimeField(null=True, blank=True)
     kind = models.CharField(max_length=32, choices=CheckKind.choices)
 
     interval_seconds = models.PositiveIntegerField(
@@ -1332,6 +1336,72 @@ class MonitoringEngine(TimestampedModel):
             defaults={"name": "Local (built-in)", "slug": "local"},
         )
         return obj
+
+
+class MonitoringGap(models.Model):
+    """Time in which an engine, or Danbyte's own scheduler, could not look. The
+    checks it runs are not measured then (:mod:`monitoring.gaps`)."""
+
+    SERVER, ENGINE = "server", "engine"
+    KIND_CHOICES = [(SERVER, "The Danbyte server"), (ENGINE, "An engine")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=6, choices=KIND_CHOICES)
+    #: Null: the scheduler, which looks for every tenant.
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name="monitoring_gaps")
+    engine = models.ForeignKey(
+        MonitoringEngine, on_delete=models.SET_NULL, null=True, blank=True, related_name="gaps")
+    #: The engine's name as it was.
+    name = models.CharField(max_length=100, blank=True, default="")
+    starts_at = models.DateTimeField()
+    #: Null while it lasts.
+    ends_at = models.DateTimeField(null=True, blank=True)
+    #: Marked by an administrator, with a reason.
+    by_hand = models.BooleanField(default=False)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+    #: For checks that went to another engine since: these, instead of what the
+    #: engine runs now.
+    states = ArrayField(models.UUIDField(), null=True, blank=True)
+    #: ``{check: from when it was measured after all}``, for probes an Outpost
+    #: kept and reported later.
+    answered = models.JSONField(default=dict, blank=True)
+    #: The fast lane stood still as well.
+    lane_too = models.BooleanField(default=False)
+    #: Whether the stored figures have it, and how far they got.
+    rolled = models.BooleanField(default=False)
+    rolled_to = models.DateTimeField(null=True, blank=True)
+    #: Taken back; the row goes once the stored figures are written again.
+    removed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-starts_at"]
+        indexes = [
+            models.Index(fields=["tenant", "ends_at"], name="monitoringgap_tenant_end"),
+            models.Index(fields=["starts_at"], name="monitoringgap_pending",
+                         condition=models.Q(rolled=False)),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["engine"], name="uniq_open_gap_per_engine",
+                condition=models.Q(ends_at__isnull=True, by_hand=False, states__isnull=True)),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name or 'Danbyte'} {self.starts_at:%Y-%m-%d %H:%M}"
+
+    @property
+    def why(self) -> str:
+        """What a page says under *Not measured*."""
+        if self.by_hand:
+            return self.reason or "Marked by an administrator"
+        if self.kind == self.SERVER:
+            return "The scheduler on the Danbyte server was stopped"
+        return f"{self.name} was not connected"
 
 
 class MonitoringEngineBinding(TimestampedModel):
@@ -2128,11 +2198,11 @@ class _CheckRollup(models.Model):
     stale_s = models.FloatField(default=0)
     #: Unknown and skipped: time nobody measured.
     unknown_s = models.FloatField(default=0)
-    #: Entries into down from anything else. Stale - the probe went blind -
-    #: is not an outage under the default counting rules.
+    #: Entries into down from anything else, stale included. Figures read
+    #: ``blind_incidents``, where down and stale are one outage.
     incidents = models.PositiveIntegerField(default=0)
-    #: Entries into down or stale from anything else: the incidents when the
-    #: counting rules take stale as down.
+    #: Entries into down or stale from anything else: the incidents, as stale
+    #: counts as down.
     blind_incidents = models.PositiveIntegerField(default=0, db_default=0)
     samples = models.PositiveIntegerField(default=0)
     lat_min = models.FloatField(null=True)
@@ -4637,9 +4707,14 @@ class SlaAgreement(TimestampedModel):
         max_length=10, default="up", choices=[("up", "Up"), ("down", "Down")]
     )
     count_stale_as = models.CharField(
-        max_length=10, default="unmeasured",
+        max_length=10, default="down",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
     )
+    #: Set by the upgrade to 0.22: from then on stale counts as down here
+    #: (:mod:`monitoring.sla_stale`). Null: nothing waits.
+    stale_down_from = models.DateTimeField(null=True, blank=True)
+    #: ``{"at", "before", "after"}`` of a rolling agreement that changed.
+    stale_switched = models.JSONField(default=dict, blank=True, db_default={})
     count_unknown_as = models.CharField(
         max_length=10, default="unmeasured",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
@@ -5068,7 +5143,7 @@ class SlaTemplate(TimestampedModel):
         max_length=10, default="up", choices=[("up", "Up"), ("down", "Down")]
     )
     count_stale_as = models.CharField(
-        max_length=10, default="unmeasured",
+        max_length=10, default="down",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
     )
     count_unknown_as = models.CharField(

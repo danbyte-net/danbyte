@@ -1,3 +1,7 @@
+---
+icon: lucide/layout-grid
+---
+
 # Floor plans: how it works
 
 How [floor plans](../features/floor-plans.md) are built, with the numbers and the reasons. For developers of Danbyte. Names in
@@ -26,7 +30,7 @@ The editor reads everything drawn on the floor in one call, `contents/`, without
 1,000 tiles without saying so. The number of database queries is the same however large the plan is.
 
 `state/` is read every 30 seconds for the live figures. It also has a constant number of queries. Port figures are read once, when a rack
-colour or the *Ports* field needs them, and never in the 30-second call.
+color or the *Ports* field needs them, and never in the 30-second call.
 
 Large grids cost what is drawn on them, not their cells. The 2D grid draws a line for every cell up close, and every 10 or 100 cells when a cell
 is a few pixels. The 3D grid keeps to about a thousand lines a side.
@@ -105,12 +109,12 @@ LibreDWG is GPLv3. It runs as a separate program and is never linked.
 Over a limit, the drawing is simplified in this order: hatches, dimensions, text, lines shorter than 1/2000 of the drawing, lines shorter than 1/400
 (`LADDER`). The record lists the steps.
 
-### Scale and colour
+### Scale and color
 
 - The warning about size is given outside 2 m to 5 km. A single room and a large campus are inside. The usual mistake, millimetres for metres, is a
   factor of 1,000 and lands far outside. The unit offered is the metric one that comes nearest a 50 m building (`cad-math.ts`).
-- The drawing's default colour, near-black and near-white, is drawn in the text colour of the app. Other colours stay, unless their contrast on the floor
-  is under 3 : 1. Then only the lightness changes and the hue is kept (`cad-colour.ts`).
+- The drawing's default color, near-black and near-white, is drawn in the text color of the app. Other colors stay, unless their contrast on the floor
+  is under 3 : 1. Then only the lightness changes and the hue is kept (`cad-color.ts`).
 - The rendered SVG has `viewBox="0 0 W H"` in drawing units with y down. A point `(x, y)` is at `(x - min_x, max_y - y)`. Each layer is
   `<g data-layer="NAME">`, with `data-kind` groups for hatches, dimensions and text inside.
 
@@ -118,7 +122,7 @@ Over a limit, the drawing is simplified in this order: hatches, dimensions, text
 
 It runs in a web worker on the floor's picture, at most 4 megapixels, or on the CAD drawing (`outline-detect.ts`, `outline.worker.ts`).
 
-1. **Colour** grows a region from the pixel you clicked, over pixels within the tolerance. The tolerance is a percentage of the distance from black to
+1. **Color** grows a region from the pixel you clicked, over pixels within the tolerance. The tolerance is a percentage of the distance from black to
    white. **Fill room** treats pixels darker than the threshold as walls and closes gaps of the door's width.
 2. The outer edge is traced. Holes, such as house numbers, are ignored.
 3. **Simplify** drops corners closer than its value to the line between their neighbours.
@@ -146,7 +150,7 @@ Satellite pictures don't work well, because buildings have no clean edge there.
   and the area is left alone.
 - When both changed, the card offers both.
 
-**Raised floors** that touch and have the same depth and colour are drawn as one. A point on the edge counts as on the floor, because trays snap to grid
+**Raised floors** that touch and have the same depth and color are drawn as one. A point on the edge counts as on the floor, because trays snap to grid
 lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). They can't overlap, so the depth under a point is always one number.
 
 ## Placing
@@ -327,9 +331,9 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
   far copy.
 - A power port that the photo doesn't mark gets a small square along the bottom of the rear, so that its cord has a place to end.
 
-### Colour says one thing
+### Color says one thing
 
-A port keeps the state you recorded. What SNMP reports differently is an outline round it, never a new colour, because the record is the source of truth.
+A port keeps the state you recorded. What SNMP reports differently is an outline round it, never a new color, because the record is the source of truth.
 
 One light throws shadows and the rest comes from a studio environment made in the code, with nothing to download (`studio.ts`).
 
@@ -364,7 +368,7 @@ The scope of a report is worked out on the server. The area must be on this floo
 
 - **Close-ups** come when a cell is under 2 mm on paper, or the cabled equipment stands in several places. Ends closer than half the page at 3 mm a cell are one group. A page has 3 to 12 mm a cell, must be at
   least 1.5 times larger than the overview, and a picture under it is enlarged at most 1.5 times. At most 20.
-- **Bundles** cut the runs where cables join or leave. Each piece is one line whose width follows the count, in steps at 1, 2, 4, 8, 16, 32 and 64 cables, from 0.3 to 2.6 mm. A line has the colour of its type when
+- **Bundles** cut the runs where cables join or leave. Each piece is one line whose width follows the count, in steps at 1, 2, 4, 8, 16, 32 and 64 cables, from 0.3 to 2.6 mm. A line has the color of its type when
   all cables have the same, else grey. The count is written again after 60 mm.
 - **Tables** say each thing once. A value that is the same for a whole group goes into the group's heading, and the column goes. CSV and XLSX stay flat, because they are data.
 - Any cable id that isn't on the schedule is refused with the same answer, so that nobody can find out which cables exist.

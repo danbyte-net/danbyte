@@ -44,7 +44,7 @@ export const TEMPLATE_FIELD_LABEL: Record<string, string> = {
   service_hours: "Service hours",
   holiday_calendar_id: "Holidays",
   count_degraded_as: "Degraded counts as",
-  count_stale_as: "Stale counts as",
+  count_stale_as: "Down for long counts as",
   count_unknown_as: "Unknown counts as",
   exclude_maintenance: "Exclude maintenance",
   min_outage_seconds: "Ignore outages under",

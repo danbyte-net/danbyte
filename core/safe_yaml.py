@@ -15,7 +15,9 @@ the person: ``Line 4: aliases (*) are not allowed.``
 """
 from __future__ import annotations
 
+import contextlib
 import math
+from contextvars import ContextVar
 
 import yaml
 
@@ -25,6 +27,8 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_DEPTH = 50
 #: Values, lists and mappings in one document.
 MAX_VALUES = 500_000
+#: The same for all documents of one request, see :func:`together`.
+MAX_TOGETHER = 1_000_000
 #: Characters of a number or a date.
 MAX_NUMBER = 100
 
@@ -32,6 +36,21 @@ _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _NOT_TEXT = yaml.reader.Reader.NON_PRINTABLE
 #: Tags whose text PyYAML turns into something else, and may fail to.
 _READ = frozenset(f"tag:yaml.org,2002:{t}" for t in ("float", "int", "bool", "timestamp"))
+
+
+_left: ContextVar[list[int] | None] = ContextVar("yaml_values_left", default=None)
+
+
+@contextlib.contextmanager
+def together(max_values: int | None = None):
+    """Everything read inside shares one limit: each file of an upload may be
+    just small enough while all of them hold a web worker for half a minute.
+    A document that is read twice counts twice, as it costs twice."""
+    token = _left.set([MAX_TOGETHER if max_values is None else max_values])
+    try:
+        yield
+    finally:
+        _left.reset(token)
 
 
 class Refused(yaml.YAMLError):
@@ -128,6 +147,7 @@ def _text(raw, max_bytes) -> str:
 
 def _walk(text: str, anchors: bool) -> None:
     depth = values = 0
+    left = _left.get()
     for event in yaml.parse(text, Loader=_Loader):
         if isinstance(event, yaml.AliasEvent) or (
                 not anchors and getattr(event, "anchor", None)):
@@ -141,6 +161,10 @@ def _walk(text: str, anchors: bool) -> None:
         values += 1
         if values > MAX_VALUES:
             raise Refused(f"it holds more than {MAX_VALUES:,} values.")
+        if left is not None:
+            if left[0] <= 0:
+                raise Refused("the files are too large together. Bring fewer at a time.")
+            left[0] -= 1
         if isinstance(event, yaml.CollectionStartEvent):
             depth += 1
             if depth > MAX_DEPTH:

@@ -413,6 +413,11 @@ class HostOsFact(models.Model):
     #: "0x80041003"}}`` (``danbyte_checks.inventory_windows.PART_STATES``). Empty for
     #: a read from before this was asked: an empty list then says nothing.
     windows_parts = models.JSONField(default=dict, blank=True, db_default={})
+    #: The day of the newest update on the host, and when its updates were last
+    #: read (``discovery.host_updates``). Empty when nobody knows. For every OS:
+    #: only Windows fills them so far.
+    last_updated_on = models.DateField(null=True, blank=True)
+    updates_read_at = models.DateTimeField(null=True, blank=True)
     #: Windows: the registry's ``InstallationType`` as the host wrote it
     #: (``Server`` is Desktop Experience, ``Server Core``, ``Client``) and
     #: the OS architecture in the product table's spelling (``x64``,
@@ -433,6 +438,52 @@ class HostOsFact(models.Model):
                            | models.Q(device__isnull=True, virtual_machine__isnull=False)),
                 name="disc_osfact_one_host"),
         ]
+        indexes = [models.Index(fields=["tenant", "last_updated_on"],
+                                name="disc_osfact_updated")]
+
+
+READING_FIELDS = [
+    ("platform", "Platform"),
+    ("software_version", "Software version"),
+    ("serial_number", "Serial number"),
+    ("dns_name", "DNS name"),
+]
+
+
+class HostReading(models.Model):
+    """What one source last read for one field of a host, and whether it
+    differed from what is recorded (``discovery.readings``). Machine data,
+    never change-logged."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    field = models.CharField(max_length=20, choices=READING_FIELDS)
+    #: ``discovery``, ``snmp``, ``zabbix`` … (``discovery.readings.SOURCES``).
+    source = models.CharField(max_length=20)
+    #: For a platform the name of the release: ``Windows 11 26H2``.
+    value = models.CharField(max_length=255, blank=True, default="", db_default="")
+    differs = models.BooleanField(default=False, db_default=False)
+    #: The record it was compared with: a platform's id, else the text.
+    recorded = models.CharField(max_length=255, blank=True, default="", db_default="")
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_reading_one_host"),
+            models.UniqueConstraint(fields=["device", "field", "source"],
+                                    name="uniq_disc_reading_device"),
+            models.UniqueConstraint(fields=["virtual_machine", "field", "source"],
+                                    name="uniq_disc_reading_vm"),
+        ]
+        indexes = [models.Index(fields=["tenant", "field", "differs"],
+                                name="disc_reading_open")]
 
 
 class HostPackage(models.Model):
@@ -498,6 +549,43 @@ class HostPackage(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} {self.version}"
+
+
+class HostUpdate(models.Model):
+    """One installed update of one device or VM (``discovery.host_updates``).
+    Written with the read, never change-logged. Rows of their own, not the JSON
+    the read left: "who has KB5044281" is asked of every host at once.
+
+    ``kb`` or ``build`` is filled: a cumulative update read from the registry
+    names its build and no KB."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True,
+                               blank=True, related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    #: ``KB5044281``.
+    kb = models.CharField(max_length=16, blank=True, default="", db_default="")
+    #: ``26100.2033``.
+    build = models.CharField(max_length=16, blank=True, default="", db_default="")
+    #: As Windows says it: ``Security Update``, ``Update``, ``Hotfix``.
+    kind = models.CharField(max_length=64, blank=True, default="", db_default="")
+    installed_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_hostupdate_one_host"),
+            models.UniqueConstraint(fields=["device", "virtual_machine", "kb", "build"],
+                                    name="uniq_disc_hostupdate", nulls_distinct=False),
+        ]
+        indexes = [models.Index(fields=["tenant", "kb", "build"], name="disc_hostupdate_kb")]
+
+    def __str__(self) -> str:
+        return self.kb or f"Cumulative update {self.build}"
 
 
 SERVICE_SOURCES = [
@@ -656,6 +744,9 @@ INVENTORY_FINDING_KINDS = [
     ("platform", "Set platform"),
     ("application", "Add application"),
     ("link", "Link package names"),
+    ("version", "Set software version"),
+    ("serial", "Set serial number"),
+    ("dns_name", "Set DNS name"),
 ]
 
 

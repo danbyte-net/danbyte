@@ -16,6 +16,7 @@ while Discovery is off for the active tenant (``gate.require``).
                                             address or prefix, or up to 500 at
                                             once (``change`` on each)
 ``devices|virtual-machines/<id>/packages/`` the host's inventoried packages
+                                            (its updates: ``updates_api``)
 
 Profiles are an RBAC type (``inventoryprofile``) with a ``scan`` verb that
 no built-in role holds. Runs and host results read with the profile's
@@ -68,7 +69,7 @@ from monitoring.models import MonitoringEngine, MonitoringPolicy, SharedCredenti
 from monitoring.policy_scopes import BY_VALUE as POLICY_SCOPES
 from monitoring.serializers import shared_credential_site_limit
 
-from . import automatic, follow, gate, outposts, runner, scope, services, shared_scope
+from . import automatic, follow, gate, host_updates, outposts, runner, scope, services, shared_scope
 from . import nmap as nmap_engine
 from .models import (
     PROFILE_KINDS,
@@ -76,6 +77,7 @@ from .models import (
     DiscoverySettings,
     HostOsFact,
     HostPackage,
+    HostUpdate,
     InventoryHostResult,
     InventoryProfile,
     InventoryRun,
@@ -1657,6 +1659,10 @@ def host_packages(request, kind: str, pk):
 
     response = _paginate(request, rows.order_by("name", "arch", "pk"), page_rows)
     response.data["os"] = os_dict(fact)
+    updates = host_updates.state(fact)
+    if updates is not None:
+        response.data["os"]["updates"] = {
+            **updates, "count": HostUpdate.objects.filter(tenant=tenant, **{kind: host}).count()}
     from .advisories import host_state
 
     # Whether the store holds advisory data for these packages yet.

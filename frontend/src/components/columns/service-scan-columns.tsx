@@ -55,6 +55,9 @@ export const FINDING_KIND_LABELS: Record<FindingKind, string> = {
   platform: "Set platform",
   application: "Add application",
   link: "Link packages",
+  version: "Set software version",
+  serial: "Set serial number",
+  dns_name: "Set DNS name",
 }
 
 /** From the package inventory, not a service scan (#451). */
@@ -62,6 +65,9 @@ const INVENTORY_KINDS = new Set<FindingKind>([
   "platform",
   "application",
   "link",
+  "version",
+  "serial",
+  "dns_name",
 ])
 
 const HOST_KIND_LABELS = {
@@ -287,6 +293,7 @@ export function buildObservedServiceColumns(): ColumnDef<
 
 function proposalText(f: DiscoveryFinding): string {
   const p = f.proposal
+  if (p.value !== undefined) return p.value
   if (f.kind === "service") return p.name ?? ""
   if (f.kind === "platform")
     return [
@@ -316,8 +323,14 @@ function inventoryEvidence(f: DiscoveryFinding): [string, string] {
   if (f.kind === "platform") {
     const os = f.os
     const text = os ? os.pretty_name || `${os.os_id} ${os.version_id}` : ""
-    const from = `Platform now: ${f.proposal.current?.name ?? "none"}`
+    const now = f.proposal.current
+    const from = `Platform now: ${(typeof now === "object" && now?.name) || "none"}`
     return [text, text ? `${text} · ${from}` : from]
+  }
+  if (f.proposal.value !== undefined) {
+    const from = (f.proposal.sources ?? []).map((s) => s.label).join(", ")
+    const now = `Recorded: ${String(f.proposal.current ?? "") || "none"}`
+    return [from, `${from} · ${now}`]
   }
   const pkgs = f.packages ?? []
   const names = [...new Set(pkgs.map((e) => e.package))].join(", ")
@@ -420,13 +433,16 @@ export function buildAcceptedColumns(): ColumnDef<AcceptedFinding, unknown>[] {
 
 /** What to know before accepting. */
 function findingNote(f: DiscoveryFinding): string {
-  if (f.logins?.length) {
-    const names = f.logins.filter(Boolean)
-    return names.length
-      ? `Danbyte will then sign in to this host with ${names.join(", ")}`
-      : "A shared login will then be used for this host"
-  }
-  return ""
+  return loginNote(f)
+}
+
+/** The shared logins that start to cover the host with a platform. */
+export function loginNote(f: DiscoveryFinding): string {
+  if (!f.logins?.length) return ""
+  const names = f.logins.filter(Boolean)
+  return names.length
+    ? `Danbyte will then sign in to this host with ${names.join(", ")}`
+    : "A shared login will then be used for this host"
 }
 
 /** The review queue, read left to right: where, which port, what is

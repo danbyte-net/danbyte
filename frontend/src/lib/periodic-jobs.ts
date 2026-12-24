@@ -25,6 +25,8 @@ export interface PeriodicJob {
   why_not_run: string | null
   next_run: string | null
   last_run: ScheduledRunBrief | null
+  /** It is on and missed its turns. */
+  late: boolean
 }
 
 export interface PeriodicJobDetail extends PeriodicJob {
@@ -34,6 +36,8 @@ export interface PeriodicJobDetail extends PeriodicJob {
 export interface PeriodicJobs {
   /** Null when Redis does not answer. */
   scheduler_running: boolean | null
+  /** Null when it never ran, or nobody knows. */
+  scheduler_last_run: string | null
   bare_metal: boolean
   jobs: PeriodicJob[]
 }
@@ -50,6 +54,18 @@ export const periodicJobs = {
       body: JSON.stringify({ on }),
     }),
   run: (name: string) => api(`${LIST}${name}/run/`, { method: "POST" }),
+}
+
+/** "26 minutes", "3 hours", "2 days": as the notification says it
+ * (core/scheduler_watch.py). */
+export function howLong(since: string, now = Date.now()): string {
+  const minutes = Math.max(1, Math.floor((now - Date.parse(since)) / 60_000))
+  for (const [size, word] of [
+    [24 * 60, "days"],
+    [60, "hours"],
+  ] as const)
+    if (minutes >= 2 * size) return `${Math.floor(minutes / size)} ${word}`
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`
 }
 
 export interface OffJob {

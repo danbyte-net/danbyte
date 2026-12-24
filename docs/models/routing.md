@@ -2,7 +2,7 @@
 icon: lucide/route
 ---
 
-# Routing
+# Routing: its models
 
 The `routing` app. Catalogs are tenant-wide and named; rule rows belong to
 their list and carry no tenant of their own (they are scoped through it,
@@ -149,7 +149,6 @@ deprecated and goes no earlier than two releases on.
 | `OSPFInterface` | `instance`, `interface` (same device), `area` FK, `cost`, `network_type`, `passive` (null = instance default), `priority`, `hello`, `dead`, `bfd`, `mtu_ignore`, `authentication` + `keychain` | `(instance, interface)` |
 | `ISISInstance` | `device`, `vrf`, `process`, `net` (checked), `level`, `metric_style`, `bfd`, `authentication` + `keychain`, `lsp_gen_interval`, `spf_interval`, `lsp_mtu`, `overload_on_startup` (seconds, 1-86400, null = off), `spf_init_delay`/`spf_short_delay`/`spf_long_delay`/`spf_holddown`/`spf_time_to_learn` (`spf-delay-ietf`: all five or none), `log_adjacency_changes`, `default_originate_ipv4`/`_ipv6` (`""`/`on`/`always`), `status`, `description`, `extra`; redistribution rows | `(device, process)` |
 | `ISISInterface` | `instance`, `interface`, `families` JSON (`ipv4`/`ipv6`, defaults to ipv4), `level`, `metric`, `metric_l2`, `network_type`, `passive`, `hello_interval`, `hello_multiplier`, `bfd`, `authentication` + `keychain` | `(instance, interface)` |
-
 | `EIGRPInstance` | `device`, `vrf`, `asn` (1-65535), `name` (named mode), `router_id`, `k_values` (five 0-255, normalised), `variance`, `maximum_paths`, `passive_by_default`, `stub`, `bfd`, `status`, `description`, `extra`; redistribution rows | `(device, vrf, asn)` |
 | `EIGRPInterface` | `instance`, `interface` (same device), `passive`, `split_horizon` (null = default), `hello_interval`, `hold_time`, `bandwidth_percent`, `summary_addresses` JSON (checked networks), `bfd`, `authentication` + `keychain` | `(instance, interface)` |
 
@@ -168,7 +167,6 @@ session → group → instance.
 | `api.L2VPN` (extended) | `vrf` FK, allowed on `EVPN_TYPES` only (`clean()`); `vtep_memberships` reverse | `(tenant, identifier)` for `type in VXLAN_TYPES` (`uniq_l2vpn_vxlan_vni`) |
 | `VTEP` | `device` OneToOne, `source_interface` (same device), `source_ip`, `anycast_ip` (assigned to the device), `anycast_gateway_mac` (normalised lower-case), `arp_suppression`, `status` (`vtep`), `description`, `extra` | `device` |
 | `VTEPMembership` | `vtep`, `l2vpn` (VXLAN type), `vlan` (at the device's site), `interface` (optional FK → `api.Interface` on the VTEP's device - the leaf's `vxlan` netdev; the VNI stays on the L2VPN), `rd`, `ingress_replication`, `mcast_group`, `extra` | `(vtep, l2vpn)` |
-
 | `EthernetSegment` | catalog; `esi` (type 0, ten octets) **or** `es_id` + `sys_mac` (type 3, normalised), `df_preference` (the default for every member), `interfaces` M2M → `api.Interface` through `EthernetSegmentMember` - the LAG on each leaf that shares the segment, so the ports are on different devices by design | `(tenant, name)` |
 | `EthernetSegmentMember` | the through row: `segment`, `interface`, `df_preference` (null = the segment's). It sits on the table the plain M2M created (`routing_ethernetsegment_interfaces`, adopted in `routing/0016` without a copy) and keeps that table's bigint `id` rather than a UUID, so the upgrade rewrites nothing. Site-scoped `interface__device__site`; audited | `(segment, interface)` |
 | `api.Interface.evpn_mh_uplink` | `evpn mh uplink` on a fabric-facing port of a multihomed leaf | - |

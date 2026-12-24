@@ -1,3 +1,7 @@
+---
+icon: lucide/cable
+---
+
 # Floor plans: cables and trays
 
 Draw the trays on a floor and see how each cable runs through them. Danbyte works out the route
@@ -92,6 +96,8 @@ Reserved ports, disabled ports and patch panel paths aren't used. When one cable
 
 Turn on **Display → Cable links (A↔B)**.
 
+![Cables between two racks and a cabinet. The legend explains the lines and colors](../../assets/floor-plans/cables.png)
+
 | Line | Means |
 |---|---|
 | Solid | The route is stored |
@@ -101,7 +107,7 @@ Turn on **Display → Cable links (A↔B)**.
 | With a warning mark | Out of date |
 | Short, with an arrow | The other end isn't on this plan |
 
-**Color cables by** uses the status, the cable's own colour or its type. The legend shows what is in use
+**Color cables by** uses the status, the cable's own color or its type. The legend shows what is in use
 and how many cables aren't placed. Cables that lie close together are drawn as one line with a count.
 Click it to choose one.
 
@@ -114,4 +120,4 @@ Cables you may not see aren't drawn. A tray shows how many are hidden.
 
 - [Cables between floors](floors.md#risers)
 - [Cable schedule](export.md#cable-schedule)
-- [Cable ways inside a rack](../../dcim/racks.md#cable-ways)
+- [Cable ways inside a rack](../../dcim/racks/cables.md#cable-ways)

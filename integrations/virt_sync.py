@@ -1975,6 +1975,7 @@ def _sync_hosts(source, cluster_name: str, hosts, *, placements=None,
     """
     from api.models import Device
     from api.status_registry import resolve_status
+    from core.host_reads import report
 
     hosts = [h for h in hosts if (h.get("name") or "").strip()]
     if not hosts:
@@ -2017,6 +2018,9 @@ def _sync_hosts(source, cluster_name: str, hosts, *, placements=None,
             changed += _apply_host_hardware(dev, h["hardware"], source)
         if changed:
             dev.save(update_fields=changed)
+        if h.get("hardware"):
+            report(dev, "virtualization", serial_number=h["hardware"].get("serial"),
+                   software_version=h["hardware"].get("version"))
         if place is not None and not place.ok and warnings is not None:
             warnings.append(place.reason)
     return made

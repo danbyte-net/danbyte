@@ -670,6 +670,13 @@ def after_read(tenant, read: dict, changed_hosts: dict, counts: dict, since) -> 
     except Exception:  # noqa: BLE001
         log.exception("discovery: recording running versions failed")
     try:
+        from . import readings
+
+        # After the versions are written: what still differs is somebody's.
+        readings.from_inventory(tenant, facts.all())
+    except Exception:  # noqa: BLE001
+        log.exception("discovery: comparing what was read with the record failed")
+    try:
         done = software.sync_installs(tenant, hosts)
         n = done["created"] + done["updated"] + done["removed"]
         if n:
