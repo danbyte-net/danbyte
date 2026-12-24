@@ -17,7 +17,7 @@ Linux hosts ([Package inventory](discovery-packages.md)).
       discovery**](../reference/app-settings.md#monitoring-host-discovery).
     - A host's own WinRM certificate: kind **WinRM certificate** on the
       **Logins** tab of the device or VM. Shared ones: **DCIM → Device access**.
-    - What was read: the host's **Packages** tab. Its CVEs: the
+    - What was read: the host's **Packages** and **Updates** tabs. Its CVEs: the
       **Vulnerabilities** tab, **Via: OS build**.
     - Microsoft's data: the **Vulnerability data** card ([Known
       vulnerabilities](vulnerabilities.md#turn-it-on)).
@@ -198,16 +198,17 @@ so WMI refuses a standard account. The registry is still open to it.
 | Hotfixes | yes, from WMI | from the registry, see below |
 | Roles and features of Windows Server | yes, from WMI | no |
 
-The page says for each part what happened: a number when it was read, *No hotfixes*
-when Windows said there are none, and *the account may not read them* when it was
-refused. *Not known* is a host that was last read before Danbyte asked this.
+The page says for each part what happened: a number when it was read, and *the account
+may not read them* when it was refused. *Not known* is a host that was last read before
+Danbyte asked this.
 
 **Hotfixes from the registry** are the servicing packages under
 `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages`
 that Windows marks as
 [installed or permanent](https://learn.microsoft.com/en-us/archive/blogs/tip_of_the_day/tip-of-the-day-cbs-servicing-states-chart-refresher).
-The page says *from the registry*. A cumulative update has its build there, such as
-`26300.10251`, and no KB number. The list can differ from the one of `Get-HotFix`.
+The **Updates** tab says **Registry** as their source. A cumulative update has its build
+there, such as `26300.10251`, and no KB number. The list can differ from the one of
+`Get-HotFix`.
 
 #### Give one account the right to ask WMI
 
@@ -248,16 +249,46 @@ capped.
 | What could be read | for hotfixes, features, architecture and programs: read, refused, failed or not applicable, from WMI or the registry, with the short error of Windows |
 | Programs | at most 20,000, as packages of type `generic`: `pkg:generic/windows/<name>@<version>?arch=x64`, with the publisher; `x64` for the native Uninstall key, `x86` for `WOW6432Node` |
 
-The **Packages** tab shows the name, build, installation type, architecture and
-hotfixes (hover for the KB numbers), the roles of a server, and what the account may
-not read, above the list, and
-either *N open OS-build CVEs* or *OS build not matched*.
+The **Packages** tab shows the name, build, installation type and architecture above the
+list. It also shows the number of updates, the roles of a server and what the account may
+not read. Then it says either *N open OS-build CVEs* or *OS build not matched*.
 
 Programs are inventory: they are never matched against OSV, which has no
 ecosystem for them. An application whose package names include a
 `generic:` entry (`generic:Mozilla Firefox*`) still gets installs from them
 ([applications from packages](discovery-packages.md#applications-from-packages)).
 Windows hosts get no **Set platform** proposal.
+
+## The updates of a host { #updates }
+
+1. Open the device or VM.
+2. Open **Software → Updates**. The number of updates above the **Packages** list opens the
+   same tab.
+
+![The updates of a Windows PC](../assets/discovery/windows-updates.png)
+
+| Column | What it shows |
+|---|---|
+| **Update** | The KB, with a link to Microsoft's page about it. *Cumulative update* when the host named only its build. |
+| **Build** | The build of a cumulative update from the registry. |
+| **Kind** | What Windows calls it: *Security update*, *Update* or *Hotfix*. |
+| **Installed on** | The day, and how long ago that is. |
+| **Source** | **WMI** or **Registry**. |
+
+The newest update is first. Click a column to sort by it, and use the download button for a
+file.
+
+When Microsoft's data has the build of a cumulative update, the KB is shown with it. That
+needs [vulnerability data](#getting-the-data).
+
+### When there is no list { #no-updates }
+
+| You see | Do this |
+|---|---|
+| *The account may not read the updates.* | [Give the account the right to ask WMI](#give-one-account-the-right-to-ask-wmi). |
+| *The updates could not be read.* | Read the host again. The text below it is the error of Windows. |
+| *The updates are not known yet.* | Run the inventory again. Update the Outpost first if one reads this host. |
+| *The last read of this host did not get them* | The list is from an earlier read. Hover the icon for the reason. |
 
 ## Matching against Microsoft's data
 

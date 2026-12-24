@@ -97,6 +97,7 @@ import {
   PackagesTab,
   usePackagesTab,
 } from "@/components/discovery/packages-tab"
+import { UpdatesTab } from "@/components/discovery/updates-tab"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
 import {
   ProviderFactsCard,
@@ -179,6 +180,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
     | "certificates"
     | "config"
     | "packages"
+    | "updates"
     | "vulnerabilities"
     | "documents"
     | "journal"
@@ -381,6 +383,16 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
               },
             ]
           : []),
+        ...(pkgs.updates.show
+          ? [
+              {
+                value: "updates",
+                label: "Updates",
+                group: "Software",
+                count: pkgs.updates.count,
+              },
+            ]
+          : []),
         ...(vuln.enabled
           ? [
               {
@@ -537,6 +549,11 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       {pkgs.show && (
         <DetailTab value="packages">
           <PackagesTab kind="virtual_machine" id={vm.id} />
+        </DetailTab>
+      )}
+      {pkgs.updates.show && (
+        <DetailTab value="updates">
+          <UpdatesTab kind="virtual_machine" id={vm.id} />
         </DetailTab>
       )}
       {vuln.enabled && (

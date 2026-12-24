@@ -1,15 +1,17 @@
 """Discovery routes (#451 B2), mounted at ``/api/`` beside the vulnerability
 routes, ahead of the main router so the per-host paths win over its detail
 routes."""
-from django.urls import path
+from django.urls import path, re_path
 from rest_framework.routers import SimpleRouter
 
-from . import api, findings_api
+from . import api, findings_api, updates_api
 
 router = SimpleRouter()
 router.register(r"discovery/profiles", api.InventoryProfileViewSet,
                 basename="inventoryprofile")
 router.register(r"discovery/runs", api.InventoryRunViewSet, basename="inventoryrun")
+router.register(r"windows-updates/(?P<key>[A-Za-z0-9.]+)/hosts",
+                updates_api.WindowsUpdateHostsViewSet, basename="windowsupdatehosts")
 
 urlpatterns = [
     path("discovery/status/", api.discovery_status, name="discovery-status"),
@@ -42,5 +44,11 @@ urlpatterns = [
     path("devices/<uuid:pk>/packages/", api.device_packages, name="device-packages"),
     path("virtual-machines/<uuid:pk>/packages/", api.virtual_machine_packages,
          name="virtual-machine-packages"),
+    path("devices/<uuid:pk>/updates/", updates_api.device_updates, name="device-updates"),
+    path("virtual-machines/<uuid:pk>/updates/", updates_api.virtual_machine_updates,
+         name="virtual-machine-updates"),
+    path("windows-updates/", updates_api.windows_update_list, name="windows-updates"),
+    re_path(r"^windows-updates/(?P<key>[A-Za-z0-9.]+)/$", updates_api.windows_update,
+            name="windows-update"),
     *router.urls,
 ]

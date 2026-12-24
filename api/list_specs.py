@@ -241,6 +241,13 @@ def _vuln_facets(kind: str) -> dict:
     }
 
 
+def _os_updated() -> Facet:
+    """The day of the newest update on the host (``discovery.host_updates``)."""
+    from discovery import host_updates
+
+    return Facet(kind="buckets", buckets=host_updates.buckets, labels=host_updates.LABELS)
+
+
 def _vuln_sort(kind: str) -> Sort:
     from vulnerabilities import host_columns as vh
 
@@ -332,6 +339,7 @@ DEVICE_TABLE = TableSpec(
                                  buckets=_software_target_buckets),
         "expected_on": Facet(kind="buckets", buckets=arrival.buckets, labels=arrival.LABELS),
         "ips": Facet(kind="range", between=_address_range("device")),
+        "os_updated": _os_updated(),
         **_vuln_facets("device"),
         "tags": TAGS_FACET,
     },
@@ -354,6 +362,7 @@ DEVICE_TABLE = TableSpec(
         "software_version": nat("software_version"),
         "software_target": Sort(("_software_target",), _software_target_prepare),
         "device_profiles": _profiles_sort("device"),
+        "os_updated": by("os_fact__last_updated_on"),
         "vulnerabilities": _vuln_sort("device"),
         "vuln_score": _vuln_score_sort("device"),
         "expected_on": by("expected_on"),
@@ -367,7 +376,7 @@ DEVICE_TABLE = TableSpec(
         "station", "station_slot", "serial_number", "software_version", "ip_count", "primary_ip",
         "secondary_ip", "oob_ip", "description", "device_profiles", "tags",
         "custom_fields", "created_at", "updated_at", "vulnerabilities",
-        "vulnerability_summary", "expected_on", "arrival",
+        "vulnerability_summary", "expected_on", "arrival", "os_updated_on",
     ),
     cheap={
         # On the slim base already, or a join of it.
@@ -506,6 +515,7 @@ VM_TABLE = TableSpec(
         "software_version": value("software_version"),
         "software_target": Facet(kind="buckets", prepare=_software_target_prepare,
                                  buckets=_software_target_buckets),
+        "os_updated": _os_updated(),
         **_vuln_facets("virtual_machine"),
         "tags": TAGS_FACET,
     },
@@ -527,6 +537,7 @@ VM_TABLE = TableSpec(
         "software_version": nat("software_version"),
         "software_target": Sort(("_software_target",), _software_target_prepare),
         "device_profiles": _profiles_sort("virtual_machine"),
+        "os_updated": by("os_fact__last_updated_on"),
         "vulnerabilities": _vuln_sort("virtual_machine"),
         "vuln_score": _vuln_score_sort("virtual_machine"),
         "tags": _tags_sort(),
@@ -538,7 +549,7 @@ VM_TABLE = TableSpec(
         "memory_mb", "disk_gb", "primary_ip", "site", "role", "platform",
         "lifecycle_next", "software_version", "device_profiles", "tags",
         "description", "custom_fields", "created_at", "updated_at", "vulnerabilities",
-        "vulnerability_summary",
+        "vulnerability_summary", "os_updated_on",
     ),
     cheap={
         "device": None, "represents_device": None, "intended": None, "vmid": None,

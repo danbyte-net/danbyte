@@ -263,6 +263,7 @@ import {
   PackagesTab,
   usePackagesTab,
 } from "@/components/discovery/packages-tab"
+import { UpdatesTab } from "@/components/discovery/updates-tab"
 
 const DEVICE_TABS = [
   "overview",
@@ -284,6 +285,7 @@ const DEVICE_TABS = [
   "config",
   "documents",
   "packages",
+  "updates",
   "vulnerabilities",
   "journal",
   "history",
@@ -723,6 +725,16 @@ function Body({ device: d }: { device: Device }) {
               },
             ]
           : []),
+        ...(pkgs.updates.show
+          ? [
+              {
+                value: "updates",
+                label: "Updates",
+                group: "Software",
+                count: pkgs.updates.count,
+              },
+            ]
+          : []),
         ...(vuln.enabled
           ? [
               {
@@ -928,6 +940,11 @@ function Body({ device: d }: { device: Device }) {
       {pkgs.show && (
         <DetailTab value="packages">
           <PackagesTab kind="device" id={d.id} />
+        </DetailTab>
+      )}
+      {pkgs.updates.show && (
+        <DetailTab value="updates">
+          <UpdatesTab kind="device" id={d.id} />
         </DetailTab>
       )}
       {vuln.enabled && (
