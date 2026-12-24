@@ -56,6 +56,7 @@ import type { FieldSpec } from "@/components/filter-expression"
 import {
   OBJECT_TYPE_LABEL,
   OneUserNote,
+  PreviewNotes,
   countOf,
   invalidateCompliance,
 } from "@/components/compliance/compliance-shared"
@@ -999,6 +1000,7 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
         saysNotInstalled(body.scope as Expr | null)) && (
         <OneUserNote className="mt-2" />
       )}
+      <PreviewNotes notes={byType.flatMap(([, r]) => r.notes ?? [])} />
       {showSample && q.data && !q.data.error && (
         <div className="mt-2 grid gap-3 @md:grid-cols-2">
           {byType

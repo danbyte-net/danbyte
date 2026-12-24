@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, Info, ListFilter, Plus, X } from "lucide-react"
 
 import {
+  MANY_OPS,
   OP_LABELS,
   blankGroup,
   blankRule,
@@ -27,6 +28,7 @@ import type { HasPart, StatusMini } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { FacetHeading } from "@/components/filter-rail"
 import { HasMatchFields } from "@/components/compliance/has-match"
+import { InterfaceFields } from "@/components/compliance/interface-match"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { StatusBadge } from "@/components/status-badge"
@@ -309,6 +311,8 @@ export interface FieldSpec {
   /** What a `has` field can ask for, and how its operators read. */
   parts?: HasPart[]
   op_labels?: Partial<Record<BuilderOp, string>>
+  /** A host has several of it: a number of them, or every one, can be asked. */
+  many?: boolean
   /** The operators offered, in order; every scalar one by default. */
   ops?: BuilderOp[]
   /** Values seen in the rows, offered as the value's suggestions. */
@@ -361,7 +365,7 @@ export function fieldsFromRows(found: FieldInfo[]): FieldSpec[] {
 }
 
 const opsOf = (spec: FieldSpec | undefined): BuilderOp[] =>
-  spec?.ops ?? LIST_FILTER_OPS
+  spec?.many ? MANY_OPS : (spec?.ops ?? LIST_FILTER_OPS)
 
 const TYPE_PLURAL: Record<string, string> = {
   prefix: "Prefixes",
@@ -670,7 +674,8 @@ function RuleRow({
           onValueChange={(v) => v && onChange({ ...rule, cmp: v as BuilderOp })}
         >
           <SelectTrigger
-            className="h-8 w-full text-[12px] max-sm:col-start-1 max-sm:row-start-2"
+            size="sm"
+            className="w-full text-[12px] max-sm:col-start-1 max-sm:row-start-2"
             aria-label="Operator"
           >
             <SelectValue />
@@ -688,13 +693,24 @@ function RuleRow({
             className="min-w-0 max-sm:col-span-2 max-sm:row-start-3"
             data-testid="expr-value"
           >
-            <HasMatchFields
-              spec={spec}
-              match={rule.match ?? {}}
-              types={ctx.types}
-              refs={ctx.refs}
-              onChange={(match) => onChange({ ...rule, match })}
-            />
+            {spec?.many ? (
+              <InterfaceFields
+                spec={spec}
+                op={rule.cmp}
+                match={rule.match ?? {}}
+                types={ctx.types}
+                refs={ctx.refs}
+                onChange={(match) => onChange({ ...rule, match })}
+              />
+            ) : (
+              <HasMatchFields
+                spec={spec}
+                match={rule.match ?? {}}
+                types={ctx.types}
+                refs={ctx.refs}
+                onChange={(match) => onChange({ ...rule, match })}
+              />
+            )}
           </div>
         ) : isEmptyOp(rule.cmp) ? (
           <div className="max-sm:hidden" />
@@ -858,7 +874,7 @@ interface PillOption {
 }
 
 /** Picked values as pills, each removable, and a picker to add one more. */
-function PillValues({
+export function PillValues({
   values,
   onChange,
   options,
@@ -919,13 +935,27 @@ function PillValues({
   )
 }
 
-interface RefRow {
+export interface RefRow {
   id: string
+  /** A VLAN: its number, and where it is. */
+  vlan_id?: number
+  site?: { name: string } | null
   name?: string
   display?: string
   model?: string
   slug?: string
   color?: string
+}
+
+/** A row by name; several VLANs can have the same one, so theirs has the number and
+ * the site too. */
+export function refLabel(r: RefRow): string {
+  if (r.vlan_id !== undefined)
+    return (
+      `VLAN ${r.vlan_id} ${r.name ?? ""}`.trim() +
+      (r.site ? ` at ${r.site.name}` : "")
+    )
+  return r.name ?? r.display ?? r.model ?? r.slug ?? String(r.id)
 }
 
 /** A catalog field's values: the rows as their pills (statuses as status
@@ -951,7 +981,7 @@ function RefValues({
   const colored = ref.badge !== ""
   const options: PillOption[] = (q.data?.results ?? []).map((r) => ({
     value: String(r.id),
-    label: r.name ?? r.display ?? r.model ?? r.slug ?? String(r.id),
+    label: refLabel(r),
     color: colored ? r.color || null : null,
     status: ref.badge === "status",
   }))

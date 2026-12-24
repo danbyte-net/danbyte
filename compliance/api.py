@@ -41,7 +41,6 @@ from .engine import (
     why_not_read,
 )
 from .fields import REF_MODELS, ref_model, refs_of
-from .installed import SUBJECTS, not_seen, there
 from .models import (
     CONNECTION_CHECKS,
     CONNECTION_OBJECT_TYPE,
@@ -54,6 +53,7 @@ from .models import (
 )
 from .packs import rule_pack
 from .runs import request_run, state_of
+from .subjects import SUBJECTS, not_on, not_seen, offered, there
 
 
 def _type_registry():
@@ -537,7 +537,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             problems = (
                 _ref_errors(clean, field_for, tenant, user) + _regex_errors(clean)
                 + not_seen(clean, lambda slug: user is None or rbac.has_action(
-                    user, tenant, slug, "view"))
+                    user, tenant, slug, "view"), types) + not_on(clean, types)
                 if key in attrs or self.instance is None else []
             )
             if problems:
@@ -857,6 +857,10 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         data["name"] = data.get("name") or "Preview"
         ser = self.get_serializer(data=data)
         ser.is_valid(raise_exception=True)
+        return Response(self._try(ser))
+
+    def _try(self, ser) -> dict:
+        request, tenant = self.request, self._tenant_or_403()
         fields = {k: v for k, v in ser.validated_data.items()
                   if k not in ("fail_tags", "pass_tags", "fail_tags_by")}
         rule = ComplianceRule(tenant=tenant, **fields)
@@ -866,7 +870,7 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
                 qs, request.user, tenant, qs.model._meta.model_name, "view"
             )
 
-        return Response(preview_rule(tenant, rule, universe))
+        return preview_rule(tenant, rule, universe)
 
 
 @extend_schema(
@@ -1363,8 +1367,8 @@ def compliance_fields(request):
     # What a host has is offered to who may see it there.
     return Response({"fields": [
         f for f in payload(Registry(tenant), types)
-        if f["kind"] != "has" or rbac.has_action(
-            request.user, tenant, SUBJECTS[f["key"]].slug, "view")]})
+        if f["kind"] != "has" or offered(f["key"], lambda slug: rbac.has_action(
+            request.user, tenant, slug, "view"), f["types"])]})
 
 
 @extend_schema(
@@ -1379,7 +1383,7 @@ def compliance_fields(request):
 def compliance_installed(request):
     """``{object_types, field, match, search?}``: the names that contain ``search``, or
     without it the versions of what ``match`` names. ``field`` is ``package``,
-    ``software``, ``service``, ``port``, ``antivirus`` or ``dotnet``."""
+    ``software``, ``service``, ``port``, ``antivirus``, ``dotnet`` or ``interface``."""
     from .engine import _models
 
     tenant = _get_active_tenant(request)
@@ -1387,18 +1391,20 @@ def compliance_installed(request):
         return Response({"detail": "No active tenant selected."}, status=403)
     data = request.data if isinstance(request.data, dict) else {}
     subject = SUBJECTS.get(str(data.get("field")))
-    if subject is None or not rbac.has_action(request.user, tenant, subject.slug, "view"):
+    asked = [t for t in ("device", "virtualmachine") if t in (data.get("object_types") or ())]
+    if subject is None or not offered(subject.key, lambda slug: rbac.has_action(
+            request.user, tenant, slug, "view"), asked):
         return Response({"results": []})
     search, given = data.get("search"), data.get("match")
     given = {k: v for k, v in given.items() if k != "version"} if isinstance(given, dict) else {}
     match, problem = subject.clean(given)
     if search is not None:
         search, match = str(search)[:128], match or {}
-    elif problem or subject.key == "service" or not subject.version:
+    elif problem or subject.key in ("service", "interface") or not subject.version:
         return Response({"results": []})
     hosts = {t: rbac.restrict_queryset(_models()[t].objects.filter(tenant=tenant),
                                        request.user, tenant, t, "view")
-             for t in ("device", "virtualmachine") if t in (data.get("object_types") or ())}
+             for t in asked}
     return Response({"results": there(tenant, hosts, subject.key, match, search)})
 
 

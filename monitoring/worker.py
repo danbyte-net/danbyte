@@ -25,6 +25,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from compliance.interfaces import states_changed
+
 from .checkers import CheckOutcome, get_checker
 from .engine_drivers import driver_kinds
 from danbyte_checks.reverse_dns import resolve_ptrs, split_resolver
@@ -346,6 +348,7 @@ def _mark_skipped(states, settings_map) -> None:
         state.next_run = next_turn(state, interval, started) if interval else None
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
+        states_changed(transitions)
     CheckState.objects.bulk_update(
         states,
         ["status", "since", "in_flight", "in_flight_since", "next_run"],
@@ -531,6 +534,7 @@ def _persist(
         record_ssh_results(results)
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
+        states_changed(transitions)
     if states:
         CheckState.objects.bulk_update(states, STATE_FIELDS, batch_size=2000)
 

@@ -6,8 +6,9 @@ class ComplianceConfig(AppConfig):
     name = "compliance"
 
     def ready(self):
-        from . import auto_tags, tag_uses
+        from . import auto_tags, interfaces, tag_uses
 
         # A tag that gives access is never one a rule sets.
         tag_uses.connect()
         auto_tags.connect()
+        interfaces.connect()

@@ -105,6 +105,24 @@ every time, instead of taking it from each other at each poll.
 
 Sightings aren't in the change log, send no webhooks and aren't in the search index, since they change with every poll.
 
+## Links {#links}
+
+A poll is one JSON document, which no rule can search for 250,000 interfaces. So `monitoring/links.py` also keeps one
+row for each interface in `InterfaceLink`: up or down, and since when.
+
+- Only a change is written. A poll that finds nothing new costs one query.
+- A row doesn't say how old it is. It is as old as the device's last poll, and says nothing once that poll failed or is
+  too old: three intervals, or an hour without scheduled polling. The 3D view uses the same limit.
+- A port that is missing from a poll loses its row.
+- The row keeps the name and the device it was matched with. After a rename or a move it no longer counts, until the next
+  poll.
+- In a stack, the member that is polled speaks for the others, but not for one that is polled itself.
+- Polls of one device or stack write one after the other, and an older poll never replaces a newer one.
+
+The pages that show a link still read the poll itself.
+
+These rows aren't in the change log, webhooks or the search either.
+
 ## Neighbours {#neighbours}
 
 LLDP and CDP come with each poll, and one neighbour on one port is one row. It is matched by MAC address, then

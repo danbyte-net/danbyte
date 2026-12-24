@@ -49,12 +49,17 @@ export interface VersionCond {
   /** The second version of "between". */
   to?: string
 }
+type HasValue =
+  string | number | boolean | string[] | number[] | VersionCond | undefined
+/** What every interface of an "every one" condition must have. */
+export interface HasParts {
+  [part: string]: HasValue
+}
 /** What a `has` condition looks for on a host: a program by name and version, a
  * port. The keys are the parts of the field. */
-export type HasMatch = Record<
-  string,
-  string | number | boolean | string[] | number[] | VersionCond
->
+export interface HasMatch {
+  [part: string]: HasValue | HasParts
+}
 
 export const CMP_LABELS: Record<Cmp, string> = {
   "=": "is",
@@ -69,7 +74,27 @@ export const CMP_LABELS: Record<Cmp, string> = {
 
 /** Every operator the builder offers, by its id. */
 export type BuilderOp =
-  Cmp | RegexCmp | ListCmp | "empty" | "not_empty" | "has" | "has_none"
+  | Cmp
+  | RegexCmp
+  | ListCmp
+  | "empty"
+  | "not_empty"
+  | "has"
+  | "has_least"
+  | "has_fewer"
+  | "has_none"
+  | "every"
+
+/** The operators of a field a host has several of. */
+export const MANY_OPS: BuilderOp[] = [
+  "has",
+  "has_least",
+  "has_fewer",
+  "has_none",
+  "every",
+]
+export const isCountOp = (op: string) =>
+  op === "has_least" || op === "has_fewer"
 
 export const OP_LABELS: Record<BuilderOp, string> = {
   ...CMP_LABELS,
@@ -81,6 +106,9 @@ export const OP_LABELS: Record<BuilderOp, string> = {
   not_empty: "is not empty",
   has: "has",
   has_none: "has no",
+  has_least: "has at least",
+  has_fewer: "has fewer than",
+  every: "every one",
 }
 
 export type ListExpr = Extract<Expr, { cmp: ListCmp }>
@@ -92,7 +120,8 @@ export const isListExpr = (e: Expr): e is ListExpr =>
 
 export const isListOp = (op: string): op is ListCmp =>
   op === "in" || op === "not_in"
-export const isHasOp = (op: string) => op === "has" || op === "has_none"
+export const isHasOp = (op: string) =>
+  op === "has_none" || (MANY_OPS as string[]).includes(op)
 /** Whether an expression asks what a host has: it can't be told of a host nobody
  * read. */
 export const asksHosts = (e: Expr | null | undefined): boolean =>
@@ -392,6 +421,110 @@ export function matchText(
   return out.filter(Boolean).join(" ")
 }
 
+/** The labels of a type of interface, to read a condition with. */
+export const choiceNames = (
+  parts: { kind: string; choices: { value: string; label: string }[] }[] = []
+): Record<string, { name: string }> =>
+  Object.fromEntries(
+    parts
+      .filter((p) => p.kind === "choices")
+      .flatMap((p) => p.choices.map((c) => [c.value, { name: c.label }]))
+  )
+
+type Refs = Record<string, { name?: string | null } | undefined>
+
+const LINK_MODE: Record<string, string> = {
+  access: "in access mode",
+  tagged: "in tagged mode",
+  "tagged-all": "tagged for all VLANs",
+}
+
+/** What an interface has, each to put after "an interface". */
+function interfaceParts(m: HasMatch | HasParts, refs: Refs): string[] {
+  const list = (key: string, other: string) => {
+    const v = m[key]
+    const names = (Array.isArray(v) ? v : []).map(
+      (x) => refs[String(x)]?.name ?? (other || String(x))
+    )
+    return [...new Set(names)].join(" or ")
+  }
+  const yes = (key: string, on: string, off: string) =>
+    m[key] === undefined ? "" : m[key] ? on : off
+  const side = m.vlan_as ? `${m.vlan_as as string} ` : ""
+  const vlans = list("vlans", "")
+  const ref = list("vlan_refs", "the chosen VLAN")
+  const types = list("types", "")
+  const speeds = list("speeds", "")
+  const vrfs = list("vrfs", "the chosen one")
+  const roles = list("peer_roles", "the chosen role")
+  const address = [
+    list("addresses", "") && ` in ${list("addresses", "")}`,
+    list("address_status", "the chosen one") &&
+      ` with status ${list("address_status", "the chosen one")}`,
+    m.address_state && ` that is ${m.address_state as string} in monitoring`,
+  ]
+    .filter(Boolean)
+    .join("")
+  return [
+    m.link ? `with link ${m.link as string}` : "",
+    yes("cable", "with a cable", "without a cable"),
+    yes("enabled", "that is enabled", "that is disabled"),
+    vlans && `${side}in VLAN ${vlans}`,
+    ref && `${side}in ${ref}`,
+    m.mode ? LINK_MODE[m.mode as string] : "",
+    types && `of type ${types}`,
+    speeds && `with speed ${speeds}`,
+    yes("lag", "in a LAG", "not in a LAG"),
+    vrfs && `in VRF ${vrfs}`,
+    roles && `connected to ${roles}`,
+    address && `with an address${address}`,
+  ].filter(Boolean)
+}
+
+const named = (m: HasMatch | HasParts) =>
+  Array.isArray(m.names) && m.names.length
+    ? `named ${m.names.join(" or ")}`
+    : ""
+
+const which = (m: HasMatch | HasParts, refs: Refs) =>
+  [named(m), interfaceParts(m, refs).join(", ")].filter(Boolean).join(" ")
+
+/** "with a cable" as what every one does: "has a cable". */
+const does = (part: string) =>
+  part.startsWith("with ")
+    ? `has ${part.slice(5)}`
+    : part.startsWith("without a")
+      ? `has no${part.slice(9)}`
+      : part.startsWith("that is ")
+        ? part.slice(5)
+        : `is ${part}`
+
+/** A condition on interfaces read out: "Has an interface named Gi1/0/1 with link up,
+ * in VLAN 10." */
+export function interfaceSentence(
+  { match, negated = false }: { match: HasMatch; negated?: boolean },
+  refs: Refs = {}
+): string {
+  const n = Number(match.at_least ?? 1)
+  const what = which(match, refs)
+  if (match.must !== undefined) {
+    const must = match.must as HasParts
+    const parts = [named(must), ...interfaceParts(must, refs)].filter(Boolean)
+    return (
+      `Every interface ${what}`.trim() + ` ${parts.map(does).join(" and ")}`
+    )
+  }
+  const head =
+    n > 1
+      ? `Has ${negated ? "fewer than" : "at least"} ${n} interfaces`
+      : negated
+        ? "Has no interface"
+        : "Has an interface"
+  const some =
+    n > 1 ? what.replace(/that is (?=enabled|disabled)/, "that are ") : what
+  return `${head} ${some}`.trim()
+}
+
 const HAS_WORD: Record<string, string> = {
   antivirus: "antivirus",
   dotnet: ".NET",
@@ -400,9 +533,10 @@ const HAS_WORD: Record<string, string> = {
 /** The same with what is looked for, where its field isn't beside it: "antivirus
  * on", ".NET Runtime older than 8". */
 export function hasText(
-  e: { field: string; match: HasMatch },
+  e: { field: string; match: HasMatch; negated?: boolean },
   refs?: Parameters<typeof matchText>[1]
 ): string {
+  if (e.field === "interface") return interfaceSentence(e, refs)
   const text = matchText(e.match, refs)
   const word = text.startsWith("ASP.NET") ? "" : HAS_WORD[e.field]
   return [word, text].filter(Boolean).join(" ")
@@ -429,6 +563,8 @@ export function format(expr: Expr | null, parent?: "and" | "or"): string {
     return `${e.field} ${e.cmp} ${quoteIfNeeded(e.value)}`
   }
   // Only governance and tag rules have these, and they have no text form.
+  if (expr.kind === "has" && expr.field === "interface")
+    return interfaceSentence(expr)
   if (expr.kind === "has")
     return `${expr.negated ? "no " : ""}${expr.field} ${matchText(expr.match)}`
   if (expr.kind === "empty")
@@ -649,11 +785,23 @@ export interface BuilderRule {
   match?: HasMatch
 }
 
+/** The operator a saved condition was made with. */
+export const hasOpOf = (e: Extract<Expr, { kind: "has" }>): BuilderOp =>
+  e.match.must !== undefined && !e.negated
+    ? "every"
+    : Number(e.match.at_least ?? 1) > 1
+      ? e.negated
+        ? "has_fewer"
+        : "has_least"
+      : e.negated
+        ? "has_none"
+        : "has"
+
 function ruleOfExpr(e: Expr): BuilderRule | null {
   if (e.kind === "has")
     return {
       field: e.field,
-      cmp: e.negated ? "has_none" : "has",
+      cmp: hasOpOf(e),
       value: "",
       match: e.match,
     }
@@ -667,13 +815,24 @@ function ruleOfExpr(e: Expr): BuilderRule | null {
 }
 
 function exprOfRule(r: BuilderRule): Expr {
-  if (r.cmp === "has" || r.cmp === "has_none")
+  if (
+    r.cmp === "has" ||
+    r.cmp === "has_none" ||
+    r.cmp === "has_least" ||
+    r.cmp === "has_fewer" ||
+    r.cmp === "every"
+  ) {
+    // The builder keeps what another operator asked for; the rule doesn't.
+    const { must, at_least, ...match } = r.match ?? {}
+    if (r.cmp === "every") match.must = must ?? {}
+    if (isCountOp(r.cmp)) match.at_least = at_least ?? 2
     return {
       kind: "has",
       field: r.field,
-      negated: r.cmp === "has_none",
-      match: r.match ?? {},
+      negated: r.cmp === "has_none" || r.cmp === "has_fewer",
+      match,
     }
+  }
   if (r.cmp === "empty" || r.cmp === "not_empty")
     return { kind: "empty", field: r.field, negated: r.cmp === "not_empty" }
   if (r.cmp === "in" || r.cmp === "not_in")

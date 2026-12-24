@@ -48,6 +48,11 @@ You can rename a role or a tag later. The rule still means the same one.
 A device or VM also has **Package or program**, **Software**, **Service** and **Open port**. A rule can then ask for the
 name and the version of a program, or that a port is closed. See [Rules on software](software.md).
 
+### Interfaces and addresses {#interfaces}
+
+A device or VM also has **Interface**. A rule can then ask for a port by name, with its link, cable, VLAN or address.
+See [Rules on interfaces](interfaces.md).
+
 ### Rules for several types {#several-object-types}
 
 A field that only one type has is marked, such as **Devices only**. For the other types it counts as empty. Use the
@@ -108,6 +113,7 @@ the Compliance page, or **Check now** on the rule. The page says when they ran l
 | **Known vulnerabilities** | Vulnerability data is off, or nothing was fetched yet |
 | **Support coverage** on *Expired* | No device has a contract or a warranty |
 | **Conditions** on software, services or ports | [The host was not read](software.md#not-checked) lately |
+| **Conditions** on a link or the state of an address | [Nobody looked](interfaces.md#not-checked) lately |
 
 ## Rules from old versions {#rules-from-before-conditions}
 
