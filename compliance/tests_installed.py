@@ -33,7 +33,7 @@ from discovery.models import (
     ObservedService,
 )
 
-from . import installed
+from . import installed, ready_made, windows_roles
 from .engine import evaluate, evaluate_for_object, not_read_for
 from .models import ComplianceRule
 from .version_match import check, fits, numbers, words
@@ -83,6 +83,9 @@ class VersionTests(SimpleTestCase):
             {"cmp": "between", "value": "12", "to": "14"})],
             ["11 or older", "older than 8", "between 12 and 14"])
 
+#: Every Windows Server has it.
+ENGLISH = (481, "File and Storage Services")
+
 
 class Base(APITestCase):
     URL = "/api/compliance-rules/"
@@ -118,8 +121,12 @@ class Base(APITestCase):
                 first_seen=at, last_seen=at)
 
     def server(self, host, *roles, state="read", days=0):
+        """``roles``: ``(number, name)``, or a name alone for a read from before."""
         self.read(host, days=days, parts={"features": {"state": state}} if state else {})
-        HostOsFact.objects.filter(device=host).update(features=list(roles))
+        ids = [r[0] for r in roles if isinstance(r, tuple)]
+        HostOsFact.objects.filter(device=host).update(
+            features=[r[1] if isinstance(r, tuple) else r for r in roles],
+            feature_ids=ids if state == "read" and len(ids) == len(roles) else None)
 
     @staticmethod
     def has(field="package", negated=False, **match):
@@ -327,28 +334,55 @@ class OtherSubjectTests(Base):
 
     def test_a_windows_role(self):
         self.server(self.pc, state="not_applicable")
-        self.server(self.srv, "File and Storage Services", "Web Server (IIS)", "Web Server")
-        german, refused, linux, early = (
+        self.server(self.srv, ENGLISH, (2, "Web Server (IIS)"), (140, "Web Server"))
+        danish, none, refused, failed, linux, early = (
             Device.objects.create(tenant=self.tenant, name=n, site=self.hq)
-            for n in ("german", "refused", "linux", "early"))
-        self.server(german, "Datei-/Speicherdienste", "Webserver (IIS)")
+            for n in ("danish", "none", "refused", "failed", "linux", "early"))
+        self.server(danish, (13, "DNS-server"), (481, "Fil- og lagertjenester"),
+                    (2, "Webserver (IIS)"), (2222, "Noget nyt"))
+        self.server(none)
         self.server(refused, state="refused")
-        self.server(early, state="")
+        self.server(failed, state="failed")
+        # Its names would do, but nobody can tell which roles they are.
+        self.server(early, "File and Storage Services", "Web Server (IIS)")
         self.read(linux)
         HostOsFact.objects.filter(device=linux).update(os_id="debian")
         iis = self.has("windows_role", True, names=["web server (iis)"])
-        self.assertEqual(self.judge(self.rule(iis)), ({"srv": "Web Server (IIS)"}, 5))
+        # The role in the language of the host.
+        self.assertEqual(self.judge(self.rule(iis)), (
+            {"srv": "Web Server (IIS)", "danish": "Webserver (IIS)"}, 5))
         # A PC and a Linux host have no Windows roles.
         self.assertEqual(self.judge(self.rule({**iis, "negated": False}))[0],
-                         {n: "No web server (iis)" for n in ("pc", "linux")})
-        self.assertEqual(self.why(iis, german, refused, early, self.never, self.old, self.srv), {
-            "german": "Its Windows is not in English, so its roles have other names",
-            "refused": "The login can't read the roles", "early": "The login can't read the roles",
+                         {n: "No web server (iis)" for n in ("pc", "linux", "none")})
+        self.assertEqual(self.why(iis, danish, refused, failed, early, self.never, self.old), {
+            "refused": "The login can't read the roles", "failed": "Could not read the roles",
+            "early": "The last read didn't get the numbers of the roles",
             "never": "Never read", "old": "Last read 60 days ago"})
-        # A name of theirs is found, with a pattern too.
-        for name in ("Webserver (IIS)", "webs*"):
-            self.assertEqual(list(self.judge(self.rule(
-                self.has("windows_role", True, names=[name])))[0]), ["german"], name)
+        hyper_v = self.has("windows_role", names=["Hyper-V"])
+        self.assertIn("danish", self.judge(self.rule(hyper_v))[0])
+        # Without a number: by the name on the host, and "no" only in English.
+        new = self.has("windows_role", True, names=["Noget nyt"])
+        self.assertEqual(list(self.judge(self.rule(new))[0]), ["danish"])
+        other = self.has("windows_role", names=["Something New"])
+        self.assertNotIn("danish", self.judge(self.rule(other))[0])
+        self.assertIn("srv", self.judge(self.rule(other))[0])
+        self.assertEqual(self.why(other, danish, self.srv), {
+            "danish": "Its Windows is not in English, and Danbyte only knows this role by name"})
+        # A pattern: by number, and by name for what the table doesn't have.
+        for name, want in (("web*", {"srv", "danish", "early"}), ("noget*", {"danish"}),
+                           ("*DNS*", {"danish"})):
+            self.assertEqual(set(self.judge(self.rule(
+                self.has("windows_role", True, names=[name])))[0]), want, name)
+
+    def test_the_numbers_of_roles(self):
+        self.assertEqual(windows_roles.numbers("dns server"), {13})
+        self.assertEqual(windows_roles.numbers("Windows Server Update Services"), {21, 404})
+        self.assertEqual(windows_roles.numbers("DNS-server"), set())
+        self.assertLessEqual({130, 134}, windows_roles.numbers("Remote Desktop*"))
+        for use in ready_made.USES:
+            for p in (q for line in use.programs for q in line.all()):
+                for role in p.roles:
+                    self.assertTrue(windows_roles.numbers(role), role)
 
     def test_open_ports_only_where_the_roles_were_not_read(self):
         prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/24")
@@ -360,13 +394,14 @@ class OtherSubjectTests(Base):
                 ObservedService.objects.create(
                     tenant=self.tenant, ip_address=ip, device=host, address=ip.ip_address,
                     port=port, first_seen=self.now, last_seen=self.now)
-        self.server(self.pc, "File and Storage Services")
-        self.server(self.srv, "File and Storage Services", "Active Directory Domain Services")
+        self.server(self.pc, ENGLISH)
+        self.server(self.srv, (481, "Fil- og lagertjenester"),
+                    (10, "Active Directory-domænetjenester"))
         self.scan(self.pc, self.never, self.old, ports=[88, 389, 445])
         dc = self.has("windows_role", True, names=["Active Directory Domain Services"],
                       else_ports=[88, 389, 445])
         self.assertEqual(self.judge(self.rule(dc)), (
-            {"srv": "Active Directory Domain Services",
+            {"srv": "Active Directory-domænetjenester",
              "never": "Ports 88, 389, 445 are open"}, 0))
         self.assertIsNotNone(installed.SUBJECTS["windows_role"].clean({"else_ports": [88]})[1])
 
@@ -490,9 +525,11 @@ class ApiTests(Base):
         r = self.client.post("/api/compliance/installed/", {
             "object_types": ["device"], "field": "package", "search": "ig"}, format="json")
         self.assertEqual(r.json()["results"], [{"value": "IGSS", "hosts": 2}])
-        self.server(self.srv, "File and Storage Services", "Web Server (IIS)")
+        self.server(self.srv, ENGLISH, (2, "Webserver (IIS)"))
         for body, want in (
                 ({"field": "windows_role", "search": "web"},
+                 [{"value": "Web Server (IIS)", "hosts": 1}]),
+                ({"field": "windows_role", "search": "webserver"},
                  [{"value": "Web Server (IIS)", "hosts": 1}]),
                 ({"field": "windows_role", "match": {"names": ["x"]}}, []),
                 ({"field": "last_update", "search": "x"}, [])):

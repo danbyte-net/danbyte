@@ -35,6 +35,7 @@ from .models import (
     TagRule,
 )
 from .tests_auto_tags import Base
+from .windows_roles import numbers
 
 #: ``{program: {"it": names of the program, "other": names that begin alike}}``, from the
 #: winget index and the package lists of Debian and Ubuntu. Made by
@@ -130,7 +131,7 @@ class UseTests(Base):
             InventoryHostResult.objects.create(tenant=cls.tenant, run=run, device=h,
                                                status="ok", finished_at=cls.now)
         HostOsFact.objects.filter(device__in=(cls.hit, cls.miss)).update(
-            features=["File and Storage Services"], updates_read_at=cls.now,
+            features=["File and Storage Services"], feature_ids=[481], updates_read_at=cls.now,
             last_updated_on=timezone.localdate())
 
     def outcome(self, use, chosen):
@@ -149,13 +150,14 @@ class UseTests(Base):
             self.open(program.ports[0])
         elif program.roles:
             HostOsFact.objects.filter(device=self.hit).update(
-                features=["File and Storage Services", program.roles[0]])
+                features=["Fil- og lagertjenester", "x"],
+                feature_ids=[481, *numbers(program.roles[0])])
         else:
             name = (*program.windows, *program.linux)[0].replace("*", "7")
             self.read(self.hit, (name, "1"), parts={"features": {"state": "read"}},
                       publisher=f"{program.publisher} Ltd")
             HostOsFact.objects.filter(device=self.hit).update(
-                features=["File and Storage Services"])
+                features=["File and Storage Services"], feature_ids=[481])
 
     def open(self, port, host=None):
         prefix, _ = Prefix.objects.get_or_create(tenant=self.tenant, cidr="10.0.0.0/24")
@@ -180,7 +182,8 @@ class UseTests(Base):
                         first = next(p.all())
                         if first.else_ports:
                             HostOsFact.objects.filter(device=self.hit).update(
-                                features=["File and Storage Services", first.roles[0]])
+                                features=["Fil- og lagertjenester", "x"],
+                                feature_ids=[481, *numbers(first.roles[0])])
                         else:
                             self.give(first)
                         self.assertEqual(self.outcome(u, everything), (

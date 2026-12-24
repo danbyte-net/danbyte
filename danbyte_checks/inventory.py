@@ -868,6 +868,8 @@ def _os_from(value) -> dict:
            "name": _s(value.get("name"), MAX_FIELD).strip()}
     win = value.get("windows")
     if win is not None:
+        from .inventory_windows import is_feature_id
+
         if not isinstance(win, dict):
             raise WireError("os.windows is an object.")
         ubr = win.get("ubr")
@@ -882,6 +884,11 @@ def _os_from(value) -> dict:
         if not isinstance(features, list) or len(features) > MAX_FEATURES \
                 or not all(isinstance(f, str) for f in features):
             raise WireError("os.windows.features is not a list of names.")
+        # An Outpost from before sends none.
+        ids = win.get("feature_ids")
+        if ids is not None and (not isinstance(ids, list) or len(ids) != len(features)
+                                or not all(map(is_feature_id, ids))):
+            raise WireError("os.windows.feature_ids is not a list of their numbers.")
         out["windows"] = {
             "product_name": _s(win.get("product_name"), 128),
             "edition": _s(win.get("edition"), 64),
@@ -893,7 +900,7 @@ def _os_from(value) -> dict:
                           "installed_on": _s(h.get("installed_on"), 32),
                           **({"build": _s(h.get("build"), 16)} if h.get("build") else {})}
                          for h in hotfixes],
-            "features": [_s(f, 64) for f in features],
+            "features": [_s(f, 64) for f in features], "feature_ids": ids,
             "parts": _parts_from(win.get("parts")),
             "antivirus": _antivirus_from(win.get("antivirus")),
         }

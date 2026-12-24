@@ -193,6 +193,7 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
                 "architecture": normalise_arch(str(win.get("architecture") or "")),
                 "hotfixes": list(win.get("hotfixes") or []),
                 "features": list(win.get("features") or []),
+                "feature_ids": win.get("feature_ids"),
                 "windows_parts": dict(win.get("parts") or {}),
                 "transport": transport[:16], "collected_at": now, "run": run}
         if fact is None:

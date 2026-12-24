@@ -312,6 +312,11 @@ VPN = (
     Program("tailscale", "Tailscale", ("Tailscale",), ("tailscale",),
             proof="file:Tailscale.Tailscale"),
     Program("netbird", "NetBird", ("NetBird",), ("netbird",), proof="winget:Netbird.Netbird"),
+    # Both hide their package and add a second entry of the same name that is shown.
+    Program("hamachi", "Hamachi", ("Hamachi",), publisher="LogMeIn", proof="file:LogMeIn.Hamachi"),
+    Program("zerotier", "ZeroTier", ("ZeroTier One",),
+            proof=_GITHUB + "zerotier/ZeroTierOne/blob/dev/ext/installfiles/windows/"
+                            "ZeroTier%20One.aip"),
     Program("tor", "Tor", linux=("tor",), proof="repo"),
 )
 SCANNING = (

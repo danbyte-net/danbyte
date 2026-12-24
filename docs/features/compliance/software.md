@@ -108,7 +108,7 @@ For Edge, use **Package or program** `Microsoft Edge` with the version.
 | **Open port** | A scan of those ports reached it lately |
 | **Antivirus** | The login could read the list of Windows Security, or Defender if you look for that. An antivirus that is found but may be off isn't checked for **Is on** |
 | **.NET** | The login could read it |
-| **Windows role or feature** | Its roles were read lately. With ports named, a scan of those ports is enough |
+| **Windows role or feature** | Its roles were read lately, by Danbyte 0.22 or later. With ports named, a scan of those ports is enough |
 | **Last update** | Its updates were read lately, and at least one has a date |
 
 "Lately" is the last 30 days. For a discovery profile that runs less often than every 15 days, it is twice its interval: a host
@@ -117,8 +117,9 @@ read every 90 days is checked for 180 days.
 On Windows, Danbyte reads the programs that are installed for all users. A program that a user installed only for themselves is
 not seen, and neither are apps from the Microsoft Store.
 
-Windows Server gives the names of its roles in its own language. Choose the name from the list, and it is the one your hosts
-have. A ready-made rule looks for the English names, so a server in another language is **Not checked** there.
+Windows Server names its roles in its own language. Use the English name, as the list offers it, and the rule works on a server in
+any language. A few roles Danbyte only knows by name. For those, a server that isn't in English is **Not checked** unless it has a
+role with that name.
 
 A program that was found counts, also when the login could not read everything.
 

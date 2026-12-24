@@ -84,7 +84,7 @@ may view.
 | `port` | `ports`, `products`, `version`, `protocol`, `accepted` |
 | `antivirus` | `names`, `on`, `signatures`: older than this many days. An empty `match` is any antivirus |
 | `dotnet` | `kind` (`framework`, `runtime`, `aspnet`, `desktop` or `sdk`), `version` |
-| `windows_role` | `names`, and `else_ports` for hosts whose roles were not read. All of these must be open |
+| `windows_role` | `names` in English, and `else_ports` for hosts whose roles were not read. All of these must be open |
 | `last_update` | `days`, 1 to 365. Fits a host whose newest update is older |
 
 At most 20 names and 50 ports.

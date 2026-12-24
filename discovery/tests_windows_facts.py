@@ -353,6 +353,22 @@ class StoredTests(ApiBase):
         self.store(pc, None)
         self.assertEqual(HostOsFact.objects.get(device=pc).antivirus, "")
 
+    def test_the_numbers_of_the_roles(self):
+        srv = self.host("srv", "10.0.0.10", site=self.site)
+        server = {"installation_type": "Server"}
+        parts = standard_account()["parts"]
+
+        def stored(**over):
+            self.store(srv, None, **server, **over)
+            fact = HostOsFact.objects.get(device=srv)
+            return fact.features, fact.feature_ids
+
+        self.assertEqual(stored(parts={**parts, "features": "ok"}, features=[
+            {"id": 13, "name": "DNS-server"}]), (["DNS-server"], [13]))
+        self.assertEqual(stored(parts={**parts, "features": "ok"}), ([], []))
+        self.assertEqual(stored(parts={**parts, "features": DENIED}), ([], None))
+        self.assertTrue(HostOsFact.objects.filter(device=srv, feature_ids__isnull=True).exists())
+
     def test_the_number_of_the_installer_is_replaced_for_an_old_outpost(self):
         pc = self.host("pc", "10.0.0.9", site=self.site)
         r = inv.windows_result(json.dumps(standard_account()))

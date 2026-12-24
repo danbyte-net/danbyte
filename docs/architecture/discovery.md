@@ -87,7 +87,8 @@ foreach ($v in @(@('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
 $st['programs']=<'ok', or '|PermissionDenied' when a key in $pe was refused>
 $fe=@()
 if ([string]$cv.InstallationType -ne 'Client') {
-  $fe=@(W features { Get-CimInstance Win32_ServerFeature | ForEach-Object { [string]$_.Name } }) }
+  $fe=@(W features { Get-CimInstance Win32_ServerFeature | ForEach-Object {
+    [pscustomobject]@{ id=$_.ID; name=[string]$_.Name } } }) }
 [pscustomobject]@{ schema=2; product_name=[string]$cv.ProductName; edition_id=[string]$cv.EditionID;
   display_version=[string]$cv.DisplayVersion; release_id=[string]$cv.ReleaseId;
   current_build=[string]$cv.CurrentBuildNumber; ubr=$cv.UBR;
@@ -103,6 +104,15 @@ packages there when WMI says no. The list can differ from that of `Get-HotFix`.
 
 At most 20,000 programs, 2,000 hotfixes and 1,000 features are kept. Everything the host sends is stripped of control
 characters and cut.
+
+`HostOsFact.features` has the names of the roles in the language of the host, and `feature_ids` their numbers in the same order. It is
+null when they are not known: the login was refused, or an Outpost from before 0.22 sent only names.
+
+**Hidden programs.** An entry with `SystemComponent` is left out. It is mostly a part of a program that is in the list anyway: WiX, which
+many installers are made with, [hides every package it brings along](https://docs.firegiant.com/wix3/xsd/wix/msipackage/) unless its
+maker says otherwise. Nothing in the entry tells such a part from a program of its own. Hamachi and ZeroTier hide their package too, and
+add a second entry of the same name that is shown, so they are found. ZeroTier leaves that one out when it is installed with
+`ZTHEADLESS=Yes`, and is not found then.
 
 ### The second script: .NET and antivirus {#windows-antivirus}
 

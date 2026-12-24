@@ -129,6 +129,39 @@ class ParserTests(SimpleTestCase):
         self.assertEqual(evaluate.match_msrc(msrc, hp.keys, hp.line, hp.ubr)[0], "range")
         self.assertIsNone(evaluate.match_msrc(msrc, hp.keys, hp.line, 22824)[0])
 
+    def test_the_roles_of_a_danish_server(self):
+        doc = json.loads(text("windows2022-inventory.json"))
+        doc["schema"] = 2
+        doc["parts"] = {"features": "ok"}
+        doc["features"] = [{"id": 481, "name": "Fil- og lagertjenester"},
+                           {"id": 13, "name": "DNS-server"}, {"id": 13, "name": "DNS-server"},
+                           {"id": 2, "name": "Webserver (IIS)"}, {"id": 2222, "name": ""}]
+        f = win.parse_inventory(json.dumps(doc))
+        self.assertEqual(list(zip(f.features, f.feature_ids, strict=True)), [
+            ("#2222", 2222), ("DNS-server", 13), ("Fil- og lagertjenester", 481),
+            ("Webserver (IIS)", 2)])
+        # Over the wire, and stored in the same order.
+        r = inv.result_from_dict(json.loads(json.dumps(inv.result_as_dict(
+            inv.windows_result(json.dumps(doc))))))
+        self.assertEqual(r.os["windows"]["feature_ids"], [2222, 13, 481, 2])
+
+        def ids(features, state="ok"):
+            return win.parse_inventory(json.dumps(
+                {**doc, "features": features, "parts": {"features": state}})).feature_ids
+
+        # Read, and none. One alone. Refused, a script from before, one without a number.
+        self.assertEqual(ids([]), [])
+        self.assertEqual(ids({"id": 13, "name": "DNS-server"}), [13])
+        self.assertIsNone(ids([], DENIED))
+        self.assertIsNone(ids(["DNS-server"]))
+        self.assertIsNone(ids([{"id": 13, "name": "DNS-server"}, {"id": True, "name": "x"}]))
+        self.assertIsNone(win.parse_inventory(text("windows2022-inventory.json")).feature_ids)
+        sent = inv.result_as_dict(r)
+        for bad in ([1], "x", [1, 2, 3, "4"], [1, 2, 3, True]):
+            sent["os"]["windows"]["feature_ids"] = bad
+            with self.subTest(bad=bad), self.assertRaises(inv.WireError):
+                inv.result_from_dict(sent)
+
     def test_one_program_is_a_bare_object(self):
         doc = {"schema": 1, "current_build": "26100", "ubr": None, "version": "10.0.26100",
                "programs": {"name": "Only", "version": "1", "arch": "x64"},

@@ -433,6 +433,10 @@ class HostOsFact(models.Model):
     display_version = models.CharField(max_length=16, blank=True, default="", db_default="")
     hotfixes = models.JSONField(default=list, blank=True, db_default=[])
     features = models.JSONField(default=list, blank=True, db_default=[])
+    #: Their numbers, in the same order (``Win32_ServerFeature.ID``): the names are in
+    #: the language of the host. Null when they are not known: refused, or read before
+    #: 0.22. Empty when there are none.
+    feature_ids = models.JSONField(null=True, blank=True, default=None)
     #: Windows: of the hotfixes, features, architecture and programs, whether each
     #: was read, and where: ``{"hotfixes": {"state": "refused", "source": "", "error":
     #: "0x80041003"}}`` (``danbyte_checks.inventory_windows.PART_STATES``). Empty for
