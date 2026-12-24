@@ -91,14 +91,16 @@ no role (just a hold).
 
 ## Gateway role
 
-Setting an IP's `role = gateway`:
+`POST /api/ips/{id}/set-gateway/` (**Set as gateway** on the address) makes an
+address the gateway of its prefix (`api/gateway.py`). It needs the right to change
+the address and its prefix:
 
-1. Clears `role` on any other IP in the same prefix that was previously gateway
-2. Sets `prefix.gateway` to this IP's address
+1. The gateway role is cleared on the other addresses of the prefix that the caller
+   may change.
+2. The address gets the gateway role if it has no role.
+3. `prefix.gateway` is set to the address.
 
-Done via the `_make_gateway(prefix, ip)` helper. Both the auto-spawn flow (on
-prefix create) and the "Set as gateway" form-button on the prefix detail page
-use it.
+Changing `role` alone doesn't touch `prefix.gateway`.
 
 ## Validation
 

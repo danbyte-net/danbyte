@@ -15,7 +15,7 @@ An IP prefix (CIDR), scoped to a `(tenant, VRF)` pair.
 | `vrf` | FK → `VRF` | NULL (= Global) | |
 | `cidr` | char(43) | required | e.g. `10.0.10.0/24`, `2001:db8:1::/64` |
 | `status` | choice | `active` | `container` · `active` · `reserved` · `deprecated` |
-| `gateway` | inet | NULL | The gateway IP; auto-populated when a child IP is set as gateway |
+| `gateway` | inet | NULL | The gateway IP; filled by the site's gateway policy or by **Set as gateway** on an address |
 | `vlan` | FK → `VLAN` | NULL | Optional |
 | `site` | FK → `Site` | NULL | Optional |
 | `description` | text | `""` | |

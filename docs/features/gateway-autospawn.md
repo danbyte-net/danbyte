@@ -70,12 +70,12 @@ hand if you no longer want it.
 
 ## Setting or changing the gateway by hand
 
-You're never locked in. On a prefix's detail page, each IP row has a
-**Set as gateway** action. Using it:
+1. Open the address.
+2. Choose **More → Set as gateway**.
 
-1. Removes the gateway role from whichever IP held it before.
-2. Marks this IP as the gateway.
-3. Updates the prefix's gateway to this address.
+The prefix's **Gateway** is then this address. The address gets the gateway role if
+it has no role, and the one that had it loses it. An address with another role, such
+as *VIP*, keeps its own. You need the right to change both the address and the prefix.
 
-If you later clear the role from the IP that was acting as gateway, the prefix's
-gateway field is cleared too, so it never points at a stale address.
+You can also type the address in **Gateway** when you edit the prefix. Giving an
+address the gateway role in its form changes only the role, not the prefix.

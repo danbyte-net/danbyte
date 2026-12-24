@@ -2239,7 +2239,9 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
         .all()
     )
     serializer_class = IPAddressSerializer
-    rbac_action_map = {"bulk_delete": "delete", **object_report.RBAC_ACTIONS}
+    rbac_action_map = {
+        "bulk_delete": "delete", "set_gateway": "change", **object_report.RBAC_ACTIONS,
+    }
     # The address itself + its device/interface assignment are identity; a clone
     # keeps the classification and lands unassigned at a fresh address.
     clone_fields = (
@@ -2409,6 +2411,27 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
             url_path=r"report/job/(?P<token>[A-Za-z0-9_-]+)/file")
     def report_job_file(self, request, token=None):
         return object_report.job_file(request, object_report.IP, token)
+
+    @action(detail=True, methods=["post"], url_path="set-gateway")
+    def set_gateway(self, request, pk=None):
+        """Make this address the gateway of its prefix. Needs the right to
+        change both. An address without a role gets the gateway role, and the
+        one that had it loses it."""
+        from auth_api import rbac
+
+        from .gateway import changeable_addresses, set_gateway
+
+        ip = self.get_object()
+        tenant = _get_active_tenant(request)
+        if ip.prefix_id is None:
+            raise ValidationError({"detail": "This address is in no prefix."})
+        if not rbac.can_act_on(request.user, tenant, "prefix", "change", ip.prefix):
+            raise PermissionDenied("You may not change this address's prefix.")
+        with transaction.atomic():
+            set_gateway(ip, changeable_addresses(request.user, tenant))
+            response = Response(self.get_serializer(ip).data)
+            self._assert_write_in_site_scope(response, "change")
+        return response
 
     @action(detail=False, methods=["post"], url_path="bulk-delete")
     def bulk_delete(self, request):
