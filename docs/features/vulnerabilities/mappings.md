@@ -24,13 +24,15 @@ The list also says how many have **no version**. Fill those in, or they never ma
 
 Open the platform, application or device type and press **Map product** on the **Vulnerability data** card.
 
+A mapping that says **Automatic** was made by a discovery profile. See [Map software to its product](../discovery-findings.md#map-software).
+
 | What you map | As | Example | Compared with |
 |---|---|---|---|
 | Platform | A CPE of an operating system, or a package URL | `cpe:2.3:o:cisco:ios_xe` | The running version of each device and VM |
 | Application | A package URL, or a CPE of an application | `pkg:pypi/django` | The version of each install |
 | Device type | A CPE of hardware | `cpe:2.3:h:cisco:catalyst_9300` | Nothing. It only makes matches more exact |
 
-Type a few words, such as `ios xe`, and choose from the list. With **SBOM identifier** you use the CPE or package URL
+For an application, the best match is filled in, with the reason, such as *Named by the scan rule OpenSSH*. Otherwise type a few words, such as `ios xe`, and choose from the list. With **SBOM identifier** you use the CPE or package URL
 the object already has. A version in the name is cut off.
 
 Afterwards the card says how it went: *41 of 44 hosts matched · 3 with a version Danbyte cannot read*.

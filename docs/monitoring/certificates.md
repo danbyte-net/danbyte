@@ -48,9 +48,10 @@ When a server can't be reached, nothing in the list changes. An old certificate 
 Under **Governance → Watched endpoints** you add a host name and port that is not one of your addresses. Danbyte reads
 its certificate once a day, or as often as you set. **Accept self-signed certificate** shows a self-signed one as up.
 
-!!! warning "Watched endpoints send no alert"
-    The certificate is in the list with its expiry, but no alert is sent before it expires. For an alert, add the TLS
-    check to an IP address.
+It alerts before the certificate expires, like a certificate on one of your addresses. The alert is on the name, such as
+`shop.example.com:443`. When Danbyte can't read the certificate for a week, you get an alert for that too.
+
+A silence or a channel for one address, device, tag or prefix doesn't cover it, since it has none of them.
 
 ## The list {#viewing-certificates}
 
@@ -78,13 +79,15 @@ Alerts go through the same [rules and channels](alerts.md) as all others.
 | 30 days before | Warning |
 | 7 days before | Critical |
 | Expired | Critical |
+| A watched endpoint can't be read for 7 days | Warning |
 
 - When the server gets a new certificate, the alert closes by itself.
 - Only the server's own certificate raises an alert, not the CAs above it.
 - A certificate that isn't used any more raises none.
 - They are checked after each reading, and once a day.
+- What opens at the same time comes as one message.
 
-An administrator of the tenant can change the days [with the API](../reference/api/certificates.md#alert-limits).
+Change the days under [**Settings → Monitoring → Alerts → Certificates**](../reference/app-settings.md).
 
 !!! tip "Short certificates"
     For certificates that are valid for less than 30 days, set the warning lower. Otherwise the alert never closes.

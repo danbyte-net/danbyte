@@ -1474,11 +1474,11 @@ class CertificateAssignmentViewSet(TenantScopedViewSet):
         """Fire the source-of-truth expiry pass now, so assigning/unassigning a
         declared cert opens or resolves its expiry alert immediately instead of
         waiting for the nightly sweep. Best-effort - never breaks the write."""
-        from .cert_expiry import evaluate_sot_expiry
+        from .cert_expiry import evaluate_unbound
 
         try:
             tenant = self._tenant_or_403()
-            evaluate_sot_expiry(tenant_ids=[tenant.id])
+            evaluate_unbound(tenant_ids=[tenant.id])
         except Exception:  # noqa: BLE001
             logger.exception("reactive SoT cert expiry evaluation failed")
 
@@ -2998,6 +2998,16 @@ class WatchedEndpointViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         if cert:
             qs = qs.filter(last_certificate_id=cert)
         return qs
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        # Switched off, or another host: its alert follows at once.
+        from .cert_expiry import evaluate_unbound
+
+        try:
+            evaluate_unbound(tenant_ids=[serializer.instance.tenant_id])
+        except Exception:  # noqa: BLE001 - never breaks the write
+            logger.exception("certificate alerts of a watched endpoint: evaluation failed")
 
     @action(detail=True, methods=["post"], url_path="check-now")
     def check_now(self, request, pk=None):

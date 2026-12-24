@@ -8,7 +8,8 @@ proposes, for a person to accept or ignore:
                  tenant's platform for that release - one mapped to the same
                  endoflife.date product and cycle, else one named "Debian 13",
                  else a per-OS "Debian" - or create "Debian 13" when the
-                 tenant has none. With end-of-life data on, a created
+                 tenant has none. Windows hosts: ``discovery.os_windows``.
+                 With end-of-life data on, a created
                  platform (and a matched one without a mapping, named per
                  release) is mapped to the product and cycle (debian / 13)
                  through the same mapping the platform page writes. One per
@@ -22,22 +23,30 @@ proposes, for a person to accept or ignore:
                  Needs *add* on applications, tenant-wide.
 ``link``         the tenant has the application but it names no packages: set
                  its package names. Needs *change* on it.
+``version``      what a source read (``discovery.readings``) is not what is
+``serial``       recorded: the software version somebody typed, the serial
+``dns_name``     number, or the empty DNS name of the primary address. One per
+                 host, field and value, with every source that says so. Needs
+                 *change* on the host, or on the address for its DNS name.
 
-A platform is never changed without an accept. Ignore is remembered per
+None of these is ever changed without an accept. A platform is never changed without an accept. Ignore is remembered per
 finding (``InventoryFindingDecision``) until its evidence changes - for a
 platform, the OS and release read or the host's platform.
 """
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils.text import slugify
 
-from . import known_software, os_platform
+from . import known_software, os_platform, readings
 from .findings import Already, Refused
 
-KINDS = ("platform", "application", "link")
+#: About one field of a host, by what the finding is called.
+TEXT_KINDS = {kind: field for field, (kind, _label) in readings.TEXT.items()}
+KINDS = ("platform", *TEXT_KINDS, "application", "link")
 MAX_HOSTS = 5000
 EVIDENCE_HOSTS = 20
 
@@ -66,14 +75,53 @@ def _decisions(tenant) -> dict:
 
 
 def platform_evidence(fact, host) -> str:
+    if fact.os_id == "windows":
+        # The build moves with every monthly update: the release is what counts.
+        t = os_platform.target(fact, {})
+        return f"windows|{t.name if t else ''}|{host.platform_id or ''}"[:400]
     return f"{fact.os_id}|{os_platform.version_of(fact)}|{host.platform_id or ''}"[:400]
 
 
-def platform_rows(tenant, facts, *, include_ignored=False, decisions=None) -> list[dict]:
-    """``platform`` findings for ``facts`` (a HostOsFact queryset)."""
+def usable(platforms, host) -> list:
+    """Those of ``platforms`` that ``host`` may have: global ones and those local
+    to its own site."""
+    return [p for p in platforms if p.owning_site_id in (None, host.site_id)]
+
+
+def open_platforms(tenant, hosts_q):
+    return readings.open_rows(tenant, hosts_q, "platform", MAX_HOSTS)
+
+
+def _mark_manufacturers(tenant, rows) -> None:
+    """The manufacturer a new platform gets: one that is there, never a new one."""
+    from api.models import Manufacturer
+
+    new = [r["proposal"] for r in rows if r["proposal"]["manufacturer"]]
+    if not new:
+        return
+    have = {m.name.lower(): str(m.pk) for m in Manufacturer.objects.filter(
+        tenant=tenant, owning_site__isnull=True)}
+    for p in new:
+        p["manufacturer_id"] = have.get(p["manufacturer"].lower())
+
+
+def platform_rows(tenant, facts, hosts_q, *, include_ignored=False, decisions=None
+                  ) -> list[dict]:
+    """``platform`` findings for ``facts`` (a HostOsFact queryset of the hosts
+    ``hosts_q``)."""
     from api.models import Platform
 
+    from .models import HostReading
+
     decisions = _decisions(tenant) if decisions is None else decisions
+    # Only hosts whose last read did not fit, or whose platform was changed
+    # since. A host read before readings were kept is judged here.
+    hosts = [(r.device_id, r.virtual_machine_id) for r in open_platforms(tenant, hosts_q)]
+    known = HostReading.objects.filter(field="platform", source="discovery")
+    facts = facts.annotate(kept=Exists(known.filter(
+        Q(device=OuterRef("device")) | Q(virtual_machine=OuterRef("virtual_machine"))))).filter(
+        Q(kept=False) | Q(device__in=[d for d, _v in hosts if d])
+        | Q(virtual_machine__in=[v for _d, v in hosts if v]))
     facts = list(facts.select_related(
         "device__platform__eol_mapping", "device__device_type__platform__eol_mapping",
         "virtual_machine__platform__eol_mapping")[:MAX_HOSTS])
@@ -88,9 +136,7 @@ def platform_rows(tenant, facts, *, include_ignored=False, decisions=None) -> li
             continue
         kind, host = ("device", f.device) if f.device_id else ("virtual_machine",
                                                                f.virtual_machine)
-        current = host.platform
-        if current is None and kind == "device" and host.device_type_id:
-            current = host.device_type.platform
+        current = readings.platform_of(host)
         if os_platform.fits(current, t):
             continue
         fid = f"platform:{kind}:{host.pk}"
@@ -98,7 +144,7 @@ def platform_rows(tenant, facts, *, include_ignored=False, decisions=None) -> li
         ignored = decisions.get(fid) == ev
         if ignored and not include_ignored:
             continue
-        found = os_platform.find_platform(platforms, t)
+        found = os_platform.find_platform(usable(platforms, host), t)
         name = found.name if found is not None else t.name
         mapped = None
         if t.eol_product and (found is None or (
@@ -109,12 +155,56 @@ def platform_rows(tenant, facts, *, include_ignored=False, decisions=None) -> li
             "id": fid, "kind": "platform", "host": _host_ref(kind, host),
             "title": f"Set platform to {name}",
             "proposal": {"platform": _platform_ref(found), "platform_name": name,
-                         "current": _platform_ref(current), "eol": mapped},
+                         "current": _platform_ref(current), "eol": mapped,
+                         "manufacturer": "" if found is not None else t.manufacturer},
             "confidence": "high", "ignored": ignored, "evidence": [], "evidence_key": ev,
             "os": {"os_id": f.os_id, "version_id": f.version_id,
                    "pretty_name": f.pretty_name, "collected_at": f.collected_at},
         })
+    _mark_manufacturers(tenant, out)
     return out
+
+
+def text_id(kind, host, value) -> str:
+    """The finding's id: another value is another finding."""
+    digest = hashlib.sha256(value.lower().encode()).hexdigest()[:12]
+    return f"{kind}:{readings.kind_of(host)}:{host.pk}:{digest}"
+
+
+def text_rows(tenant, hosts_q, *, include_ignored=False, decisions=None, only=None
+              ) -> list[dict]:
+    """The ``version``, ``serial`` and ``dns_name`` findings on hosts of
+    ``hosts_q``; ``only`` some of these kinds."""
+    from api.software_versions import RANK
+
+    decisions = _decisions(tenant) if decisions is None else decisions
+    rows: dict = {}
+    for kind, field in TEXT_KINDS.items():
+        if only is not None and kind not in only:
+            continue
+        _kind, label = readings.TEXT[field]
+        for r in readings.open_rows(tenant, hosts_q, field, MAX_HOSTS):
+            host = r.device or r.virtual_machine
+            fid = text_id(kind, host, r.value)
+            current = readings.recorded(field, host)
+            ignored = decisions.get(fid) == current[:400]
+            if ignored and not include_ignored:
+                continue
+            row = rows.setdefault(fid, {
+                "id": fid, "kind": kind, "host": _host_ref(readings.kind_of(host), host),
+                "title": f"Set {label} to {r.value}"[:255],
+                "proposal": {"value": r.value, "current": current, "sources": []},
+                "confidence": "medium" if r.source == "certificate" else "high",
+                "ignored": ignored, "evidence": [], "evidence_key": current[:400]})
+            if kind == "dns_name":
+                row["proposal"]["ip_address"] = {"id": str(host.primary_ip_id),
+                                                 "ip_address": host.primary_ip.ip_address}
+            row["proposal"]["sources"].append({
+                "source": r.source, "label": readings.SOURCES.get(r.source, r.source),
+                "seen_at": r.seen_at})
+    for row in rows.values():
+        row["proposal"]["sources"].sort(key=lambda s: (-RANK.get(s["source"], 0), s["label"]))
+    return list(rows.values())
 
 
 def _known_matcher():
@@ -231,8 +321,9 @@ def build(request, tenant, hosts_q: Q, *, include_ignored=False) -> list[dict]:
     from .models import HostPackage
 
     decisions = _decisions(tenant)
-    rows = platform_rows(tenant, visible_facts(request, tenant, hosts_q),
+    rows = platform_rows(tenant, visible_facts(request, tenant, hosts_q), hosts_q,
                          include_ignored=include_ignored, decisions=decisions)
+    rows += text_rows(tenant, hosts_q, include_ignored=include_ignored, decisions=decisions)
     pkgs = HostPackage.objects.filter(tenant=tenant, removed_at__isnull=True).filter(hosts_q)
     rows += software_rows(tenant, pkgs, include_ignored=include_ignored, decisions=decisions)
     rank = {k: i for i, k in enumerate(KINDS)}
@@ -291,13 +382,15 @@ def accept_platform(request, tenant, row, host) -> dict:
         # Another accept in this batch may have made it already.
         name = proposal["platform_name"]
         platform = Platform.objects.filter(tenant=tenant).filter(
-            Q(name__iexact=name) | Q(slug=slugify(name))).first()
+            Q(name__iexact=name) | Q(slug=slugify(name))).filter(
+            Q(owning_site__isnull=True) | Q(owning_site=host.site_id)).first()
     created = False
     if platform is None:
         if not _may_create_catalog(user, tenant, "platform"):
             raise Refused(f"You need permission to add the platform {proposal['platform_name']}.")
         platform = Platform(tenant=tenant, name=proposal["platform_name"][:128],
-                            slug=_unique_slug(Platform, tenant, proposal["platform_name"]))
+                            slug=_unique_slug(Platform, tenant, proposal["platform_name"]),
+                            manufacturer_id=proposal.get("manufacturer_id"))
         platform.save()
         created = True
     eol = proposal.get("eol")
@@ -320,6 +413,36 @@ def accept_platform(request, tenant, row, host) -> dict:
     if mapped:
         out["mapped"] = f"{eol['product']} {eol['cycle']}"
     return out
+
+
+def accept_text(request, tenant, row, host) -> dict:
+    """Record what was read. A software version stays with its source: later
+    reads keep it up to date, as for one that nobody typed."""
+    from auth_api import rbac
+
+    user, kind = request.user, row["kind"]
+    field, value = TEXT_KINDS[kind], row["proposal"]["value"]
+    obj, slug, name = host, _slug(row), str(host.name)
+    if kind == "dns_name":
+        obj, slug = host.primary_ip, "ipaddress"
+        name = str(obj.ip_address)
+    if not user.is_superuser and not rbac.can_act_on(user, tenant, slug, "change", obj):
+        raise Refused(f"You need permission to change {name}.")
+    was = {field: getattr(obj, field), "value": value}
+    setattr(obj, field, value)
+    if kind == "version":
+        source = row["proposal"]["sources"][0]
+        was["source"] = obj.software_version_source
+        was["seen_at"] = obj.software_version_seen_at.isoformat() \
+            if obj.software_version_seen_at else None
+        obj.software_version_source = source["source"]
+        obj.software_version_seen_at = source["seen_at"]
+    obj.save()
+    return {"kind": kind, "id": str(obj.pk), "name": value, "made": [obj], "was": was}
+
+
+def _slug(row) -> str:
+    return "device" if row["host"]["kind"] == "device" else "virtualmachine"
 
 
 def accept_application(request, tenant, row) -> dict:

@@ -24,7 +24,7 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 | Microsoft Teams | The URL of a workflow |
 | PagerDuty | A routing key |
 | Telegram | A bot token and a chat ID |
-| Webhook | A URL. The alert is sent as JSON |
+| Webhook | A URL. The alert is sent as JSON. `ip` is null for a [watched endpoint](certificates.md#watched-endpoints), and `target` names it |
 | Email | Addresses. Needs a [mail server](../features/email.md) |
 
 URLs, keys and tokens are stored encrypted and are never shown again. Leave the field empty to keep the one that is stored.

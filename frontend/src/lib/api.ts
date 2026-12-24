@@ -7779,6 +7779,7 @@ export interface VRF {
   rd: string
   color: string
   description: string
+  /** Has no effect; not shown anywhere. */
   enforce_unique: boolean
   import_targets: RouteTargetMini[]
   export_targets: RouteTargetMini[]
@@ -7801,7 +7802,6 @@ export interface VRFWritePayload {
   rd?: string
   color?: string
   description?: string
-  enforce_unique?: boolean
   import_target_ids?: string[]
   export_target_ids?: string[]
   tag_ids?: number[]
@@ -10433,6 +10433,12 @@ export interface MonitoringSettings {
   /** MAC tracking (#284): learned MACs listed per port before "+N more";
    * 0 = all (0-64). */
   mac_port_display_limit: number
+  /** Certificate alerts: on, days of the warning and of critical, and after
+   * how many days without seeing a certificate it counts as gone. */
+  cert_expiry_alerts_enabled: boolean
+  cert_expiry_warning_days: number
+  cert_expiry_critical_days: number
+  cert_binding_stale_days: number
   /** "Uplink above": more distinct learned MACs than this makes a port an
    * uplink; 0 turns the count rule off (0-4096). */
   mac_uplink_threshold: number
@@ -11545,7 +11551,11 @@ export type AlertLifecycle = "firing" | "resolved"
 
 export interface MonitoringAlert {
   id: string
-  target_ip: { id: string; ip_address: string }
+  /** Null for a watched endpoint, which has a host name and no address. */
+  target_ip: { id: string; ip_address: string } | null
+  watched_endpoint: string | null
+  /** The address, or the endpoint as host:port. */
+  where: string
   template: { id: string; name: string; kind: CheckKind } | null
   rule_name: string | null
   kind: CheckKind
@@ -12945,7 +12955,11 @@ export interface DeploymentSettings {
   config_drift_enabled: boolean
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
+  /** What a scheduled drift check starts, in every tenant. */
+  config_drift_targets: { id: string; name: string; tenant: string }[]
   ssh_terminal_enabled: boolean
+  /** `DANBYTE_TERMINAL_ALLOWED` on the server forbids it. */
+  ssh_terminal_locked: boolean
   tokens_may_read_secrets: boolean
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null
@@ -15554,6 +15568,8 @@ export interface AutomationTarget {
   ssl_verify: boolean
   extra_vars: Record<string, unknown>
   auto_on_change: boolean
+  /** The scheduled drift check starts it for every device. */
+  drift_check: boolean
   object_types: string[]
   created_at: string
   updated_at: string
@@ -15570,6 +15586,7 @@ export interface AutomationTargetWritePayload {
   ssl_verify?: boolean
   extra_vars?: Record<string, unknown>
   auto_on_change?: boolean
+  drift_check?: boolean
   object_types?: string[]
 }
 
@@ -22093,6 +22110,8 @@ export interface ProductMapping {
   version_scheme: VulnVersionScheme
   /** The scheme in force (`auto` resolved). */
   scheme: VulnVersionScheme
+  /** How it was chosen when no person did, "Named by the scan rule …". */
+  automatic?: string
   enabled: boolean
   coverage: Record<string, number>
   matched_at: string | null
@@ -22366,7 +22385,11 @@ export interface DiscoveryStatus {
 /** Which findings are accepted without a person, by their confidence. */
 export type AutoAccept = "off" | "high" | "medium" | "all"
 
+/** Which accepted software is mapped to its product without a person. */
+export type AutoMap = "off" | "named" | "name"
+
 export interface DiscoverySettings {
+  auto_map: AutoMap
   /** For profiles without a setting of their own. */
   auto_accept: AutoAccept
   deny_subnets: string[]
@@ -22497,6 +22520,9 @@ export interface InventoryProfile {
   auto_accept: AutoAccept | ""
   /** What the next run accepts: never more than was authorised. */
   accepts: AutoAccept
+  auto_map: AutoMap | ""
+  /** What the next run maps; "off" while it accepts nothing. */
+  maps: AutoMap
   /** What stands in the way of accepting; "" when nothing does. */
   accept_note: string
   outpost_id: string | null
@@ -22703,7 +22729,14 @@ export interface ObservedService {
   run: string | null
 }
 
-export type FindingPlace = "services" | "software" | "platform"
+export type FindingPlace =
+  | "services"
+  | "software"
+  // A field of the host itself.
+  | "platform"
+  | "software_version"
+  | "serial_number"
+  | "dns_name"
 
 export type FindingKind =
   | "service"
@@ -22714,6 +22747,10 @@ export type FindingKind =
   | "platform"
   | "application"
   | "link"
+  // What a source read about the host.
+  | "version"
+  | "serial"
+  | "dns_name"
 
 /** A host and the package that put it in an `application`/`link` finding. */
 export interface FindingPackageEvidence {
@@ -22766,12 +22803,19 @@ export interface DiscoveryFinding {
      * host's platform now and the end-of-life cycle it gets. */
     platform?: { id: string; name: string } | null
     platform_name?: string
-    current?: { id: string; name: string } | null
+    current?: { id: string; name: string } | string | null
     eol?: { product: string; cycle: string } | null
     /** `application` / `link`. */
     software?: string
     package_names?: string[]
     hosts?: number
+    /** `version`, `serial`, `dns_name`: what was read, what is recorded now is
+     * in `current`, and who read it, the most trusted first. */
+    value?: string
+    sources?: { source: string; label: string; seen_at: string }[]
+    /** What a new platform gets. */
+    manufacturer_id?: string | null
+    ip_address?: string | { id: string; ip_address: string }
   }
   /** `platform`: what the read found. */
   os?: {
@@ -23041,11 +23085,43 @@ export interface HostOsFact {
   architecture: string
   hotfixes: WindowsHotfix[]
   features: string[]
+  /** Windows: the updates on it, and how many. */
+  updates?: HostUpdatesState & { count: number }
   /** Windows: whether each part was read. Empty for a read from before that
    * was asked. */
   windows_parts: Partial<Record<WindowsPartName, WindowsPart>>
   transport: InventoryTransport | ""
   collected_at: string
+}
+
+/** What is known about the updates of a host (discovery/host_updates.py). */
+export interface HostUpdatesState {
+  /** Of the last read of the host; `unknown` when nobody noted it. */
+  state: "read" | "refused" | "failed" | "unknown"
+  source: WindowsPart["source"]
+  /** Windows' own code, short. */
+  error: string
+  /** When the list was last read; null when it never was. */
+  read_at: string | null
+  /** The day of the newest update. */
+  last_updated_on: string | null
+}
+
+/** One row of /api/devices/<id>/updates/. */
+export interface HostUpdate {
+  id: string
+  /** Empty for a cumulative update only known by its build. */
+  kb: string
+  build: string
+  kind: string
+  installed_on: string | null
+  /** Microsoft's page of the KB. */
+  url: string
+}
+
+export interface HostUpdatePage extends Paginated<HostUpdate> {
+  /** Null for a host that is not Windows. */
+  updates: HostUpdatesState | null
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {

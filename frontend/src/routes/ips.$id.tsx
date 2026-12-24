@@ -3,7 +3,7 @@ import { useHiddenCustomFieldKeys } from "@/components/custom-field-display"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Copy, Play, Table as TableIcon } from "lucide-react"
+import { Copy, Play, Router, Table as TableIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -42,6 +42,7 @@ import { IpMonitoring } from "@/components/monitoring/ip-monitoring"
 import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
 import { IpMonitoringSummary } from "@/components/monitoring/ip-monitoring-summary"
+import { WithFound } from "@/components/discovery/found-value"
 import { DnsNameLink } from "@/components/cells/dns-name-link"
 import { QueryError } from "@/components/query-error"
 import { Loading } from "@/components/loading"
@@ -130,6 +131,22 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
     },
     onError: (err) => apiErrorToast(err),
   })
+
+  const setGateway = useMutation({
+    mutationFn: () =>
+      api(`/api/ips/${ip.id}/set-gateway/`, { method: "POST" }),
+    onSuccess: () => {
+      toast.success(`${ip.ip_address} is the gateway of ${ip.prefix?.cidr}`)
+      for (const key of ["ip", "ips", "prefix", "prefixes", "prefix-ips"])
+        qc.invalidateQueries({ queryKey: [key] })
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+  const canBeGateway =
+    !!ip.prefix &&
+    ip.prefix.gateway !== ip.ip_address &&
+    canDo("prefix", "change") &&
+    objCan(ip, "change", canDo("ipaddress", "change"))
 
   const family: 4 | 6 = ip.ip_address.includes(":") ? 6 : 4
   const dnsEnabled = useDnsEnabled()
@@ -309,7 +326,11 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
     },
     {
       label: "DNS name",
-      value: <DnsNameLink name={ip.dns_name} />,
+      value: (
+        <WithFound findings={found.overview} place="dns_name" empty>
+          <DnsNameLink name={ip.dns_name} />
+        </WithFound>
+      ),
       copy: ip.dns_name,
     },
     {
@@ -508,8 +529,21 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
         </>
       }
       more={
-        canDo("ipaddress", "add") && (
-          <CloneMenuItem to="/ips/new" search={{ clone: ip.id }} />
+        (canBeGateway || canDo("ipaddress", "add")) && (
+          <>
+            {canBeGateway && (
+              <DropdownMenuItem
+                writes="POST /api/ips/{}/set-gateway/"
+                disabled={setGateway.isPending}
+                onSelect={() => setGateway.mutate()}
+              >
+                <Router className="h-3.5 w-3.5" /> Set as gateway
+              </DropdownMenuItem>
+            )}
+            {canDo("ipaddress", "add") && (
+              <CloneMenuItem to="/ips/new" search={{ clone: ip.id }} />
+            )}
+          </>
         )
       }
       remove={

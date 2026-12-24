@@ -384,6 +384,9 @@ def _apply(obj, read, source: str, now=None) -> list[str]:
         fresh.save(update_fields=[*changed, "updated_at"])
         for name in changed:
             setattr(obj, name, getattr(fresh, name))
+    from core.host_reads import report
+
+    report(fresh, source, now, software_version=got[0])
     return changed
 
 

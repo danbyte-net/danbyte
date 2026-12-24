@@ -872,7 +872,7 @@ function WayCables({
                 {hovered.way.ends.map((e) => e.port).join(" · ")}
               </div>
               {hovered.way.state !== "recorded" && (
-                <div className="text-muted-foreground">Proposed way</div>
+                <div className="text-muted-foreground">Proposed route</div>
               )}
             </div>
           </KeepInView>

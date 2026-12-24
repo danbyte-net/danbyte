@@ -27,6 +27,9 @@ log = logging.getLogger(__name__)
 
 LEVELS = ("off", "high", "medium", "all")
 LABELS = {"off": "Off", "high": "High", "medium": "High and medium", "all": "All"}
+#: Mapping software to its product, while findings are accepted at all.
+MAPS = ("off", "named", "name")
+MAP_LABELS = {"off": "Off", "named": "When the source names it", "name": "Also by name"}
 _CONFIDENCE = {"off": (), "high": ("high",), "medium": ("high", "medium"),
                "all": ("high", "medium", "low")}
 #: Whether a kind may be accepted without a person, for every kind there is.
@@ -40,7 +43,11 @@ AUTOMATIC = {
     "link": False,
     # A shared login can follow the platform.
     "platform": False,
-    # Has a setting of its own.
+    # Somebody typed the version; the serial number and the name are looked at.
+    "version": False,
+    "serial": False,
+    "dns_name": False,
+    # Has a setting of its own (``auto_map``).
     "cpe": False,
 }
 CHUNK = 50
@@ -69,18 +76,44 @@ def level(profile, tenant_level: str | None = None) -> str:
     return min(wanted(profile, tenant_level), profile.authorised_accept, key=_rank)
 
 
+def wanted_map(profile, tenant_map: str | None = None) -> str:
+    """The same for mapping: the profile's own setting, else the tenant's."""
+    if profile.auto_map:
+        return profile.auto_map
+    if tenant_map is None:
+        from .models import DiscoverySettings
+
+        tenant_map = DiscoverySettings.for_tenant(profile.tenant).auto_map
+    return tenant_map
+
+
+def map_level(profile, tenant_level: str | None = None, tenant_map: str | None = None) -> str:
+    """What the next run maps: nothing while it accepts nothing."""
+    if level(profile, tenant_level) == "off":
+        return "off"
+    return min(wanted_map(profile, tenant_map), profile.authorised_map, key=MAPS.index)
+
+
 def wider(profile, tenant_level: str | None = None) -> bool:
     """Set to accept more than was authorised."""
     return _rank(wanted(profile, tenant_level)) > _rank(profile.authorised_accept)
 
 
-def note(profile, tenant_level: str | None = None) -> str:
+def maps_wider(profile, tenant_level: str | None = None, tenant_map: str | None = None) -> bool:
+    return wanted(profile, tenant_level) != "off" and MAPS.index(
+        wanted_map(profile, tenant_map)) > MAPS.index(profile.authorised_map)
+
+
+def note(profile, tenant_level: str | None = None, tenant_map: str | None = None) -> str:
     """What stands in the way, for the profile's page; "" when nothing."""
     want = wanted(profile, tenant_level)
     if want == "off" or not profile.authorised:
         return ""
     if wider(profile, tenant_level):
         return f"Set to {LABELS[want]}. Authorise the profile again to use it."
+    if maps_wider(profile, tenant_level, tenant_map):
+        return (f"Mapping is set to {MAP_LABELS[wanted_map(profile, tenant_map)]}. "
+                "Authorise the profile again to use it.")
     return profile.accept_problem
 
 
@@ -149,6 +182,8 @@ def accept_run(run_id) -> dict:
                     missing[row["kind"]] = missing.get(row["kind"], 0) + 1
             for i in range(0, len(ids), CHUNK):
                 _accept(request, tenant, run, ids[i:i + CHUNK], why, out)
+    if map_level(profile) != "off":
+        out["mapped"] = _map(request, tenant, run, by_name=map_level(profile) == "name")
     from .accepting import WHAT
 
     out["not_accepted"] += sum(missing.values())
@@ -243,6 +278,76 @@ def _accept(request, tenant, run, ids, why, out) -> None:
     out["accepted"] += len(done["created"])
     out["not_accepted"] += len(done["refused"])
     _count(run, out)
+
+
+def _map(request, tenant, run, *, by_name: bool) -> int:
+    """Map the software on the hosts of ``run`` to its product, where that is
+    clear (``suggest_api.clear``). Never over a mapping somebody made, switched
+    off, took back or ignored."""
+    from django.db import IntegrityError
+    from django.utils import timezone
+
+    from vulnerabilities import suggest_api
+    from vulnerabilities.match_api import _check_kind, parse_identifier
+    from vulnerabilities.models import ProductMapping, VulnerabilitySettings
+
+    from .accepting import _stamp
+    from .models import AcceptedFinding
+
+    if not VulnerabilitySettings.objects.filter(pk=1, enabled=True).exists():
+        return 0
+    apps = _mappable(tenant, run)
+    if not apps:
+        return 0
+    n = 0
+    for row in suggest_api.rows_for(request, tenant, ["application"], apps):
+        hit = suggest_api.clear({"candidates": row["all"]}, by_name=by_name)
+        if hit is None:
+            continue
+        kind, part, vendor, product = parse_identifier(hit["identifier"])
+        _check_kind("application", kind, part)
+        why = (f"Mapped by discovery profile {run.profile.name[:60]}, authorised by "
+               f"{run.profile.authorised_by_name[:60]}: {hit['why']}")
+        try:
+            with transaction.atomic(), by_the_system(why):
+                m = ProductMapping.objects.create(
+                    tenant=tenant, application_id=row["id"], kind=kind, part=part,
+                    vendor=vendor[:128], product=product[:255], automatic=hit["why"][:255])
+                AcceptedFinding.objects.create(
+                    tenant=tenant, finding=f"cpe:{row['id']}:{hit['identifier']}"[:200],
+                    kind="cpe", title=f"Map {row['name']} to {hit['identifier']}"[:255],
+                    confidence="medium" if hit["why"].startswith("By name") else "high",
+                    made=[_stamp(m)], accepted_by=request.user,
+                    accepted_by_name=request.user.get_username()[:150],
+                    accepted_at=timezone.now(), automatic=True, run=run, profile=run.profile,
+                    profile_name=run.profile.name)
+        except IntegrityError:
+            continue  # somebody mapped it just now
+        n += 1
+    return n
+
+
+def _mappable(tenant, run) -> set:
+    """The applications on the hosts of ``run`` nobody has decided about."""
+    from api.models import Application, InstalledSoftware
+    from vulnerabilities.models import ProductMapping
+
+    from .models import AcceptedFinding, FindingDecision, InventoryHostResult
+
+    read = InventoryHostResult.objects.filter(run=run, status="ok")
+    apps = set(InstalledSoftware.objects.filter(tenant=tenant).filter(
+        Q(device__in=read.filter(device__isnull=False).values("device_id"))
+        | Q(virtual_machine__in=read.filter(virtual_machine__isnull=False).values(
+            "virtual_machine_id"))).values_list("application_id", flat=True))
+    # Any mapping at all, one that is switched off included.
+    apps -= set(ProductMapping.objects.filter(tenant=tenant, application__in=apps).values_list(
+        "application_id", flat=True))
+    before = {f.split(":")[1] for f in AcceptedFinding.objects.filter(
+        tenant=tenant, kind="cpe").values_list("finding", flat=True)}
+    ignored = {n.strip().lower() for n in FindingDecision.objects.filter(
+        tenant=tenant, kind="cpe").values_list("observed__product", flat=True)}
+    names = dict(Application.objects.filter(pk__in=apps).values_list("pk", "name"))
+    return {a for a in apps if str(a) not in before and names[a].strip().lower() not in ignored}
 
 
 def _count(run, out) -> None:

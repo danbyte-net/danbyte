@@ -13,6 +13,13 @@ HAS_HOST = "This address belongs to a device or VM already."
 _HOSTNAME = re.compile(r"^(?=.{2,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9-]+)*$", re.I)
 
 
+def is_hostname(name: str) -> bool:
+    """A name a host can have: no address, no wildcard."""
+    from monitoring.neighbor_add import _ip
+
+    return not _ip(name) and bool(_HOSTNAME.match(name))
+
+
 def has_host(ip) -> bool:
     return bool(ip.assigned_device_id or ip.assigned_interface_id or ip.assigned_vm_id
                 or ip.assigned_vm_interface_id)

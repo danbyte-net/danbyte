@@ -1,8 +1,10 @@
 """Scheduled config-drift dispatch.
 
-Danbyte never runs Ansible itself - a "scheduled drift" run simply dispatches a
-drift event to every configured automation target via
-``integrations.dispatch.enqueue_deploy``. The accompanying management command
+Danbyte never runs Ansible itself - a "scheduled drift" run starts the automation
+targets marked for it (``AutomationTarget.drift_check``) for all devices of their
+tenant, with the event ``drift`` and ``dry_run``, via
+``integrations.dispatch.enqueue_deploy``. A target that isn't marked is never
+started: its job may write configuration. The accompanying management command
 (``manage.py drift_dispatch``) is fired every minute by a systemd timer; the
 work here self-throttles to the interval configured in DeploymentSettings, so
 the timer can stay coarse.
@@ -19,14 +21,22 @@ from django.utils import timezone
 logger = logging.getLogger("danbyte.deploy")
 
 
+def drift_targets():
+    """The targets a scheduled drift check starts, over all tenants."""
+    from .models import AutomationTarget
+
+    return AutomationTarget.objects.filter(
+        enabled=True, drift_check=True, tenant__is_active=True
+    ).select_related("tenant").order_by("tenant__name", "name")
+
+
 def run_scheduled_drift_dispatch() -> dict:
-    """Dispatch a drift run to every enabled automation target, throttled to the
+    """Start every target marked for drift checks, throttled to the
     configured interval. Returns a small result dict describing what happened."""
     from api.models import Device
-    from core.models import DeploymentSettings, Tenant
+    from core.models import DeploymentSettings
 
-    from .dispatch import enqueue_deploy
-    from .models import AutomationTarget
+    from .dispatch import DRIFT, enqueue_deploy
 
     ds = DeploymentSettings.load()
     if not ds.config_drift_enabled:
@@ -37,20 +47,16 @@ def run_scheduled_drift_dispatch() -> dict:
     if ds.config_drift_last_run and now - ds.config_drift_last_run < interval:
         return {"skipped": "throttled"}
 
-    tenants = 0
-    targets = 0
     runs = 0
-    for tenant in Tenant.objects.filter(is_active=True):
-        tenants += 1
-        device_ids = list(
-            Device.objects.filter(tenant=tenant).values_list("id", flat=True)
-        )
-        for target in AutomationTarget.objects.filter(tenant=tenant, enabled=True):
-            targets += 1
-            enqueue_deploy(target, device_ids, event="drift")
-            runs += 1
+    devices: dict = {}
+    for target in drift_targets():
+        if target.tenant_id not in devices:
+            devices[target.tenant_id] = list(
+                Device.objects.filter(tenant=target.tenant).values_list("id", flat=True))
+        enqueue_deploy(target, devices[target.tenant_id], event=DRIFT, dry_run=True)
+        runs += 1
 
     ds.config_drift_last_run = now
     ds.save(update_fields=["config_drift_last_run"])
 
-    return {"tenants": tenants, "targets": targets, "runs": runs}
+    return {"tenants": len(devices), "targets": runs, "runs": runs}

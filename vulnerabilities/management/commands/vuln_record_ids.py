@@ -1,6 +1,7 @@
 """File Debian's, Ubuntu's and Alpine's records under their CVE (#451): the
 stored ones from before 0.22, and what an older worker still writes during an
-upgrade (:mod:`vulnerabilities.record_ids`). Works for a minute at most and
+upgrade (:mod:`vulnerabilities.record_ids`). Then match the tenants again whose
+matches were made by the rules of an older release, once. Works for a minute at most and
 goes on with the next run.
 
     manage.py vuln_record_ids
@@ -36,5 +37,9 @@ class Command(BaseCommand):
         with record_run("vuln-record-ids", "File vulnerability records under their CVE") as run:
             counts = record_ids.work(opts["seconds"])
             said = record_ids.said(counts)
+            # Once the records are where they belong.
+            again = 0 if counts.get("left") else record_ids.catch_up()
+            if again:
+                said += f". Matching {again} {'tenant' if again == 1 else 'tenants'} again"
             self.stdout.write(said)
-            run.note(said, **counts)
+            run.note(said, **counts, matched_again=again)

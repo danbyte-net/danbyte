@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from io import StringIO
 from unittest import mock
 
+import django_rq
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.db import IntegrityError
@@ -25,6 +26,8 @@ from .models import (
     VulnerabilityMatch,
     VulnerabilityPolicy,
     VulnerabilityRecordStat,
+    VulnerabilitySettings,
+    VulnerabilityTenantState,
 )
 from .tests_banner_versions import debian, ssh
 from .tests_matching import load_osv, make_cve
@@ -233,6 +236,41 @@ class MoveTests(MoveBase):
             "owner_id": root.pk, "device_id": str(self.d11.pk)}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(VulnerabilityException.objects.get().cve, new)
+
+
+class CatchUpTests(MoveBase):
+    """Matches made by the rules of an older release are made again, once."""
+
+    def setUp(self):
+        super().setUp()
+        for t in (self.tenant, self.other):
+            django_rq.get_connection("low").delete(f"danbyte:vuln:rules:{t.pk}")
+
+    def test_once_per_tenant_after_the_records_moved(self):
+        self.matched()
+        self.matched(self.other)
+        record_ids.work()
+        state = VulnerabilityTenantState.objects
+        self.assertEqual(set(state.values_list("rules", flat=True)), {matching.RULES})
+        with mock.patch("vulnerabilities.jobs.enqueue_recompute") as ask:
+            self.assertEqual(record_ids.catch_up(), 0)
+            state.filter(tenant=self.tenant).update(rules=0)
+            out = StringIO()
+            call_command("vuln_record_ids", stdout=out)
+            self.assertIn("Matching 1 tenant again", out.getvalue())
+            ask.assert_called_once_with(self.tenant.pk)
+            # Asked already, and not done yet.
+            self.assertEqual(record_ids.catch_up(), 0)
+        matching.recompute(self.tenant)
+        self.assertEqual(state.get(tenant=self.tenant).rules, matching.RULES)
+
+    def test_not_while_vulnerability_data_is_off(self):
+        self.matched()
+        VulnerabilityTenantState.objects.update(rules=0)
+        VulnerabilitySettings.objects.update(enabled=False)
+        with mock.patch("vulnerabilities.jobs.enqueue_recompute") as ask:
+            self.assertEqual(record_ids.catch_up(), 0)
+        ask.assert_not_called()
 
 
 class StoreTests(MoveBase):

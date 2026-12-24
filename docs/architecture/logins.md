@@ -72,6 +72,12 @@ it again, with a secret that only the opening tab was told. The server has only 
 Sessions are in the memory of the process, so there must be exactly one `daphne`. A restart ends them, and the page says
 so.
 
+### Turned off {#off}
+
+`DeploymentSettings.terminal_on` is asked, never the field `ssh_terminal_enabled` itself: `DANBYTE_TERMINAL_ALLOWED` in
+`.env` goes before the setting. A value that is neither yes nor no forbids too, since a typing mistake must not open a
+terminal. It is logged when the services start.
+
 ### One host can't stop the others {#one-host}
 
 All terminals share one event loop, and asyncssh does what a host asks as fast as it asks. `ssh_line.py` stands between:

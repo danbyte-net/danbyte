@@ -1,3 +1,5 @@
+import { FoundHint } from "@/components/discovery/found-value"
+import { useHostFindings } from "@/components/discovery/host-findings"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -133,6 +135,9 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
   // address in the subnet" stays the default.
   const [rangeId, setRangeId] = useState<string | null>(null)
   useEffect(() => setRangeId(null), [prefixId])
+  const { overview: found } = useHostFindings(
+    ip ? { kind: "ip_address", id: ip.id } : null
+  )
   const rangesQuery = useQuery({
     queryKey: ["ip-ranges-in-prefix", prefixId ?? ""],
     queryFn: () =>
@@ -518,7 +523,7 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
       onSubmit={(e) => {
         e.preventDefault()
         if (!isEdit && !prefixId) {
-          toast.error("Pick the subnet this IP belongs to.")
+          toast.error("Pick the prefix this IP belongs to.")
           return
         }
         mutation.mutate()
@@ -535,7 +540,7 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                     label="Site"
                     hint={
                       siteFilter
-                        ? "this site + shared subnets · pick Any site for another site's"
+                        ? "this site + shared prefixes · pick Any site for another site's"
                         : "filter"
                     }
                     value={siteFilter}
@@ -574,15 +579,15 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                   />
                 </div>
                 <FormCombobox
-                  label="Subnet"
+                  label="Prefix"
                   required
                   hint="sets the VRF and site"
                   value={prefixId}
                   onChange={setPrefixId}
                   options={prefixOpts}
-                  placeholder="Pick a subnet…"
-                  searchPlaceholder="Search subnets…"
-                  emptyText="No subnets - adjust the filters."
+                  placeholder="Pick a prefix…"
+                  searchPlaceholder="Search prefixes…"
+                  emptyText="No prefixes - adjust the filters."
                   error={fieldErrors.prefix_id}
                 />
                 {ranges.length > 0 && (
@@ -590,13 +595,13 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                     label="Range"
                     hint={
                       rangesOnly
-                        ? "this subnet allocates only from its ranges"
-                        : "allocate from a pool inside the subnet"
+                        ? "this prefix allocates only from its ranges"
+                        : "allocate from a pool inside the prefix"
                     }
                     value={rangeId}
                     onChange={setRangeId}
                     noneLabel={
-                      rangesOnly ? "Pick a range…" : "Any address in the subnet"
+                      rangesOnly ? "Pick a range…" : "Any address in the prefix"
                     }
                     options={ranges.map((r) => ({
                       value: r.id,
@@ -866,14 +871,22 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
                 placeholder="00:1b:44:11:3a:b7"
                 error={fieldErrors.mac_address}
               />
-              <FormText
-                label="DNS name"
-                value={dnsName}
-                onChange={setDnsName}
-                mono
-                placeholder="host.example.com"
-                error={fieldErrors.dns_name}
-              />
+              <div className="grid content-start gap-1.5">
+                <FormText
+                  label="DNS name"
+                  value={dnsName}
+                  onChange={setDnsName}
+                  mono
+                  placeholder="host.example.com"
+                  error={fieldErrors.dns_name}
+                />
+                <FoundHint
+                  findings={found}
+                  place="dns_name"
+                  value={dnsName}
+                  onUse={setDnsName}
+                />
+              </div>
             </div>
 
             {canDhcp && (

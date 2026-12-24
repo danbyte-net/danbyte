@@ -141,7 +141,7 @@ interface DataTableProps<T> {
   onSelectedRowsChange?: (rows: T[]) => void
   /** The parent's copy of the selection - what `onSelectedRowsChange` last
    * handed it. When the parent empties it (a bulk bar's Clear, a finished
-   * bulk action) the ticks clear to match. */
+   * bulk action) the ticks clear to match; when it keeps some, those stay. */
   selectedRows?: readonly T[]
   /** What the search box starts with, for a link that names what to find. */
   initialSearch?: string
@@ -872,12 +872,20 @@ export function DataTable<T>({
   // Only that edge counts - a caller that passes a fresh [] on every render
   // must never wipe a tick it has not been told about yet.
   const parentHadSelection = useRef(false)
+  const lastEmitted = useRef<T[] | null>(null)
   useEffect(() => {
     if (!selectedRows) return
     const had = parentHadSelection.current
     parentHadSelection.current = selectedRows.length > 0
     if (had && selectedRows.length === 0)
       setRowSelection((prev) => (Object.keys(prev).length ? {} : prev))
+    // Fewer than it was handed: what a bulk action could not do stays ticked.
+    const handed = lastEmitted.current
+    if (keyById && selectedRows.length && handed)
+      if (selectedRows.length < handed.length)
+        setRowSelection(
+          Object.fromEntries(selectedRows.map((r) => [rowIdOf(r, 0), true]))
+        )
   }, [selectedRows])
 
   // Server pages: the filters changed, so the ticks on other pages may no
@@ -931,7 +939,6 @@ export function DataTable<T>({
   // in state, so emitting a fresh array on every `data` identity change turns
   // an unstable upstream memo into an infinite render loop (React #185 - it
   // took down the tenants page). The equality guard keeps every table immune.
-  const lastEmitted = useRef<T[] | null>(null)
   useEffect(() => {
     if (!onSelectedRowsChange) return
     // Across server pages the selection is its keys: a row seen on some page

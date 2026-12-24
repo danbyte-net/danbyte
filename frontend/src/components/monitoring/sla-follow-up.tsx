@@ -412,7 +412,7 @@ function CauseForm({
         error={fieldErrors.name}
       />
       <FormColor
-        label="Colour"
+        label="Color"
         value={color}
         onChange={setColor}
         error={fieldErrors.color}

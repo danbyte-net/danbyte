@@ -369,6 +369,8 @@ def summary(counts: dict) -> str:
         parts.append(f"{counts['versions']} OS versions set")
     if counts.get("accepted"):
         parts.append(f"{counts['accepted']} accepted automatically")
+    if counts.get("mapped"):
+        parts.append(f"{counts['mapped']} mapped to a product")
     if counts.get("installs"):
         parts.append(f"{counts['installs']} installs updated")
     return ", ".join(parts)
@@ -667,6 +669,13 @@ def after_read(tenant, read: dict, changed_hosts: dict, counts: dict, since) -> 
                 changed_hosts[kind] |= ids
     except Exception:  # noqa: BLE001
         log.exception("discovery: recording running versions failed")
+    try:
+        from . import readings
+
+        # After the versions are written: what still differs is somebody's.
+        readings.from_inventory(tenant, facts.all())
+    except Exception:  # noqa: BLE001
+        log.exception("discovery: comparing what was read with the record failed")
     try:
         done = software.sync_installs(tenant, hosts)
         n = done["created"] + done["updated"] + done["removed"]

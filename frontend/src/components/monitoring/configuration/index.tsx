@@ -16,6 +16,8 @@ import { PolicyTable } from "./policy-table"
 import { PrefixPolicyTable } from "./prefix-panel"
 import { ProfilesPanel } from "./profiles-panel"
 
+import { knownTab } from "@/lib/monitoring-nav"
+import { CONFIG_TABS } from "./tabs"
 import type { ConfigTab } from "./tabs"
 
 // Monitoring configuration: scope-based policy (what checks apply to what)
@@ -26,7 +28,7 @@ export function MonitoringConfiguration() {
   // and a reload lands where it was.
   const { scope } = useSearch({ from: "/monitoring_/policies" })
   const navigate = useNavigate({ from: "/monitoring/policies" })
-  const tab: ConfigTab = scope ?? "prefixes"
+  const tab = knownTab(scope, CONFIG_TABS, "prefixes")
   const setTab = (next: ConfigTab) =>
     void navigate({
       search: (prev) => ({ ...prev, scope: next }),
