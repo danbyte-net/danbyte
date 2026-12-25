@@ -68,6 +68,8 @@ sudo danbyte-harden update                # open ports that a new release needs
 sudo danbyte-harden undo                  # take it all away
 ```
 
+`danbyte harden` does the same, and has a screen for it in the [`danbyte` program](../reference/danbyte-admin.md#harden).
+
 - **Rules you already have in `ufw` stay.** The plan says when one of them opens more than your list.
 - **Another firewall:** with firewalld, or your own nftables or iptables rules, it stops and changes nothing.
 - **Docker:** ports that containers publish stay open, because Docker goes past `ufw`. Danbyte in Docker can't be hardened this way.

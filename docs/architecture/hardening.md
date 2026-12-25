@@ -21,7 +21,7 @@ They hold for the whole server block. When another site on the same nginx is the
 If somebody breaks into the web part, opening the firewall is what they do next. So the app can't.
 
 - Only a copy that root owns runs as root: `/usr/local/libexec/danbyte/danbyte-harden`. `scripts/host-sync.sh` puts it there from the bundle.
-- The command is `sudo danbyte-harden` and not `sudo danbyte harden`. `/usr/local/bin/danbyte` is a link into the app's directory, so with `sudo` root would run a file that the account `danbyte` can change.
+- The command is `sudo danbyte-harden` and not `sudo danbyte harden`. `/usr/local/bin/danbyte` is a link into the app's directory, so with `sudo` root would run a file that the account `danbyte` can change. `danbyte harden`, without `sudo` before it, starts the root copy with `sudo` itself. It refuses when somebody else than root can change that copy.
 - From the app's directory it takes one thing: `deploy/harden/ports.json`, on `update`. It follows no link, accepts only the known fields, shows a person what changes, and writes the list again itself.
 - No command goes through a shell.
 
