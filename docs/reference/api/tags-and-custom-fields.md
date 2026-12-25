@@ -32,12 +32,12 @@ The endpoints behind [tags and custom fields](../../features/tags-and-custom-fie
 
 ```json
 {
-  "name": "Old IGSS",
+  "name": "Old PostgreSQL",
   "object_types": ["device", "virtualmachine"],
-  "condition": {"kind": "has", "field": "package", "match": {"names": ["*IGSS*"]}},
+  "condition": {"kind": "has", "field": "package", "match": {"names": ["*PostgreSQL*"]}},
   "steps": [
-    {"version": {"cmp": "lte", "value": "11"}, "tag_ids": [12]},
-    {"version": {"cmp": "between", "value": "12", "to": "14"}, "tag_ids": [13]}
+    {"version": {"cmp": "lte", "value": "14"}, "tag_ids": [12]},
+    {"version": {"cmp": "between", "value": "15", "to": "16"}, "tag_ids": [13]}
   ],
   "keep": false,
   "take_over": false
@@ -57,8 +57,8 @@ The endpoints behind [tags and custom fields](../../features/tags-and-custom-fie
 Each tag of an object has `automatic`. It is `null` for a tag set by hand:
 
 ```json
-{"name": "SCADA", "automatic": {"since": "2026-12-24T01:10:00+00:00",
-  "rules": [{"id": "…", "name": "Old IGSS", "kind": "tag_rule"}]}}
+{"name": "OBSOLETE", "automatic": {"since": "2026-12-24T01:10:00+00:00",
+  "rules": [{"id": "…", "name": "Old PostgreSQL", "kind": "tag_rule"}]}}
 ```
 
 - `tag_ids` replaces the tags that were set by hand. The tags of rules stay, with or without them in the list.

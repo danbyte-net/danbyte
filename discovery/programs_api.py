@@ -1,4 +1,4 @@
-"""``program-hosts/?name=IGSS 14``: every host that has a program or package now, as
+"""``program-hosts/?name=PostgreSQL 16``: every host that has a program or package now, as
 a list of ``api.list_table``. Where a hit of the search leads.
 
 Like the packages of a host: hosts the caller may view, and ``installedsoftware``

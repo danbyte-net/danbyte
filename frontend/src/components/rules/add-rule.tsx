@@ -51,7 +51,7 @@ export function AddRule({ onPack }: { onPack: () => void }) {
                   <>
                     You say what a host <Strong>has</Strong>.
                   </>,
-                  "Hosts with IGSS get the tag SCADA.",
+                  "Hosts with SQL Server get the tag Database.",
                 ]}
               />
             )}

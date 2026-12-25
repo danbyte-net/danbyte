@@ -8,7 +8,7 @@ All rules are in one list under **Governance → Rules**. A rule looks at your d
 
 | You want to | The rule | Read |
 |---|---|---|
-| Mark hosts by what is on them. Hosts with IGSS get the tag SCADA | Adds a tag | [Automatic tags](automatic-tags.md) |
+| Mark hosts by what is on them. Hosts with SQL Server get the tag Database | Adds a tag | [Automatic tags](automatic-tags.md) |
 | Find what is wrong or missing. Every PC must have an antivirus | Fails, and is counted under **Compliance** | [Compliance](compliance.md) |
 
 One rule can do both. See [Also not allowed](automatic-tags.md#also-not-allowed) and

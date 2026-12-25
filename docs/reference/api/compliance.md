@@ -68,8 +68,8 @@ may view.
   "field": "package",
   "negated": true,
   "match": {
-    "names": ["IGSS*"],
-    "version": {"cmp": "lte", "value": "11"}
+    "names": ["PostgreSQL*"],
+    "version": {"cmp": "lte", "value": "14"}
   }
 }
 ```

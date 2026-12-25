@@ -9,13 +9,13 @@ programs, software, services and open ports on a host, and at every other field,
 
 To see hosts as failed in Governance as well, make a [rule on software](compliance/software.md).
 
-## A host with IGSS is a SCADA host
+## A host with SQL Server is a database host
 
 You need *change* on tags and on the hosts, and *view* on installed software.
 
 1. Open **Governance → [Rules](rules.md)**, press **Add rule** and choose **Find hosts and tag them**.
-2. Under **Where**, type `igss` and choose the program from the list. The list shows how many hosts have it.
-3. Under **Add tag**, choose **SCADA**. If you don't have the tag yet, type its name and choose **Add tag “SCADA”**.
+2. Under **Where**, type `sql server` and choose the program from the list. The list shows how many hosts have it.
+3. Under **Add tag**, choose **Database**. If you don't have the tag yet, type its name and choose **Add tag “Database”**.
 4. Look at **Preview**: "Would tag 14 hosts", with the hosts and what was found on them.
 5. Press **Create rule**.
 
@@ -59,11 +59,11 @@ Untick **Enabled** to turn a rule off. The rule stays, and its tag goes from the
 
 ## Different tags by version
 
-Use this to mark what is too old: IGSS 11 or older gets OBSOLETE, 12 to 14 gets "Upgrade needed".
+Use this to mark what is too old: PostgreSQL 14 or older gets OBSOLETE, 15 and 16 get "Upgrade needed".
 
 1. In the rule, press **Different tags by version**.
-2. In the first row, choose **This or older** and enter `11`. Choose the tag OBSOLETE.
-3. In the second row, choose **Between** and enter `12` and `14`. Choose the tag "Upgrade needed".
+2. In the first row, choose **This or older** and enter `14`. Choose the tag OBSOLETE.
+3. In the second row, choose **Between** and enter `15` and `16`. Choose the tag "Upgrade needed".
 4. Press **Version** to add a row, or **Create rule**.
 
 The first row that fits is used. A host with version 15 fits no row and gets no tag. How versions are compared is in
