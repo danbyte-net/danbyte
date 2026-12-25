@@ -1968,6 +1968,34 @@
       "docs": "features/email/#email-and-outbound-delivery-deployment-wide"
     },
     {
+      "key": "network.protection",
+      "label": "Server protection",
+      "description": "The firewall and fail2ban on the server",
+      "page": "network",
+      "keywords": [
+        "harden",
+        "firewall",
+        "ufw",
+        "fail2ban",
+        "blocked",
+        "banned",
+        "unban",
+        "open ports",
+        "ssh",
+        "allowed addresses"
+      ],
+      "who": "superuser",
+      "fields": [
+        "Firewall",
+        "Open ports",
+        "Blocked now",
+        "Last look",
+        "Commands"
+      ],
+      "scopes": ["deployment"],
+      "docs": "getting-started/hardening/#firewall"
+    },
+    {
       "key": "network.certificate",
       "label": "Site certificate",
       "description": "The HTTPS certificate browsers see",

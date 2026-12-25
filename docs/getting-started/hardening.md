@@ -68,7 +68,7 @@ sudo danbyte-harden update                # open ports that a new release needs
 sudo danbyte-harden undo                  # take it all away
 ```
 
-`danbyte harden` does the same, and has a screen for it in the [`danbyte` program](../reference/danbyte-admin.md#harden).
+[**Settings → Network → Server protection**](../reference/app-settings.md#network-protection) shows the same as `status`. `danbyte harden` does what the commands above do, and has a screen for it in the [`danbyte` program](../reference/danbyte-admin.md#harden).
 
 - **Rules you already have in `ufw` stay.** The plan says when one of them opens more than your list.
 - **Another firewall:** with firewalld, or your own nftables or iptables rules, it stops and changes nothing.

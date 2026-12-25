@@ -1095,7 +1095,8 @@ def bans() -> list[dict]:
         for line in run("fail2ban-client", "get", jail, "banip", "--with-time").stdout.splitlines():
             hit = re.match(r"(\S+)\s.*= (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", line)
             if hit and plain(hit[1]):
-                out.append({"jail": jail, "address": plain(hit[1]), "until": hit[2]})
+                out.append({"jail": jail, "address": plain(hit[1]), "until": hit[2],
+                            "until_at": int(time.mktime(time.strptime(hit[2], "%Y-%m-%d %H:%M:%S")))})
     return out[:500]
 
 

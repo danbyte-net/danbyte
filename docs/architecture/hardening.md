@@ -32,6 +32,8 @@ If somebody breaks into the web part, opening the firewall is what they do next.
 | `/var/lib/danbyte-harden/origin.json` | Root | How the server was before, for `undo` |
 | `/var/lib/danbyte-harden/before/` | Root | Copies for the way back, until `keep` |
 
+**Settings → Network → Server protection** shows these files to superusers (`core/server_protection.py`). It takes only the fields that it knows, and leaves out what has another shape. It has no button, because the app must not be able to open the firewall. An Outpost counts as quiet since the hardening when its last contact was after it, and Danbyte can't reach it now.
+
 ### The way back
 
 The files that change are copied, and a timer is started, before anything changes. If the timer doesn't start, nothing is changed.

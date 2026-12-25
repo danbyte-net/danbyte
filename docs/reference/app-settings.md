@@ -1234,6 +1234,23 @@ The TLS certificate of the Danbyte website.
 
 More: [The site's own certificate](../monitoring/certificates/site.md).
 
+### Server protection {#network-protection}
+
+**Settings → Network → Server protection**  
+Level: all tenants. Who: superusers.
+
+Shows if the server is [hardened](../getting-started/hardening.md#firewall), and what the firewall and fail2ban do now. The page can't change the server. It shows the command to run there. With Docker there is nothing to see.
+
+| Row | What it shows |
+|---|---|
+| **Firewall**, **fail2ban**, **SSH**, … | If the part is as it was set, or what differs. |
+| **Open ports** | Each port, and for whom it is open. |
+| **Blocked now** | The addresses that fail2ban blocks, why and until when. |
+| **Last look** | The server looks every hour. |
+| **Commands** | To add, remove or unblock an address, and to take it all away. |
+
+An Outpost that went quiet after the hardening is named here. Then its address is most likely not on the list.
+
 ### Notification channels {#network-proxy}
 
 **Settings → Network → Notification channels**  
