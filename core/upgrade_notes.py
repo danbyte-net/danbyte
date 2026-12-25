@@ -830,6 +830,16 @@ def _harden_installed() -> bool:
     return Path(HARDEN_COMMAND).exists()
 
 
+def harden_answered() -> bool:
+    """danbyte-harden ran on this server and wasn't taken back."""
+    from pathlib import Path
+
+    try:
+        return Path(HARDEN_ANSWERS).is_file()
+    except OSError:
+        return False
+
+
 def _release_ports() -> list[dict]:
     import json
     from pathlib import Path
@@ -847,7 +857,7 @@ def _closed_ports() -> list[dict]:
     import json
     from pathlib import Path
 
-    if not Path(HARDEN_ANSWERS).exists():
+    if not harden_answered():
         return []
     try:
         known = {(p["port"], p["protocol"]) for p in json.loads(Path(HARDEN_PORTS).read_text())["ports"]}

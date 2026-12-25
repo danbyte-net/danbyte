@@ -69,6 +69,7 @@ from .models import (
     SnmpSensor,
     WatchedEndpoint,
 )
+from .outpost_ssh import own_address
 from .serializers import (
     PortUtilizationRuleSerializer,
     AlertRuleSerializer,
@@ -210,6 +211,18 @@ class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
         engine.token = {"secret": token}
         engine.save(update_fields=["token", "updated_at"])
         return Response({"token": token, "engine_id": str(engine.id)})
+
+    @action(detail=True, methods=["get"], url_path="own-address")
+    def own_address(self, request, pk=None):
+        """The address Danbyte reaches this Outpost from over SSH, for the list
+        of who may use SSH there. Empty when Danbyte can't know it."""
+        engine = self.get_object()
+        if not can_manage_admin(request.user, engine.tenant):
+            raise PermissionDenied("Admin access required.")
+        found = ""
+        if engine.transport == MonitoringEngine.SSH:
+            found = own_address(engine.ssh_host, engine.ssh_port)
+        return Response({"address": found})
 
     @action(detail=True, methods=["get"])
     def stats(self, request, pk=None):

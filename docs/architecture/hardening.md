@@ -21,7 +21,7 @@ They hold for the whole server block. When another site on the same nginx is the
 If somebody breaks into the web part, opening the firewall is what they do next. So the app can't.
 
 - Only a copy that root owns runs as root: `/usr/local/libexec/danbyte/danbyte-harden`. `scripts/host-sync.sh` puts it there from the bundle.
-- The command is `sudo danbyte-harden` and not `sudo danbyte harden`. `/usr/local/bin/danbyte` is a link into the app's directory, so with `sudo` root would run a file that the account `danbyte` can change.
+- The command is `sudo danbyte-harden` and not `sudo danbyte harden`. `/usr/local/bin/danbyte` is a link into the app's directory, so with `sudo` root would run a file that the account `danbyte` can change. `danbyte harden`, without `sudo` before it, starts the root copy with `sudo` itself. It refuses when somebody else than root can change that copy.
 - From the app's directory it takes one thing: `deploy/harden/ports.json`, on `update`. It follows no link, accepts only the known fields, shows a person what changes, and writes the list again itself.
 - No command goes through a shell.
 
@@ -31,6 +31,8 @@ If somebody breaks into the web part, opening the firewall is what they do next.
 | `/var/lib/danbyte-harden/state.json` | All | What is on, the open ports, who is blocked. A root timer writes it every hour. The app only reads it |
 | `/var/lib/danbyte-harden/origin.json` | Root | How the server was before, for `undo` |
 | `/var/lib/danbyte-harden/before/` | Root | Copies for the way back, until `keep` |
+
+**Settings → Network → Server protection** shows these files to superusers (`core/server_protection.py`). It takes only the fields that it knows, and leaves out what has another shape. It has no button, because the app must not be able to open the firewall. An Outpost counts as quiet since the hardening when its last contact was after it, and Danbyte can't reach it now.
 
 ### The way back
 
@@ -56,6 +58,10 @@ A step that fails, Ctrl+C, or an SSH session that drops puts all back at once. T
 - **`dbpurgeage` is 8 days,** because fail2ban forgets after a day by default, and a block of a week would be gone after a restart.
 - **OpenSSH 9.8** and later log as `sshd-session`. The jail reads both names from the journal. Debian 12 and 13 have no `auth.log`.
 
+### Room for connections
+
+With a firewall, the kernel remembers each connection, and a ping without an answer for 30 seconds. How many fit depends on the memory: a server with less than 1 GB has room for a few thousand, and a sweep of 8,000 addresses fills that. New connections then fail, and checks go down that are up. So `net.netfilter.nf_conntrack_max` is raised to 262144 where it is lower. `/etc/modules-load.d/danbyte-harden.conf` loads the module early, because otherwise the setting doesn't exist yet when the server starts.
+
 ### What it leaves as it is
 
 - An SSH setting that is stricter already.
@@ -73,6 +79,22 @@ There is no auditd, no AppArmor profile, no CIS profile and no rule for outgoing
 |---|---|
 | Installer, or `--host-only` | The new rules go in by themselves, with the lists that are there. What you turned off by hand stays off |
 | From the application | It has no root. The port stays closed, and an after-upgrade step gives the command `sudo danbyte-harden update` |
+
+### On an Outpost {#outpost}
+
+It is the same script, with `--outpost`. The web parts drop out: no list for Danbyte, no proxy, no nginx, no jails for sign-in. `harden.json` has `"kind": "outpost"`, so later commands know it without the option. It refuses on a server where Danbyte itself runs.
+
+| Address | Gives |
+|---|---|
+| `/api/outpost/install.sh?harden=1` | The installer, with the script inside |
+| `/api/outpost/harden.sh` | Only the hardening, for an Outpost that is there already or that Danbyte reaches over SSH |
+
+- **How it gets there.** The script is inside the one that root runs already, so it comes in the same answer over the same TLS connection. There is no second download that needs a check. Root writes it to a new directory in `/run` that only root can open, and never to `/opt/danbyte-outpost`, which belongs to the service account. The lines that run it come last, so half a download runs nothing.
+- **Without the tick** the installer is the same as before, to the byte. It ignores options that it doesn't know, so `--harden` without `?harden=1` does nothing. The page always writes both.
+- **It asks first,** before anything is installed, and hardens after the Outpost runs. With `-y`, a missing answer stops it before any change.
+- **Over SSH** the address of Danbyte comes from the route to the host (`outpost_ssh.own_address`). fail2ban never blocks it. Sign-in as root with a password stays, because Danbyte may use it. Without a service and without `--danbyte`, it asks for the address.
+- **`net.ipv4.ping_group_range`** isn't touched. `status` has a check that the Outpost runs, and not as root.
+- **A port for an Outpost** goes in `OUTPOST_PORTS` in the script. There is none today.
 
 ## Limits on signing in
 

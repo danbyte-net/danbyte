@@ -31,6 +31,8 @@ Linux host at the site.
     curl -fsSL https://<danbyte>/api/outpost/install.sh | sudo sh -s -- --token=<TOKEN>
     ```
 
+    With **Harden this machine** ticked, it also [closes the machine](#harden).
+
 5. Set the Outpost under **Monitoring engine** on the site, a location or a device.
 
 It is ready when the engine's row says when it was last seen. New devices at the site are checked without doing anything
@@ -46,13 +48,45 @@ An Outpost belongs to one tenant. Two tenants at one site need two.
 ### When Danbyte dials in {#ssh}
 
 Open the engine and fill in **Host**, **Port**, **User** and **Private key** under **SSH connection**. Use an ordinary
-user, nothing needs root. Danbyte then installs and runs it.
+user, nothing needs root. Put the program `danbyte-outpost` on the host yourself, where this user finds it, such as
+`/usr/local/bin`. Danbyte starts it for each round of checks.
 
 !!! warning "Enter the host key"
     Paste the output of `ssh-keyscan -t ed25519 <host>` under **Host key**, and compare it with the host. Without it,
     Danbyte trusts whatever answers the first time.
 
 This kind can't run Discovery.
+
+### Harden the machine {#harden}
+
+This is optional. It closes all ports but SSH, on Ubuntu 22.04, 24.04 and 26.04 and on Debian 12 and 13. The machine
+itself can still reach everything, so ping, SNMP, Discovery and all other checks work as before.
+
+| Outpost | Where |
+|---|---|
+| New, dials out | Tick **Harden this machine** where Danbyte shows the install command |
+| Danbyte dials in | Open the engine and tick **Harden this machine** under **SSH connection**. Run the command on the host |
+| Installed already, dials out | Run this on the host: `curl -fsSL https://<danbyte>/api/outpost/harden.sh \| sudo sh` |
+
+It asks who may use SSH, shows what will be open, and asks **Go on?** Then you have 5 minutes: open a new SSH session
+and run `sudo danbyte-harden keep`. If you don't, everything is put back.
+
+The machine also gets fail2ban for SSH, stricter SSH settings, and security updates that install by themselves.
+[Hardening](../getting-started/hardening.md#firewall) says what each does. The commands there work here too:
+
+```sh
+sudo danbyte-harden status
+sudo danbyte-harden allow 10.0.0.7      # may use SSH
+sudo danbyte-harden undo
+```
+
+- **Danbyte dials in:** the address of Danbyte is always in the list, and `remove` refuses it. Danbyte fills it in. Is
+    there NAT between them, or does Danbyte run in Docker? Then enter the address that the host sees.
+- **The host can't reach Danbyte:** open the address of the command in your browser, save it as `harden.sh`, copy it to
+    the host, and run `sudo sh harden.sh --danbyte=<address of Danbyte>`. The host also needs a mirror for its packages.
+- **Without questions:** add `-y --allow-ssh=192.168.0.0/24` at the end of the command.
+- **After an upgrade of Danbyte:** nothing to do. If an Outpost ever needs a port, the release notes say so, and the
+    same command opens it.
 
 ## Versions of the program {#versions}
 

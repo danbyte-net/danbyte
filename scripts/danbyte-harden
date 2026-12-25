@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
-"""Lock down the server Danbyte runs on: firewall, fail2ban, SSH, kernel
-settings and security updates.
+"""Lock down the server Danbyte runs on, or the machine of an Outpost:
+firewall, fail2ban, SSH, kernel settings and security updates.
 
     sudo danbyte-harden                 ask, show the plan, do it
     sudo danbyte-harden --dry-run       ask and show the plan, change nothing
@@ -15,6 +15,9 @@ settings and security updates.
 Three more are for units and scripts: `revert` (the way back), `check` (the
 hourly look, writes state.json) and `sync` (scripts/host-sync.sh after an
 upgrade).
+
+On an Outpost the same is done without the web parts. Danbyte sends this file
+inside the install command (monitoring/outpost_views.py), with --outpost.
 
 It runs as root from a copy root owns, /usr/local/libexec/danbyte/, and never
 from the app's directory: the account `danbyte` can write there. All it takes
@@ -70,10 +73,15 @@ BEFORE = f"{VAR}/before"
 UNITS = "/etc/systemd/system"
 REVERT = "danbyte-harden-revert"
 CHECK = "danbyte-harden-check"
+OUTPOST = "danbyte-outpost"  # its service and its account
+#: What an Outpost needs open besides SSH: {port, protocol, name}, for the same
+#: addresses as SSH. Running the command from Danbyte again opens a new one.
+OUTPOST_PORTS: list[dict] = []
 SITE = "/etc/nginx/sites-available/danbyte.conf"
 WATCH_LOG = "/var/log/nginx/danbyte-watch.log"
 SSHD_CONF = "/etc/ssh/sshd_config.d/10-danbyte.conf"
 SYSCTL_CONF = "/etc/sysctl.d/98-danbyte-harden.conf"
+MODULES_CONF = "/etc/modules-load.d/danbyte-harden.conf"
 APT_CONF = "/etc/apt/apt.conf.d/52danbyte-harden"
 JAIL_CONF = "/etc/fail2ban/jail.d/zz-danbyte.conf"
 F2B_CONF = "/etc/fail2ban/fail2ban.d/danbyte.conf"
@@ -87,7 +95,7 @@ BANNED_DIR = "/etc/nginx/danbyte-banned"
 
 #: What the way back puts back: every file a run may change.
 CHANGED = (
-    CONFIG, PORTS, ORIGIN, SSHD_CONF, SYSCTL_CONF, APT_CONF, JAIL_CONF, F2B_CONF,
+    CONFIG, PORTS, ORIGIN, SSHD_CONF, SYSCTL_CONF, MODULES_CONF, APT_CONF, JAIL_CONF, F2B_CONF,
     LOGIN_FILTER, PROBE_FILTER, NGINX_ACTION, NGINX_WATCH, NGINX_REAL_IP, NGINX_BANNED,
     "/etc/default/ufw", "/etc/ufw/ufw.conf", "/etc/ufw/user.rules", "/etc/ufw/user6.rules",
     f"{UNITS}/{CHECK}.service", f"{UNITS}/{CHECK}.timer",
@@ -289,7 +297,9 @@ def bundled_ports() -> Path:
     return beside if beside.exists() else here.parent.parent / "deploy/harden/ports.json"
 
 
-def ports() -> list[dict]:
+def ports(cfg: dict) -> list[dict]:
+    if cfg["kind"] == "outpost":
+        return OUTPOST_PORTS
     return parse_ports(read(PORTS) or bundled_ports().read_text())
 
 
@@ -317,10 +327,13 @@ def load_config(path: str = CONFIG, outside_root: bool = False) -> dict | None:
         port = lambda v: type(v) is int and 1 <= v <= 65535  # noqa: E731
         cfg = {
             "version": 1,
+            "kind": "outpost" if raw.get("kind") == "outpost" else "server",
             "at": int(raw["at"]),
             "app": str(raw["app"]),
             **{key: [address(a) for a in raw[key]]
                for key in ("allow", "allow_ssh", "proxy", "never_ban")},
+            # An Outpost that Danbyte reaches over SSH: where Danbyte comes from.
+            "danbyte": [address(a) for a in raw.get("danbyte", [])],
             "acme": raw["acme"] is True,
             "ssh_ports": sorted({p for p in raw["ssh_ports"] if port(p)}),
             "sshd": [k for k in SSHD_LINES if k in raw["sshd"]],
@@ -328,7 +341,7 @@ def load_config(path: str = CONFIG, outside_root: bool = False) -> dict | None:
                 {"port": k["port"], "protocol": k["protocol"], "name": clean(k["name"], 30)}
                 for k in raw["keep_open"] if port(k["port"]) and k["protocol"] in ("tcp", "udp")],
         }
-        if not cfg["allow"] or not cfg["app"].startswith("/"):
+        if cfg["kind"] == "server" and not (cfg["allow"] and cfg["app"].startswith("/")):
             raise ValueError
         return cfg
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -353,6 +366,16 @@ def service_user() -> pwd.struct_passwd | None:
         return pwd.getpwnam("danbyte")
     except KeyError:
         return None
+
+
+def outpost_service() -> bool:
+    """Whether an Outpost that calls Danbyte is installed. One that Danbyte
+    reaches over SSH has no service."""
+    return real(f"{UNITS}/{OUTPOST}.service").exists()
+
+
+def outpost_runs() -> bool:
+    return active(f"{OUTPOST}.service")
 
 
 def find_app() -> str:
@@ -629,7 +652,9 @@ def rule(source: str, port: int, protocol: str) -> str:
 def opened(cfg: dict) -> list[dict]:
     """Every port that is open: {port, protocol, name, from}."""
     web = cfg["allow"] + [p for p in cfg["proxy"] if not covered(p, cfg["allow"])]
-    rows = [{**p, "from": ["any"] if p["port"] == 80 and cfg["acme"] else web} for p in ports()]
+    if cfg["kind"] == "outpost":
+        web = cfg["allow_ssh"]
+    rows = [{**p, "from": ["any"] if p["port"] == 80 and cfg["acme"] else web} for p in ports(cfg)]
     rows += [{"port": p, "protocol": "tcp", "name": "SSH", "from": cfg["allow_ssh"]}
              for p in cfg["ssh_ports"]]
     rows += [{**k, "from": ["any"]} for k in cfg["keep_open"]]
@@ -754,6 +779,12 @@ SYSCTL = {
     "net/ipv6/conf/{}/accept_source_route": "0",
 }
 
+# With a firewall the kernel remembers each connection, and a ping without an
+# answer for 30 seconds. A small server has room for a few thousand: a sweep of
+# a network fills that, and then checks fail. Its module has to be there first.
+CONNECTIONS = "net/netfilter/nf_conntrack_max"
+CONNECTIONS_MAX = 262144
+
 
 class Kernel:
     id, title = "kernel", "Kernel"
@@ -771,6 +802,9 @@ class Kernel:
             folder = real(f"/proc/sys/{name.split('{')[0]}")
             for link in sorted(folder.iterdir()) if folder.is_dir() else []:
                 out[name.format(link.name)] = value
+        was = (origin.get("sysctl") or {}).get(CONNECTIONS) or Kernel.now(CONNECTIONS)
+        if was.isdigit() and int(was) < CONNECTIONS_MAX or read(MODULES_CONF):
+            out[CONNECTIONS] = str(CONNECTIONS_MAX)
         return {k: v for k, v in out.items() if real(f"/proc/sys/{k}").exists()}
 
     @staticmethod
@@ -784,6 +818,8 @@ class Kernel:
         for name, value in SYSCTL.items():
             if not (name.endswith("rp_filter") and strict):
                 lines += [f"{name.format(link)} = {value}" for link in ("all", "default", "*")]
+        if CONNECTIONS in Kernel.values():
+            lines.append(f"{CONNECTIONS} = {CONNECTIONS_MAX}")
         return "\n".join(lines) + "\n"
 
     @classmethod
@@ -802,6 +838,8 @@ class Kernel:
 
     @classmethod
     def apply(cls, cfg: dict) -> None:
+        if CONNECTIONS in cls.values():
+            write(MODULES_CONF, f"{MARK}\nnf_conntrack\n")
         write(SYSCTL_CONF, cls.text())
         cls.set(cls.values())
 
@@ -905,6 +943,8 @@ class Fail2ban:
     @staticmethod
     def web(cfg: dict) -> str:
         """Why the two jails for Danbyte are off, or ""."""
+        if cfg["kind"] == "outpost":
+            return "an Outpost has no web part"
         site = read(SITE)
         if site is None:
             return "Danbyte's nginx site is not on this server"
@@ -928,8 +968,9 @@ class Fail2ban:
         """What each file should hold; None: it should not be there."""
         jails = cls.jails(cfg)
         web, proxy = "danbyte-login" in jails, bool(cfg["proxy"])
-        never = " ".join(dict.fromkeys(["127.0.0.0/8", "::1", *cfg["proxy"], *cfg["never_ban"]]))
-        ports_ = ",".join(str(p["port"]) for p in ports() if p["protocol"] == "tcp")
+        never = " ".join(dict.fromkeys(["127.0.0.0/8", "::1", *cfg["proxy"], *cfg["danbyte"],
+                                       *cfg["never_ban"]]))
+        ports_ = ",".join(str(p["port"]) for p in ports(cfg) if p["protocol"] == "tcp")
 
         def jail(name: str, tries: int, find: str, ban: str, port: str, *more: str) -> str:
             kind = f'type=multiport, port="{port}"' if port else "type=allports"
@@ -1063,6 +1104,15 @@ def looks(cfg: dict) -> list[dict]:
     def row(id_: str, ok: bool, good: str, bad: str) -> None:
         rows.append({"id": id_, "ok": ok, "text": good if ok else bad})
 
+    if cfg["kind"] == "outpost":
+        if outpost_service():
+            row("outpost", outpost_runs(), "The Outpost runs",
+                "The Outpost does not run: sudo journalctl -u danbyte-outpost")
+            root = run("systemctl", "show", "-p", "User", f"{OUTPOST}.service").stdout.strip()
+            row("outpost-root", root not in ("User=", "User=root"), "The Outpost does not run as root",
+                "The Outpost runs as root. Move it: sudo /opt/danbyte-outpost/danbyte-outpost "
+                "migrate-service-user")
+        return rows
     env = app_env(cfg["app"])
     if env:
         mode, has = env
@@ -1095,7 +1145,8 @@ def bans() -> list[dict]:
         for line in run("fail2ban-client", "get", jail, "banip", "--with-time").stdout.splitlines():
             hit = re.match(r"(\S+)\s.*= (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", line)
             if hit and plain(hit[1]):
-                out.append({"jail": jail, "address": plain(hit[1]), "until": hit[2]})
+                out.append({"jail": jail, "address": plain(hit[1]), "until": hit[2],
+                            "until_at": int(time.mktime(time.strptime(hit[2], "%Y-%m-%d %H:%M:%S")))})
     return out[:500]
 
 
@@ -1115,7 +1166,7 @@ def take_stock(cfg: dict | None = None, **extra) -> dict:
                 row.update(state="skipped", details=["this server does not let it be changed"])
             if part is Ssh and not cfg["ssh_ports"]:
                 row.update(state="skipped", details=["SSH is not running"])
-            if part is Fail2ban and not differs and Fail2ban.web(cfg):
+            if part is Fail2ban and not differs and cfg["kind"] == "server" and Fail2ban.web(cfg):
                 # Without Danbyte's own nginx there is nothing to repair.
                 row.update(state="differs" if read(SITE) is not None else "on",
                            details=[f"sign-ins to Danbyte are not watched: {Fail2ban.web(cfg)}"])
@@ -1221,7 +1272,7 @@ class Asker:
         return self.yes(f"Use {better}?", True)
 
     def list(self, option: str, given: str | None, default: list[str] | None, text: str,
-             none: bool = False) -> list[str]:
+             none: bool = False, word: str = "Addresses") -> list[str]:
         """A list of addresses, from the option or by asking. ``none``: the
         answer may be `no`."""
         first = given
@@ -1238,7 +1289,7 @@ class Asker:
             else:
                 shown = f" [{', '.join(default) or 'no'}]" \
                     if default is not None else ""
-                answer = self.ask(f"{'Proxy' if none else 'Addresses'}{shown}: ")
+                answer = self.ask(f"{word}{shown}: ")
             if not answer and default is not None:
                 return default
             if none and answer.lower() in ("no", "none", "n"):
@@ -1248,12 +1299,25 @@ class Asker:
                     raise Bad("Write at least one address, or any for every address.")
                 found = addresses(answer, None if self.unattended else self.fix)
                 if none and found == ["any"]:
-                    raise Bad("Write the address of the proxy, or no.")
+                    raise Bad(f"Write the address of {'the proxy' if word == 'Proxy' else 'Danbyte'}, or no.")
                 return found
             except Bad as exc:
                 if self.unattended:
                     raise Stop(f"{option}: {exc}\nNothing was changed.") from None
                 say(str(exc))
+
+
+def danbytes_address(args, asker: Asker, last: dict | None) -> list[str]:
+    """Where Danbyte comes from, when it reaches this Outpost over SSH. Without
+    it in the list for SSH the Outpost would be cut off."""
+    known = last["danbyte"] if last else [] if outpost_service() else None
+    if args.danbyte is None and (outpost_service() or known is not None):
+        return known or []
+    return asker.list(
+        "--danbyte", args.danbyte, known,
+        "Which address does Danbyte have?\n"
+        "  Danbyte connects to this Outpost over SSH. Example: 10.0.0.5\n"
+        "  Write no if the Outpost connects to Danbyte.", none=True, word="Address")
 
 
 def questions(args, asker: Asker) -> dict:
@@ -1268,47 +1332,62 @@ def questions(args, asker: Asker) -> dict:
     if session.port and session.port not in live_ports:
         # The port this session came in on, also behind a port forward.
         live_ports = sorted({*live_ports, session.port})
-    outposts, everybody = seen_in_nginx()
+    outpost = args.kind == "outpost"
+    outposts: set[str] = set()
+    everybody: set[str] = set()
+    allow: list[str] = []
+    danbyte: list[str] = []
+    proxy: list[str] = []
+    acme = False
+    if outpost:
+        danbyte = danbytes_address(args, asker, last)
+    else:
+        outposts, everybody = seen_in_nginx()
 
-    text = ("Who may open Danbyte?\n"
-            "  Addresses and networks, with commas. Example: 192.168.0.0/24, 10.0.0.5\n"
-            "  Write any to allow every address.\n"
-            "  Also add your Outposts, and other systems that use Danbyte's API.")
-    if outposts:
-        text += f"\n  Outposts connect from: {', '.join(by_number(outposts)[:20])}"
-    allow = asker.list("--allow", args.allow, last["allow"] if last else None, text)
+        text = ("Who may open Danbyte?\n"
+                "  Addresses and networks, with commas. Example: 192.168.0.0/24, 10.0.0.5\n"
+                "  Write any to allow every address.\n"
+                "  Also add your Outposts, and other systems that use Danbyte's API.")
+        if outposts:
+            text += f"\n  Outposts connect from: {', '.join(by_number(outposts)[:20])}"
+        allow = asker.list("--allow", args.allow, last["allow"] if last else None, text)
 
     allow_ssh: list[str] = []
     if live_ports:
         here = session.addresses
-        text = "Who may use SSH to this server?"
+        text = f"Who may use SSH to this {'Outpost' if outpost else 'server'}?"
+        if outpost:
+            text += "\n  Addresses and networks, with commas. Example: 192.168.0.0/24, 10.0.0.5"
+        if danbyte:
+            text += f"\n  Danbyte ({', '.join(danbyte)}) is always added."
         if here:
             text += (f"\n  You are signed in from {', '.join(here)}. "
                      "That address is always added.")
         known = last["allow_ssh"] if last else None
         if known is None and (here or not args.yes):
-            known = allow
+            known = allow or None
         allow_ssh = asker.list("--allow-ssh", args.allow_ssh, known, text)
-        allow_ssh = allow_ssh + [a for a in here if not covered(a, allow_ssh)]
+        allow_ssh = allow_ssh + [a for a in dict.fromkeys([*danbyte, *here])
+                                 if not covered(a, allow_ssh)]
 
-    known = last["proxy"] if last else nginx_proxies()
-    proxy = asker.list(
-        "--proxy", args.proxy, known,
-        "Is there another proxy or load balancer in front of Danbyte?\n"
-        "  Example: 10.0.0.9. If not, write no.", none=True)
+    if not outpost:
+        known = last["proxy"] if last else nginx_proxies()
+        proxy = asker.list(
+            "--proxy", args.proxy, known,
+            "Is there another proxy or load balancer in front of Danbyte?\n"
+            "  Example: 10.0.0.9. If not, write no.", none=True, word="Proxy")
 
-    acme = False
-    if allow != ["any"]:
-        acme = args.allow_acme
-        if acme is None:
-            known = last["acme"] if last else certificate_from_lets_encrypt()
-            if args.yes:
-                acme = known
-            else:
-                say("\nDoes this server get its certificate from Let's Encrypt over HTTP?\n"
-                    "  Port 80 is then open for every address, because Let's Encrypt connects "
-                    "to it.")
-                acme = asker.yes("Let's Encrypt over HTTP?", known)
+        if allow != ["any"]:
+            acme = args.allow_acme
+            if acme is None:
+                known = last["acme"] if last else certificate_from_lets_encrypt()
+                if args.yes:
+                    acme = known
+                else:
+                    say("\nDoes this server get its certificate from Let's Encrypt over HTTP?\n"
+                        "  Port 80 is then open for every address, because Let's Encrypt connects "
+                        "to it.")
+                    acme = asker.yes("Let's Encrypt over HTTP?", known)
 
     who, home = person()
     sshd = list(last["sshd"]) if last else []
@@ -1317,7 +1396,8 @@ def questions(args, asker: Asker) -> dict:
         if not old:
             sshd = []
             # Only what makes it stricter than it is.
-            if now.get("permitrootlogin") == "yes" and (who != "root" or has_key("/root")):
+            if now.get("permitrootlogin") == "yes" and not danbyte \
+                    and (who != "root" or has_key("/root")):
                 sshd.append("permitrootlogin")
             if int(now.get("maxauthtries", 6)) > 4:
                 sshd.append("maxauthtries")
@@ -1333,14 +1413,18 @@ def questions(args, asker: Asker) -> dict:
             keys_only = already
             if not args.yes and has_key(home) and now.get("passwordauthentication") == "yes":
                 say(f"\nTurn off SSH sign-in with a password?\n  {who} has an SSH key on this "
-                    "server. After this, only SSH keys work, for everybody.")
+                    "server. After this, only SSH keys work, for everybody."
+                    + (" Danbyte too:\n  answer n if Danbyte uses a password here."
+                       if danbyte else ""))
                 keys_only = asker.yes("Only SSH keys?", False)
         sshd = [k for k in sshd if k not in KEYS_ONLY] + (list(KEYS_ONLY) if keys_only else [])
-    root_password = bool(live_ports and who == "root" and "permitrootlogin" not in sshd
+    root_password = bool(live_ports and (who == "root" or danbyte)
+                         and not {"permitrootlogin", "passwordauthentication"} & {*sshd}
                          and ssh_settings().get("permitrootlogin") == "yes")
 
-    cfg = {"version": 1, "at": old["at"] if old else int(time.time()), "app": args.app or
-           (old["app"] if old else find_app()), "allow": allow, "allow_ssh": allow_ssh,
+    cfg = {"version": 1, "kind": args.kind, "at": old["at"] if old else int(time.time()),
+           "app": "" if outpost else args.app or (old["app"] if old else find_app()),
+           "allow": allow, "allow_ssh": allow_ssh, "danbyte": danbyte,
            "proxy": proxy, "acme": acme, "ssh_ports": live_ports,
            "sshd": [k for k in SSHD_LINES if k in sshd],
            "never_ban": session.addresses or (old["never_ban"] if old else []), "keep_open": []}
@@ -1380,8 +1464,9 @@ def questions(args, asker: Asker) -> dict:
                                 ("passwordauthentication", "only SSH keys")) if k in cfg["sshd"]]
         say("  SSH        " + (", ".join(parts) or "is strict enough already"))
         if root_password:
-            say("             root can still sign in with a password, because you do. Use another "
-                "account\n             with sudo, or an SSH key, and run this again.")
+            say("             root can still sign in with a password, because "
+                + ("Danbyte may use that." if danbyte else "you do. Use another account\n"
+                   "             with sudo, or an SSH key, and run this again."))
     say("  Kernel     refuses redirected and forged packets")
     say("  Updates    security updates install by themselves; the server never restarts by itself")
     return cfg
@@ -1618,8 +1703,11 @@ def install_packages() -> None:
                      "The firewall and SSH are as they were.")
 
 
-def healthy() -> bool | None:
-    """Does Danbyte answer through nginx? None without its site."""
+def healthy(cfg: dict) -> bool | None:
+    """Does Danbyte answer through nginx, or does the Outpost run? None when
+    there is nothing to ask."""
+    if cfg["kind"] == "outpost":
+        return outpost_runs() if outpost_service() else None
     name = re.search(r"^\s*server_name\s+([^\s;]+)", read(SITE) or "", re.M)
     if not name:
         return None
@@ -1649,8 +1737,9 @@ def check_works(cfg: dict, was_healthy: bool | None) -> None:
     left = [f"{part.title}: {text}" for part in (Firewall, Fail2ban) for text in part.differs(cfg)]
     if left:
         raise RuntimeError("; ".join(left[:4]))
-    if was_healthy and not wait(healthy, 20):
-        raise RuntimeError("Danbyte does not answer any more")
+    if was_healthy and not wait(lambda: healthy(cfg), 20):
+        raise RuntimeError("The Outpost does not run any more" if cfg["kind"] == "outpost"
+                           else "Danbyte does not answer any more")
     if cfg["ssh_ports"] and not wait(ssh_answers, 10):
         raise RuntimeError("SSH does not answer any more")
 
@@ -1658,6 +1747,8 @@ def check_works(cfg: dict, was_healthy: bool | None) -> None:
 def harden(cfg: dict, unattended: bool) -> int:
     """Do what differs, with the way back running."""
     state = None
+    if Kernel.writable():
+        run("modprobe", "nf_conntrack")  # ufw needs it too; its limit is then known
     if not read_json(ORIGIN):
         # Before the packages: some switch themselves on when installed.
         state = server_state()
@@ -1669,7 +1760,7 @@ def harden(cfg: dict, unattended: bool) -> int:
         say("\nNothing to change. This server is hardened.")
         return 0
     before = {**server_state(), **({"fail2ban": state["fail2ban"]} if state else {})}
-    was_healthy = healthy()
+    was_healthy = healthy(cfg)
     session = Session(cfg["ssh_ports"])
 
     def stop(*_):
@@ -1682,7 +1773,7 @@ def harden(cfg: dict, unattended: bool) -> int:
         arm(before, session.key)
         if state:
             write_json(ORIGIN, state, 0o600)
-        if not read(PORTS):
+        if cfg["kind"] == "server" and not read(PORTS):
             write(PORTS, bundled_ports().read_text())
         write_json(ANSWERS, cfg, 0o600)
         write_json(CONFIG, cfg)
@@ -1714,13 +1805,15 @@ def harden(cfg: dict, unattended: bool) -> int:
                {**manifest, "until": int(time.time()) + WAY_BACK_MINUTES * 60}, 0o600)
     run("systemctl", "restart", f"{REVERT}.timer")
     take_stock(cfg)
+    also = "     First look in Danbyte: the Outpost must have been seen just now.\n" \
+        if cfg["danbyte"] else ""
     say(f"""
 This server is hardened, but not for good yet.
 
   1. Leave this session open.
   2. Open a NEW SSH session to this server.
   3. In the new session, run:  sudo danbyte-harden keep
-
+{also}
 If you don't, everything is put back in {WAY_BACK_MINUTES} minutes.""")
     return 0
 
@@ -1771,7 +1864,7 @@ def undo(args, asker: Asker) -> int:
             write("/etc/default/ufw", text)
             if origin["ufw_active"]:
                 run("ufw", "reload", ok=True)
-    for path in (SSHD_CONF, SYSCTL_CONF, APT_CONF, JAIL_CONF, F2B_CONF, LOGIN_FILTER, PROBE_FILTER,
+    for path in (SSHD_CONF, SYSCTL_CONF, MODULES_CONF, APT_CONF, JAIL_CONF, F2B_CONF, LOGIN_FILTER, PROBE_FILTER,
                  NGINX_ACTION, NGINX_WATCH, NGINX_REAL_IP, NGINX_BANNED):
         if MARK.lstrip("# ") in (read(path) or ""):
             remove(path)
@@ -1805,6 +1898,7 @@ def hardened() -> dict:
 
 def change_list(args, add: bool) -> int:
     cfg = hardened()
+    args.ssh = args.ssh or cfg["kind"] == "outpost"  # it has no other list
     key = "allow_ssh" if args.ssh else "allow"
     name = "SSH" if args.ssh else "Danbyte"
     try:
@@ -1828,6 +1922,9 @@ def change_list(args, add: bool) -> int:
         if any(not covered(a, new) for a in here):
             raise Stop(f"You are signed in from {', '.join(here)}, and could not sign in again.\n"
                        "Nothing was changed.")
+        if args.ssh and any(not covered(a, new) for a in cfg["danbyte"]):
+            raise Stop(f"Danbyte connects from {', '.join(cfg['danbyte'])}, and could not reach "
+                       "this Outpost any more.\nNothing was changed.")
     changed = {**cfg, key: new}
     try:
         write_json(CONFIG, changed)
@@ -1874,8 +1971,10 @@ def read_from_app(app: str) -> str:
 
 def update(args, asker: Asker) -> int:
     cfg = hardened()
+    if cfg["kind"] == "outpost":
+        raise Stop("On an Outpost, run the command from Danbyte again instead.")
     text = read_from_app(args.app or cfg["app"])
-    new, old = parse_ports(text), ports()
+    new, old = parse_ports(text), ports(cfg)
 
     def keys(rows: list[dict]) -> dict:
         return {(r["port"], r["protocol"]): r["name"] for r in rows}
@@ -1923,7 +2022,7 @@ def sync(cfg: dict) -> int:
 # ── the command ──────────────────────────────────────────────────────────────
 def options(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog="danbyte-harden", description="Lock down the server Danbyte runs on.")
+        prog="danbyte-harden", description="Lock down the server Danbyte or an Outpost runs on.")
     p.add_argument("command", nargs="?", default="run", metavar="COMMAND",
                    choices=("run", "status", "allow", "remove", "unban", "keep", "undo", "update",
                             "check", "sync", "revert"),
@@ -1933,6 +2032,9 @@ def options(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--allow", metavar="LIST",
                    help="who may open Danbyte: 192.168.0.0/24,10.0.0.5 or any")
     p.add_argument("--allow-ssh", metavar="LIST", help="who may use SSH")
+    p.add_argument("--outpost", action="store_true", help="this is the machine of an Outpost")
+    p.add_argument("--danbyte", metavar="ADDRESS",
+                   help="Outpost: the address of Danbyte, when it connects here over SSH, or no")
     p.add_argument("--proxy", metavar="LIST", help="address of a proxy in front of Danbyte, or no")
     p.add_argument("--allow-acme", action=argparse.BooleanOptionalAction,
                    help="open port 80 for Let's Encrypt")
@@ -1970,12 +2072,30 @@ def _locked(handle) -> bool:
         return False
 
 
+def kind(args) -> str:
+    """Is this the server of Danbyte or the machine of an Outpost?"""
+    old = load_config()
+    if old:
+        found = old["kind"]
+    elif read(SITE) is not None or real(find_app()).is_dir():
+        found = "server"
+    else:
+        with suppress(Stop):  # the answers of a try that was put back
+            old = load_config(ANSWERS)
+        found = "outpost" if args.outpost or outpost_service() else (old or {}).get("kind", "server")
+    if args.outpost and found == "server":
+        raise Stop("Danbyte itself runs on this server. Use: sudo danbyte-harden\n"
+                   "Nothing was changed.")
+    return found
+
+
 def start(args, asker: Asker) -> int:
     check_system()
     found = other_firewall()
     if found:
         raise Stop(f"This server already has a firewall: {found}. Danbyte does not change it.\n"
                    "Open the ports for Danbyte there. Nothing was changed.")
+    args.kind = kind(args)
     if args.answers:
         cfg = load_config(args.answers, outside_root=True)
         if not args.yes:

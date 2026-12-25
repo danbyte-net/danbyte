@@ -113,6 +113,7 @@ from compliance.places_api import compliance_places
 from compliance.tag_rules_api import TagRuleViewSet
 from core import (
     deployment,
+    server_protection,
     service_api,
     site_tls_api,
     upgrade,
@@ -923,6 +924,7 @@ urlpatterns = [
     path("system/services/", service_api.services_list, name="services-list"),
     path("system/services/workers/", service_api.set_workers,
          name="services-workers"),
+    path("system/server-protection/", server_protection.server_protection, name="server-protection"),
     path("system/site-certificate/", site_tls_api.site_certificate, name="site-certificate"),
     path("system/site-certificate/upload/", site_tls_api.site_certificate_upload,
          name="site-certificate-upload"),

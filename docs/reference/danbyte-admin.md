@@ -82,6 +82,21 @@ It checks the pair, keeps a copy of the old one, and puts that back if nginx ref
 
 It is easier under [**Settings → Network → Site certificate**](app-settings.md#network-certificate). See [Danbyte's own certificate](../monitoring/certificates/site.md).
 
+### Harden {#harden}
+
+`danbyte harden` locks down the server with a firewall and fail2ban. Run it from your own account, because `danbyte` can't use `sudo`.
+
+```bash
+danbyte harden                                 # ask and do it
+danbyte harden status
+danbyte harden allow 10.0.0.7                  # add --ssh for the SSH list
+danbyte harden remove 10.0.0.7
+danbyte harden unban 10.0.0.7
+danbyte harden undo
+```
+
+It is the same as [`sudo danbyte-harden`](../getting-started/hardening.md#firewall), with the same options.
+
 ### Users {#users}
 
 | Command | |
@@ -104,13 +119,13 @@ It is easier under [**Settings → Network → Site certificate**](app-settings.
 
 ## The console {#the-console}
 
-`danbyte` alone shows everything on eight tabs. It still works when the pages don't.
+`danbyte` alone shows everything on nine tabs. It still works when the pages don't.
 
 | Tab | |
 |---|---|
 | **1 overview** | Services, timers, the server and the log |
 | **2 logs** | The log of one service or all. `/` searches, `p` shows only warnings, space pauses |
-| **3 backups**, **4 upgrade**, **5 tls**, **6 users**, **7 maintenance**, **8 diagnostics** | The commands above |
+| **3 backups**, **4 upgrade**, **5 tls**, **6 users**, **7 maintenance**, **8 diagnostics**, **9 harden** | The commands above |
 
 | Key | |
 |---|---|

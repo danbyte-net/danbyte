@@ -17,7 +17,12 @@ import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { FormSelect, FormText, FormFooter } from "@/components/forms"
+import {
+  FormCheckbox,
+  FormFooter,
+  FormSelect,
+  FormText,
+} from "@/components/forms"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { actionsColumn } from "@/components/columns/actions-column"
 import { ListPageShell } from "@/components/list-page-shell"
@@ -559,14 +564,26 @@ function EnrollDialog({
   // Default the self-signed toggle on when Danbyte is served from a bare IP.
   const looksSelfSigned = /^https?:\/\/(\d{1,3}\.){3}\d{1,3}(:|\/|$)/.test(url)
   const [insecure, setInsecure] = useState(looksSelfSigned)
-  const installer = `curl -${insecure ? "k" : ""}fsSL ${url}/api/outpost/install.sh | sudo sh -s -- --token=${token}${insecure ? " --insecure" : ""}`
+  const [harden, setHarden] = useState(false)
+  // The address has a "?" then, which some shells read as a pattern.
+  const script = harden
+    ? `"${url}/api/outpost/install.sh?harden=1"`
+    : `${url}/api/outpost/install.sh`
+  const installer = `curl -${insecure ? "k" : ""}fsSL ${script} | sudo sh -s -- --token=${token}${insecure ? " --insecure" : ""}${harden ? " --harden" : ""}`
   const oneLiner = `danbyte-outpost run --url=${url} --token=${token}${insecure ? " --insecure" : ""}`
   const copy = (text: string) => {
     void navigator.clipboard.writeText(text)
     toast.success("Copied")
   }
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (o) return
+        setHarden(false)
+        onClose()
+      }}
+    >
       <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -605,6 +622,13 @@ function EnrollDialog({
                 Copy
               </Button>
             </div>
+            <FormCheckbox
+              label="Harden this machine"
+              hint="Closes all ports but SSH. It asks who may use SSH."
+              checked={harden}
+              onChange={setHarden}
+              className="mt-2 text-[13px]"
+            />
             <p className="mt-1 text-[11px] text-muted-foreground">
               Needs a build in <b>Outpost versions</b> below. Already installed?
               Run{" "}

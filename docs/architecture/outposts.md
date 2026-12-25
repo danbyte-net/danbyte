@@ -65,6 +65,8 @@ thrown away.
 For a site where only Danbyte may connect. `drive_outposts` runs `danbyte-outpost once` over SSH: work goes in on stdin,
 results come back on stdout.
 
+The machine can be [hardened](hardening.md#outpost) for both ways.
+
 ## Without root {#service-account}
 
 ICMP uses unprivileged datagram sockets, it opens no port, and nmap runs with `--unprivileged`. So it needs no
