@@ -92,6 +92,11 @@ class _Cancelled(Exception):
     pass
 
 
+#: What ends or hands back a run on purpose: a handler that catches the rest
+#: lets these go on.
+MEANT = (Stop, Later, _Lost, _Cancelled)
+
+
 class Handler:
     """What one kind of run does."""
 

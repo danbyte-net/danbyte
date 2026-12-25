@@ -408,6 +408,21 @@ class NotDeletedTests(_Runs):
         self.assertEqual(runs.work(run_id), "done")
         self.assertFalse(Tenant.objects.filter(pk=self.tenant.pk).exists())
 
+    def test_an_error_stops_it_and_opens_it_again(self):
+        run_id = self.ask()
+        with mock.patch.object(tenant_delete, "_keep_out",
+                               side_effect=IntegrityError("secret detail")), \
+                self.assertLogs("danbyte.tenants", "ERROR"):
+            self.assertEqual(runs.work(run_id), "stopped")
+        run = self.run_of(run_id)
+        self.assertEqual((run.state, run.done), ("failed", 0))
+        self.assertIn(tenant_delete_run.NOTHING, run.detail)
+        self.assertNotIn("secret", run.detail)
+        self.untouched(self.tenant)
+        self.assertEqual(self.client.post(
+            f"/api/background-runs/{run_id}/continue/").status_code, 200)
+        self.assertEqual(runs.work(run_id), "done")
+
     def test_a_worker_that_keeps_dying_opens_it_again(self):
         run_id = self.ask()
         BackgroundRun.objects.filter(pk=run_id).update(attempts=1 + runs.MAX_CONTINUES)

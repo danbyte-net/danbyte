@@ -73,7 +73,7 @@ The run belongs to no tenant (`BackgroundRun.tenant` is empty), because its own 
 
 **Rights** are checked again when the job begins: the person, their API token, *delete* on tenants in the tenant they were in, and that they still reach the target.
 
-**All or nothing.** If the run fails, is cancelled or loses its worker, PostgreSQL undoes everything. `ended()` opens the tenant again in the transaction that closes the run. A run whose worker died starts over by itself, at most three times. Every minute, a tenant that is closed without a run is opened again.
+**All or nothing.** If the run fails, is cancelled or loses its worker, PostgreSQL undoes everything. `ended()` opens the tenant again in the transaction that closes the run. An error stops the run at once, and the worker's log has the reason. A run whose worker died starts over by itself, at most three times. Every minute, a tenant that is closed without a run is opened again.
 
 **What comes in meanwhile** is deleted with the rest. The row of the tenant is only locked at the end, for about a second, after PostgreSQL has checked all references. A row that points at something already gone makes the run start over, at most three times.
 

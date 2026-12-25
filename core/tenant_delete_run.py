@@ -11,6 +11,7 @@ The run belongs to no tenant, because its own goes. Who may see it:
 """
 from __future__ import annotations
 
+import logging
 import time
 from datetime import timedelta
 
@@ -26,6 +27,8 @@ from . import tenant_lock
 from .models import Tenant
 from .tenant_delete import force_delete_tenant, rows_of
 
+log = logging.getLogger("danbyte.tenants")
+
 KIND = "tenant_delete"
 #: More rows than this become a run. A few seconds of work.
 LARGE = 10_000
@@ -37,6 +40,7 @@ TRIES = 3
 LEFT_BEHIND = timedelta(minutes=5)
 
 NOTHING = "Nothing was deleted."
+BROKE = "An error stopped it. It is in the log of the worker."
 GONE = "This tenant no longer exists."
 
 
@@ -152,11 +156,15 @@ class TenantDeleteRun(Handler):
             except DatabaseError as exc:
                 # Something still wrote in it, or holds a row of it.
                 if not (runs.is_lock_conflict(exc) or _points_at_gone(exc)):
-                    raise
+                    raise self._broke(run) from None
                 if turn + 1 == TRIES:
                     raise Stop("Something kept saving in this tenant.") from None
                 beat(0)
                 time.sleep(2)
+            except runs.MEANT:
+                raise
+            except Exception:
+                raise self._broke(run) from None
         run.done, run.counts = run.total, {"deleted": run.total}
 
     @staticmethod
@@ -168,6 +176,13 @@ class TenantDeleteRun(Handler):
                 cur.execute(f"SET LOCAL lock_timeout = {int(LOCK_WAIT_MS)}")
             log_bulk_delete([tenant])
             force_delete_tenant(tenant, tell=lambda n: beat(min(n, run.total)))
+
+    @staticmethod
+    def _broke(run) -> Stop:
+        """It would most likely fail there again: open the tenant and say so,
+        and don't keep it closed for more tries."""
+        log.exception("tenant %s not deleted", run.params["object_id"])
+        return Stop(BROKE)
 
     @staticmethod
     def _through(run) -> bool:
@@ -182,9 +197,10 @@ class TenantDeleteRun(Handler):
         if run.state == run.DONE:
             return
         tenant_lock.unlock([run.params["object_id"]])
+        run.done = 0  # all of it is there again
         if run.state == run.FAILED and self._tenant(run) is not None:
             run.detail = f"{run.detail} {NOTHING}"
-            run.save(update_fields=["detail", "updated_at"])
+        run.save(update_fields=["done", "detail", "updated_at"])
 
     def resuming(self, run):
         tenant = self._tenant(run)
