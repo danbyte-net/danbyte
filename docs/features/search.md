@@ -13,6 +13,8 @@ One search box finds everything in Danbyte: devices, addresses, prefixes, VLANs,
 **See all results** opens a page with a tab for each type. With a [working site](../access/working-site.md) picked, **Search all sites** looks in the
 others too.
 
+Before you type, the box shows what you opened and searched for last, in this browser. Each [tenant](../models/tenant.md) has its own list.
+
 ## What you can type {#how-matching-works}
 
 | You type | It finds |

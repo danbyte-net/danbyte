@@ -1,6 +1,8 @@
 import type { SearchHit } from "@/lib/api"
+import { useMe } from "@/lib/use-me"
 
-/** Recent searches and opened hits, per browser - the palette's empty state. */
+/** Recent searches and opened hits, per browser - the palette's empty state. Kept
+ * apart by person and by tenant: a tenant's names never show in another one. */
 export interface RecentSearch {
   q: string
   at: number
@@ -37,27 +39,41 @@ function write<T>(key: string, items: T[]) {
   }
 }
 
-export function recentQueries(): RecentSearch[] {
-  return read<RecentSearch>(QUERIES_KEY)
+/** The recents of one person in one tenant; without either nothing is kept. */
+export function recentsOf(user?: number, tenant?: string) {
+  const whose = user && tenant ? `:${user}:${tenant}` : null
+  const at = (key: string) => key + whose
+  return {
+    whose,
+    queries: () => (whose ? read<RecentSearch>(at(QUERIES_KEY)) : []),
+    hits: () => (whose ? read<RecentHit>(at(HITS_KEY)) : []),
+    rememberQuery: (q: string) => {
+      const term = q.trim()
+      if (!whose || !term) return
+      const rest = read<RecentSearch>(at(QUERIES_KEY)).filter(
+        (r) => r.q !== term
+      )
+      write(at(QUERIES_KEY), [{ q: term, at: Date.now() }, ...rest])
+    },
+    rememberHit: (h: Omit<RecentHit, "at">) => {
+      if (!whose) return
+      const rest = read<RecentHit>(at(HITS_KEY)).filter((r) => r.url !== h.url)
+      write(at(HITS_KEY), [{ ...h, at: Date.now() }, ...rest])
+    },
+  }
 }
 
-export function rememberQuery(q: string) {
-  const term = q.trim()
-  if (!term) return
-  const rest = recentQueries().filter((r) => r.q !== term)
-  write(QUERIES_KEY, [{ q: term, at: Date.now() }, ...rest])
+export function useRecents() {
+  const { me } = useMe()
+  return recentsOf(me.id, me.active_tenant?.id)
 }
 
-export function recentHits(): RecentHit[] {
-  return read<RecentHit>(HITS_KEY)
-}
-
-export function rememberHit(h: Omit<RecentHit, "at">) {
-  const rest = recentHits().filter((r) => r.url !== h.url)
-  write(HITS_KEY, [{ ...h, at: Date.now() }, ...rest])
-}
-
-export function clearRecents() {
-  write(QUERIES_KEY, [])
-  write(HITS_KEY, [])
+/** The lists of before, which mixed all tenants, are not read any more. */
+export function forgetMixedRecents() {
+  try {
+    localStorage.removeItem(QUERIES_KEY)
+    localStorage.removeItem(HITS_KEY)
+  } catch {
+    /* private mode etc. */
+  }
 }

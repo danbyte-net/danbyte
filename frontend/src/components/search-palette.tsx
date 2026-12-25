@@ -8,12 +8,7 @@ import { api } from "@/lib/api"
 import { allSites, useWorkingSite } from "@/lib/use-working-site"
 import { macQuery } from "@/lib/mac-tracking"
 import type { SearchHit, SearchResponse } from "@/lib/api"
-import {
-  recentHits,
-  recentQueries,
-  rememberHit,
-  rememberQuery,
-} from "@/lib/search-recents"
+import { forgetMixedRecents, useRecents } from "@/lib/search-recents"
 import { searchSettings } from "@/lib/settings-catalog"
 import type { SettingsHit } from "@/lib/settings-catalog"
 import { OPEN_SETTING } from "@/lib/open-setting"
@@ -76,6 +71,9 @@ export function SearchPalette() {
   const [open, setOpen] = useState(false)
   const [raw, setRaw] = useState("")
   const [debounced, setDebounced] = useState("")
+  const kept = useRecents()
+  const { rememberHit, rememberQuery } = kept
+  useEffect(forgetMixedRecents, [])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -152,8 +150,8 @@ export function SearchPalette() {
   }
 
   const hits = q.data?.hits ?? []
-  const recents = recentHits()
-  const queries = recentQueries()
+  const recents = kept.hits()
+  const queries = kept.queries()
   const settings = useSettingsHits(debounced)
   // A whole MAC in any notation (#284): the server puts the port it sits on
   // first, and this offers the MAC page itself.

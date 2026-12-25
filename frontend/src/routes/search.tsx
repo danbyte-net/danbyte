@@ -6,7 +6,7 @@ import { Search } from "lucide-react"
 import { api } from "@/lib/api"
 import { useWorkingSite } from "@/lib/use-working-site"
 import type { SearchHit, SearchResponse } from "@/lib/api"
-import { rememberHit, rememberQuery } from "@/lib/search-recents"
+import { useRecents } from "@/lib/search-recents"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -52,8 +52,12 @@ function SearchResultsPage() {
 
   useEffect(() => {
     setCursor(0)
-    if (q) rememberQuery(q)
   }, [q, type, everywhere])
+  const { whose, rememberQuery, rememberHit } = useRecents()
+  useEffect(() => {
+    rememberQuery(q)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, whose])
 
   const query = useQuery({
     queryKey: ["search-results", q, type, cursor, everywhere],
@@ -154,7 +158,12 @@ function SearchResultsPage() {
                   </TableHeader>
                   <TableBody>
                     {query.data.hits.map((h) => (
-                      <HitRow key={`${h.type}-${h.id}`} hit={h} q={q} />
+                      <HitRow
+                        key={`${h.type}-${h.id}`}
+                        hit={h}
+                        q={q}
+                        onOpen={() => rememberHit(h)}
+                      />
                     ))}
                   </TableBody>
                 </Table>
@@ -216,7 +225,15 @@ function Highlight({ text, q }: { text: string; q: string }) {
   return <>{text}</>
 }
 
-function HitRow({ hit, q }: { hit: SearchHit; q: string }) {
+function HitRow({
+  hit,
+  q,
+  onOpen,
+}: {
+  hit: SearchHit
+  q: string
+  onOpen: () => void
+}) {
   return (
     <TableRow>
       <TableCell>
@@ -228,7 +245,7 @@ function HitRow({ hit, q }: { hit: SearchHit; q: string }) {
         <Link
           to={hit.url as never}
           className="link font-mono text-[13px] font-medium"
-          onClick={() => rememberHit(hit)}
+          onClick={onOpen}
         >
           <Highlight text={hit.title} q={q} />
         </Link>
