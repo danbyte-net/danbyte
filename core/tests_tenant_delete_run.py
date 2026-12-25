@@ -2,18 +2,20 @@
 meanwhile, all of it or nothing, and never closed for ever."""
 from __future__ import annotations
 
+import tempfile
 import threading
 from contextlib import ExitStack
 from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core.files.base import ContentFile
 from django.db import IntegrityError, connection, transaction
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
-from api.models import Device, Interface, Manufacturer, Prefix, Site, Status
+from api.models import Device, Document, Interface, Manufacturer, Prefix, Site, Status
 from audit.models import ChangeLogEntry
 from auth_api.models import (
     ApiToken,
@@ -346,6 +348,39 @@ class ClosedTests(_Runs):
         from auth_api.permissions import active_tenant
 
         self.assertIsNone(active_tenant(self.root, self.client.session))
+
+
+class FileTests(_Runs):
+    """Files go with the commit of the run, never before."""
+
+    def setUp(self):
+        super().setUp()
+        media = tempfile.TemporaryDirectory(prefix="danbyte-tenant-run-test-")
+        self.addCleanup(media.cleanup)
+        used = override_settings(MEDIA_ROOT=media.name)
+        used.enable()
+        self.addCleanup(used.disable)
+        self.files = {}
+        for t in (self.tenant, self.other):
+            doc = Document.objects.create(
+                tenant=t, name="Plan", object_type="core.tenant", object_id=t.pk,
+                file=ContentFile(b"plan", name="plan.pdf"))
+            t.picture.save("x.webp", ContentFile(b"logo"))
+            self.files[t.pk] = [doc.file, t.picture]
+
+    def there(self, tenant):
+        return [f.storage.exists(f.name) for f in self.files[tenant.pk]]
+
+    def test_they_stay_when_it_stops_and_go_when_it_is_through(self):
+        run_id = self.ask()
+        with self.captureOnCommitCallbacks(execute=True), \
+                mock.patch.object(tenant_delete, "_keep_out", side_effect=runs.Stop("No.")):
+            self.assertEqual(runs.work(run_id), "stopped")
+        self.assertEqual(self.there(self.tenant), [True, True])
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(runs.work(self.ask()), "done")
+        self.assertEqual(self.there(self.tenant), [False, False])
+        self.assertEqual(self.there(self.other), [True, True])
 
 
 class NotDeletedTests(_Runs):

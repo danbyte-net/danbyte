@@ -7,7 +7,7 @@ in - the same stance as ``/api/me/prefs/``.
 from __future__ import annotations
 
 from django.utils import timezone
-from rest_framework import permissions
+from rest_framework import permissions, serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
@@ -15,8 +15,22 @@ from auth_api.people_scope import current as people_now
 
 from .models import Notification
 
+#: What the bell asks for each minute.
+NEWEST = 30
 
-def _payload(request):
+
+def _limit(request) -> int:
+    asked = request.query_params.get("limit")
+    if asked is None:
+        return NEWEST
+    try:
+        return serializers.IntegerField(
+            min_value=1, max_value=Notification.KEEP).run_validation(asked)
+    except serializers.ValidationError as exc:
+        raise serializers.ValidationError({"limit": exc.detail}) from None
+
+
+def _payload(request, limit: int = NEWEST):
     """``tenant`` is set on a row of another tenant than the active one: its page opens
     only there. ``reachable`` is false, and the name left out, when the user may not go
     there (any more)."""
@@ -25,7 +39,8 @@ def _payload(request):
 
     user, active = request.user, _get_active_tenant(request)
     qs = Notification.objects.filter(user=user)
-    newest = list(qs[:30])
+    newest = list(qs[:limit])
+    people = people_now()
     elsewhere = {n.tenant_id for n in newest if n.tenant_id} - {active and active.pk}
     names = dict(user_tenants(user).filter(pk__in=elsewhere, is_active=True)
                  .values_list("pk", "name")) if elsewhere else {}
@@ -33,10 +48,10 @@ def _payload(request):
         {
             "id": str(n.id),
             "kind": n.kind,
-            "title": people_now().scrub(n.title),
-            "body": people_now().scrub(n.body),
+            "title": people.scrub(n.title),
+            "body": people.scrub(n.body),
             "url": n.url,
-            "actor_name": people_now().stored(n.actor_name),
+            "actor_name": people.stored(n.actor_name),
             "read_at": n.read_at.isoformat() if n.read_at else None,
             "created_at": n.created_at.isoformat(),
             "tenant": {"id": str(n.tenant_id), "name": names.get(n.tenant_id, ""),
@@ -51,8 +66,9 @@ def _payload(request):
 @api_view(["GET"])
 @permission_classes([permissions.IsAuthenticated])
 def notifications(request):
-    """The 30 newest notifications for the signed-in user + unread count."""
-    return Response(_payload(request))
+    """The newest notifications of the signed-in user, 30 or ``?limit=`` up to all that
+    are kept, and how many are unread."""
+    return Response(_payload(request, _limit(request)))
 
 
 @api_view(["POST"])

@@ -3283,7 +3283,7 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
     pagination_class = StandardPagination
     queryset = Tenant.objects.select_related("group").order_by(NATURAL_NAME)
     serializer_class = TenantSerializer
-    rbac_action_map = {"bulk_delete": "delete", "bulk_update": "change"}
+    rbac_action_map = {"bulk_delete": "delete", "bulk_update": "change", "picture": "change"}
 
     def get_permissions(self):
         perms = super().get_permissions()
@@ -3378,6 +3378,29 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
         working_site.clear(request)  # a site belongs to one tenant
         return Response({"id": str(tenant.id), "name": tenant.name})
 
+    @action(detail=True, methods=["post", "delete"], url_path="picture",
+            parser_classes=[MultiPartParser, FormParser])
+    def picture(self, request, pk=None):
+        """POST a ``file`` to set the tenant's picture, DELETE to remove it.
+        Superusers only: everybody in the tenant sees it."""
+        from core import pictures
+
+        if not request.user.is_superuser:
+            raise PermissionDenied("Only a superuser can change a tenant's picture.")
+        tenant = self.get_object()
+        if request.method == "POST":
+            upload = request.FILES.get("file")
+            if upload is None:
+                raise ValidationError({"file": "Choose a picture."})
+            try:
+                content, ground = pictures.fitted(upload)
+            except DjangoValidationError as exc:
+                raise ValidationError({"file": exc.messages}) from exc
+            pictures.replace(tenant, "picture", content, picture_ground=ground)
+        elif tenant.picture:
+            pictures.replace(tenant, "picture", None, picture_ground="")
+        return Response(TenantPickerSerializer(tenant).data)
+
     @action(detail=False, methods=["get"], url_path="active")
     def active(self, request):
         tid = request.session.get("current_tenant_id")
@@ -3391,7 +3414,8 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
 
     def get_object(self):
         tenant = super().get_object()
-        if tenant.deleting_at and self.action in ("update", "partial_update", "switch"):
+        if tenant.deleting_at and self.action in (
+                "update", "partial_update", "switch", "picture"):
             raise tenant_lock.BeingDeleted(tenant)
         return tenant
 

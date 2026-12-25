@@ -7,6 +7,8 @@ import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.exceptions import PermissionDenied
 
 from api.models import (
@@ -289,6 +291,13 @@ class CollectTests(_Sets):
         self.assertIn(f"core.tag:{a.pk}",
                       self.client.get("/api/change-sets/marks/").json()["targets"])
         self.client.force_login(self.admin)
+        self.review()
+        with CaptureQueriesContext(connection) as asked:
+            self.assertIn(f"core.tag:{a.pk}",
+                          self.client.get("/api/change-sets/marks/").json()["targets"])
+        # Every page asks this, and a review can be large.
+        self.assertFalse([q["sql"] for q in asked if '"planning_changeset"."review"' in q["sql"]
+                          and "planning_plannedchange" in q["sql"]])
         self.merge(self.review()["review"]["token"])
         a.refresh_from_db()
         self.assertEqual(a.color, "#112233")

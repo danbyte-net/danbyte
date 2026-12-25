@@ -482,8 +482,8 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
   ]
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <KvCard title="Hardware" rows={hardware} />
         <CustomFieldValues
           model="devicetype"
@@ -495,7 +495,7 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
           <KvCard title="Components" rows={componentRows} />
         )}
       </div>
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {d.model_3d ? (
           <ModelViewerCard
             source={{

@@ -133,8 +133,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
   })
 
   const setGateway = useMutation({
-    mutationFn: () =>
-      api(`/api/ips/${ip.id}/set-gateway/`, { method: "POST" }),
+    mutationFn: () => api(`/api/ips/${ip.id}/set-gateway/`, { method: "POST" }),
     onSuccess: () => {
       toast.success(`${ip.ip_address} is the gateway of ${ip.prefix?.cidr}`)
       for (const key of ["ip", "ips", "prefix", "prefixes", "prefix-ips"])
@@ -641,7 +640,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           />
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
           <KvCard title="Details" rows={detailsRows} />
           <KvCard title="Network" rows={networkRows} />
         </div>

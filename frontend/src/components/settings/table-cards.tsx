@@ -224,8 +224,8 @@ function PublishedTable({
   const off = busy || lock.isPending || remove.isPending
   const cls = "h-7 shrink-0 px-2 text-xs"
   return (
-    <div className="flex items-center gap-1 px-4 py-1.5 text-sm">
-      <span className="min-w-0 flex-1 truncate">
+    <div className="flex flex-wrap items-center gap-1 px-4 py-1.5 text-sm">
+      <span className="min-w-40 flex-1 truncate">
         {table.label}
         <span className="ml-2 text-[11px] text-muted-foreground">
           {table.area}

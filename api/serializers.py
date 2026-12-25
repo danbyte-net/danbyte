@@ -952,7 +952,15 @@ class TenantGroupSerializer(serializers.ModelSerializer):
                             "created_at", "updated_at"]
 
 
-class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
+class TenantPictureMixin(serializers.Serializer):
+    picture = serializers.SerializerMethodField(help_text=(
+        "``{url, ground}``, or null. ``ground`` is ``light`` or ``dark``: what it reads on."))
+
+    def get_picture(self, obj) -> dict | None:
+        return {"url": obj.picture.url, "ground": obj.picture_ground} if obj.picture else None
+
+
+class TenantSerializer(TenantPictureMixin, DocumentCountSerializerMixin, NumIdModelSerializer):
     """Full read+write tenant. Stat counts come back so the list page can
     show rollups without an extra round trip."""
 
@@ -992,7 +1000,8 @@ class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
     class Meta:
         model = Tenant
         fields = [
-            "id", "name", "slug", "color", "description", "is_active", "deleting",
+            "id", "name", "slug", "color", "picture", "description", "is_active",
+            "deleting",
             "group", "group_id",
             "site_count", "prefix_count", "vlan_count", "ip_count",
             "created_at", "updated_at", "document_count",
@@ -1000,12 +1009,12 @@ class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class TenantPickerSerializer(NumIdModelSerializer):
+class TenantPickerSerializer(TenantPictureMixin, NumIdModelSerializer):
     """Light tenant shape - used by the topbar switcher and combo pickers."""
 
     class Meta:
         model = Tenant
-        fields = ["id", "name", "slug", "color", "is_active"]
+        fields = ["id", "name", "slug", "color", "picture", "is_active"]
 
 
 class TagListSerializer(serializers.ListSerializer):

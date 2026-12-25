@@ -30,7 +30,7 @@ Descriptions, comments, serial numbers and custom fields are searched too.
 
 ## Who has a program {#programs}
 
-Type a part of its name, such as `IGSS`. You get one result for each program or package, with the number of hosts. Open it to
+Type a part of its name, such as `SQL Server`. You get one result for each program or package, with the number of hosts. Open it to
 see which hosts have it, and which version.
 
 ![The search finds a program and says how many hosts have it](../assets/discovery/search-program.png)

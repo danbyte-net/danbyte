@@ -267,7 +267,7 @@ function TemplateOverview({ template: t }: { template: ExportTemplate }) {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <KvCard title="Export template" rows={details} />
         <KvCard title="Output" rows={output} />
         <KvCard title="Record" rows={record} />

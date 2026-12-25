@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0096_vault_address_example'),
+        ('core', '0097_tenant_picture'),
     ]
 
     operations = [

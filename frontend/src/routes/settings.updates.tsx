@@ -353,7 +353,7 @@ docker compose -f docker-compose.prod.yml up -d`}
 
       {/* Two columns: what can change the version on the left, the host it
           runs on - services, the certificate - on the right. */}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-4">
           {/* Steps this version still needs from an operator. Hidden once done. */}
           {(notes.data?.pending.length ?? 0) > 0 && (

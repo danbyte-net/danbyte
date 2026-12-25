@@ -14,6 +14,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { QueryError } from "@/components/query-error"
 import { TenantDeleteDialog } from "@/components/tenant-delete-dialog"
+import { TenantTile } from "@/components/tenant-tile"
 import { KvCard } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -77,9 +78,12 @@ function TenantDetailBody({
   const switchMutation = useSwitchTenant()
 
   const openDelete = useCallback(() => setDeleting(t), [t, setDeleting])
-  const closeDelete = useCallback((o: boolean) => {
-    if (!o) setDeleting(null)
-  }, [setDeleting])
+  const closeDelete = useCallback(
+    (o: boolean) => {
+      if (!o) setDeleting(null)
+    },
+    [setDeleting]
+  )
   const goBack = useCallback(() => nav({ to: "/tenants" }), [nav])
 
   return (
@@ -123,11 +127,14 @@ function TenantDetailBody({
         <>
           <DetailHero
             title={
-              <ColorBadge
-                name={t.name}
-                color={t.color || undefined}
-                className="h-7 px-3 text-sm"
-              />
+              <span className="flex items-center gap-2">
+                {t.picture && <TenantTile tenant={t} size="lg" />}
+                <ColorBadge
+                  name={t.name}
+                  color={t.color || undefined}
+                  className="h-7 px-3 text-sm"
+                />
+              </span>
             }
             badges={
               <>

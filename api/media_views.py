@@ -13,6 +13,8 @@ hands ``/media/`` to this view, which serves:
   and follow the plan's view permission);
 * ``avatars/`` to a signed-in user who may see that person's name: people's
   pictures, under random names, shown wherever a person is named;
+* ``tenant-pictures/`` to a signed-in user who may use that tenant, whichever
+  one is active: the switcher shows them all;
 * nothing else. Outpost releases, OUI imports and script outputs have their
   own authenticated routes.
 
@@ -67,6 +69,15 @@ def _may_see_face(request, path: str) -> bool:
     return owner is not None and people.sees(owner)
 
 
+def _may_use_tenant_of(request, path: str) -> bool:
+    """The tenants the switcher lists (``TenantViewSet.get_queryset``)."""
+    from auth_api.permissions import user_tenants
+    from core.models import Tenant
+
+    mine = Tenant.objects.all() if request.user.is_superuser else user_tenants(request.user)
+    return mine.filter(picture=path).exists()
+
+
 def _may_view(request, path: str) -> bool:
     """Can this user see the object that owns ``path``, in the active tenant?"""
     from audit.api import _can_view_object
@@ -80,6 +91,8 @@ def _may_view(request, path: str) -> bool:
     if path.startswith(SIGNED_IN_PREFIXES):
         # One folder deep: avatars/<random>.webp, nothing nested.
         return path.count("/") == 1 and _may_see_face(request, path)
+    if path.startswith("tenant-pictures/"):
+        return _may_use_tenant_of(request, path)
     tenant = _get_active_tenant(request)
     if tenant is None:
         return False

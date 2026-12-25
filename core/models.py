@@ -1373,6 +1373,11 @@ class TenantGroup(TimestampedModel):
         return self.name
 
 
+def tenant_picture_to(instance, filename) -> str:
+    """A random name, which says nothing of the tenant."""
+    return f"tenant-pictures/{uuid.uuid4().hex}.webp"
+
+
 class Tenant(TimestampedModel):
     """Hard isolation scope inside an organization.
 
@@ -1399,6 +1404,12 @@ class Tenant(TimestampedModel):
         validators=[validate_hex_color],
         help_text="Optional 7-char hex. Used as a small indicator dot in the topbar.",
     )
+    #: Fitted into a square on upload (core.pictures). Blank = the first letter.
+    picture = models.FileField(
+        upload_to=tenant_picture_to, max_length=255, blank=True, default="", db_default="",
+    )
+    #: ``light`` or ``dark``: the tile its picture reads on.
+    picture_ground = models.CharField(max_length=8, blank=True, default="", db_default="")
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
     #: Set while a background run deletes it (``core.tenant_lock``), with what

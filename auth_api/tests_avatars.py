@@ -14,6 +14,7 @@ from rest_framework.test import APITestCase
 
 from auth_api import avatars
 from auth_api.models import ObjectPermission, UserProfile
+from core import pictures
 from core.models import Organization, Tenant
 
 MEDIA = tempfile.mkdtemp(prefix="danbyte-avatar-test-")
@@ -54,7 +55,7 @@ class ProcessPictureTests(SimpleTestCase):
         return img
 
     def test_square_256_webp(self):
-        img = self._decode(avatars.process_picture(_upload(_png(400, 200))))
+        img = self._decode(pictures.cropped(_upload(_png(400, 200))))
         self.assertEqual(img.format, "WEBP")
         self.assertEqual(img.size, (256, 256))
 
@@ -64,7 +65,7 @@ class ProcessPictureTests(SimpleTestCase):
         exif[0x8825] = {2: (55.0, 40.0, 0.0)}  # GPSInfo
         data = _png(300, 300, fmt="JPEG", exif=exif.tobytes())
         self.assertIn(b"SecretCam", data)
-        out = avatars.process_picture(_upload(data, "me.jpg", "image/jpeg")).read()
+        out = pictures.cropped(_upload(data, "me.jpg", "image/jpeg")).read()
         self.assertNotIn(b"SecretCam", out)
         img = Image.open(io.BytesIO(out))
         self.assertFalse(img.getexif())
@@ -72,29 +73,29 @@ class ProcessPictureTests(SimpleTestCase):
 
     def test_not_an_image(self):
         with self.assertRaisesMessage(Exception, "Not a PNG"):
-            avatars.process_picture(_upload(b"<svg onload=alert(1)>", "x.png"))
+            pictures.cropped(_upload(b"<svg onload=alert(1)>", "x.png"))
 
     def test_other_format_refused(self):
         buf = io.BytesIO()
         Image.new("RGB", (10, 10)).save(buf, format="TIFF")
         with self.assertRaisesMessage(Exception, "Not a PNG"):
-            avatars.process_picture(_upload(buf.getvalue(), "x.tif"))
+            pictures.cropped(_upload(buf.getvalue(), "x.tif"))
 
     def test_too_big(self):
-        data = _png(10, 10) + b"\0" * (avatars.MAX_BYTES + 1)
+        data = _png(10, 10) + b"\0" * (pictures.MAX_BYTES + 1)
         with self.assertRaisesMessage(Exception, "larger than 5 MB"):
-            avatars.process_picture(_upload(data))
+            pictures.cropped(_upload(data))
 
     def test_decompression_bomb(self):
         # A tiny file that declares 20000x20000 pixels.
         data = _png(20000, 20000, color=(0, 0, 0))
-        self.assertLess(len(data), avatars.MAX_BYTES)
+        self.assertLess(len(data), pictures.MAX_BYTES)
         with self.assertRaisesMessage(Exception, "too many pixels"):
-            avatars.process_picture(_upload(data))
+            pictures.cropped(_upload(data))
 
     def test_truncated(self):
         with self.assertRaisesMessage(Exception, "Not a PNG"):
-            avatars.process_picture(_upload(_png(300, 300)[:200]))
+            pictures.cropped(_upload(_png(300, 300)[:200]))
 
 
 @override_settings(MEDIA_ROOT=MEDIA)

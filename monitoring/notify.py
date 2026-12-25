@@ -291,7 +291,8 @@ def channel_foot(channel) -> dict:
     from core import email as ek
 
     return {"why": f"This address is on the notification channel {channel.name}.",
-            "off": ek.Off("/notifications", "Turn yours off", "Notifications, For you")}
+            "off": ek.Off("/notifications?tab=subscriptions", "Turn yours off",
+                          "Notifications, Subscriptions")}
 
 
 def channel_mail(channel, about: About):

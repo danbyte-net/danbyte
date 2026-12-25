@@ -15,9 +15,8 @@ import logging
 
 from django.utils import timezone
 
-from danbyte_checks.tls_cert import ERR_POLICY, UNKNOWN, VERIFIED
-
 from core.tenant_lock import leave_out
+from danbyte_checks.tls_cert import ERR_POLICY, UNKNOWN, VERIFIED
 
 from .certificates import observe_endpoint
 from .models import WatchedEndpoint

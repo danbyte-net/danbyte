@@ -83,10 +83,11 @@ class TenantDeleteRun(Handler):
     def acting(self, run):
         """As ``jobs.runs.acting``, which works in the run's own tenant. This
         one's is closed, and gone in the end."""
-        from auth_api.models import ApiToken
-        from auth_api.permissions import user_tenants_listed
         from rest_framework.request import Request
         from rest_framework.test import APIRequestFactory
+
+        from auth_api.models import ApiToken
+        from auth_api.permissions import user_tenants_listed
 
         user = run.user
         if user is None or not user.is_active:

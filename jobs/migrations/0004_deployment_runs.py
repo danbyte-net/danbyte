@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0097_tenant_deleting'),
+        ('core', '0098_tenant_deleting'),
         ('jobs', '0003_run_outbox'),
     ]
 

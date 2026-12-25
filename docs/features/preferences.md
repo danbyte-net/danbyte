@@ -28,6 +28,9 @@ A line on the card names the tenants that have their own. With one tenant only, 
 
 The bell at the top shows what is meant for you, from all your tenants: tasks, comments, @mentions, and changes that wait for you. Click a line to open its page.
 
+**See all** opens the Inbox under **Notifications**, with your 200 newest. Older ones are removed. **Unread** shows only those you haven't opened, and
+**Mark all read** clears the count on the bell.
+
 A line from another tenant has the name of that tenant. Danbyte then asks before it switches to it and opens the page.
 
 ## Preferences {#display-preferences}

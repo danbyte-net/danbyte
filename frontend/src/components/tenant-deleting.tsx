@@ -9,6 +9,7 @@ import {
   useBackgroundRun,
 } from "@/components/background-run"
 import { EmptyState } from "@/components/empty-state"
+import { TenantTile } from "@/components/tenant-tile"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import {
@@ -136,8 +137,7 @@ function ChooseTenant() {
           options={tenants.map((t) => ({
             value: t.id,
             label: t.name,
-            color: t.color,
-            badge: true,
+            leading: <TenantTile tenant={t} size="sm" />,
           }))}
           placeholder="Tenant"
           searchPlaceholder="Search tenants…"

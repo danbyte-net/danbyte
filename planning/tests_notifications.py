@@ -274,6 +274,68 @@ class BellTests(_NotifyBase):
         # The other user's row is untouched.
         self.assertIsNone(Notification.objects.get(user=other).read_at)
 
+    def test_the_inbox_asks_for_all_that_is_kept(self):
+        from core.models import Notification
+
+        rene, other = self._user("rene"), self._user("other")
+        Notification.objects.bulk_create(
+            Notification(user=rene, kind="x", title=f"n{i}") for i in range(40))
+        Notification.push([other], kind="x", title="For other")
+        self._as(rene)
+
+        def got(query=""):
+            r = self.client.get(f"/api/notifications/{query}")
+            self.assertEqual(r.status_code, 200, r.content)
+            self.assertEqual(r.json()["unread"], 40)
+            titles = [n["title"] for n in r.json()["results"]]
+            self.assertNotIn("For other", titles)
+            return titles
+
+        self.assertEqual(len(got()), 30)
+        self.assertEqual(len(got("?limit=200")), 40)
+        self.assertEqual(got("?limit=1"), got()[:1])
+        for bad in ("0", "-1", "201", "x", "", "1.5"):
+            r = self.client.get("/api/notifications/", {"limit": bad})
+            self.assertEqual(r.status_code, 400, bad)
+            self.assertIn("limit", r.json())
+
+    def test_200_rows_take_no_more_queries_than_30(self):
+        """Also for a person whose colleagues are partly hidden, with rows of other
+        tenants: the rules of the bell hold for the older rows."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from auth_api.people_scope import People
+        from core.models import Notification, Tenant, TenantSettings
+
+        TenantSettings.objects.update_or_create(
+            tenant=self.tenant, defaults={
+                "override_separation": True, "people_visibility": "site"})
+        rene = self._user("rene")
+        self._user("hidden")
+        self.assertFalse(People(rene, self.tenant).everyone)
+        others = [Tenant.objects.create(org=self.tenant.org, name=f"T{i}", slug=f"t{i}")
+                  for i in range(3)]
+        Notification.objects.bulk_create(
+            Notification(user=rene, kind="x", title=f"hidden wrote {i}", url="/x",
+                         actor_name="hidden", tenant=[self.tenant, None, *others][i % 5])
+            for i in range(Notification.KEEP))
+        self._as(rene)
+
+        def asked(limit):
+            with CaptureQueriesContext(connection) as seen:
+                r = self.client.get("/api/notifications/", {"limit": limit})
+            self.assertEqual(len(r.json()["results"]), limit)
+            return len(seen), r.json()["results"]
+
+        few, _ = asked(30)
+        many, rows = asked(Notification.KEEP)
+        self.assertEqual(many, few)
+        self.assertFalse(any("hidden" in r["title"] or "hidden" in r["actor_name"]
+                             for r in rows))
+        self.assertEqual({r["tenant"]["name"] for r in rows if r["tenant"]}, {""})
+        self.assertFalse(any(r["tenant"]["reachable"] for r in rows if r["tenant"]))
+
     def test_the_bell_says_when_a_row_is_of_another_tenant(self):
         """Its page opens only there, so the bell asks before it switches."""
         from core.models import Notification, Tenant

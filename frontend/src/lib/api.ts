@@ -9718,6 +9718,12 @@ export interface ServiceTemplateWritePayload {
 
 // ─── Tenant (full read+write + switch) ───────────────────────────────────
 
+/** `ground` is the tile it reads on, in light mode and dark. */
+export interface TenantPicture {
+  url: string
+  ground: "light" | "dark"
+}
+
 export interface Tenant {
   /** Documents attached; detail reads only (#545). */
   document_count?: number
@@ -9725,6 +9731,7 @@ export interface Tenant {
   name: string
   slug: string
   color: string
+  picture?: TenantPicture | null
   description: string
   is_active: boolean
   /** A background run is deleting it: nobody can work in it. */
@@ -9743,6 +9750,7 @@ export interface TenantPicker {
   name: string
   slug: string
   color: string
+  picture?: TenantPicture | null
   is_active: boolean
 }
 

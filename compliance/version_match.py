@@ -40,7 +40,8 @@ def numbers(version: str) -> tuple[int, ...] | None:
 
 def check(cond) -> tuple[dict | None, str | None]:
     """``(clean, error)`` for a version condition as written."""
-    if not isinstance(cond, dict) or cond.get("cmp") not in CMPS:
+    if not isinstance(cond, dict) or not isinstance(cond.get("cmp"), str) \
+            or cond["cmp"] not in CMPS:
         return None, "Pick how to compare the version."
     out = {"cmp": cond["cmp"]}
     if out["cmp"] == "unknown":

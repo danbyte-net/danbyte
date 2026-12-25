@@ -7,7 +7,7 @@ where only a version that can't be compared stands in the way. **"None" is only 
 for a host that was read**: one that never was, or too long ago, is in none
 of the first two sets and the rule says *Not checked*.
 
-Name and version are asked of the same row, so "IGSS, 11 or older" is never one
+Name and version are asked of the same row, so "PostgreSQL, 14 or older" is never one
 program's name with another one's version.
 """
 from __future__ import annotations
@@ -122,7 +122,8 @@ def _clean(part: Part, raw) -> tuple[object, str | None]:
     if part.kind == "bool":
         return (raw, None) if isinstance(raw, bool) else (None, "Yes or no.")
     if part.kind == "choice":
-        return (raw, None) if raw in {v for v, _l in part.choices} else (None, "Pick one.")
+        ok = isinstance(raw, str) and raw in {v for v, _l in part.choices}
+        return (raw, None) if ok else (None, "Pick one.")
     if part.kind == "ref":
         ok = isinstance(raw, list) and 0 < len(raw) <= 200 and all(
             isinstance(v, str) for v in raw)
