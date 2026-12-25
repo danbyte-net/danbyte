@@ -14,10 +14,71 @@ What the installation does to protect the server, and what you can add. Start wi
 | Services can't use more of the system than they need | Yes |
 | No terminal in the browser | Yes, and you can [forbid it](#terminal) |
 | Password for a stored password | Yes, [Confirm it's you](../access/prove-its-you.md) |
+| Firewall, fail2ban and security updates | No, [turn them on](#firewall) |
 | Password for Redis | No, [turn it on](#redis-authentication) on a shared server |
 | Two-factor sign-in | No, [require it](../features/sign-in.md#two-factor-sign-in-mfa) for each user |
 
 After an upgrade from the application, run the [steps that need root](upgrading.md#after-an-upgrade). Otherwise nginx keeps its old site. With a site of your own, compare it with `deploy/nginx/danbyte.prod.conf.template`.
+
+## Firewall and fail2ban {#firewall}
+
+One command closes the server for everybody who isn't on your list. It works on Ubuntu 22.04, 24.04 and 26.04 and on Debian 12 and 13.
+
+- **New server:** add [`--harden`](../reference/installer.md#harden) to the installer.
+- **Existing server:** run `sudo danbyte-harden`. If the command isn't there, get it with [`install.sh --host-only`](upgrading.md#after-an-upgrade).
+
+It asks:
+
+1. Who may open Danbyte. For example `192.168.0.0/24, 10.0.0.5`. Also add your Outposts, and other systems that use the API.
+2. Who may use SSH.
+3. If there is a proxy in front of Danbyte.
+4. If Let's Encrypt must reach port 80.
+5. If SSH should only take keys. It only asks when you have one.
+6. For each other program on the server: if it stays open.
+
+Then it shows the plan and asks **Go on?** `--dry-run` stops there.
+
+**After it is done, you have 5 minutes.** Open a new SSH session and run `sudo danbyte-harden keep`. If you don't, everything is put back. So you can't lock yourself out. After a restart of the server, the 5 minutes start again. With `-y` it doesn't wait for this.
+
+| Part | What it does |
+|---|---|
+| Firewall (`ufw`) | Closes all ports. Opens 443 and 80 for your list, SSH for its list, and ping. The server itself can still reach everything |
+| fail2ban | Blocks an address after many wrong passwords. See below |
+| SSH | No sign-in as root with a password, 4 tries for each connection, no X11 |
+| Kernel | Refuses redirects and packets that choose their own route |
+| Security updates | Install by themselves. The server never restarts by itself |
+| Checks | Says if `.env`, PostgreSQL, Redis or the certificate need work. Changes nothing |
+
+| Who is blocked | For how long |
+|---|---|
+| 5 wrong SSH sign-ins in 10 minutes | 1 hour, for SSH |
+| 10 wrong sign-ins to Danbyte in 10 minutes | 30 minutes, for Danbyte |
+| 3 requests in 10 minutes for files that only attackers look for, such as `/.env` | 1 day, for Danbyte |
+| 5 times blocked in a day | 1 week, for everything |
+
+The address you were signed in from is never blocked.
+
+```bash
+danbyte-harden status                     # what is on, and who is blocked
+sudo danbyte-harden allow 10.0.0.7        # add --ssh for the SSH list
+sudo danbyte-harden remove 10.0.0.7
+sudo danbyte-harden unban 10.0.0.7
+sudo danbyte-harden                       # change the answers
+sudo danbyte-harden update                # open ports that a new release needs
+sudo danbyte-harden undo                  # take it all away
+```
+
+- **Rules you already have in `ufw` stay.** The plan says when one of them opens more than your list.
+- **Another firewall:** with firewalld, or your own nftables or iptables rules, it stops and changes nothing.
+- **Docker:** ports that containers publish stay open, because Docker goes past `ufw`. Danbyte in Docker can't be hardened this way.
+- **A cloud:** the provider's own firewall comes first. Danbyte can't see it.
+- **Behind a proxy:** who comes through the proxy isn't checked against your list. Limit that on the proxy.
+- **A security scanner** gets blocked for a day. To leave it out, put this in `/etc/fail2ban/jail.local` with its address and run `sudo systemctl restart fail2ban`:
+
+    ```ini
+    [danbyte-probe]
+    ignoreip = 127.0.0.0/8 ::1 10.0.0.20
+    ```
 
 ## Limits on signing in {#edge-rate-limits}
 
@@ -33,7 +94,7 @@ One address can try to sign in once a second, with five at once. More get a 429.
     real_ip_recursive on;
     ```
 
-    Then `sudo nginx -t && sudo systemctl reload nginx`.
+    Then `sudo nginx -t && sudo systemctl reload nginx`. [`danbyte-harden`](#firewall) writes this file for you.
 
 The Docker image has no such limits. Put them on the proxy in front.
 

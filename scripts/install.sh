@@ -39,6 +39,8 @@
 # --redis-password (fresh installs only) gives the distro's Redis a random
 # password and writes it to .env; without it the distro's Redis is left as
 # it is, and an upgrade never changes it (docs: Hardening).
+# --harden also locks down the server (scripts/danbyte-harden): it asks its
+# questions before anything is installed and does the work at the end.
 set -euo pipefail
 
 # ── Config (env or flags) ────────────────────────────────────────────────────
@@ -57,6 +59,8 @@ HOST_ONLY=0
 ADOPT=0
 SCRIPT_SANDBOX=1
 REDIS_AUTH=0
+HARDEN=0
+HARDEN_ARGS=()
 # Root-only: the copy of this bundle's files the root steps of an upgrade
 # run from, and their summaries.
 HS_BASE=/var/lib/danbyte/installer
@@ -74,9 +78,18 @@ while [ $# -gt 0 ]; do
     --with-script-sandbox) SCRIPT_SANDBOX=1; shift ;;
     --without-bubblewrap) SCRIPT_SANDBOX=0; shift ;;
     --redis-password) REDIS_AUTH=1; shift ;;
+    --harden) HARDEN=1; shift ;;
+    --allow|--allow-ssh|--proxy|--keep-open)
+      [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
+      HARDEN_ARGS+=("$1" "$2"); shift 2 ;;
+    --allow=*|--allow-ssh=*|--proxy=*|--keep-open=*|--allow-acme|--no-allow-acme|--ssh-keys-only|--dry-run)
+      HARDEN_ARGS+=("$1"); shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
+if [ "$HARDEN" -eq 0 ] && [ "${#HARDEN_ARGS[@]}" -gt 0 ]; then
+  echo "${HARDEN_ARGS[0]} only works together with --harden" >&2; exit 2
+fi
 
 # App-level transport hardening (Secure cookies / HSTS / http→https) belongs ON
 # only when there's TLS in front. With --no-nginx there's no terminator, so
@@ -135,6 +148,29 @@ fi
   || die "--redis-password is for a fresh install; this host already runs Danbyte, whose Redis is left as it is - see the Hardening page, Redis authentication, for turning a password on"
 ADMIN_LOGIN="$(logname 2>/dev/null || echo "${SUDO_USER:-}")"
 
+# ── --harden: the questions now, the work once Danbyte runs ─────────────────
+# From the bundle, as everything root runs here, with the server's own Python
+# or, when it has none yet, the bundle's.
+HARDEN_PY=/usr/bin/python3
+[ -x "$HARDEN_PY" ] || HARDEN_PY="$BUNDLE/vendor/python/bin/python3"
+[ "$UNATTENDED" -eq 0 ] || HARDEN_ARGS+=(-y)
+if [ "$HARDEN" -eq 1 ]; then
+  HARDEN_ANSWERS="$(mktemp)"
+  trap 'rm -f "$HARDEN_ANSWERS"' EXIT
+  "$HARDEN_PY" -I "$BUNDLE/scripts/danbyte-harden" --app "$APP" --save "$HARDEN_ANSWERS" \
+    "${HARDEN_ARGS[@]}" || exit $?
+  [ -s "$HARDEN_ANSWERS" ] || exit 0  # --dry-run
+fi
+harden_now() {
+  [ "$HARDEN" -eq 1 ] || return 0
+  step "Hardening this server"
+  set -- --answers "$HARDEN_ANSWERS"
+  [ "$UNATTENDED" -eq 0 ] || set -- "$@" -y
+  "$HARDEN_PY" -I "$BUNDLE/scripts/danbyte-harden" "$@" && return 0
+  warn "Danbyte is installed, but the server is not hardened. Try again: sudo danbyte-harden"
+  return 1
+}
+
 # ── --host-only: the root steps alone, for the release that runs ────────────
 # What an upgrade ends with - logrotate, the certificate unit, the nginx site -
 # without a second upgrade stage, e.g. when they failed or were skipped.
@@ -152,7 +188,9 @@ if [ "$HOST_ONLY" -eq 1 ]; then
   set -- --app "$APP" --user "$SERVICE_USER" --host "$HOST" --log-dir "$LOG_DIR" --version "$ver"
   [ "$DO_NGINX" -eq 1 ] || set -- "$@" --no-nginx
   [ "$ADOPT" -eq 0 ] || set -- "$@" --adopt
-  exec /bin/sh "$BUNDLE/scripts/install-host.sh" "$@"
+  /bin/sh "$BUNDLE/scripts/install-host.sh" "$@" || exit $?
+  harden_now || exit 1
+  exit 0
 fi
 
 # ── 1. OS services ───────────────────────────────────────────────────────────
@@ -481,6 +519,7 @@ upgrade_existing() {
     rc=1
   fi
   echo
+  [ "$rc" -ne 0 ] || harden_now || rc=1
   exit "$rc"
 }
 
@@ -682,3 +721,4 @@ Next:
   • Manage services as the service user:  sudo machinectl shell $SERVICE_USER@
 
 EOF
+harden_now || exit 1

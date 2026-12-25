@@ -2,6 +2,8 @@
 the endpoints and command that surface and acknowledge them."""
 from __future__ import annotations
 
+import json
+import shutil
 import tempfile
 from io import StringIO
 from pathlib import Path
@@ -549,3 +551,36 @@ class HostCardTests(APITestCase):
                              format="json")
         self.assertEqual([n["id"] for n in r.json()["pending"]], ["1.1.0-plain"])
         self.assertEqual(sorted(r.json()["done"]), ["1.0.0-unit", "1.1.0-nginx"])
+
+
+class HardenNoteTests(APITestCase):
+    """A hardened server whose release needs a port that its firewall keeps
+    closed: an upgrade from the web app has no root to open it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.answers, self.ports = self.tmp / "harden.json", self.tmp / "ports.json"
+        for name, path in (("HARDEN_ANSWERS", self.answers), ("HARDEN_PORTS", self.ports)):
+            p = patch.object(un, name, str(path))
+            p.start()
+            self.addCleanup(p.stop)
+        self.note = next(n for n in un.NOTES if n.id.endswith("-harden-ports"))
+
+    def test_only_a_hardened_server_with_a_new_port_has_the_step(self):
+        listed = un._release_ports()
+        self.assertTrue(listed)
+        self.assertTrue(self.note.check())                       # not hardened
+        self.answers.write_text("{}")
+        self.ports.write_text(json.dumps({"version": 1, "ports": listed}))
+        self.assertTrue(self.note.check())                       # nothing new
+        self.ports.write_text(json.dumps({"version": 1, "ports": listed[:1]}))
+        self.assertFalse(self.note.check())
+        self.assertIn(f"{listed[1]['port']}/tcp", self.note.as_dict()["body"])
+        self.assertEqual(self.note.as_dict()["snippet"], "sudo danbyte-harden update")
+
+    def test_a_new_port_is_a_new_step(self):
+        with patch.object(un, "_release_ports", return_value=[
+                {"since": "0.9.0"}, {"since": "0.24.0"}, {"since": "0.3.1"}]):
+            self.assertEqual(un._newest_port(), "0.24.0")
+        self.assertEqual(self.note.id, f"{un._newest_port()}-harden-ports")
