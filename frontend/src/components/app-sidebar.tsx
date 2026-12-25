@@ -128,8 +128,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
@@ -141,6 +139,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { TruncatedText } from "@/components/ui/truncated-text"
 import { TenantTile } from "@/components/tenant-tile"
 import { UserAvatar } from "@/components/user-avatar"
@@ -1931,6 +1934,7 @@ function NavGroup({
   open,
   onOpenChange,
   onHide,
+  action,
   children,
 }: {
   label: string
@@ -1940,6 +1944,8 @@ function NavGroup({
   onOpenChange: (open: boolean) => void
   /** Hide this section from your sidebar (#285). */
   onHide?: () => void
+  /** A button before the arrow. */
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   const { state } = useSidebar()
@@ -1982,6 +1988,7 @@ function NavGroup({
         >
           <button
             type="button"
+            aria-expanded={shown}
             onClick={() => onOpenChange(!open)}
             className="flex min-w-0 flex-1 items-center gap-2 self-stretch hover:text-foreground"
           >
@@ -1997,6 +2004,7 @@ function NavGroup({
               className="group-hover/band:opacity-60"
             />
           )}
+          {action}
           <button
             type="button"
             aria-hidden
@@ -2165,7 +2173,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               </SidebarGroup>
             )
           })()}
-          <FavoritesSection />
+          <FavoritesSection
+            open={openGroups[FAVORITES_KEY] ?? true}
+            onOpenChange={(o) => setGroupsOpen({ [FAVORITES_KEY]: o })}
+          />
 
           {/* Dashboard sits above the grouped sections. It is a single page,
             not a category, but it looks like the category headers (#166) -
@@ -2199,10 +2210,21 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 // SelectItem value, so it maps back to null on change.
 const ROOT = "__root__"
 
+/** Where the list menu keeps whether Favorites is open, next to the sections. */
+const FAVORITES_KEY = "favorites"
+
+/** The name over a section's pages in the side panel. */
+export const PANEL_HEADING =
+  "sticky top-0 z-10 flex h-12 items-center gap-1 bg-sidebar pr-7 pl-2 menu-compact:h-10"
+
+/** Favorites as a section like the others: folded with `open` in the list menu,
+ * under the side panel's heading without. */
 export function FavoritesSection({
-  labelClassName,
+  open: shown,
+  onOpenChange,
 }: {
-  labelClassName?: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const {
     bookmarks,
@@ -2258,51 +2280,65 @@ export function FavoritesSection({
     )
   }
 
-  const hasFavorites = rootFolders.length > 0 || rootBookmarks.length > 0
-  return (
-    <SidebarGroup className="py-0">
-      <SidebarGroupLabel
-        className={cn(
-          "flex items-center gap-2 menu-compact:h-6",
-          labelClassName
-        )}
-      >
-        <Bookmark className="size-4 shrink-0 opacity-60" />
-        <span>Favorites</span>
+  const manage = (
+    <Tooltip>
+      <TooltipTrigger asChild>
         <button
           type="button"
-          className="ml-auto rounded-sm opacity-60 hover:opacity-100"
-          title="Manage favorites"
+          aria-label="Manage favorites"
+          className="ml-1 shrink-0 rounded-sm opacity-60 hover:opacity-100 focus-visible:opacity-100"
           onClick={() => setOpen(true)}
         >
           <Plus className="size-3.5" />
         </button>
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu className="gap-0.5 menu-compact:gap-0">
-          {hasFavorites ? (
-            <>
-              {rootBookmarks.map((b) => (
-                <FavoriteBookmark key={b.id} bookmark={b} />
-              ))}
-              {rootFolders.map((f) => (
-                <FavoriteFolder
-                  key={f.id}
-                  folder={f}
-                  byParent={byParent}
-                  byFolder={byFolder}
-                />
-              ))}
-            </>
-          ) : (
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" className="h-6 opacity-70">
-                <span>No favorites</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )}
-        </SidebarMenu>
-      </SidebarGroupContent>
+      </TooltipTrigger>
+      <TooltipContent side="right">Manage favorites</TooltipContent>
+    </Tooltip>
+  )
+  const pages = (
+    <SidebarMenu className="gap-0.5 menu-compact:gap-0">
+      {rootBookmarks.map((b) => (
+        <FavoriteRow key={b.id} bookmark={b} />
+      ))}
+      {rootFolders.map((f) => (
+        <FavoriteFolder
+          key={f.id}
+          folder={f}
+          byParent={byParent}
+          byFolder={byFolder}
+        />
+      ))}
+      {rootFolders.length + rootBookmarks.length === 0 && (
+        <li className="flex h-6.5 items-center px-2 text-[13px] text-muted-foreground group-data-[collapsible=icon]:hidden menu-compact:h-6">
+          No favorites
+        </li>
+      )}
+    </SidebarMenu>
+  )
+  return (
+    <>
+      {onOpenChange ? (
+        <NavGroup
+          label="Favorites"
+          icon={Bookmark}
+          hasActive={false}
+          open={shown ?? true}
+          onOpenChange={onOpenChange}
+          action={manage}
+        >
+          {pages}
+        </NavGroup>
+      ) : (
+        <div className="px-2">
+          <div className={PANEL_HEADING}>
+            <h2 className="min-w-0 truncate text-sm font-semibold">
+              Favorites
+            </h2>
+            <span className="ml-auto flex">{manage}</span>
+          </div>
+          {pages}
+        </div>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="lg">
           <DialogHeader>
@@ -2335,7 +2371,7 @@ export function FavoritesSection({
 
             <section className="space-y-2">
               <h3 className="text-[11px] font-semibold tracking-[0.04em] text-muted-foreground uppercase">
-                New bookmark
+                New favorite
               </h3>
               <div className="space-y-2">
                 <Input
@@ -2457,7 +2493,7 @@ export function FavoritesSection({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          title="Delete bookmark"
+                          title="Delete favorite"
                           onClick={() => remove.mutate(bookmark.id)}
                         >
                           <Trash2 />
@@ -2470,38 +2506,65 @@ export function FavoritesSection({
           </div>
         </DialogContent>
       </Dialog>
-    </SidebarGroup>
+    </>
   )
 }
 
-function FavoriteBookmark({ bookmark }: { bookmark: BookmarkRow }) {
+const FAVORITE_ROW = "h-6.5 text-[13px] menu-compact:h-6"
+
+/** The icon of the menu's page a favorite is on, for the icon rail. */
+function favoriteIcon(url: string): NavItem["icon"] {
+  const items = sections.flatMap((s) => s.clusters.flatMap((c) => c.items))
+  const page = activeNavUrl(
+    url.split(/[?#]/)[0],
+    items.map((i) => i.url)
+  )
+  return items.find((i) => i.url === page)?.icon ?? Bookmark
+}
+
+function FavoriteRow({ bookmark }: { bookmark: BookmarkRow }) {
+  const away = /^https?:\/\//.test(bookmark.url)
+  const Icon = away ? ExternalLink : favoriteIcon(bookmark.url)
+  const inside = (
+    <>
+      <Icon className="hidden group-data-[collapsible=icon]:block" />
+      <TruncatedText>{bookmark.label}</TruncatedText>
+    </>
+  )
   return (
     <SidebarMenuItem>
+      {/* The link itself, not a component around it: the button hands its looks
+          to its child. */}
       <SidebarMenuButton
         asChild
         size="sm"
-        className="h-6 text-[13px]"
+        className={FAVORITE_ROW}
         tooltip={bookmark.label}
       >
-        <FavoriteLink bookmark={bookmark} />
+        {away ? (
+          <a href={bookmark.url} target="_blank" rel="noreferrer">
+            {inside}
+          </a>
+        ) : (
+          <Link to={bookmark.url as never}>{inside}</Link>
+        )}
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
 }
 
-function FavoriteLink({ bookmark }: { bookmark: BookmarkRow }) {
-  if (/^https?:\/\//.test(bookmark.url)) {
-    return (
-      <a href={bookmark.url} target="_blank" rel="noreferrer">
-        <span>{bookmark.label}</span>
-      </a>
+const FAVORITE_FOLDERS_KEY = "danbyte-favorite-folders"
+
+function openFavoriteFolders(): string[] {
+  if (typeof window === "undefined") return []
+  try {
+    const ids: unknown = JSON.parse(
+      window.localStorage.getItem(FAVORITE_FOLDERS_KEY) ?? "[]"
     )
+    return Array.isArray(ids) ? ids : []
+  } catch {
+    return []
   }
-  return (
-    <Link to={bookmark.url as never}>
-      <span>{bookmark.label}</span>
-    </Link>
-  )
 }
 
 function FavoriteFolder({
@@ -2513,44 +2576,59 @@ function FavoriteFolder({
   byParent: Map<string | null, BookmarkFolder[]>
   byFolder: Map<string | null, BookmarkRow[]>
 }) {
-  const [open, setOpen] = React.useState(false)
-  const children = byParent.get(folder.id) ?? []
-  const bookmarks = byFolder.get(folder.id) ?? []
+  const { state } = useSidebar()
+  const [open, setOpen] = React.useState(() =>
+    openFavoriteFolders().includes(folder.id)
+  )
+  const toggle = () => {
+    const others = openFavoriteFolders().filter((id) => id !== folder.id)
+    try {
+      window.localStorage.setItem(
+        FAVORITE_FOLDERS_KEY,
+        JSON.stringify(open ? others : [...others, folder.id])
+      )
+    } catch {
+      /* storage full/blocked - it still opens */
+    }
+    setOpen(!open)
+  }
+  const inside = (
+    <>
+      {(byFolder.get(folder.id) ?? []).map((bookmark) => (
+        <FavoriteRow key={bookmark.id} bookmark={bookmark} />
+      ))}
+      {(byParent.get(folder.id) ?? []).map((child) => (
+        <FavoriteFolder
+          key={child.id}
+          folder={child}
+          byParent={byParent}
+          byFolder={byFolder}
+        />
+      ))}
+    </>
+  )
+  // The icon rail has no room for folders: what is in them, one by one.
+  if (state === "collapsed") return inside
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         type="button"
         size="sm"
-        className="h-6 text-[13px]"
-        tooltip={folder.name}
-        onClick={() => setOpen((v) => !v)}
+        className={FAVORITE_ROW}
+        aria-expanded={open}
+        onClick={toggle}
       >
-        <Folder className="hidden group-data-[collapsible=icon]:block" />
-        <span>{folder.name}</span>
+        <TruncatedText>{folder.name}</TruncatedText>
         <ChevronDown
-          className={
-            "ml-auto size-3 shrink-0 opacity-60 transition-transform " +
-            (open ? "" : "-rotate-90")
-          }
+          className={cn(
+            "ml-auto size-3! shrink-0 opacity-60 transition-transform",
+            !open && "-rotate-90"
+          )}
         />
       </SidebarMenuButton>
       {open && (
-        <SidebarMenuSub>
-          {bookmarks.map((bookmark) => (
-            <SidebarMenuSubItem key={bookmark.id}>
-              <SidebarMenuSubButton asChild className="menu-compact:h-6">
-                <FavoriteLink bookmark={bookmark} />
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
-          {children.map((child) => (
-            <FavoriteFolder
-              key={child.id}
-              folder={child}
-              byParent={byParent}
-              byFolder={byFolder}
-            />
-          ))}
+        <SidebarMenuSub className="mr-0 ml-2 gap-0.5 pr-0 pl-2 menu-compact:gap-0">
+          {inside}
         </SidebarMenuSub>
       )}
     </SidebarMenuItem>

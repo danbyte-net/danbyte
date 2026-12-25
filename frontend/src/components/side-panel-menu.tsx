@@ -7,6 +7,7 @@ import {
   DASHBOARD,
   EntryIcon,
   FavoritesSection,
+  PANEL_HEADING,
   SectionMenu,
   SectionPages,
   TenantSwitcher,
@@ -372,8 +373,8 @@ export function SidePanelMenu(props: React.ComponentProps<typeof Sidebar>) {
               </PanelButton>
             </div>
             {shownId === FAVORITES && (
-              <div data-pages={FAVORITES} data-menu-rows className="pt-2">
-                <FavoritesSection labelClassName="pr-8" />
+              <div data-pages={FAVORITES} data-menu-rows>
+                <FavoritesSection />
               </div>
             )}
             {inPanel.map((s) => (
@@ -384,7 +385,7 @@ export function SidePanelMenu(props: React.ComponentProps<typeof Sidebar>) {
                 data-menu-rows
                 className="px-2"
               >
-                <div className="sticky top-0 z-10 flex h-12 items-center gap-1 bg-sidebar pr-7 pl-2 menu-compact:h-10">
+                <div className={PANEL_HEADING}>
                   <h2 className="min-w-0 truncate text-sm font-semibold">
                     {s.label}
                   </h2>
