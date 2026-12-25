@@ -312,7 +312,9 @@ export function SettingsCard({
           ) : layout === "plain" ? (
             <div className="p-4">{children}</div>
           ) : (
-            <div className="grid gap-3 p-4">{children}</div>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
+              {children}
+            </div>
           )}
         </fieldset>
 

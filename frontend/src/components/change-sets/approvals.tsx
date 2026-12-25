@@ -310,7 +310,7 @@ export function ChangeSetOverview({
     },
   ]
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <KvCard title="The change" rows={rows.filter((r) => r !== false)} />
       <WhatChanges
         changes={data.changes}
