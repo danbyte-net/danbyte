@@ -1,5 +1,10 @@
 import * as React from "react"
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router"
 import {
   Activity,
   ArrowDown,
@@ -439,6 +444,21 @@ export function activeNavUrl(
     if (best === null || u.length > best.length) best = u
   }
   return best
+}
+
+/** The favorite somebody is on: the one saved with just this address, else the one of
+ *  the page, whatever its filters are now. */
+export function activeFavorite(
+  pathname: string,
+  search: string,
+  urls: readonly string[]
+): string | null {
+  const here = pathname + search
+  if (urls.includes(here)) return here
+  return activeNavUrl(
+    navPath(pathname),
+    urls.filter((u) => !/[?#]/.test(u))
+  )
 }
 
 export const sections: NavSection[] = [
@@ -1858,6 +1878,10 @@ export function SectionMenu({
   )
 }
 
+/** The mark of the current page, on the line at the pages' left. */
+const PAGE_MARK =
+  "before:absolute before:inset-y-1 before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
+
 /** A section's pages under their headings, in either menu. */
 export function SectionPages({
   section,
@@ -1894,8 +1918,7 @@ export function SectionPages({
                 key={item.id}
                 className={cn(
                   isPage(item.url) && markClassName,
-                  isPage(item.url) &&
-                    "before:absolute before:inset-y-1 before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
+                  isPage(item.url) && PAGE_MARK
                 )}
               >
                 <SidebarMenuButton
@@ -2241,6 +2264,12 @@ export function FavoritesSection({
   const [label, setLabel] = React.useState("")
   const [url, setUrl] = React.useState("")
 
+  const location = useLocation()
+  const active = activeFavorite(
+    location.pathname,
+    location.searchStr,
+    bookmarks.map((b) => b.url)
+  )
   const rootFolders = folders.filter((f) => !f.parent)
   const rootBookmarks = bookmarks.filter((b) => !b.folder)
   const byParent = React.useMemo(() => {
@@ -2298,12 +2327,18 @@ export function FavoritesSection({
   const pages = (
     <SidebarMenu className="gap-0.5 menu-compact:gap-0">
       {rootBookmarks.map((b) => (
-        <FavoriteRow key={b.id} bookmark={b} />
+        <FavoriteRow
+          key={b.id}
+          bookmark={b}
+          active={b.url === active}
+          markClassName={onOpenChange ? undefined : "before:-left-2"}
+        />
       ))}
       {rootFolders.map((f) => (
         <FavoriteFolder
           key={f.id}
           folder={f}
+          active={active}
           byParent={byParent}
           byFolder={byFolder}
         />
@@ -2522,7 +2557,15 @@ function favoriteIcon(url: string): NavItem["icon"] {
   return items.find((i) => i.url === page)?.icon ?? Bookmark
 }
 
-function FavoriteRow({ bookmark }: { bookmark: BookmarkRow }) {
+function FavoriteRow({
+  bookmark,
+  active,
+  markClassName = "before:-left-[10px]",
+}: {
+  bookmark: BookmarkRow
+  active: boolean
+  markClassName?: string
+}) {
   const away = /^https?:\/\//.test(bookmark.url)
   const Icon = away ? ExternalLink : favoriteIcon(bookmark.url)
   const inside = (
@@ -2532,7 +2575,7 @@ function FavoriteRow({ bookmark }: { bookmark: BookmarkRow }) {
     </>
   )
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem className={cn(active && [PAGE_MARK, markClassName])}>
       {/* The link itself, not a component around it: the button hands its looks
           to its child. */}
       <SidebarMenuButton
@@ -2540,6 +2583,7 @@ function FavoriteRow({ bookmark }: { bookmark: BookmarkRow }) {
         size="sm"
         className={FAVORITE_ROW}
         tooltip={bookmark.label}
+        isActive={active}
       >
         {away ? (
           <a href={bookmark.url} target="_blank" rel="noreferrer">
@@ -2569,10 +2613,13 @@ function openFavoriteFolders(): string[] {
 
 function FavoriteFolder({
   folder,
+  active,
   byParent,
   byFolder,
 }: {
   folder: BookmarkFolder
+  /** The address of the favorite somebody is on. */
+  active: string | null
   byParent: Map<string | null, BookmarkFolder[]>
   byFolder: Map<string | null, BookmarkRow[]>
 }) {
@@ -2595,12 +2642,17 @@ function FavoriteFolder({
   const inside = (
     <>
       {(byFolder.get(folder.id) ?? []).map((bookmark) => (
-        <FavoriteRow key={bookmark.id} bookmark={bookmark} />
+        <FavoriteRow
+          key={bookmark.id}
+          bookmark={bookmark}
+          active={bookmark.url === active}
+        />
       ))}
       {(byParent.get(folder.id) ?? []).map((child) => (
         <FavoriteFolder
           key={child.id}
           folder={child}
+          active={active}
           byParent={byParent}
           byFolder={byFolder}
         />

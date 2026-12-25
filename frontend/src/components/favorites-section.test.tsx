@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { FavoritesSection } from "@/components/app-sidebar"
+import { FavoritesSection, activeFavorite } from "@/components/app-sidebar"
 import { SidebarProvider } from "@/components/ui/sidebar"
 
 const mine = vi.hoisted((): { bookmarks: unknown[]; folders: unknown[] } => ({
@@ -11,8 +11,10 @@ const mine = vi.hoisted((): { bookmarks: unknown[]; folders: unknown[] } => ({
   folders: [],
 }))
 vi.mock("@/lib/use-bookmarks", () => ({ useBookmarks: () => mine }))
+const at = vi.hoisted(() => ({ pathname: "/", searchStr: "" }))
 vi.mock("@tanstack/react-router", async (load) => ({
   ...(await load<object>()),
+  useLocation: () => at,
   Link: ({ to, children, ...props }: { to: string; children: ReactNode }) => (
     <a href={to} {...props}>
       {children}
@@ -22,6 +24,7 @@ vi.mock("@tanstack/react-router", async (load) => ({
 
 beforeEach(() => {
   localStorage.clear()
+  Object.assign(at, { pathname: "/", searchStr: "" })
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
@@ -74,6 +77,25 @@ describe("favorites in the menu", () => {
     expect(screen.queryByRole("link", { name: "Active" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
     expect(onOpenChange).toHaveBeenCalledWith(true)
+  })
+
+  it("mark the one of the page", () => {
+    Object.assign(at, { pathname: "/prefixes", searchStr: "?status=active" })
+    show()
+    const marked = (name: string) =>
+      screen.getByRole("link", { name }).getAttribute("data-active")
+    expect([marked("Active"), marked("Wiki")]).toEqual(["true", "false"])
+  })
+
+  it("take the saved address before the page", () => {
+    const urls = ["/prefixes", "/prefixes?status=active", "/"]
+    const on = (path: string, search = "") => activeFavorite(path, search, urls)
+    expect(on("/prefixes", "?status=active")).toBe("/prefixes?status=active")
+    expect(on("/prefixes")).toBe("/prefixes")
+    expect(on("/prefixes", "?group=site")).toBe("/prefixes")
+    expect(on("/prefixes/3f2a")).toBe("/prefixes")
+    expect(on("/")).toBe("/")
+    expect(on("/vlans")).toBeNull()
   })
 
   it("say when there are none", () => {
