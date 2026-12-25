@@ -13,6 +13,7 @@ import {
   isEmptyOp,
   isHasOp,
   isListOp,
+  isOsField,
   parse,
   toTree,
 } from "@/lib/filter-expr"
@@ -44,6 +45,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Textarea } from "@/components/ui/textarea"
@@ -325,6 +327,8 @@ export interface FieldSpec {
     noun: string
   } | null
   choices?: { value: string; label: string }[]
+  /** Explains the field behind an (i) in its row. */
+  help?: string
   /** The object types that have the field (compliance). */
   types?: string[]
 }
@@ -381,7 +385,7 @@ const TYPE_PLURAL: Record<string, string> = {
  * were given, then what is on the host, then custom fields. */
 export function fieldOptions(fields: FieldSpec[]): ComboboxOption[] {
   const groupOf = (f: FieldSpec) =>
-    f.kind === "has"
+    f.kind === "has" || isOsField(f.key)
       ? "On the host"
       : f.key.startsWith("cf.")
         ? "Custom fields"
@@ -643,7 +647,7 @@ function RuleRow({
           width - a field beside the operator was too narrow to read (#505). */}
       <div
         className={cn(
-          "grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[11.5rem_8.5rem_minmax(0,1fr)_auto_2rem]",
+          "grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[13rem_8.5rem_minmax(0,1fr)_auto_2rem]",
           isHasOp(rule.cmp) && "items-start"
         )}
       >
@@ -731,13 +735,15 @@ function RuleRow({
             />
           </div>
         )}
-        {marker ? (
-          <Badge
-            variant="outline"
-            className="whitespace-nowrap max-sm:col-span-2 max-sm:row-start-4 max-sm:justify-self-start"
-          >
-            {marker}
-          </Badge>
+        {marker || spec?.help ? (
+          <div className="flex items-center gap-1.5 max-sm:col-span-2 max-sm:row-start-4 max-sm:justify-self-start">
+            {marker && (
+              <Badge variant="outline" className="whitespace-nowrap">
+                {marker}
+              </Badge>
+            )}
+            {spec?.help && <InfoTip>{spec.help}</InfoTip>}
+          </div>
         ) : (
           <span className="max-sm:hidden" />
         )}

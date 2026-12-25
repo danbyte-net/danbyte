@@ -11,20 +11,20 @@ from __future__ import annotations
 
 import copy
 
-from core.expressions import leaves
+from core.expressions import is_unsure, leaves
 
 from .models import ComplianceRule
 
-NOT_POSSIBLE = ("This needs a program, software, service, port or interface in the conditions, not "
-                "mixed with other fields in one group that asks for any of them.")
+NOT_POSSIBLE = ("This needs a program, software, service, port, interface or OS support in the "
+                "conditions, not mixed with other fields in one group that asks for any of them.")
 
 
 def _asks_host(ast) -> bool:
-    return any(n.get("kind") == "has" for _p, n in leaves(ast))
+    return any(is_unsure(n) for _p, n in leaves(ast))
 
 
 def _only_host(ast) -> bool:
-    return all(n.get("kind") == "has" for _p, n in leaves(ast))
+    return all(is_unsure(n) for _p, n in leaves(ast))
 
 
 def _group(op: str, terms: list) -> dict:
@@ -36,6 +36,9 @@ def _turned(ast, versions) -> dict:
     if ast["kind"] == "group":
         return _group("or" if ast["op"] == "and" else "and",
                       [_turned(t, versions) for t in ast["terms"]])
+    if ast["kind"] == "cmp":
+        turn = {"in": "not_in", "not_in": "in", "=": "!=", "!=": "="}
+        return {**copy.deepcopy(ast), "cmp": turn[ast["cmp"]]}
     leaf = {**copy.deepcopy(ast), "negated": not ast["negated"]}
     if versions and not ast["negated"] and ast["field"] in ("package", "software"):
         # Not allowed are the versions that get a tag.

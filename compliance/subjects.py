@@ -1,8 +1,9 @@
 """All a condition can ask of a host, behind one door: what is installed on it
-(:mod:`compliance.installed`) and its interfaces (:mod:`compliance.interfaces`).
+(:mod:`compliance.installed`), its interfaces (:mod:`compliance.interfaces`) and the support
+of its OS (:mod:`compliance.os_support`).
 
 The rules, the tag rules and the form ask here, so none of them needs to know which of
-the two a condition is about.
+them a condition is about.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from collections.abc import Callable
 
 from core.expressions import FieldDef, leaves
 
-from . import installed, interfaces
+from . import installed, interfaces, os_support
 
 SUBJECTS = {**installed.SUBJECTS, interfaces.FIELD: interfaces.SUBJECT}
 #: The rights on the interfaces of a virtual machine are their own.
@@ -31,6 +32,8 @@ def fields(tenant, object_type: str) -> list[FieldDef]:
 
 def slugs(node: dict, types=()) -> set[str]:
     """What one has to be allowed to view to ask ``node`` of hosts of ``types``."""
+    if node["field"] in os_support.KEYS:
+        return set()   # the platform shows on the host itself
     if node["field"] != interfaces.FIELD:
         # Without a slug it is part of the host.
         return {s for s in [SUBJECTS[node["field"]].slug] if s}
@@ -76,12 +79,15 @@ def not_on(ast, types) -> list[dict]:
 def _each(name: str, tenant, object_type: str, nodes, hosts, now, **more) -> dict:
     """``installed.<name>`` and ``interfaces.<name>`` of the nodes, joined per host."""
     hosts, out = list(hosts), {}
-    programs = [n for n in nodes if n["field"] != interfaces.FIELD]
+    support = [n for n in nodes if n["field"] in os_support.KEYS]
+    programs = [n for n in nodes if n["field"] != interfaces.FIELD and n not in support]
     answers = [getattr(installed, name)(
         tenant, object_type, programs, hosts, now, **more)] \
         if programs else []
     answers += [getattr(interfaces, name)(tenant, object_type, n, hosts, now)
                 for n in nodes if n["field"] == interfaces.FIELD]
+    if support:
+        answers.append(getattr(os_support, name)(tenant, object_type, support, hosts))
     for answer in answers:
         for pk, text in answer.items():
             out.setdefault(pk, []).append(text)
@@ -105,21 +111,24 @@ def notes(tenant, object_type: str, asts, base) -> list[str]:
 
     from .engine import statement_timeout
 
-    nodes = [n for ast in asts for _p, n in leaves(ast)
-             if n.get("kind") == "has" and n["field"] == interfaces.FIELD]
-    if object_type not in ("device", "virtualmachine") or not nodes:
+    asked = [n for ast in asts for _p, n in leaves(ast)]
+    nodes = [n for n in asked if n.get("kind") == "has" and n["field"] == interfaces.FIELD]
+    support = [n for n in asked if n.get("field") in os_support.KEYS]
+    if object_type not in ("device", "virtualmachine") or not (nodes or support):
         return []
     try:
         with statement_timeout():
             return list(dict.fromkeys(line for n in nodes for line in interfaces.notes(
-                tenant, object_type, n, base)))
+                tenant, object_type, n, base))) + (
+                os_support.notes(tenant, object_type, support, base) if support else [])
     except DatabaseError:
         return []
 
 
 def link(object_type: str, pk, nodes) -> str:
     route = {"device": "devices", "virtualmachine": "virtual-machines"}[object_type]
-    return f"/{route}/{pk}?tab={SUBJECTS[nodes[0]['field']].tab}"
+    tab = next((SUBJECTS[n["field"]].tab for n in nodes if n["field"] in SUBJECTS), "")
+    return f"/{route}/{pk}" + (f"?tab={tab}" if tab else "")
 
 
 def there(tenant, hosts: dict, field: str, match: dict, search: str | None = None) -> list[dict]:

@@ -64,6 +64,21 @@ signal. The nightly run finds those.
 `compliance/subjects.py` joins interfaces with what is installed on a host, so that rules, tag rules and the form ask in
 one place.
 
+## Support of the operating system {#os-support}
+
+`compliance/os_support.py` works out **OS support** and **Extended support available** from the platforms. A tenant has
+few platforms, so they are read once and a condition becomes a list of platform ids. Nothing is stored for each host,
+because a stored status would be wrong the day after.
+
+- The dates are the effective ones: what someone entered on the platform, else the end-of-life data. The older check
+  **End-of-life status** only reads the end-of-life data.
+- Extended support is read from the catalog when asked, and has no column on the mapping.
+- Unknown is neither true nor false, as for a host that was not read. One thing differs: a tag that the rule set is removed when
+  the date of the platform is unknown, because an operating system without a date is not an old one. With end-of-life data
+  switched off, tags stay.
+- A passed date is found by the nightly run. New data, other settings, and a changed platform or mapping ask for a check
+  at once, if a rule that sets tags asks for these fields.
+
 ## One list for two kinds {#one-list}
 
 Tag rules and compliance rules are two models with two permissions. **Governance → Rules** reads both lists and joins them in the

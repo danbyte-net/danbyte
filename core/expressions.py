@@ -11,8 +11,9 @@ with two additions for compliance rules (``compliance.fields``)::
     has   { kind: "has", field, negated, match: {...} }
 
 ``has`` asks for related rows that fit several things at once - a program by name
-*and* version - and is the one leaf that can be unknown: a host nobody read has
-neither "TeamViewer" nor "no TeamViewer" (``compliance.installed``).
+*and* version - and it can be unknown: a host nobody read has
+neither "TeamViewer" nor "no TeamViewer" (``compliance.installed``). The fields in
+:data:`MAY_BE_UNKNOWN` are the plain ones of that kind.
 :func:`compile_both` therefore gives two conditions, one for true and one for false;
 what is in neither is not checked.
 
@@ -67,6 +68,9 @@ OPS: dict[str, tuple[str, ...]] = {
     "has": ("has", "has_none"),
 }
 
+#: Fields with an operator that nobody may know of a row (``compliance.os_support``).
+MAY_BE_UNKNOWN = frozenset({"os_support", "extended_support"})
+
 #: Always true / always false, as plain conditions on the primary key: they
 #: negate and nest like any other leaf and need no special SQL.
 TRUE = Q(pk__isnull=False)
@@ -104,6 +108,11 @@ class FieldDef:
     sets: Callable | None = None
     #: Instead of ``sets``: ``truth(match)`` → ``(true, false)``, each a ``Q`` on the row.
     truth: Callable | None = None
+    #: Of a field in :data:`MAY_BE_UNKNOWN`: ``both(node, settle)`` → ``(true, false)``.
+    #: ``settle`` as in :func:`compile_both`.
+    both: Callable | None = None
+    #: What the (i) beside the field says.
+    help: str = ""
 
     @property
     def allowed_ops(self) -> tuple[str, ...]:
@@ -376,6 +385,8 @@ def _has_qs(field: FieldDef, node: dict) -> tuple[Q, Q]:
 def _leaf_q(field: FieldDef, node: dict, expand) -> Q:
     if node["kind"] == "has":
         return _has_qs(field, node)[0]
+    if field.both is not None:
+        return field.both(node)[0]
     if field.kind == "bool" and field.holders is not None and node["kind"] == "cmp":
         # Worked out from related rows: always true or false, never empty.
         q = Q(pk__in=field.holders(None))
@@ -446,19 +457,26 @@ def compile_q(ast, field_on_type: Callable[[str], FieldDef | None], object_type:
 
 def may_be_unknown(ast) -> bool:
     """Whether ``ast`` asks something that nobody may know of a row."""
-    return any(node.get("kind") == "has" for _path, node in leaves(ast))
+    return any(is_unsure(node) for _path, node in leaves(ast))
+
+
+def is_unsure(node: dict) -> bool:
+    return node.get("kind") == "has" or node.get("field") in MAY_BE_UNKNOWN
 
 
 def compile_both(ast, field_on_type: Callable[[str], FieldDef | None], object_type: str,
-                 rows, expand: Callable[[str, list], list] | None = None) -> tuple[Q, Q]:
+                 rows, expand: Callable[[str, list], list] | None = None,
+                 settle: bool | None = None) -> tuple[Q, Q]:
     """``ast`` as two ``Q``s, true and false. A row in neither can't be judged: one
     unknown part is enough for *all of*, unless another part is false already.
     ``rows``: all rows of the type, so that a condition comparing with nothing is
-    false and not neither."""
+    false and not neither. ``settle`` makes a :data:`MAY_BE_UNKNOWN` field true or false
+    where it is neither."""
     if ast is None:
         return TRUE, FALSE
     if ast["kind"] == "group":
-        both = [compile_both(t, field_on_type, object_type, rows, expand) for t in ast["terms"]]
+        both = [compile_both(t, field_on_type, object_type, rows, expand, settle)
+                for t in ast["terms"]]
         true, false = both[0]
         for t, f in both[1:]:
             true, false = (true & t, false | f) if ast["op"] == "and" else (true | t, false & f)
@@ -466,5 +484,7 @@ def compile_both(ast, field_on_type: Callable[[str], FieldDef | None], object_ty
     field = field_on_type(ast["field"])
     if ast["kind"] == "has" and field is not None:
         return _has_qs(field, ast)
+    if field is not None and field.both is not None:
+        return field.both(ast, settle)
     true = compile_q(ast, field_on_type, object_type, expand)
     return true, ~Q(pk__in=rows.filter(true).order_by().values("pk"))

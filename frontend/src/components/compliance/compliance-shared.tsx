@@ -150,7 +150,17 @@ const SCALAR_WORDS: Record<string, string> = {
 function fieldWord(key: string): string {
   if (key.startsWith("cf.")) return key.slice(3)
   if (key === "type") return "type"
+  if (key === "os_support") return "OS support"
+  if (key === "extended_support") return "extended support"
   return key.replace(/_/g, " ")
+}
+
+/** The statuses of OS support, inside a sentence. */
+const OS_SUPPORT: Record<string, string> = {
+  supported: "supported",
+  ending: "ending soon",
+  eol: "ended",
+  unknown: "unknown",
 }
 
 /** A scope or conditions in a few words: "role is Server and owner set".
@@ -177,6 +187,7 @@ export function exprSummary(
   if (isListExpr(e)) {
     const names = e.values.map((v) => {
       const ref = refs[v] as ComplianceRef | undefined
+      if (e.field === "os_support") return OS_SUPPORT[v] ?? v
       if (!ref) return OBJECT_TYPE_LABEL[v] ?? v
       if (ref.hidden) return "hidden"
       if (ref.missing) return "deleted"
@@ -188,6 +199,10 @@ export function exprSummary(
     return `${label} ${e.cmp === "in" ? "is" : "is not"} ${list}`
   }
   const scalar = e
+  if (e.field === "extended_support")
+    return (e.value === "true") === (e.cmp === "=")
+      ? "extended support available"
+      : "no extended support"
   if (scalar.cmp === "=" && scalar.value === "true") return label
   if (scalar.cmp === "=" && scalar.value === "false") return `not ${label}`
   if (scalar.cmp === "matches") return `${label} ~ /${scalar.value}/`

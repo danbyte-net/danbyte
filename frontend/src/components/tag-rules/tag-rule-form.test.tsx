@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -19,6 +20,10 @@ const apiMock = vi.hoisted(() =>
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
   api: async (p: string, i?: RequestInit) => apiMock(p, i),
+}))
+vi.mock("@/components/edit-page-shell", async (orig) => ({
+  ...(await orig<object>()),
+  TitleAside: ({ children }: { children: React.ReactNode }) => children,
 }))
 vi.mock("@/lib/use-me", () => ({ useMe: () => ({ canDo: () => true }) }))
 vi.mock("@tanstack/react-router", async (orig) => ({
@@ -148,7 +153,7 @@ it("asks for a program and a tag, says what it would do, and names itself", asyn
 it("moves the version out of the condition when tags differ by version", async () => {
   show({
     id: "r",
-    name: "IGSS",
+    name: "Tool",
     description: "",
     enabled: true,
     object_types: ["device"],
@@ -156,7 +161,7 @@ it("moves the version out of the condition when tags differ by version", async (
       kind: "has",
       field: "package",
       negated: false,
-      match: { names: ["IGSS"], version: { cmp: "lte", value: "11" } },
+      match: { names: ["Tool"], version: { cmp: "lte", value: "11" } },
     },
     refs: {},
     steps: [{ id: "s", version: null, tags: [TAG] }],
@@ -179,4 +184,76 @@ it("moves the version out of the condition when tags differ by version", async (
   ).toBe("11")
   fireEvent.click(screen.getByText("One tag for all versions"))
   expect(screen.queryByText("One tag for all versions")).toBeNull()
+})
+
+it("gets a tag the assistant had to leave out, in its own step", async () => {
+  class Socket {
+    static OPEN = 1
+    static last: Socket
+    readyState = 1
+    onmessage?: (e: { data: string }) => void
+    constructor() {
+      Socket.last = this
+    }
+    addEventListener() {}
+    send() {}
+    close() {}
+  }
+  vi.stubGlobal("WebSocket", Socket)
+  const usual = apiMock.getMockImplementation()!
+  const have = [TAG]
+  apiMock.mockImplementation((p, i) => {
+    if (p === "/api/assistant/status/")
+      return { enabled: true, forms: ["tag-rule"] }
+    if (p === "/api/tags/" && i?.method === "POST") {
+      have.push({ ...TAG, id: 9, name: "Old-os", slug: "old-os" })
+      return have[1]
+    }
+    if (p.startsWith("/api/tags/"))
+      return { count: 1, next: null, previous: null, results: [...have] }
+    return usual(p, i)
+  })
+  show()
+  // The title's place is on the page around the form.
+  fireEvent.click(await screen.findByLabelText("Ask the assistant"))
+  const field = screen.getByLabelText("What the rule should do")
+  fireEvent.change(field, { target: { value: "x" } })
+  fireEvent.keyDown(field, { key: "Enter" })
+  const version = (cmp: string) => ({ cmp, value: "11" })
+  act(() =>
+    Socket.last.onmessage?.({
+      data: JSON.stringify({
+        t: "filled",
+        n: 1,
+        text: "ok",
+        choices: [],
+        refs: {},
+        body: {
+          object_types: ["device"],
+          condition: {
+            kind: "has",
+            field: "package",
+            negated: false,
+            match: { names: ["Tool"] },
+          },
+          steps: [
+            { version: version("lte"), tag_ids: [] },
+            { version: version("gt"), tag_ids: ["7"] },
+          ],
+        },
+        new_tags: [{ name: "Old-os", field: "tag_ids", step: 0 }],
+        may_add_tags: true,
+      }),
+    })
+  )
+  fireEvent.click(screen.getByText(/Create tag/))
+  await waitFor(() =>
+    expect(sent("/api/tag-rules/preview/").steps).toEqual([
+      { version: version("lte"), tag_ids: [9] },
+      { version: version("gt"), tag_ids: [7] },
+    ])
+  )
+  expect(screen.getByText("Old-os")).toBeTruthy()
+  fireEvent.click(screen.getByText("Undo"))
+  expect(screen.queryByText("Old-os")).toBeNull()
 })

@@ -1,13 +1,11 @@
 import { useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronsUpDown, Plus, X } from "lucide-react"
 
-import { api } from "@/lib/api"
 import type { Tag, TagOption } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { useFieldControlProps } from "@/components/ui/field-control"
-import { apiErrorToast } from "@/lib/api-toast"
+import { useCreateTag } from "@/lib/use-create-tag"
 import { TagBadge } from "@/components/cells/tag-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { GlobalTagChip } from "@/components/cells/global-tag-chip"
@@ -176,27 +174,14 @@ function CreateTag({
   name: string
   onDone: (tag: Tag) => void
 }) {
-  const qc = useQueryClient()
-  const create = useMutation({
-    mutationFn: () =>
-      api<Tag>("/api/tags/", {
-        method: "POST",
-        body: JSON.stringify({ name }),
-      }),
-    onSuccess: async (tag) => {
-      await qc.invalidateQueries({ queryKey: ["tags-picker"] })
-      void qc.invalidateQueries({ queryKey: ["tags"] })
-      onDone(tag)
-    },
-    onError: (err) => apiErrorToast(err),
-  })
+  const create = useCreateTag(onDone)
   return (
     <CommandGroup forceMount>
       <CommandItem
         forceMount
         value={`new ${name}`}
         disabled={create.isPending}
-        onSelect={() => create.mutate()}
+        onSelect={() => create.mutate(name)}
       >
         <Plus className="h-3.5 w-3.5" />
         Add tag “{name}”

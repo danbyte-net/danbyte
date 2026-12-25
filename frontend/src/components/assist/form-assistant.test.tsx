@@ -16,9 +16,18 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { FormAssistant } from "./form-assistant"
 
 let forms: string[] = []
+let refuses = false
+const made = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
-  api: () => Promise.resolve({ enabled: true, forms }),
+  api: (path: string, init?: RequestInit) => {
+    if (init?.method !== "POST")
+      return Promise.resolve({ enabled: true, forms })
+    made(path, JSON.parse(init.body as string))
+    return refuses
+      ? Promise.reject(new Error("no"))
+      : Promise.resolve({ id: 9, name: "Old-os" })
+  },
 }))
 vi.mock("@/components/edit-page-shell", () => ({
   TitleAside: ({ children }: { children: React.ReactNode }) => children,
@@ -55,6 +64,8 @@ const ws = () => Socket.all.at(-1)!
 
 beforeEach(() => {
   forms = ["compliance-rule"]
+  refuses = false
+  made.mockClear()
   Socket.all = []
   vi.stubGlobal("WebSocket", Socket)
 })
@@ -63,6 +74,7 @@ afterEach(cleanup)
 const submitted = vi.fn()
 function Page({ allowed = true }: { allowed?: boolean }) {
   const [name, setName] = useState("Old")
+  const [tags, setTags] = useState("none")
   const [marked, setMarked] = useState<string[]>([])
   return (
     <QueryClientProvider client={new QueryClient()}>
@@ -73,11 +85,18 @@ function Page({ allowed = true }: { allowed?: boolean }) {
             allowed={allowed}
             placeholder="Say it"
             values={{ name, severity: "warning" }}
-            labels={{ name: "Name", severity: "Severity" }}
+            labels={{ name: "Name", severity: "Severity", steps: "Tag" }}
             fill={(d) => {
               const was = name
               if ("name" in d) setName(String(d.name))
-              return () => setName(was)
+              return () => {
+                setName(was)
+                setTags("none")
+              }
+            }}
+            addTag={(places, id) => {
+              setTags(`${places.map((p) => p.step).join("+")}: ${id}`)
+              return () => setTags("none")
             }}
             onMark={setMarked}
           />
@@ -87,6 +106,7 @@ function Page({ allowed = true }: { allowed?: boolean }) {
             onChange={(e) => setName(e.target.value)}
           />
           <output>{marked.join()}</output>
+          <p data-testid="tags">{tags}</p>
         </form>
       </TooltipProvider>
     </QueryClientProvider>
@@ -234,6 +254,83 @@ it("says what went wrong and tries again, and offers answers", async () => {
   expect(screen.getByText("The connection was lost.")).toBeTruthy()
 })
 
+const missing = (tag: string, step: number) => ({
+  name: tag,
+  step,
+  field: "tag_ids",
+})
+const answer = (more: object) =>
+  ws().say({
+    t: "filled",
+    n: 1,
+    text: "Finds old machines.",
+    choices: [],
+    body: { name: "Old", severity: "warning" },
+    refs: {},
+    ...more,
+  })
+const tags = () => screen.getByTestId("tags").textContent
+
+it("makes a tag that isn't there with one press, and takes it out again", async () => {
+  await open()
+  ask("tag old machines with Old-os")
+  answer({
+    body: { name: "Old machines", severity: "warning" },
+    new_tags: [missing("Old-os", 0), missing("Old-os", 1)],
+    may_add_tags: true,
+  })
+  expect(name()).toBe("Old machines")
+  expect(made).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole("button", { name: 'Create tag "Old-os"' }))
+  await waitFor(() => expect(tags()).toBe("0+1: 9"))
+  expect(made.mock.calls).toEqual([["/api/tags/", { name: "Old-os" }]])
+  expect(submitted).not.toHaveBeenCalled()
+  expect(screen.queryByText(/Create tag/)).toBeNull()
+  expect(screen.getByRole("button", { name: "tag" })).toBeTruthy()
+  fireEvent.click(screen.getByText("Undo"))
+  expect([tags(), name()]).toEqual(["none", "Old"])
+  // The next question says that it was missing.
+  ask("and virtual machines")
+  expect(ws().sent[1].said).toEqual([
+    {
+      asked: "tag old machines with Old-os",
+      answer: 'Finds old machines. The tag "Old-os" wasn\'t there yet.',
+    },
+  ])
+})
+
+it("undoes the tag alone when nothing else changed", async () => {
+  await open()
+  ask("x")
+  answer({ new_tags: [missing("Old-os", 0)], may_add_tags: true })
+  expect(screen.queryByText("Undo")).toBeNull()
+  fireEvent.click(screen.getByText(/Create tag/))
+  fireEvent.click(await screen.findByText("Undo"))
+  expect(tags()).toBe("none")
+})
+
+it("keeps the button when the tag could not be made", async () => {
+  refuses = true
+  await open()
+  ask("x")
+  answer({ new_tags: [missing("Old-os", 0)], may_add_tags: true })
+  fireEvent.click(screen.getByText(/Create tag/))
+  await waitFor(() => expect(made).toHaveBeenCalled())
+  await act(() => Promise.resolve())
+  expect(tags()).toBe("none")
+  expect(screen.getByText(/Create tag/)).toBeTruthy()
+})
+
+it("has a sentence and no button without the right to add tags", async () => {
+  await open()
+  ask("x")
+  answer({ new_tags: [missing("Old-os", 0)], may_add_tags: false })
+  expect(
+    screen.getByText(`The tag "Old-os" doesn't exist, and you can't add tags.`)
+  ).toBeTruthy()
+  expect(screen.queryByText(/Create tag/)).toBeNull()
+})
+
 it("tells a change from the same thing written another way", () => {
   expect(
     changedBy(
@@ -241,4 +338,11 @@ it("tells a change from the same thing written another way", () => {
       { tags: [7], n: "2", name: "a", m: { b: null, a: "1" } }
     )
   ).toEqual({ name: "b" })
+  // A step without a version is one with none.
+  expect(
+    changedBy(
+      { steps: [{ tag_ids: [] }] },
+      { steps: [{ version: null, tag_ids: [] }] }
+    )
+  ).toEqual({})
 })

@@ -215,7 +215,7 @@ describe("expression builder", () => {
     expect(op.className).toContain("max-sm:row-start-2")
     // sm and up: the desktop grid, unchanged.
     expect(grid.className).toContain(
-      "sm:grid-cols-[11.5rem_8.5rem_minmax(0,1fr)_auto_2rem]"
+      "sm:grid-cols-[13rem_8.5rem_minmax(0,1fr)_auto_2rem]"
     )
     const value = screen.getByTestId("expr-value")
     expect(value.className).toContain("max-sm:col-span-2")

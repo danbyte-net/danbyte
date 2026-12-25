@@ -877,8 +877,9 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         summary="Read a draft of a rule that has names in it, and try it",
         tags=["compliance"], request=OpenApiTypes.OBJECT,
         responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
-            "ok, body (the rule with ids), refs, problems: [{path, detail, options}] and "
-            "preview.")))
+            "ok, body (the rule with ids), refs, problems: [{path, detail, options}], "
+            "preview, new_tags: [{name, field, step}] that are not made yet, may_add_tags, "
+            "used_tags: [{asked, tag}] and open: what the rule still needs.")))
     @action(detail=False, methods=["post"], url_path="draft")
     def draft(self, request):
         """``{rule, id?}``: a rule whose devices roles, tags, VLANs and so on may be

@@ -8,6 +8,14 @@ export interface FormDraft {
   refs: Record<string, RefInfo>
 }
 
+/** A tag the rule should set and that isn't there yet. */
+export interface NewTag {
+  name: string
+  /** Where it goes: `tag_ids` of a step, `fail_tag_ids` or `pass_tag_ids`. */
+  field: string
+  step: number | null
+}
+
 export interface Filled {
   text: string
   /** Answers to a question it asked, to click. */
@@ -15,6 +23,9 @@ export interface Filled {
   /** Null when it changed nothing. */
   body: FormDraft["body"] | null
   refs: FormDraft["refs"]
+  new_tags?: NewTag[]
+  /** The person may make them. */
+  may_add_tags?: boolean
 }
 
 interface Frame {
@@ -22,6 +33,12 @@ interface Frame {
   n?: number
   m?: string
 }
+
+/** For the next question: the form can't show a tag that isn't there. */
+const notMade = (got: Filled) =>
+  [...new Set((got.new_tags ?? []).map((t) => t.name))]
+    .map((n) => `The tag "${n}" wasn't there yet.`)
+    .join(" ")
 
 const LOST = "The connection was lost."
 /** Earlier questions that go along, so "also in VLAN 20" is understood. */
@@ -88,7 +105,10 @@ export function useFormFill({
         setStep(null)
         said.current = [
           ...said.current,
-          { asked: now.text, answer: got.text },
+          {
+            asked: now.text,
+            answer: [got.text, notMade(got)].join(" ").trim(),
+          },
         ].slice(-MAX_SAID)
         filled.current(got, now.values)
       }
@@ -155,6 +175,7 @@ function plain(v: unknown): unknown {
       Object.entries(v)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, x]) => [k, plain(x)])
+        .filter(([, x]) => x !== null)
     )
   return v
 }

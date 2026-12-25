@@ -34,7 +34,7 @@ import type {
 } from "@/lib/filter-expr"
 import { useDebounced } from "@/lib/use-debounced"
 import { useDraft } from "@/lib/use-rule-draft"
-import type { FormDraft } from "@/lib/use-form-fill"
+import type { FormDraft, NewTag } from "@/lib/use-form-fill"
 import { useMe } from "@/lib/use-me"
 import { FormAssistant, Marked } from "@/components/assist/form-assistant"
 import { patchVersioned, useOpened } from "@/lib/edit-conflict"
@@ -241,6 +241,17 @@ export function TagRuleForm({
       setSteps(before.steps)
     }
   }
+  const addTag = (places: NewTag[], id: number) => {
+    // A row that is gone by now: then in the last one.
+    const rows = places.map((p) => Math.min(p.step ?? 0, steps.length - 1))
+    setErrors((e) => ({ ...e, steps: undefined }))
+    setSteps((was) =>
+      was.map((s, i) =>
+        rows.includes(i) ? { ...s, tagIds: [...s.tagIds, id] } : s
+      )
+    )
+    return () => setSteps(steps)
+  }
   useDraft(draft, (d) => fill(d.body, d.refs))
 
   const save = useMutation({
@@ -313,6 +324,7 @@ export function TagRuleForm({
         values={body}
         labels={FILL_LABELS}
         fill={fillFrom}
+        addTag={addTag}
         onMark={setMarked}
       />
       <FormSection title="Which hosts" card>
@@ -558,6 +570,8 @@ function Preview({
     JSON.stringify({ ...body, name: undefined, description: undefined }),
     500
   )
+  // As late as the body: else the one from before it was ready is sent.
+  const settled = useDebounced(ready, 500)
   const q = useQuery({
     queryKey: ["tag-rule-preview", key],
     queryFn: () =>
@@ -565,7 +579,7 @@ function Preview({
         method: "POST",
         body: key,
       }),
-    enabled: ready,
+    enabled: ready && settled,
     retry: false,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,

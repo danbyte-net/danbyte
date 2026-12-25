@@ -84,6 +84,8 @@ In the form of a device you can't take off a tag that a rule set. The form has a
 |---|---|
 | Danbyte reads a host | Is added or removed on that host, within a minute |
 | An interface, its cable, link or address changes | The same, if the rule asks for interfaces |
+| Its operating system goes out of support, or gets other dates | Is added or removed the same night, or at once when the dates change |
+| The platform is gone from a host, or has no date any more | Is removed, if the rule asks for [OS support](compliance/checks.md#os-support) |
 | The program is gone from a host | Is removed |
 | Danbyte could not read the host, or not everything on it | Stays as it is |
 | You change or switch off the rule, or delete it | Is removed from the hosts the rule set it on |

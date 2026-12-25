@@ -73,6 +73,18 @@ class Base(_Base):
         last = [m for m in self.sent[n]["messages"] if m["role"] == "tool"][-1]["content"]
         return json.loads(last)
 
+    def limited(self, *types, site=None, name="limited"):
+        user = get_user_model().objects.create_user(name, password="x")
+        UserProfile.objects.create(user=user, role="custom").tenants.add(self.tenant)
+        for t in types:
+            p = ObjectPermission.objects.create(
+                name=t, object_types=[t], actions=["view", "add", "change"], enabled=True)
+            p.tenants.add(self.tenant)
+            p.users.add(user)
+            if site:
+                p.sites.add(site)
+        return user
+
 
 class FormTests(Base):
     def test_a_draft_with_names_becomes_a_form(self):
@@ -176,18 +188,6 @@ class FormTests(Base):
         self.assertIn("can't be looked up", self.told(1)["problems"][0]["problem"])
         self.assertEqual(self.told(2)["fail"], 1)
 
-    def limited(self, *types, site=None, name="limited"):
-        user = get_user_model().objects.create_user(name, password="x")
-        UserProfile.objects.create(user=user, role="custom").tenants.add(self.tenant)
-        for t in types:
-            p = ObjectPermission.objects.create(
-                name=t, object_types=[t], actions=["view", "add", "change"], enabled=True)
-            p.tenants.add(self.tenant)
-            p.users.add(user)
-            if site:
-                p.sites.add(site)
-        return user
-
     def test_a_person_of_one_site(self):
         user = self.limited("compliancerule", "device", "interface", "vlan", site=self.lab)
         rule = {**self.rule, "condition": has(vlan_refs=["VLAN 20"])}
@@ -275,6 +275,194 @@ class FormTests(Base):
         self.assertEqual(got["forms"], ["compliance-rule", "tag-rule"])
         IntegrationSettings.objects.update(ai_chat_enabled=False)
         self.assertEqual(self.client.get("/api/assistant/status/").json()["forms"], [])
+
+
+def cmp(field, *values, op="in"):
+    return {"kind": "cmp", "field": field, "cmp": op, "values": list(values)}
+
+
+class NewTagTests(Base):
+    """A tag that isn't there doesn't stop a draft, and is only made by the person."""
+
+    def setUp(self):
+        super().setUp()
+        self.on_core = {"name": "Old", "object_types": ["device"],
+                        "condition": cmp("role", "core")}
+
+    def tag_rule(self, *tags, after="The rule finds old machines.", user=None, **more):
+        rule = {**self.on_core, "steps": [{"tag_ids": list(tags)}], **more}
+        return self.fill(calls("fill_form", rule=rule), says(after), form="tag-rule", user=user)
+
+    def test_the_rest_goes_in_the_form(self):
+        got = self.tag_rule("Old-os")
+        self.assertEqual(got["new_tags"], [{"name": "Old-os", "field": "tag_ids", "step": 0}])
+        self.assertTrue(got["may_add_tags"])
+        self.assertEqual(got["body"]["steps"], [{"tag_ids": []}])
+        self.assertEqual(got["body"]["name"], "Old")
+        told = self.told()
+        self.assertEqual((told["ok"], told["not_made_yet"], told["get_the_tag"]),
+                         (True, ["Old-os"], 1))
+        self.assertFalse(Tag.objects.filter(name__iexact="old-os").exists())
+
+    def test_beside_a_tag_that_is_there(self):
+        red = Tag.objects.create(tenant=self.tenant, name="Red", slug="red")
+        got = self.tag_rule("red", "Old-os")
+        self.assertEqual(got["body"]["steps"], [{"tag_ids": [str(red.pk)]}])
+        self.assertEqual([t["name"] for t in got["new_tags"]], ["Old-os"])
+
+    def test_both_tags_of_a_compliance_rule(self):
+        got = self.fill(calls("fill_form", rule={
+            **self.rule, "fail_tag_ids": ["No uplink"], "pass_tag_ids": ["Uplink fine"]}),
+            says("."))
+        self.assertEqual(got["new_tags"], [
+            {"name": "No uplink", "field": "fail_tag_ids", "step": None},
+            {"name": "Uplink fine", "field": "pass_tag_ids", "step": None}])
+        self.assertEqual((got["body"]["fail_tag_ids"], got["body"]["pass_tag_ids"]), ([], []))
+
+    def test_one_that_nearly_fits_is_used(self):
+        tag = Tag.objects.create(tenant=self.tenant, name="Old OS", slug="old-os")
+        for name in ("Old-os", "old_OSs", "OLDOS", "old os"):
+            got = self.tag_rule(name)
+            self.assertEqual((got["body"]["steps"], got["new_tags"]),
+                             ([{"tag_ids": [str(tag.pk)]}], []), name)
+            self.assertEqual(self.told()["existing_tag_used"], [f"Old OS for {name}"])
+            self.assertEqual(got["text"],
+                             "The rule finds old machines. It uses the tag Old OS.")
+        # Said already, or written as it is.
+        self.assertEqual(self.tag_rule("Old-os", after="Sets Old OS.")["text"], "Sets Old OS.")
+        self.assertNotIn("existing_tag_used", self.tag_rule("Old OS") and self.told())
+        # Two that nearly fit: that is a question.
+        Tag.objects.create(tenant=self.tenant, name="OldOS", slug="oldos")
+        self.tag_rule("Old_OS")
+        self.assertEqual(self.told()["problems"][0]["there_is"], ["Old OS", "OldOS"])
+
+    def test_where_a_rule_reads_tags_a_new_one_is_a_question(self):
+        got = self.fill(calls("fill_form", rule={
+            **self.rule, "condition": cmp("tags", "Nowhere")}),
+            calls("ask", question="Which tag?", options=["Red"]))
+        self.assertIn("There is no tag called Nowhere", self.told()["problems"][0]["problem"])
+        self.assertEqual((got["body"], got["new_tags"]), (None, []))
+
+    def test_without_the_right_to_add_tags(self):
+        user = self.limited("device", "devicerole")
+        p = ObjectPermission.objects.create(
+            name="tags", object_types=["tag"], actions=["view", "change"], enabled=True)
+        p.tenants.add(self.tenant)
+        p.users.add(user)
+        got = self.tag_rule("Old-os", user=user)
+        self.assertEqual((len(got["new_tags"]), got["may_add_tags"]), (1, False))
+        self.assertIsNotNone(got["body"])
+        p.actions = ["view", "change", "add"]
+        p.save()
+        self.assertTrue(self.tag_rule("Old-os", user=get_user_model().objects.get(
+            pk=user.pk))["may_add_tags"])
+
+    def test_the_tag_of_another_tenant_is_not_it(self):
+        other = Tenant.objects.create(org=self.tenant.org, name="B", slug="b")
+        Tag.objects.create(tenant=other, name="Old OS", slug="old-os")
+        got = self.tag_rule("Old-os")
+        self.assertEqual([t["name"] for t in got["new_tags"]], ["Old-os"])
+        self.assertNotIn("Old OS", json.dumps(self.sent))
+
+    def test_what_is_open_is_asked_and_the_rest_is_there(self):
+        rule = {"name": "Old", "object_types": ["device"], "steps": [{"tag_ids": ["Old-os"]}]}
+        got = self.fill(calls("fill_form", rule=rule), calls(
+            "ask", question="Which site?", options=["Aarhus", "Lab", "Both"]), form="tag-rule")
+        self.assertEqual(self.told()["open"], ["What it looks for"])
+        self.assertEqual(got["body"]["name"], "Old")
+        self.assertEqual(got["choices"], ["Aarhus", "Lab", "Both"])
+        self.assertEqual([t["name"] for t in got["new_tags"]], ["Old-os"])
+        # The same without a tag.
+        self.fill(calls("fill_form", rule=self.on_core), says("."), form="tag-rule")
+        self.assertEqual(self.told()["open"], ["Which tag it sets"])
+        # What is wrong is still said first.
+        self.fill(calls("fill_form", rule={**self.on_core, "condition": cmp("colour", "x")}),
+                  says("."), form="tag-rule")
+        self.assertIn("problems", self.told())
+
+    def test_in_the_chat(self):
+        rule = {**self.on_core, "steps": [{"tag_ids": ["Old-os"]}]}
+        args = {"kind": "tag", "rule": rule}
+        got = json.loads(loop.run_tool(self.ctx(), "rule_check", args)[0])
+        self.assertIn("isn't made yet", got["tag"])
+        self.assertIn("isn't made yet",
+                      loop.run_tool(self.ctx(writes=True), "rule_save", {"draft": got["draft"]})[2])
+        # With writes on, it asks first and then makes it like any other object.
+        got = json.loads(loop.run_tool(self.ctx(writes=True), "rule_check", args)[0])
+        self.assertNotIn("draft", got)
+        self.assertIn("After a yes make it", got["do"])
+        self.assertFalse(Tag.objects.filter(name="Old-os").exists())
+
+
+class SameNameTests(Base):
+    """Two rows of one name are told apart, in the question and in the form as it is."""
+
+    def test_two_roles_of_one_name(self):
+        two = [DeviceRole.objects.create(tenant=self.tenant, name="Server", slug=s)
+               for s in ("server", "server-2")]
+        rule = {**self.rule, "scope": cmp("role", "Server")}
+        got = self.fill(
+            calls("fill_form", rule=rule),
+            calls("fill_form", rule={**rule, "scope": cmp(
+                "role", "Server (server)", "Server (server-2)")}), says("."))
+        self.assertEqual(self.told(1)["problems"][0]["there_is"],
+                         ["Server (server)", "Server (server-2)"])
+        self.assertEqual(got["body"]["scope"]["values"], [str(r.pk) for r in two])
+        self.fill(says("."), values={**rule, "scope": cmp("role", str(two[1].pk))})
+        self.assertIn('"Server (server-2)"',
+                      self.sent[0]["messages"][0]["content"].split("The form now:")[1])
+
+    def test_a_tag_of_the_tenant_and_one_for_all(self):
+        for tenant in (None, self.tenant):
+            Tag.objects.create(tenant=tenant, name="Red", slug="red")
+        self.fill(calls("fill_form", rule={**self.rule, "fail_tag_ids": ["Red"]}), says("."))
+        self.assertEqual(self.told()["problems"][0]["there_is"], ["Red (global)", "Red (red)"])
+
+
+class GuideTests(Base):
+    def records(self, user=None, form="tag-rule"):
+        self.fill(says("."), form=form, user=user)
+        system = self.sent[0]["messages"][0]["content"]
+        guide = system.split("What the form takes:\n")[1].split("\n\nThe form now:")[0]
+        return json.loads(guide)["records"]
+
+    def test_it_knows_the_names(self):
+        other = Tenant.objects.create(org=self.tenant.org, name="B", slug="b")
+        Tag.objects.create(tenant=other, name="Secret", slug="secret")
+        Tag.objects.create(tenant=self.tenant, name="Red", slug="red")
+        Tag.objects.create(name="Everywhere", slug="everywhere")
+        got = self.records()
+        self.assertEqual(got["tag"], ["Everywhere", "Red"])
+        self.assertEqual(got["site"], ["Aarhus", "Lab"])
+        self.assertEqual(got["device role"], ["Core"])
+
+    def test_not_more_than_fits(self):
+        Tag.objects.bulk_create(Tag(tenant=self.tenant, name=f"t{i:03}", slug=f"t{i:03}")
+                                for i in range(200))
+        tags = self.records()["tag"]
+        self.assertEqual((len(tags), tags[-1]), (151, "… and more, 200 in all"))
+
+    def test_only_what_the_person_and_the_settings_let_through(self):
+        Tag.objects.create(tenant=self.tenant, name="Red", slug="red")
+        # Adds compliance rules, and sees no tags or sites.
+        user = self.limited("compliancerule", "device")
+        got = self.records(user, form="compliance-rule")
+        self.assertEqual([got["tag"], got["site"]], [[], []])
+        AgentSettings.objects.update_or_create(
+            tenant=self.tenant, defaults={"allowed_types": ["tagrule"]})
+        self.assertEqual(self.records(), {})
+
+    def test_the_support_of_an_os(self):
+        rule = {"name": "Old", "object_types": ["device"], "steps": [{"tag_ids": ["Old-os"]}],
+                "condition": {"kind": "group", "op": "and", "terms": [
+                    cmp("os_support", "eol"),
+                    {"kind": "cmp", "field": "extended_support", "cmp": "=", "value": False}]}}
+        got = self.fill(calls("fill_form", rule=rule), says("."), form="tag-rule")
+        self.assertEqual(got["body"]["condition"]["terms"][1]["value"], "false")
+        self.assertIn("doesn't say that you have bought it",
+                      self.sent[0]["messages"][0]["content"])
+        self.assertEqual(self.told()["notes"], [
+            "End-of-life data is off, so the support of an OS is not checked."])
 
 
 class ChatTests(Base):
