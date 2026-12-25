@@ -3278,6 +3278,11 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
     WRITES are RBAC-gated on the registered ``tenant`` type - without this,
     any member of a tenant could DELETE it (single or bulk) or mint new ones,
     since the base permission is only ``IsAuthenticated``.
+
+    A tenant that exists is written with the rights the person has in *that*
+    tenant, whichever one they work in (``rbac.writable_tenants``). A new one
+    has none yet: ``add`` is asked where they are, and only a grant without a
+    limit to tenants gives it.
     """
 
     permission_classes = [permissions.IsAuthenticated]
@@ -3285,10 +3290,14 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = Tenant.objects.select_related("group").order_by(NATURAL_NAME)
     serializer_class = TenantSerializer
     rbac_action_map = {"bulk_delete": "delete", "bulk_update": "change", "picture": "change"}
+    #: What asks for the right on each tenant it writes. Anything else that
+    #: writes needs it in the active tenant as well.
+    asks_per_tenant = ("update", "partial_update", "destroy", "picture",
+                       "bulk_update", "bulk_delete")
 
     def get_permissions(self):
         perms = super().get_permissions()
-        if getattr(self, "action", None) in ("switch", "active"):
+        if getattr(self, "action", None) in ("switch", "active", *self.asks_per_tenant):
             return perms
         if self.request and self.request.method in permissions.SAFE_METHODS:
             return perms
@@ -3330,6 +3339,53 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
                 )
             })
         return qs
+
+    def _refused(self, tenants) -> list:
+        """Those of ``tenants`` that this request may not write."""
+        from auth_api import rbac
+        from auth_api.drf import _action_for
+
+        allowed = rbac.writable_tenants(
+            self.request.user, tenants, _action_for(self, self.request), self.request.auth)
+        return [t for t in tenants if t.pk not in allowed]
+
+    def _why(self, refused) -> str:
+        from auth_api.drf import _action_for
+
+        action, token = _action_for(self, self.request), self.request.auth
+        names = ", ".join(t.name for t in refused[:10])
+        if len(refused) > 10:
+            names += f" and {len(refused) - 10} more"
+        if token is not None and any(t.pk != token.tenant_id for t in refused):
+            return (f"This API token is for the tenant {token.tenant.name}. "
+                    f"It can't {action} {names}.")
+        which = "the tenant" if len(refused) == 1 else "these tenants:"
+        return f"You don't have permission to {action} {which} {names}."
+
+    def create(self, request, *args, **kwargs):
+        with transaction.atomic():
+            response = super().create(request, *args, **kwargs)
+            self._still_allowed(Tenant.objects.filter(pk=response.data["id"]), "add")
+        return response
+
+    def update(self, request, *args, **kwargs):
+        with transaction.atomic():
+            response = super().update(request, *args, **kwargs)
+            self._still_allowed(Tenant.objects.filter(pk=response.data["id"]), "change")
+        return response
+
+    def _still_allowed(self, rows, action) -> None:
+        """As for every other type: nobody saves a row that their permission,
+        limited by a condition, doesn't cover afterwards."""
+        from auth_api import rbac
+
+        rows = list(rows)
+        allowed = rbac.writable_tenants(self.request.user, rows, action)
+        out = [t.name for t in rows if t.pk not in allowed]
+        if out:
+            raise PermissionDenied(
+                f"With these values, your permission does not cover {', '.join(out)}. "
+                "Nothing was saved.")
 
     def perform_create(self, serializer):
         # Stamp the first (and only) Organization onto every new tenant so
@@ -3415,6 +3471,10 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
 
     def get_object(self):
         tenant = super().get_object()
+        if self.request.method not in permissions.SAFE_METHODS and self.action != "switch":
+            refused = self._refused([tenant])
+            if refused:
+                raise PermissionDenied(self._why(refused))
         if tenant.deleting_at and self.action in (
                 "update", "partial_update", "switch", "picture"):
             raise tenant_lock.BeingDeleted(tenant)
@@ -3461,7 +3521,7 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
                     log_bulk_delete([tenant])
                     force_delete_tenant(tenant)
                 return None
-            return big.start(request, tenant, _get_active_tenant(request))
+            return big.start(request, tenant)
         run = big.run_of(tenant)
         if run is None or not visible(request).filter(pk=run.pk).exists():
             raise tenant_lock.BeingDeleted(tenant)
@@ -3481,12 +3541,19 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
 
         ids = bulk_ids(request)
         rows = list(self.get_queryset().filter(pk__in=ids))
-        # The one they are in last: their rights may be from there.
+        refused = self._refused(rows)
+        if rows and len(refused) == len(rows):
+            raise PermissionDenied(f"{self._why(refused)} Nothing was deleted.")
+        # The one they are in last.
         here = _get_active_tenant(request)
         rows.sort(key=lambda t: here is not None and t.pk == here.pk)
         end = time.monotonic() + TENANTS_AT_ONCE_SECONDS
         deleted, started, failed = 0, [], []
         for tenant in rows:
+            if tenant in refused:
+                failed.append({"id": str(tenant.pk), "name": tenant.name,
+                               "detail": self._why([tenant])})
+                continue
             try:
                 run = self._delete(request, tenant, now=time.monotonic() < end)
             except QueueDown:
@@ -3535,10 +3602,14 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
         qs = self.get_queryset().filter(pk__in=ids)
         with transaction.atomic():
             rows = list(qs)
+            refused = self._refused(rows)
+            if refused:
+                raise PermissionDenied(f"{self._why(refused)} Nothing was changed.")
             for tenant in rows:
                 if tenant.deleting_at:
                     raise tenant_lock.BeingDeleted(tenant)
             updated = qs.filter(deleting_at=None).update(**updates)
+            self._still_allowed(Tenant.objects.filter(pk__in=[t.pk for t in rows]), "change")
             log_bulk_update(rows, updates)
         return Response({"updated": updated}, status=drf_status.HTTP_200_OK)
 
@@ -13176,10 +13247,9 @@ def resolve_shortlink(request):
     into a tenant/object they can't see. Anything unresolvable is a 404, leaking
     nothing. Returns ``{object_type, id, tenant, switched}``.
     """
-    from core.models import Tenant
-
     from auth_api import rbac
     from auth_api.object_types import model_for
+    from auth_api.permissions import user_tenants
 
     otype = (request.query_params.get("type") or "").strip()
     numid = (request.query_params.get("numid") or "").strip()
@@ -13194,7 +13264,9 @@ def resolve_shortlink(request):
     # The named tenant (compact links always carry it); fall back to the active
     # tenant for a bare link.
     if tslug:
-        tenant = Tenant.objects.filter(slug=tslug, is_active=True).first()
+        tenant = user_tenants(request.user).filter(slug=tslug).first()
+        if tenant and request.auth is not None and request.auth.tenant_id != tenant.pk:
+            tenant = None  # a token reads its own tenant only
     else:
         tenant = _get_active_tenant(request)
     if tenant is None:

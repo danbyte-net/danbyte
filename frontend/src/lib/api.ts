@@ -9740,6 +9740,8 @@ export interface Tenant {
   is_active: boolean
   /** A background run is deleting it: nobody can work in it. */
   deleting?: boolean
+  /** By your rights in this tenant, not in the one you work in. */
+  permissions?: ObjectPerms
   group: { id: string; name: string; slug: string } | null
   site_count: number
   prefix_count: number

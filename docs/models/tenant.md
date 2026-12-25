@@ -17,6 +17,12 @@ If you only want to separate the sites of one company, use [Permissions](../feat
 
 You need *add* on tenants, without a limit to tenants. Everybody switches between theirs at the top of the menu.
 
+### Who can change or delete one {#rights}
+
+You need *change* or *delete* on tenants **in that tenant**. It doesn't matter which tenant you work in at the moment. If you may delete tenants in one but only read in another, you can't delete the other.
+
+An API token changes and deletes only the tenant it is made for.
+
 ### Its picture {#picture}
 
 A superuser can give a tenant a picture, such as a logo: open the tenant, **Edit**, **Picture → Upload**. It takes the place of the letter in the menu, and everybody in the tenant sees it. PNG, JPEG, GIF or WebP, up to 5 MB.
@@ -48,6 +54,8 @@ Danbyte deletes all of it or nothing. If it doesn't work, you are told why, the 
 
 ## Many at once {#bulk-actions}
 
-Tick tenants to change the group or turn them on or off, or to delete them. Large ones are deleted one after another. If one can't be deleted, the others still are.
+Tick tenants to change the group or turn them on or off, or to delete them. Large ones are deleted one after another. If one can't be deleted, the others still are, and Danbyte says why.
+
+**Edit** and **Delete** are off while you have ticked a tenant that you may not change or delete. Point at the button to see which.
 
 How it works inside: [Tenants and VRFs: how it works](../architecture/tenant-vrf.md).

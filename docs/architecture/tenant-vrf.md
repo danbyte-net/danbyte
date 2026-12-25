@@ -63,7 +63,7 @@ The files that the deleted rows name go after the commit (`core/stored_files.py`
 
 A request is cut off after 60 seconds. Above 10,000 rows (`LARGE` in `core/tenant_delete_run.py`, about four seconds), `DELETE /api/tenants/<id>/` therefore starts a [background run](import-export.md#limits-and-runs) and answers `202` with `run`. Asked again meanwhile, it answers with the same run. `bulk-delete` answers with `deleted`, `runs` and `failed`, with a run for each large tenant.
 
-The run belongs to no tenant (`BackgroundRun.tenant` is empty), because its own goes. Who started it sees it, and administrators of the installation. An API token sees those that it started.
+The run belongs to no tenant (`BackgroundRun.tenant` is empty), because its own goes. Who started it sees it, and administrators of the installation. A token of the tenant that goes can start the run, but gets `401` from then on, because the tenant is closed. Follow the run with a person's session.
 
 **The lock** is `core/tenant_lock.py`. Starting sets `deleting_at` and turns `is_active` off, which closes the tenant for all that leaves out inactive ones: the switcher, API tokens, Outposts, syncs. Added to that:
 
@@ -71,7 +71,7 @@ The run belongs to no tenant (`BackgroundRun.tenant` is empty), because its own 
 - `jobs/gate.py` is the job class of all queues. It doesn't run a job that has the tenant's id among its arguments.
 - Periodic jobs that go over all tenants use `leave_out()`. They would wait for the rows that the run holds, and the checks of all others with them. Use it in a new one too.
 
-**Rights** are checked again when the job begins: the person, their API token, *delete* on tenants in the tenant they were in, and that they still reach the target.
+**Rights** are checked again when the job begins: the person, their API token, that they still reach the tenant, and *delete* on tenants in the tenant that goes.
 
 **All or nothing.** If the run fails, is cancelled or loses its worker, PostgreSQL undoes everything. `ended()` opens the tenant again in the transaction that closes the run. An error stops the run at once, and the worker's log has the reason. A run whose worker died starts over by itself, at most three times. Every minute, a tenant that is closed without a run is opened again.
 
@@ -80,6 +80,18 @@ The run belongs to no tenant (`BackgroundRun.tenant` is empty), because its own 
 Measured with 12,500 devices, 300,000 interfaces and 485,000 packages: 81 seconds, 46 of them for checking the references, and 414 MB of memory, of which 206 MB is Danbyte itself.
 
 Tests: `core/tests_tenant_delete_run.py`, and `tests_tenant_delete*` in `api/`.
+
+### Whose rights count {#rights}
+
+Elsewhere the row belongs to the active tenant, so the right is asked there. A tenant is a row that people see from another tenant, so `TenantViewSet` asks `rbac.writable_tenants(user, tenants, action, token)`: the grants that apply in each tenant that is written, with their constraints. The background run asks the same again, and `permissions` on each row gives the page the same answer.
+
+- `asks_per_tenant` lists the actions that ask this way. A new action that writes is not in it, and then also needs the right in the active tenant.
+- A request with an API token writes only the token's tenant, a superuser's too. It can still add a tenant when its user may.
+- `add` has no tenant to ask in. It takes a grant without a limit to tenants (`ORG_WIDE_WRITES`), which is the same in every tenant.
+- After a save the grant must still cover the tenant, as for all other types. Otherwise nothing is saved.
+- `bulk-update` saves all or nothing and names the ones refused (`403`). `bulk-delete` puts them in `failed` and deletes the others, or answers `403` when none is allowed.
+
+Tests: `api/tests_tenant_rights.py`.
 
 ### Tenant groups
 
