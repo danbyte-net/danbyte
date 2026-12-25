@@ -59,7 +59,7 @@ An existing account is used when the username matches, or the mail address if th
 
 - has a password in Danbyte,
 - belongs to another provider,
-- is a superuser or administrator,
+- is a superuser or administrator, or [can make superusers](permissions.md#grant-superuser),
 - for a provider of one tenant: also reaches other tenants.
 
 To give an administrator single sign-on, take the administrator rights away, let the person sign in once, and give them back.
@@ -71,6 +71,8 @@ When you replace a provider, delete the old one. Its people can then be found ag
 On a saved provider, add a line for each group: what the provider sends, and the group in Danbyte. Entra sends the group's **object ID**, Keycloak and Okta mostly its name. The groups are set at each sign-in, and only those with a line count.
 
 A line can also make its members **superusers**. It never takes that away again. For one site's own IT, use the site's **Access** tab. See [From AD or SSO](../access/local-it.md#from-ad-or-sso).
+
+When superusers sign in with a provider, or a line makes them, only somebody who [can make superusers](permissions.md#grant-superuser) can change the provider's address, certificate, protocol, tenant or groups claim.
 
 ## Hide the password form {#hiding-the-local-sign-in-form}
 

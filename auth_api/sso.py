@@ -291,6 +291,8 @@ def _guard_safe_link(user, provider, subject) -> None:
     """Refuse to attach this SSO identity to an existing account when doing so
     could hijack it - the core defence against an IdP asserting someone else's
     email/username to seize their Danbyte account. Fails closed."""
+    from .superuser_guard import is_holder
+
     prof = getattr(user, "profile", None)
     if prof is not None and prof.sso_subject:
         # Already bound to an SSO identity. Matching (provider, subject) never
@@ -308,10 +310,10 @@ def _guard_safe_link(user, provider, subject) -> None:
             "An account with this name already exists. Ask an administrator to "
             "link it to SSO."
         )
-    # Superusers, staff and Admin-role accounts are never linked by a name or
-    # email match, whatever the provider: a colliding username at any IdP would
-    # otherwise hand out the deployment.
-    if _is_privileged(user):
+    # Superusers, staff, Admin-role accounts and whoever can make superusers
+    # are never linked by a name or email match, whatever the provider: a
+    # colliding username at any IdP would otherwise hand out the deployment.
+    if _is_privileged(user) or is_holder(user):
         raise SsoError(
             "This account can't be linked to SSO automatically. Ask an administrator."
         )

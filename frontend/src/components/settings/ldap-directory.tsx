@@ -34,6 +34,9 @@ import { useLocksLogins } from "@/components/settings/locks-logins"
 import { OwnSwitch } from "@/components/settings/levels"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useMe } from "@/lib/use-me"
+import { SERVER_LOCKED, VERB_LOCKED, groupOption } from "@/lib/superuser-guard"
+import { LockedFields } from "@/components/locked-fields"
 
 const GROUP_TYPES: { value: LdapGroupType; label: string }[] = [
   { value: "ad", label: "Active Directory, with nested groups" },
@@ -138,6 +141,7 @@ export function LdapDirectory({
   if (q.isError) return <QueryError error={q.error} />
   if (!form) return <p className="text-sm text-muted-foreground">Loading…</p>
 
+  const locked = !!form.server_locked
   const set = <K extends keyof AnyLdap>(k: K, v: AnyLdap[K]) =>
     setForm({ ...form, [k]: v })
 
@@ -202,37 +206,44 @@ export function LdapDirectory({
         </label>
 
         <div className="grid gap-4">
-          <Field
-            label="Server"
-            hint="ldaps:// is encrypted. ldap:// is not, unless you use StartTLS."
+          <LockedFields
+            locked={locked}
+            why={SERVER_LOCKED}
+            className="grid gap-4"
           >
-            <Input
-              placeholder="ldaps://dc01.acme.local"
-              value={form.ldap_server_uri}
-              onChange={(e) => set("ldap_server_uri", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
-              <Checkbox
-                checked={form.ldap_start_tls}
-                onCheckedChange={(v) => set("ldap_start_tls", !!v)}
+            <Field
+              label="Server"
+              error={fieldErrors.ldap_server_uri}
+              hint="ldaps:// is encrypted. ldap:// is not, unless you use StartTLS."
+            >
+              <Input
+                placeholder="ldaps://dc01.acme.local"
+                value={form.ldap_server_uri}
+                onChange={(e) => set("ldap_server_uri", e.target.value)}
+                className="font-mono"
               />
-              Use StartTLS
-            </label>
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
-              <Checkbox
-                checked={form.ldap_ignore_cert}
-                onCheckedChange={(v) => set("ldap_ignore_cert", !!v)}
-              />
-              Do not check the TLS certificate{" "}
-              <InfoTip>
-                For test systems only. Someone on the network could read the
-                passwords.
-              </InfoTip>
-            </label>
-          </div>
+            </Field>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs">
+                <Checkbox
+                  checked={form.ldap_start_tls}
+                  onCheckedChange={(v) => set("ldap_start_tls", !!v)}
+                />
+                Use StartTLS
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs">
+                <Checkbox
+                  checked={form.ldap_ignore_cert}
+                  onCheckedChange={(v) => set("ldap_ignore_cert", !!v)}
+                />
+                Do not check the TLS certificate{" "}
+                <InfoTip>
+                  For test systems only. Someone on the network could read the
+                  passwords.
+                </InfoTip>
+              </label>
+            </div>
+          </LockedFields>
 
           {tenantMode && (
             <Field
@@ -285,24 +296,30 @@ export function LdapDirectory({
             />
           </Field>
 
-          <Field label="Where to search for users">
-            <Input
-              placeholder="OU=Users,DC=acme,DC=local"
-              value={form.ldap_user_search_base}
-              onChange={(e) => set("ldap_user_search_base", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
-          <Field
-            label="Filter for users"
-            hint="%(user)s is the name the user types."
-          >
-            <Input
-              value={form.ldap_user_search_filter}
-              onChange={(e) => set("ldap_user_search_filter", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
+          <LockedFields locked={locked} className="grid gap-4">
+            <Field
+              label="Where to search for users"
+              error={fieldErrors.ldap_user_search_base}
+            >
+              <Input
+                placeholder="OU=Users,DC=acme,DC=local"
+                value={form.ldap_user_search_base}
+                onChange={(e) => set("ldap_user_search_base", e.target.value)}
+                className="font-mono"
+              />
+            </Field>
+            <Field
+              label="Filter for users"
+              hint="%(user)s is the name the user types."
+              error={fieldErrors.ldap_user_search_filter}
+            >
+              <Input
+                value={form.ldap_user_search_filter}
+                onChange={(e) => set("ldap_user_search_filter", e.target.value)}
+                className="font-mono"
+              />
+            </Field>
+          </LockedFields>
 
           <div className="grid grid-cols-3 gap-3">
             <Field label="First name attribute">
@@ -328,15 +345,18 @@ export function LdapDirectory({
             </Field>
           </div>
 
-          <Field label="Where to search for groups">
-            <Input
-              placeholder="OU=Groups,DC=acme,DC=local"
-              value={form.ldap_group_search_base}
-              onChange={(e) => set("ldap_group_search_base", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <LockedFields locked={locked} className="grid gap-4">
+            <Field
+              label="Where to search for groups"
+              error={fieldErrors.ldap_group_search_base}
+            >
+              <Input
+                placeholder="OU=Groups,DC=acme,DC=local"
+                value={form.ldap_group_search_base}
+                onChange={(e) => set("ldap_group_search_base", e.target.value)}
+                className="font-mono"
+              />
+            </Field>
             <FormSelect
               label="Group type"
               value={form.ldap_group_type}
@@ -344,19 +364,20 @@ export function LdapDirectory({
                 set("ldap_group_type", (v as LdapGroupType) ?? "ad")
               }
               options={GROUP_TYPES}
+              error={fieldErrors.ldap_group_type}
             />
-            <Field
-              label="Only members of"
-              hint="Optional. DN of a group. Only its members can sign in."
-            >
-              <Input
-                placeholder="CN=Danbyte Users,…"
-                value={form.ldap_require_group}
-                onChange={(e) => set("ldap_require_group", e.target.value)}
-                className="font-mono"
-              />
-            </Field>
-          </div>
+          </LockedFields>
+          <Field
+            label="Only members of"
+            hint="Optional. DN of a group. Only its members can sign in."
+          >
+            <Input
+              placeholder="CN=Danbyte Users,…"
+              value={form.ldap_require_group}
+              onChange={(e) => set("ldap_require_group", e.target.value)}
+              className="font-mono"
+            />
+          </Field>
         </div>
       </SettingsCard>
 
@@ -475,6 +496,7 @@ function GroupMappings({
   const [cn, setCn] = useState("")
   const [groupId, setGroupId] = useState<string | null>(null)
   const [grantsSuperuser, setGrantsSuperuser] = useState(false)
+  const { canGrantSuperuser } = useMe()
   const [browsed, setBrowsed] = useState<LdapDirGroup[] | null>(null)
 
   const mappingsKey = [endpoints.cacheKey, "mappings"]
@@ -530,8 +552,8 @@ function GroupMappings({
   })
 
   const groupOptions = (groups.data?.results ?? []).map((g) => ({
+    ...groupOption(g, canGrantSuperuser),
     value: String(g.id),
-    label: g.name,
   }))
   const rows = mappings.data?.results ?? []
 
@@ -679,7 +701,12 @@ function GroupMappings({
             label="Make members superusers"
             checked={grantsSuperuser}
             onChange={setGrantsSuperuser}
-            hint="At sign-in. Stays until you turn it off on the user."
+            disabled={!canGrantSuperuser}
+            hint={
+              canGrantSuperuser
+                ? "At sign-in. Stays until you turn it off on the user."
+                : VERB_LOCKED
+            }
           />
         )}
         <div>

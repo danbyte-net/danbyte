@@ -827,6 +827,8 @@ export interface RBACUser {
   auth_source: "local" | "ldap" | "sso"
   require_mfa: boolean
   mfa_active: boolean
+  /** Through a permission; a superuser's own flag is `is_superuser`. */
+  can_make_superusers?: boolean
   avatar?: UserAvatarInfo
 }
 
@@ -942,6 +944,8 @@ export interface RBACGroup {
   built_in: boolean
   user_count: number
   permission_count: number
+  /** Its members can make superusers. */
+  can_make_superusers?: boolean
 }
 
 /** Local IT per site (/api/rbac/site-access/, auth_api/site_access.py). */
@@ -13265,6 +13269,9 @@ export interface LdapSettings {
   ldap_group_type: LdapGroupType
   ldap_require_group: string
   bind_password_set: boolean
+  /** Superusers sign in through it, and you can't make one: the server and
+   * where to search can't be changed. */
+  server_locked?: boolean
   updated_at: string
 }
 
@@ -13340,6 +13347,9 @@ export interface IdentityProvider {
   acs_url: string
   metadata_url: string
   sp_entity_id: string
+  /** Superusers sign in through it, and you can't make one: its address and
+   * certificate can't be changed. */
+  server_locked?: boolean
 }
 
 export type IdentityProviderWritePayload = Omit<
@@ -13350,6 +13360,7 @@ export type IdentityProviderWritePayload = Omit<
   | "login_url"
   | "acs_url"
   | "metadata_url"
+  | "server_locked"
   | "sp_entity_id"
 > & {
   /** Write-only. Send only when setting or changing it; omit or leave blank on

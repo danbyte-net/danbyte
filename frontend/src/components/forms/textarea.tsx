@@ -8,6 +8,7 @@ export interface FormTextareaProps extends Base {
   onChange: (v: string) => void
   placeholder?: string
   rows?: number
+  disabled?: boolean
 }
 
 export function FormTextarea({
@@ -15,6 +16,7 @@ export function FormTextarea({
   onChange,
   placeholder,
   rows = 2,
+  disabled,
   ...field
 }: FormTextareaProps) {
   return (
@@ -24,6 +26,7 @@ export function FormTextarea({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
+        disabled={disabled}
       />
     </Field>
   )
