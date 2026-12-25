@@ -1,6 +1,5 @@
 import { useEffect, useId, useState } from "react"
 import type { ReactNode } from "react"
-import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -30,7 +29,6 @@ import { Loading } from "@/components/loading"
 import { InfoTip } from "@/components/ui/info-tip"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { QueryError } from "@/components/query-error"
-import { HostDiscoverySettings } from "@/components/discovery/host-discovery-settings"
 import { INTERVALS } from "./check-fields"
 import { changedOnly } from "@/lib/changed-only"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -978,27 +976,6 @@ export function SwitchPortCard() {
         </>
       )}
     </MonitoringCard>
-  )
-}
-
-/** Saves as it changes. */
-export function HostDiscoveryCard() {
-  return (
-    <SettingsCard
-      title="Host discovery"
-      description={
-        <>
-          How Danbyte may read hosts.{" "}
-          <Link to="/discovery" className="link">
-            A profile
-          </Link>{" "}
-          decides what is read, from which hosts and when. Changes here are
-          saved at once.
-        </>
-      }
-    >
-      <HostDiscoverySettings />
-    </SettingsCard>
   )
 }
 

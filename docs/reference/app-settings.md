@@ -832,7 +832,7 @@ More: [Address discovery](../monitoring/address-discovery.md).
 **Settings → Monitoring → Discovery → Host discovery**  
 Level: tenant. Who: administrators of the tenant.
 
-Reads packages and open ports of devices and VMs. Changes on this card are saved at once.
+Reads packages and open ports of devices and VMs.
 
 | Setting | What it does | Default |
 |---|---|---|

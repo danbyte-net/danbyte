@@ -5,7 +5,6 @@ import {
   AlertingCard,
   CertificateAlertsCard,
   FlappingCard,
-  HostDiscoveryCard,
   MacTrackingCard,
   ReverseDnsCard,
   ScheduleCard,
@@ -17,6 +16,7 @@ import { MacVendorsCard } from "@/components/settings/general-cards"
 import { ConfigDriftCard } from "@/components/settings/monitoring-deployment"
 import { SettingsGrid } from "@/components/settings/settings-card"
 import { SettingsPage, Shown } from "@/components/settings/settings-page"
+import { HostDiscoveryCard } from "@/components/discovery/host-discovery-settings"
 
 export const Route = createFileRoute("/settings/monitoring")({
   component: () => (

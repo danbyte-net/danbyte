@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AddressDiscoveryCard,
   AlertingCard,
-  HostDiscoveryCard,
   MacTrackingCard,
   ReverseDnsCard,
   ScheduleCard,
@@ -20,6 +19,7 @@ import {
 } from "./settings-cards"
 import type { MonitoringSettings } from "@/lib/api"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { HostDiscoveryCard } from "@/components/discovery/host-discovery-settings"
 
 const { apiMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
