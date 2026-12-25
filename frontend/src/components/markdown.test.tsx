@@ -55,6 +55,14 @@ describe("Markdown", () => {
     expect(out).toContain("x</a>.")
   })
 
+  it("gives GitHub's notes a heading", () => {
+    const out = html("> [!IMPORTANT]\n> **Read this.** Then go on.")
+    expect(out).toContain(">Important</p>")
+    expect(out).toContain("Read this.</strong>")
+    expect(out).not.toContain("[!")
+    expect(html("> [!OTHER] text")).toContain("[!OTHER]")
+  })
+
   it("leaves an issue reference plain without a repo", () => {
     expect(html("fixes #1")).not.toContain("<a")
   })
