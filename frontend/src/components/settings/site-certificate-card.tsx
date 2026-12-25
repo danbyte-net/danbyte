@@ -335,7 +335,7 @@ export function SiteCertificateCard() {
               <ChevronDown className="h-3.5 w-3.5" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
+          <DropdownMenuContent align="start" className="w-max">
             <DropdownMenuItem onSelect={() => setDialog("acme")}>
               Get from Let's Encrypt or another CA
             </DropdownMenuItem>
