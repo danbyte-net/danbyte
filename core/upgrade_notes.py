@@ -87,10 +87,17 @@ def host_sync_command() -> str:
     v = __version__
     return (
         f"curl -fsSL https://danbyte.net/install.sh | sudo DANBYTE_VERSION={v} \\\n"
-        f"  sh -c 'cd /root && bash -s -- --host-only && rm -rf danbyte-install-{v}'\n"
-        f"# without internet, copy danbyte-{v}-linux-x86_64.tar.gz to the server and unpack it there. Then, in its folder:\n"
-        "sudo ./install.sh --host-only"
+        f"  sh -c 'cd /root && bash -s -- --host-only && rm -rf danbyte-install-{v}'"
     )
+
+
+def host_sync_offline() -> str:
+    """The same without internet access. Beside the command and not in it: the
+    command is there to be copied as it is."""
+    from danbyte import __version__
+
+    return (f"Without internet access, copy danbyte-{__version__}-linux-x86_64.tar.gz to the "
+            "server, unpack it and run sudo ./install.sh --host-only in its folder.")
 
 
 # The block as the installer renders it today - with buffering on (0.16.12),
@@ -1493,7 +1500,7 @@ def _host_card(notes: list[UpgradeNote]) -> dict:
             "root. Run this command on the server, as a user who can use sudo. "
             "It downloads the release again and does all of them. Never run "
             "install.sh from the app directory, because the Danbyte account can "
-            "change the files there."
+            f"change the files there. {host_sync_offline()}"
         ),
         "snippet": host_sync_command(),
         "docs": "getting-started/upgrading/#after-an-upgrade",

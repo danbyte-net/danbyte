@@ -12,6 +12,7 @@ import { useDateFormat } from "@/lib/datetime"
 import { docsUrl } from "@/lib/docs"
 import { outcomeTitle, stepName } from "@/lib/upgrade-status"
 import { Badge } from "@/components/ui/badge"
+import { CopyButton } from "@/components/kv-card"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -397,14 +398,7 @@ function UpgradeNoteBody({ note }: { note: UpgradeNote }) {
           ))}
         </ul>
       )}
-      {note.snippet && (
-        <pre
-          tabIndex={0}
-          className="overflow-x-auto rounded-md bg-muted/40 p-2 font-mono text-xs"
-        >
-          {note.snippet}
-        </pre>
-      )}
+      {note.snippet && <Snippet text={note.snippet} />}
       {note.parts && note.parts.some((p) => p.snippet) && (
         <ByHand parts={note.parts} />
       )}
@@ -481,14 +475,23 @@ function ByHand({ parts }: { parts: UpgradeNote[] }) {
             <div key={p.id} className="space-y-1">
               <div className="text-xs font-medium">{p.title}</div>
               <p className="text-xs text-muted-foreground">{p.body}</p>
-              <pre
-                tabIndex={0}
-                className="overflow-x-auto rounded-md bg-muted/40 p-2 font-mono text-xs"
-              >
-                {p.snippet}
-              </pre>
+              <Snippet text={p.snippet} />
             </div>
           ))}
+    </div>
+  )
+}
+
+function Snippet({ text }: { text: string }) {
+  return (
+    <div className="flex items-start gap-1 rounded-md bg-muted/40 p-2">
+      <pre
+        tabIndex={0}
+        className="min-w-0 flex-1 overflow-x-auto font-mono text-xs"
+      >
+        {text}
+      </pre>
+      <CopyButton value={text} />
     </div>
   )
 }

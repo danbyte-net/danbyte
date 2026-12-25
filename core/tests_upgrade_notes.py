@@ -203,7 +203,10 @@ class RealNotesTests(APITestCase):
         # the root steps of the release that runs, for anyone with sudo
         self.assertIn(f"| sudo DANBYTE_VERSION={__version__} ", command)
         self.assertIn("sh -c 'cd /root && bash -s -- --host-only && ", command)
-        self.assertEqual(command.splitlines()[-1], "sudo ./install.sh --host-only")
+        # one command, to be copied as it is
+        self.assertNotIn("#", command)
+        self.assertEqual(command.count("--host-only"), 1)
+        self.assertIn("sudo ./install.sh --host-only", un._host_card([un.NOTES[0]])["body"])
         note = next(n for n in un.NOTES if n.id == "0.16.12-logrotate")
         self.assertTrue(note.as_dict()["snippet"].startswith(f"{command}\n# or by hand:\n"))
         wildcard = next(n for n in un.NOTES if n.id == "0.17.0-wildcard-access")
@@ -544,7 +547,8 @@ class HostCardTests(APITestCase):
         pending = self.client.get("/api/system/upgrade-notes/").json()["pending"]
         self.assertEqual([n["id"] for n in pending], [un.HOST_STEPS_ID, "1.1.0-plain"])
         card = pending[0]
-        self.assertEqual(card["snippet"].splitlines()[-1], "sudo ./install.sh --host-only")
+        self.assertEqual(card["snippet"], un.host_sync_command())
+        self.assertIn("sudo ./install.sh --host-only", card["body"])
         self.assertEqual([p["id"] for p in card["parts"]], ["1.1.0-nginx", "1.0.0-unit"])
         self.assertEqual(card["parts"][0]["snippet"], "sudo nginx -t")
         r = self.client.post("/api/system/upgrade-notes/ack/", {"ids": [un.HOST_STEPS_ID]},
