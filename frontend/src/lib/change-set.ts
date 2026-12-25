@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 
 import { isFormPage, setViewing, setWorking } from "@/lib/change-set-request"
 import type { CollectedIn } from "@/lib/change-set-request"
+import { onTabCleared } from "@/lib/kept-here"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 
 /**
@@ -407,6 +408,8 @@ export function whyPageOutside(pathname: string): string | null {
   const label = typeOfPage(pathname)
   return (label && whyOutside(label)) ?? REASON
 }
+
+onTabCleared(() => workIn(null))
 
 if (typeof window !== "undefined") {
   try {

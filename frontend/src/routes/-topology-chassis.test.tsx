@@ -33,6 +33,7 @@ import type {
   TopologyQuery,
   TopologyViewSaved,
 } from "@/lib/api"
+import { keptFor, writeKept } from "@/lib/kept-here"
 import { Route as LayoutRoute } from "./topology"
 import { Route } from "./topology.map"
 
@@ -148,6 +149,7 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   localStorage.clear()
+  keptFor(1, "t")
   canvasProps.length = 0
   toastMock.mockReset()
   answers = {
@@ -226,10 +228,7 @@ async function drawn() {
 describe("Diagram stacking a view does not name", () => {
   // This browser's No view stacks top to bottom.
   const noViewStacks = () =>
-    localStorage.setItem(
-      MAP_KEY,
-      JSON.stringify({ filters: { diagram: { chassis: "v" } } })
-    )
+    writeKept(MAP_KEY, { filters: { diagram: { chassis: "v" } } })
 
   it("keeps a view arranged before stacks unstacked, whatever No view does here", async () => {
     noViewStacks()
@@ -258,10 +257,7 @@ describe("Diagram stacking a view does not name", () => {
 
   it("stacks a view not arranged by hand, and one that says so", async () => {
     noViewStacks()
-    localStorage.setItem(
-      MAP_KEY,
-      JSON.stringify({ filters: { diagram: { chassis: "off" } } })
-    )
+    writeKept(MAP_KEY, { filters: { diagram: { chassis: "off" } } })
     answers[`/api/topology-views/${V}/`] = savedView({
       filters: { viewStyle: "diagram" },
     })
@@ -280,10 +276,7 @@ describe("Diagram stacking a view does not name", () => {
   })
 
   it("opens No view as this browser left it", async () => {
-    localStorage.setItem(
-      MAP_KEY,
-      JSON.stringify({ filters: { diagram: { chassis: "h" } } })
-    )
+    writeKept(MAP_KEY, { filters: { diagram: { chassis: "h" } } })
     mount("/topology?view=none&tab=diagram")
     await drawn()
     await waitFor(() => expect(last()?.chassis?.mode).toBe("h"))

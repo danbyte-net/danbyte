@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 import type { Me, ObjectPerms, RBACAction } from "@/lib/api"
+import { keptFor } from "@/lib/kept-here"
 import { setPeoplePages } from "@/lib/people-pages"
 import { setCapacityThresholds } from "@/lib/rack-capacity"
 import { browserZone } from "@/lib/zones"
@@ -53,6 +54,7 @@ export function useMe() {
       // set them before anything that colours a rack renders.
       setCapacityThresholds(me.capacity_thresholds)
       setPeoplePages(!!me.people_pages)
+      keptFor(me.id, me.active_tenant?.id)
       return me
     },
     staleTime: 5 * 60_000,
