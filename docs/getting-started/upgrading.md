@@ -84,11 +84,13 @@ cd ~/danbyte
 
 When an amber badge **After upgrade** shows at the top, click it and do the steps in the list. Each goes away when it is done.
 
-For the steps that need root, run this from the bundle of the release that runs now:
+For the steps that need root, run this on the server with the version that runs now. It downloads the release again and asks for your sudo password:
 
 ```bash
-sudo ./install.sh --host-only
+cd && curl -fsSL https://danbyte.net/install.sh | DANBYTE_VERSION=<version> bash -s -- --host-only
 ```
+
+Without internet, copy the release bundle to the server, unpack it there and run `sudo ./install.sh --host-only` in its folder.
 
 An nginx site that you have edited isn't replaced. The new one is put beside it as `danbyte.conf.new`. `--adopt` replaces it and keeps a copy. With a site of your own, compare it with `deploy/nginx/danbyte.prod.conf.template`.
 

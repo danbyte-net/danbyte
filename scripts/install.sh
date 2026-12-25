@@ -646,7 +646,7 @@ fi
 # ── 10. logrotate, nginx + TLS, the certificate unit (from this bundle) ──────
 # Rotation for the log files: the app rotates nothing itself when this
 # exists (#231). The nginx site and the root unit that applies a certificate
-# the app drops (Settings → Updates → Site certificate). Rendered from this
+# the app drops (Settings → Network → Site certificate). Rendered from this
 # bundle as root; nothing from the app directory runs as root. (An upgrade
 # never gets here: its root unit does this once the stage is done.)
 step "Host: logrotate$( [ "$DO_NGINX" -eq 1 ] && echo ", nginx + TLS for $HOST, certificate unit")"
@@ -665,7 +665,7 @@ fi
 CERT_NEXT=""
 if grep -q '"certificate":"self-signed"' /etc/danbyte/host-sync.json 2>/dev/null; then
   CERT_NEXT="
-  • The certificate is self-signed. Settings → Updates → Site certificate
+  • The certificate is self-signed. Settings → Network → Site certificate
     gets a real one (Let's Encrypt in one click) or takes an uploaded pair."
 fi
 cat <<EOF

@@ -198,14 +198,37 @@ class RealNotesTests(APITestCase):
         from danbyte import __version__
 
         command = un.host_sync_command()
-        # the root steps of the release that runs, from its bundle
+        # the root steps of the release that runs, for anyone with sudo
+        self.assertIn(f"| DANBYTE_VERSION={__version__} bash -s -- --host-only\n", command)
+        self.assertTrue(command.startswith("cd && curl "))
+        self.assertNotIn("/root", command)
         self.assertEqual(command.splitlines()[-1], "sudo ./install.sh --host-only")
-        self.assertIn(f"/releases/download/v{__version__}/danbyte-{__version__}-linux-x86_64.tar.gz\n", command)
-        self.assertIn(f"sha256sum -c danbyte-{__version__}-linux-x86_64.tar.gz.sha256", command)
         note = next(n for n in un.NOTES if n.id == "0.16.12-logrotate")
         self.assertTrue(note.as_dict()["snippet"].startswith(f"{command}\n# or by hand:\n"))
         wildcard = next(n for n in un.NOTES if n.id == "0.17.0-wildcard-access")
         self.assertNotIn("install.sh", wildcard.as_dict()["snippet"])
+
+    def test_the_stamp_ends_the_root_steps_when_nginx_cannot_be_read(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        note = next(n for n in un.NOTES if n.id == "0.22.0-nginx-library-csp")
+        want = un.host_sources_digest()
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(un, "HOST_SYNC_STAMP", str(Path(d) / "s.json")), \
+                mock.patch.object(un, "_site_config", return_value=None):
+            self.assertFalse(un._done(note))
+            for nginx, ok, done in (("re-rendered", True, True), ("fresh", True, True),
+                                    ("current", True, True), ("edited", True, False),
+                                    ("off", True, False), ("re-rendered", False, False)):
+                Path(un.HOST_SYNC_STAMP).write_text(
+                    json.dumps({"sources": want, "ok": ok, "nginx": nginx}))
+                self.assertEqual(un._done(note), done, (nginx, ok))
+            Path(un.HOST_SYNC_STAMP).write_text(
+                json.dumps({"sources": "0" * 64, "ok": True, "nginx": "fresh"}))
+            self.assertFalse(un._done(note))
 
     def test_no_step_has_root_run_a_file_from_the_app_directory(self):
         # The app directory belongs to the service account: a script or a

@@ -2,7 +2,7 @@
 # Put the certificate Danbyte dropped in front of nginx - as root, from the
 # danbyte-tls.path unit, never from the app.
 #
-# The app (Settings → Updates → Site certificate) writes a pair into the
+# The app (Settings → Network → Site certificate) writes a pair into the
 # folder it owns, deploy/nginx/certs/, then a stamp file danbyte.apply as its
 # last write. This runs when the stamp appears: verifies the pair, keeps the
 # live pair aside, installs the new one where the live nginx config reads

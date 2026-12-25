@@ -186,7 +186,7 @@ case "$END" in
       stage_warnings | while IFS= read -r _w; do warn "$_w"; done
     fi
     if [ "$NGINX" = 1 ] && grep -q '"certificate":"self-signed"' "$STAMP" 2>/dev/null; then
-      say "  The certificate is self-signed. Settings → Updates → Site certificate gets a"
+      say "  The certificate is self-signed. Settings → Network → Site certificate gets a"
       say "  real one (Let's Encrypt in one click) or takes an uploaded pair."
     fi
     _n=$(notes_left)

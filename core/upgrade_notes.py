@@ -81,20 +81,13 @@ def host_sync_command() -> str:
     same bundle - ``--host-only`` changes no code."""
     from danbyte import __version__
 
-    from .version import DEFAULT_RELEASE_REPO
-
     # An upgrade from the app deletes its bundle when it is done, so the
-    # command fetches a copy root owns rather than send anyone looking.
+    # installer of the website fetches it again and checks its SHA-256. It
+    # needs no root shell: it asks for sudo itself, for the last part only.
     v = __version__
-    name = f"danbyte-{v}-linux-x86_64"
     return (
-        f"# as root, outside the app directory (an upgrade from the app keeps no bundle);\n"
-        f"# offline, copy {name}.tar.gz and its .sha256 here instead of curl:\n"
-        f"cd /root\n"
-        f"curl -fLO {DEFAULT_RELEASE_REPO}/releases/download/v{v}/{name}.tar.gz\n"
-        f"curl -fLO {DEFAULT_RELEASE_REPO}/releases/download/v{v}/{name}.tar.gz.sha256\n"
-        f"sha256sum -c {name}.tar.gz.sha256\n"
-        f"sudo tar xzf {name}.tar.gz && cd {name}\n"
+        f"cd && curl -fsSL https://danbyte.net/install.sh | DANBYTE_VERSION={v} bash -s -- --host-only\n"
+        f"# without internet, copy danbyte-{v}-linux-x86_64.tar.gz to the server and unpack it there. Then, in its folder:\n"
         "sudo ./install.sh --host-only"
     )
 
@@ -1294,7 +1287,7 @@ NOTES: tuple[UpgradeNote, ...] = (
         version="0.16.0",
         title="Install the certificate service",
         body=(
-            "Needed to change the certificate of this website under Settings → Updates "
+            "Needed to change the certificate of this website under Settings → Network "
             "→ Site certificate. New installations already have it."
         ),
         snippet=_TLS_UNIT,
@@ -1334,7 +1327,23 @@ NOTES: tuple[UpgradeNote, ...] = (
 )
 
 
+def _host_synced() -> bool:
+    """Whether root ran the host steps of the release that runs and nginx took
+    them. nginx's file is often for root alone, so a check that reads it can't
+    see that; the stamp says it. An edited site is left to the note's own check."""
+    import json
+    from pathlib import Path
+
+    try:
+        stamp = json.loads(Path(HOST_SYNC_STAMP).read_text())
+    except (OSError, ValueError):
+        return False
+    return _host_files_applied() and stamp.get("nginx") in ("current", "re-rendered", "fresh")
+
+
 def _done(note: UpgradeNote) -> bool:
+    if note.host and _host_synced():
+        return True
     if note.check is None:
         return False
     try:
@@ -1400,9 +1409,10 @@ def _host_card(notes: list[UpgradeNote]) -> dict:
         "title": "Update this server as root",
         "body": (
             "An upgrade from the web app can't do these steps, because they need "
-            "root. The commands below download the release bundle again and do "
-            "all of them. Never run install.sh from the app directory, because "
-            "the Danbyte account can change the files there."
+            "root. Run this command on the server, as a user who can use sudo. "
+            "It downloads the release again and does all of them. Never run "
+            "install.sh from the app directory, because the Danbyte account can "
+            "change the files there."
         ),
         "snippet": host_sync_command(),
         "docs": "getting-started/upgrading/#after-an-upgrade",
