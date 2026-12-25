@@ -44,7 +44,26 @@ def site_certificate(request):
             row.auto_renew = bool(request.data.get("auto_renew"))
             row.updated_by = request.user
             row.save(update_fields=["auto_renew", "updated_by", "updated_at"])
-    return Response(site_tls.status())
+    return Response({**site_tls.status(), "watch": _watch(request)})
+
+
+def _watch(request) -> dict | None:
+    """Whether the active tenant alerts before this certificate expires."""
+    from api.views import _get_active_tenant
+    from monitoring.models import MonitoringSettings, WatchedEndpoint
+
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return None
+    policy = MonitoringSettings.for_tenant(tenant)
+    return {
+        "on": WatchedEndpoint.objects.filter(
+            tenant=tenant, host=site_tls.public_host(), port=443, server_name="",
+            enabled=True).exists(),
+        "alerts_enabled": policy.cert_expiry_alerts_enabled,
+        "days": [policy.cert_expiry_warning_days, policy.cert_expiry_critical_days],
+        "tenant": tenant.name,
+    }
 
 
 @extend_schema(
@@ -166,15 +185,16 @@ def site_certificate_acme(request):
 
 
 @extend_schema(
-    summary="Watch the site's own endpoint for expiry (superuser only)", tags=["services"],
-    request=None,
+    summary="Watch the site's own endpoint for expiry, or stop (superuser only)", tags=["services"],
+    request=OpenApiTypes.OBJECT,
     responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description="The watched endpoint."),
 )
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def site_certificate_watch(request):
-    """A watched endpoint for the public host in the active tenant, so the
-    existing expiry alerting covers the site's own certificate."""
+    """``{on?: true}``: a watched endpoint for the public host in the active
+    tenant, so the existing expiry alerting covers the site's own certificate.
+    ``false`` switches it off and keeps it."""
     from api.views import _get_active_tenant
     from monitoring.models import WatchedEndpoint
 
@@ -183,12 +203,23 @@ def site_certificate_watch(request):
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=403)
+    on = request.data.get("on", True)
+    if not isinstance(on, bool):
+        return Response({"on": ["Must be true or false."]}, status=400)
     host = site_tls.public_host()
+    where = {"tenant": tenant, "host": host, "port": 443, "server_name": ""}
+    if not on:
+        for ep in WatchedEndpoint.objects.filter(**where, enabled=True):
+            ep.enabled = False
+            ep.save(update_fields=["enabled", "updated_at"])
+        return Response({"host": host, "on": False})
     ep, created = WatchedEndpoint.objects.get_or_create(
-        tenant=tenant, host=host, port=443, server_name="",
-        defaults={"allow_self_signed": True},
+        **where, defaults={"allow_self_signed": True},
     )
-    return Response({"id": str(ep.id), "host": host, "created": created}, status=201 if created else 200)
+    if not ep.enabled:
+        ep.enabled = True
+        ep.save(update_fields=["enabled", "updated_at"])
+    return Response({"id": str(ep.id), "host": host, "on": True, "created": created}, status=201 if created else 200)
 
 
 def _facts_json(f: dict) -> dict:

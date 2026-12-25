@@ -2016,7 +2016,7 @@
         "Replace certificate",
         "Upload certificate",
         "Renews by itself",
-        "Alert before it expires",
+        "Expiry alert",
         "Self-signed",
         "Certificate",
         "Private key",

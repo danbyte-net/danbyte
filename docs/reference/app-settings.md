@@ -1230,7 +1230,7 @@ The TLS certificate of the Danbyte website.
 | **Replace certificate → New self-signed certificate** | For the names it has, or for other names. | - |
 | **Replace certificate → Upload certificate** | **Certificate**, **Private key** and, if there is one, the **Certificate chain**. | - |
 | **Renews by itself** | Makes a new self-signed certificate when fewer than 30 days are left. | On |
-| **Alert before it expires** | Adds the certificate to the monitored ones. | - |
+| **Expiry alert** | Alerts in the tenant you are in, before the certificate expires. | Off |
 
 More: [The site's own certificate](../monitoring/certificates/site.md).
 

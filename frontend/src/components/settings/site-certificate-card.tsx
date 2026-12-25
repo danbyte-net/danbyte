@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { ChevronDown } from "lucide-react"
 import { toast } from "sonner"
 
@@ -8,6 +9,7 @@ import type { Issuer, Paginated } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { isLetsEncryptDirectory } from "@/lib/certificate-objects"
 import { useDateFormat } from "@/lib/datetime"
+import { toSetting } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -93,6 +95,14 @@ export interface SiteCertificateStatus {
       identifiers: string[]
     } | null
   } | null
+  /** Whether this tenant alerts before the certificate expires. */
+  watch: {
+    on: boolean
+    alerts_enabled: boolean
+    /** Days before: a warning, then critical. */
+    days: [number, number]
+    tenant: string
+  } | null
 }
 
 const KEY = ["site-certificate"]
@@ -141,17 +151,15 @@ export function SiteCertificateCard() {
     onError: (e) => apiErrorToast(e),
   })
   const watch = useMutation({
-    mutationFn: () =>
-      api<{ id: string; host: string; created: boolean }>(
-        "/api/system/site-certificate/watch/",
-        { method: "POST" }
-      ),
-    onSuccess: (r) =>
-      toast.success(
-        r.created
-          ? `${r.host} is now monitored`
-          : `${r.host} was already monitored`
-      ),
+    mutationFn: (on: boolean) =>
+      api("/api/system/site-certificate/watch/", {
+        method: "POST",
+        body: JSON.stringify({ on }),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watched-endpoints"] })
+      return refresh()
+    },
     onError: (e) => apiErrorToast(e),
   })
 
@@ -259,6 +267,20 @@ export function SiteCertificateCard() {
             value: `No answer on port 443 of ${d.host}.`,
           },
         ]),
+    ...(d.watch
+      ? [
+          {
+            label: "Expiry alert",
+            value: (
+              <WatchSwitch
+                watch={d.watch}
+                pending={watch.isPending}
+                onChange={(on) => watch.mutate(on)}
+              />
+            ),
+          },
+        ]
+      : []),
     ...(state ? [{ label: "Installation", value: state }] : []),
     ...(order && order.status !== "valid"
       ? [
@@ -347,15 +369,6 @@ export function SiteCertificateCard() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button
-          writes="POST /api/system/site-certificate/watch/"
-          size="sm"
-          variant="ghost"
-          onClick={() => watch.mutate()}
-          disabled={watch.isPending}
-        >
-          Alert before it expires
-        </Button>
         {s && (
           <Button
             size="sm"
@@ -391,6 +404,45 @@ export function SiteCertificateCard() {
         />
       )}
     </SettingsCard>
+  )
+}
+
+function WatchSwitch({
+  watch: w,
+  pending,
+  onChange,
+}: {
+  watch: NonNullable<SiteCertificateStatus["watch"]>
+  pending: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Switch
+        aria-label="Expiry alert"
+        writes="POST /api/system/site-certificate/watch/"
+        checked={w.on}
+        disabled={pending}
+        onCheckedChange={onChange}
+      />
+      <InfoTip>
+        Danbyte checks the certificate every day, and alerts in tenant{" "}
+        {w.tenant}. It is one of the watched endpoints there.
+      </InfoTip>
+      {w.on &&
+        (w.alerts_enabled ? (
+          <Link to="/watched-endpoints" className="link">
+            {w.days[0]} and {w.days[1]} days before
+          </Link>
+        ) : (
+          <>
+            <Badge variant="warning">off for {w.tenant}</Badge>
+            <Link {...toSetting("monitoring.certificates")} className="link">
+              Certificate alerts
+            </Link>
+          </>
+        ))}
+    </span>
   )
 }
 

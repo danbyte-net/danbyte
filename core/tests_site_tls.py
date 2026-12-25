@@ -310,6 +310,36 @@ class ApiTests(APITestCase):
         self.assertEqual(self.client.get("/api/system/site-certificate/").status_code, 403)
         self.assertEqual(self.client.post("/api/system/site-certificate/self-signed/").status_code, 403)
 
+    def test_the_expiry_alert_is_a_switch_for_the_active_tenant(self):
+        from monitoring.models import WatchedEndpoint
+
+        org = Organization.objects.create(name="Acme", slug="acme")
+        here, other = (Tenant.objects.create(org=org, name=n, slug=n.lower())
+                       for n in ("Here", "Other"))
+        self.client.force_login(self.root)
+        session = self.client.session
+        session["current_tenant_id"] = str(here.pk)
+        session.save()
+        WatchedEndpoint.objects.create(tenant=other, host="site.example")
+        url = "/api/system/site-certificate/"
+
+        def watch():
+            with mock.patch.object(site_tls, "served", return_value=None):
+                return self.client.get(url).json()["watch"]
+
+        with mock.patch.object(site_tls, "public_host", return_value="site.example"):
+            self.assertEqual(watch(), {"on": False, "alerts_enabled": True, "days": [30, 7],
+                                       "tenant": "Here"})
+            for body, on in (({}, True), ({"on": False}, False), ({"on": True}, True)):
+                r = self.client.post(f"{url}watch/", body, format="json")
+                self.assertLess(r.status_code, 300, r.content)
+                self.assertIs(watch()["on"], on)
+            self.assertEqual(
+                self.client.post(f"{url}watch/", {"on": "no"}, format="json").status_code, 400)
+        # The same row all along, and the other tenant's is left alone.
+        self.assertEqual(WatchedEndpoint.objects.filter(tenant=here).count(), 1)
+        self.assertTrue(WatchedEndpoint.objects.get(tenant=other).enabled)
+
     def test_status_upload_and_self_signed(self):
         self.client.force_login(self.root)
         with mock.patch.object(site_tls, "served", return_value=None):
