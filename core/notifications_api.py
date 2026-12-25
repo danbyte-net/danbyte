@@ -15,7 +15,6 @@ from auth_api.people_scope import current as people_now
 
 from .models import Notification
 
-
 #: What the bell asks for each minute.
 NEWEST = 30
 
