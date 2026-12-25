@@ -576,6 +576,14 @@ class ChatTests(Base):
 
 
 class SocketTests(TransactionTestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # These tests empty the database, also of what the migrations put in.
+        from auth_api.builtin_groups import ensure_builtin_groups
+
+        ensure_builtin_groups()
+
     def test_steps_answer_and_stop(self):
         from channels.testing import WebsocketCommunicator
 

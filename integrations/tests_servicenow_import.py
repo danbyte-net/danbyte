@@ -740,6 +740,14 @@ class JobTests(Base):
 
 
 class LockTests(TransactionTestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # These tests empty the database, also of what the migrations put in.
+        from auth_api.builtin_groups import ensure_builtin_groups
+
+        ensure_builtin_groups()
+
     def test_two_runs_of_one_connection_never_overlap(self):
         import threading
         import uuid

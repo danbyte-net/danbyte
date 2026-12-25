@@ -211,6 +211,14 @@ class PlacesTests(ChatBase):
 class TwoSocketsTests(TransactionTestCase):
     """The count is one for all sockets of a person."""
 
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # These tests empty the database, also of what the migrations put in.
+        from auth_api.builtin_groups import ensure_builtin_groups
+
+        ensure_builtin_groups()
+
     def test_over_sockets(self):
         base = ChatBase("say")
         base.setUp()

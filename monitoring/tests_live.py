@@ -36,6 +36,14 @@ def _run(coro):
 
 @override_settings(CHANNEL_LAYERS=IN_MEMORY)
 class LiveFeedTests(TransactionTestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # These tests empty the database, also of what the migrations put in.
+        from auth_api.builtin_groups import ensure_builtin_groups
+
+        ensure_builtin_groups()
+
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")
         self.tenant = Tenant.objects.create(org=org, name="Acme", slug="acme")
@@ -179,6 +187,14 @@ class LiveFeedTests(TransactionTestCase):
 class ProbeRingTests(TransactionTestCase):
     """The last minutes of raw probes for a watched fast check - a ring in
     Redis, newest first, gone when nobody looks."""
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # These tests empty the database, also of what the migrations put in.
+        from auth_api.builtin_groups import ensure_builtin_groups
+
+        ensure_builtin_groups()
 
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")
