@@ -43,9 +43,12 @@ import {
 export function SettingsGrid({
   children,
   className,
+  threeFrom,
 }: {
   children: React.ReactNode
   className?: string
+  /** Px of width a third column starts at, for a page of many narrow cards. */
+  threeFrom?: number
 }) {
   const root = useRef<HTMLDivElement>(null)
   const cards = Children.toArray(children)
@@ -63,7 +66,7 @@ export function SettingsGrid({
     const heights = [...el.children].map((c) =>
       Math.ceil(c.firstElementChild?.getBoundingClientRect().height ?? 0)
     )
-    const room = columnsFor(el.clientWidth)
+    const room = columnsFor(el.clientWidth, threeFrom)
     const was = current.current
     const stay =
       settled.current &&
@@ -85,7 +88,7 @@ export function SettingsGrid({
     if (JSON.stringify(next) === JSON.stringify(was)) return
     current.current = next
     setLayout(next)
-  }, [])
+  }, [threeFrom])
 
   useLayoutEffect(() => {
     const el = root.current

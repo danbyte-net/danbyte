@@ -407,6 +407,24 @@ class SystemUpdatesApiTests(APITestCase):
         self.assertFalse(tags["v0.2.0"]["is_current"])
         self.assertIn("New", tags["v0.2.0"]["body"])  # changelog surfaced
 
+    def test_names_the_newest_release_and_the_ones_there_is_no_way_back_to(self):
+        from unittest.mock import patch
+
+        from core.update_check import refresh
+
+        self.client.force_login(self.admin)
+        fake = [{"tag": t, "name": t, "body": "", "published_at": None,
+                 "prerelease": False, "has_binary": False}
+                for t in ("v0.2.1", "v0.3.0", "v0.2.0", "v0.1.0")]
+        with patch("core.github.list_releases", return_value=fake):
+            refresh()
+        for running, newest, older in (("0.2.0", "v0.3.0", ["v0.1.0"]),
+                                       ("0.3.0", "", ["v0.2.1", "v0.2.0", "v0.1.0"])):
+            with patch("core.version.system_version", return_value={"version": running}):
+                d = self.client.get("/api/system/updates/").json()
+            self.assertEqual((d["newest"], d["update_available"]), (newest, bool(newest)))
+            self.assertEqual([r["tag"] for r in d["releases"] if r["is_older"]], older)
+
     def test_stable_channel_hides_prereleases(self):
         from unittest.mock import patch
 

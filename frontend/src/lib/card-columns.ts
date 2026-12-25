@@ -7,9 +7,9 @@ const WORTH = 24
 const MANY = 60_000
 
 /** How many columns there is room for: a card stays between a form's width
- * and about 1000 px. */
-export function columnsFor(width: number): number {
-  return width >= 1700 ? 3 : width >= 760 ? 2 : 1
+ * and about 1000 px. `three`: the width a third column starts at. */
+export function columnsFor(width: number, three = 1700): number {
+  return width >= three ? 3 : width >= 760 ? 2 : 1
 }
 
 /**

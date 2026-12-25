@@ -10806,7 +10806,13 @@ export interface SystemUpdates {
     prerelease: boolean
     has_binary: boolean
     is_current: boolean
+    /** There is no way back to it. */
+    is_older?: boolean
   }[]
+  /** The newest one after the running release, or "". */
+  newest?: string
+  /** This server has no internet access. */
+  disabled?: boolean
   error?: string
   /** No release list cached yet; a background refresh is on its way. */
   checking?: boolean

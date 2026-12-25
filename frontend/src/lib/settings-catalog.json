@@ -2111,7 +2111,7 @@
       "description": "Restart Danbyte or one of its services",
       "page": "updates",
       "keywords": ["service", "restart", "worker", "rq", "daemon", "systemd"],
-      "fields": ["Restart Danbyte"],
+      "fields": ["Restart Danbyte", "Background workers"],
       "scopes": ["deployment"],
       "docs": "features/jobs/#worker-pool-size"
     },

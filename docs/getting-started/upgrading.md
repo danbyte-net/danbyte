@@ -20,7 +20,7 @@ Read [Notes for some releases](upgrade-notes.md) first when you come from an old
 You need to be an administrator of the installation.
 
 1. Open [**Settings → Updates**](../reference/app-settings.md#updates). A blue **Update available** badge at the top leads there.
-2. Under **Releases**, read what is new, and press **Upgrade to this**.
+2. Read what is new under **Releases**, and press **Upgrade to** at the top.
 3. Wait. The bar at the top shows the download and then each step, also on **Jobs** and to other administrators. Closing the page stops nothing.
 4. When it is done, press **Reload** and do the [steps after the upgrade](#after-an-upgrade), if there are any.
 

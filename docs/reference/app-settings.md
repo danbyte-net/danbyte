@@ -1264,6 +1264,8 @@ More: [Internal addresses](settings.md#outbound-requests-ssrf-guard).
 
 In the group *This installation*. `/settings/updates`
 
+At the top is the version that runs and **Upgrade to** when there is a newer one. During an upgrade its progress is there.
+
 ### Release source {#install-source}
 
 **Settings → Updates → Release source**  
@@ -1273,7 +1275,7 @@ Where Danbyte looks for new versions, and whether it installs them itself.
 
 | Setting | What it does | Default |
 |---|---|---|
-| **GitHub address** |  | Empty: the official source |
+| **GitHub address** | Where Danbyte looks for new versions. | Empty: the official source |
 | **GitHub token** | Only for a private repository. | Empty |
 | **This server has no internet access** | Danbyte then never looks for new versions. | Off |
 | **Hide "Update available" in the top bar** |  | Off |
@@ -1312,7 +1314,7 @@ More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 **Settings → Updates → Releases**  
 Level: all tenants. Who: administrators of all tenants.
 
-The releases there are, with **Upgrade**. Nothing is set here.
+The releases there are, one line each. Open one to read what changed. **Upgrade** is on those newer than yours. Nothing is set here.
 
 More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 
@@ -1321,7 +1323,7 @@ More: [Upgrade to a new version](../getting-started/upgrading.md#from-danbyte).
 **Settings → Updates → Steps after the upgrade**  
 Level: all tenants. Who: administrators of all tenants.
 
-What is still to do by hand after an upgrade. The card is there while something is.
+What is still to do by hand after an upgrade. Open a step for the text and the commands, and press **Done** after it. The card is there while something is left.
 
 More: [After an upgrade](../getting-started/upgrading.md#after-an-upgrade).
 
