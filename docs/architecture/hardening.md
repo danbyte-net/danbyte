@@ -12,6 +12,68 @@ The site has Mozilla's *intermediate* settings: TLS 1.2 and 1.3, and on 1.2 only
 
 They hold for the whole server block. When another site on the same nginx is the default for port 443, a client that sends no name gets that one's settings.
 
+## danbyte-harden {#danbyte-harden}
+
+`scripts/danbyte-harden` sets up [the firewall and fail2ban](../getting-started/hardening.md#firewall). It is Python with the standard library only, because it reads addresses from people and must run before Danbyte's own Python is there.
+
+### Who runs what
+
+If somebody breaks into the web part, opening the firewall is what they do next. So the app can't.
+
+- Only a copy that root owns runs as root: `/usr/local/libexec/danbyte/danbyte-harden`. `scripts/host-sync.sh` puts it there from the bundle.
+- The command is `sudo danbyte-harden` and not `sudo danbyte harden`. `/usr/local/bin/danbyte` is a link into the app's directory, so with `sudo` root would run a file that the account `danbyte` can change.
+- From the app's directory it takes one thing: `deploy/harden/ports.json`, on `update`. It follows no link, accepts only the known fields, shows a person what changes, and writes the list again itself.
+- No command goes through a shell.
+
+| File | Who reads it | What |
+|---|---|---|
+| `/etc/danbyte/harden.json` | All | The answers. The server is hardened when it is there |
+| `/var/lib/danbyte-harden/state.json` | All | What is on, the open ports, who is blocked. A root timer writes it every hour. The app only reads it |
+| `/var/lib/danbyte-harden/origin.json` | Root | How the server was before, for `undo` |
+| `/var/lib/danbyte-harden/before/` | Root | Copies for the way back, until `keep` |
+
+### The way back
+
+The files that change are copied, and a timer is started, before anything changes. If the timer doesn't start, nothing is changed.
+
+The timer is a real unit that is enabled, not one from `systemd-run`, because that one is gone after a restart. It counts from its own start (`OnActiveSec`), so a wrong clock doesn't matter and a restart begins the 5 minutes again. If putting back fails, systemd tries again every 20 seconds.
+
+A step that fails, Ctrl+C, or an SSH session that drops puts all back at once. The timer is for the rest, such as `kill -9`.
+
+`keep` in the same SSH session proves nothing, so it asks again there. With `-y` there is nobody to run it: the way back is on while it works, and off after Danbyte and SSH answered.
+
+`undo` can come months later. It doesn't use the copies, but takes away its own things: rules with the comment `danbyte`, and files with its first line.
+
+### fail2ban
+
+- **A log of its own.** nginx writes `/var/log/nginx/danbyte-watch.log` with the address, the time, a word and the status, and nothing that the visitor typed. So nobody can get another address blocked with a trick in a name. The usual log has the path as it was sent, so `/api/auth/%6cogin/` would not be seen, and its format may be another on some servers.
+- **Not the app's log,** for the same reason.
+- **401 and 403 aren't counted.** An open tab with an old session makes many of them.
+- **10 tries.** An office can share one address. The app's own limit for each account is stricter and comes first.
+- **Not the whole list is spared,** only this server, the proxy and the address of the SSH session. A PC on the network that guesses passwords must be blocked.
+- **Blocks are in fail2ban's own nftables table,** before `ufw`. That one lets open connections go on, and this cuts them.
+- **Behind a proxy** the firewall only sees the proxy. nginx then refuses the address. The jails for Danbyte are off when nginx trusts another proxy than the one you gave.
+- **`dbpurgeage` is 8 days,** because fail2ban forgets after a day by default, and a block of a week would be gone after a restart.
+- **OpenSSH 9.8** and later log as `sshd-session`. The jail reads both names from the journal. Debian 12 and 13 have no `auth.log`.
+
+### What it leaves as it is
+
+- An SSH setting that is stricter already.
+- Sign-in as root with a password, when that is how you are signed in and root has no key.
+- A strict return path check. Else it is loose (2), because strict breaks a server with two networks.
+- Security updates with settings of your own. On Debian its own settings take only the security archive.
+
+There is no auditd, no AppArmor profile, no CIS profile and no rule for outgoing traffic. Checks, SNMP and discovery must reach everything, and the others break more than they help here.
+
+### A new port
+
+`deploy/harden/ports.json` is the one list of what Danbyte needs open. `core/tests_harden.py` fails when nginx or a unit listens on the network and isn't in it. Give a new port the release in `since`: the after-upgrade step takes its id from the newest one.
+
+| How the server is upgraded | What happens |
+|---|---|
+| Installer, or `--host-only` | The new rules go in by themselves, with the lists that are there. What you turned off by hand stays off |
+| From the application | It has no root. The port stays closed, and an after-upgrade step gives the command `sudo danbyte-harden update` |
+
 ## Limits on signing in
 
 Django counts failures for each account and client. But every try costs a web worker a password hash, and a flood that changes the name each time never reaches the limit of an account. So nginx also limits by address.
