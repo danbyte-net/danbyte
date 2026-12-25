@@ -5,6 +5,11 @@ The browser hits ``/api/auth/sso/<slug>/login/`` (from a login-page button),
 gets redirected to the IdP, and comes back to ``/api/auth/sso/<slug>/callback/``
 where we validate and establish the Django session, then land on the SPA. State
 + nonce live in the server-side session across the round trip.
+
+A SAML answer is a POST from the provider's site, so it arrives without this
+site's session cookie and could come from any browser. It signs nobody in: it
+redirects to ``.../finish/`` with a ticket, a request of our own that brings the
+session again, and that signs in only the session that started it.
 """
 from __future__ import annotations
 
@@ -12,6 +17,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 from django.contrib.auth import login as auth_login
+from django.core import signing
 from django.http import HttpResponse, HttpResponseRedirect
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -26,6 +32,14 @@ from .sso import SsoError, build_authorize_url, exchange_code, new_pkce_pair, re
 MODEL_BACKEND = "django.contrib.auth.backends.ModelBackend"
 # How long a SP-initiated SAML AuthnRequest stays valid for its response.
 SAML_REQUEST_MAX_AGE = timedelta(minutes=10)
+#: The SAML sign-ins this browser session started, the latest last. More than
+#: one, for somebody who clicks in two tabs.
+SAML_STARTED = "sso_saml"
+SAML_STARTED_MAX = 5
+#: The provider's answer on its way back to that session: a redirect, no more.
+SAML_TICKET_SALT = "auth_api.saml-sign-in"
+SAML_TICKET_SECONDS = 120
+NOT_STARTED_HERE = "This sign-in was not started in this browser, or it took too long. Try again."
 
 
 def _base_url(request) -> str:
@@ -87,10 +101,13 @@ def sso_login(request, slug):
             )
         except SamlError as exc:
             return _login_redirect(str(exc))
-        # Record the outstanding request in the DB (not the session) - the IdP's
-        # ACS POST is cross-site and the SameSite=Lax session cookie won't ride
-        # along, so the ACS matches the response by InResponseTo against this row.
+        # Record the outstanding request in the DB - the IdP's ACS POST is
+        # cross-site and the SameSite=Lax session cookie won't ride along, so the
+        # ACS matches the response by InResponseTo against this row. The session
+        # keeps it too, for sso_saml_finish.
         SamlLoginState.objects.create(request_id=request_id, provider=provider)
+        started = request.session.get(SAML_STARTED) or []
+        request.session[SAML_STARTED] = [*started, request_id][-SAML_STARTED_MAX:]
         SamlLoginState.objects.filter(
             created_at__lt=timezone.now() - SAML_REQUEST_MAX_AGE
         ).delete()
@@ -131,7 +148,8 @@ def sso_metadata(request, slug):
 def sso_acs(request, slug):
     """SAML assertion consumer - the IdP POSTs the signed Response here. CSRF-
     exempt (cross-site POST); security is the signed, audience/recipient/
-    InResponseTo-checked assertion, not a CSRF token."""
+    InResponseTo-checked assertion, not a CSRF token. It can come from any
+    browser, so :func:`sso_saml_finish` does the signing in."""
     provider = IdentityProvider.objects.filter(
         slug=slug, enabled=True, protocol=IdentityProvider.Protocol.SAML
     ).first()
@@ -177,8 +195,32 @@ def sso_acs(request, slug):
     except (SamlError, SsoError) as exc:
         return _login_redirect(str(exc))
 
-    request.session.pop("sso_slug", None)
-    if not user.is_active:
+    ticket = signing.dumps(
+        {"request": details["in_response_to"], "user": user.pk}, salt=SAML_TICKET_SALT)
+    return HttpResponseRedirect(f"/api/auth/sso/{slug}/finish/?ticket={quote(ticket)}")
+
+
+@require_GET
+def sso_saml_finish(request, slug):
+    """Sign in with the answer :func:`sso_acs` took, in the browser session that
+    asked for it. A link with a ticket made elsewhere signs nobody in, and a
+    ticket counts once: the session forgets the request."""
+    from django.contrib.auth.models import User
+
+    try:
+        said = signing.loads(request.GET.get("ticket") or "", salt=SAML_TICKET_SALT,
+                             max_age=SAML_TICKET_SECONDS)
+    except signing.BadSignature:
+        return _login_redirect(NOT_STARTED_HERE)
+    started = request.session.get(SAML_STARTED) or []
+    if said["request"] not in started:
+        return _login_redirect(NOT_STARTED_HERE)
+    request.session[SAML_STARTED] = [r for r in started if r != said["request"]]
+    if not IdentityProvider.objects.filter(
+            slug=slug, enabled=True, protocol=IdentityProvider.Protocol.SAML).exists():
+        return _login_redirect("Unknown or disabled SSO provider.")
+    user = User.objects.filter(pk=said["user"]).first()
+    if user is None or not user.is_active:
         return _login_redirect("This account is disabled.")
     auth_login(request, user, backend=MODEL_BACKEND)
     return HttpResponseRedirect("/")

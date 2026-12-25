@@ -85,6 +85,7 @@ You can still get in when the provider is down: use the link **Sign in with a lo
 | The provider refuses the redirect address | It must be the same to the letter, with `https` and the slug |
 | Signed in, but nothing can be seen | No group is mapped, or the provider sends no groups |
 | *Refused* for an existing account | [Accounts you already have](#linking-an-existing-account) |
+| *This sign-in was not started in this browser* | Start on Danbyte's own sign-in page, and finish within ten minutes. Open Danbyte with the same address as in the **Reply URL**. The browser must allow cookies |
 | It stopped working after a while, with SAML | The certificate was changed. Use the metadata address |
 
 The second factor is the provider's job. Danbyte doesn't ask for its own.

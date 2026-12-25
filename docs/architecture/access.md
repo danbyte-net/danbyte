@@ -88,6 +88,8 @@ A tenant's own provider can only give groups that stay within that tenant. This 
 
 **SAML** must start at Danbyte. The assertion must be signed, and issuer, audience, recipient, `InResponseTo` and time are all required. Each request can be answered once. They are kept in the database, because the provider's answer is a POST from another site and arrives without the session cookie.
 
+So the answer alone signs nobody in: any browser could have sent it, and somebody could be signed in to an account that isn't theirs. `sso_acs` checks it and redirects to `/api/auth/sso/<slug>/finish/` with a signed ticket that lasts two minutes. That is a normal GET of our own, so the browser sends the session cookie, and the session must have started that request. It needs no `SameSite=None` cookie, so it also works on plain http.
+
 Metadata is read again every hour, so a new certificate at the provider doesn't stop the sign-in.
 
 The provider's address may be private: an administrator typed it, as with LDAP. It is logged.
