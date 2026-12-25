@@ -224,11 +224,12 @@ def dates_changed(tenant_id=None) -> None:
 
 
 def _platform_changed(tenant_id, platform_id) -> None:
-    """The dates of one platform, or what it is mapped to."""
+    """The dates of one platform, its name, or what it is mapped to."""
     from .auto_tags import at_commit, flush, tenants_asking
     from .fields import model_for
 
-    if not tenants_asking(lambda node: node.get("field") in KEYS, tenant=tenant_id):
+    if not tenants_asking(lambda node: node.get("field") in (*KEYS, "platform_name"),
+                          tenant=tenant_id):
         return
     due = set()
     for t in TYPES:

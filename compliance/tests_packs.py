@@ -606,3 +606,37 @@ class EveryRowTests(_Base):
         res = evaluate(self.tenant, rules=made)
         self.assertEqual({r["name"]: r["violations"] for r in res["rules"]},
                          {"required": 1, "forbidden": 1, "regex": 0})
+
+
+class CopyTests(_Base):
+    """The list of rules copies one by sending back what it read."""
+
+    def test_every_kind_of_check_can_be_sent_back_as_a_new_rule(self):
+        kinds = [
+            {"check_type": "expression", "condition": {
+                "kind": "empty", "field": "serial_number", "negated": True}},
+            {"check_type": "eol_status", "eol_fail_on": "ending", "include_software": True},
+            {"check_type": "coverage", "coverage_fail_on": "expired"},
+            {"check_type": "software_target", "fail_on_unknown": True},
+            {"check_type": "vulnerabilities", "vuln_fail_on": "cvss", "cvss_min": "7.5"},
+            {"check_type": "uplinks", "min_count": 2, "count_members": True,
+             "uplink_roles": [str(self.access.pk)]},
+            {"check_type": "power_feeds"},
+            {"check_type": "single_point", "object_types": ["site"]},
+        ]
+        url = "/api/compliance-rules/"
+        for n, kind in enumerate(kinds):
+            with self.subTest(kind["check_type"]):
+                made = self.client.post(url, {
+                    "name": f"r{n}", "object_types": ["device"], "severity": "warning",
+                    **kind}, format="json")
+                self.assertEqual(made.status_code, 201, made.content)
+                read = made.json()
+                copy = self.client.post(url, {
+                    **read, "name": f"r{n} (copy)", "enabled": False, "fail_tag_ids": [],
+                    "pass_tag_ids": []}, format="json")
+                self.assertEqual(copy.status_code, 201, copy.content)
+                same = {k: v for k, v in copy.json().items() if k not in (
+                    "id", "name", "enabled", "created_at", "updated_at")}
+                self.assertEqual(same, {k: read[k] for k in same})
+                self.assertFalse(copy.json()["enabled"])

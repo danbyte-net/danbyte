@@ -44,7 +44,7 @@ The forms of a compliance rule and of an automatic tag have a sparkles icon at t
 3. Say what else you want, such as *also in VLAN 20*. It goes on from the form as it is, with what you typed yourself.
 4. Save the form as always. The assistant never saves it.
 
-**A tag you don't have yet:** press **Create tag "Old-os"** under the answer. The tag is made and put in the rule. Without the right to add tags there is no button. If you have a tag with nearly the same name, such as *Old OS*, the assistant uses that one and says so.
+**A tag you don't have yet:** press **Create tag "Old-os"** under the answer. The tag is made and put in the rule. **Create all** makes all of them. Without the right to add tags there is no button. If you have a tag with nearly the same name, such as *Old OS*, the assistant uses that one and says so.
 
 It asks only if a wrong guess would hit other hosts, for example when a name fits several sites. Click one of the answers. **Stop** ends an answer, and the form stays as it was. Press Escape or the icon to close the field.
 

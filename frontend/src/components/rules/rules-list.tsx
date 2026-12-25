@@ -15,7 +15,7 @@ import {
 } from "@/components/compliance/compliance-shared"
 import { RulePackDialog, useRulePacks } from "@/components/compliance/rule-pack"
 import { WhatIsWhatDialog } from "@/components/compliance/what-is-what"
-import { DataTable } from "@/components/data-table"
+import { DataTable, selectionColumn } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -34,6 +34,7 @@ import {
 
 import { AddRule } from "./add-rule"
 import { RuleDialog } from "./rule-dialog"
+import { RulesBulkBar } from "./rules-bulk-bar"
 import {
   findRules,
   invalidateRules,
@@ -65,6 +66,7 @@ export function RulesList({ only }: { only?: "tags" }) {
   const results = useRuleResults({ seesTags, seesChecks })
   const [deleting, setDeleting] = useState<RuleRow | null>(null)
   const [turningOff, setTurningOff] = useState<RuleRow | null>(null)
+  const [picked, setPicked] = useState<RuleRow[]>([])
   const [pack, setPack] = useState(false)
   const [places, setPlaces] = useState(false)
   const mayTag = canDo("tag", "change")
@@ -93,8 +95,9 @@ export function RulesList({ only }: { only?: "tags" }) {
 
   const turnOn = useTurnOn()
   const columns = useMemo(
-    () =>
-      ruleListColumns({
+    () => [
+      selectionColumn<RuleRow>(),
+      ...ruleListColumns({
         results,
         mayTag,
         mayCheck,
@@ -102,6 +105,7 @@ export function RulesList({ only }: { only?: "tags" }) {
         onSwitch: (r, on) => (on ? turnOn(r) : setTurningOff(r)),
         onDelete: setDeleting,
       }),
+    ],
     [results, mayTag, mayCheck, mayDeleteCheck, turnOn]
   )
 
@@ -191,6 +195,8 @@ export function RulesList({ only }: { only?: "tags" }) {
           columns={columns}
           flexColumn="rule"
           tableId="rules"
+          selectedRows={picked}
+          onSelectedRowsChange={setPicked}
           exportName="rules"
           exportTitle={only ? "Automatic tags" : "Rules"}
           rowClassName={(r) =>
@@ -219,6 +225,11 @@ export function RulesList({ only }: { only?: "tags" }) {
           )}
         />
       )}
+      <RulesBulkBar
+        selected={picked}
+        rows={rows}
+        onCleared={() => setPicked([])}
+      />
       <RuleDialog
         what="delete"
         target={deleting}

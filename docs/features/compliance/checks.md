@@ -80,6 +80,8 @@ field **Object type** to say which part is for which type.
 | **Passive gear** | Devices | A patch panel, a device with power outlets, or one without interfaces |
 | **Stack member** | Devices | In a stack, but not its master |
 | **Two power supplies** | Devices | It has two or more |
+| **Platform name** | Devices, VMs | The name of the operating system. *Contains Windows 10* finds every platform with that in its name. Long-term releases have *LTSC* in it |
+| **Software version** | Devices, VMs | The version number alone, such as 10.0.19045 |
 | **Gateway** | Prefixes | The prefix's own gateway, an address with a gateway role, or the virtual address of an [FHRP group](../../ipam/vlans.md) |
 | **VLAN's site** | Prefixes | Whether the VLAN is at the same site as the prefix |
 | **Device profile** | Devices, VMs | Also matches those with a profile below it |

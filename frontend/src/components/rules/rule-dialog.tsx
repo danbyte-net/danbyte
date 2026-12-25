@@ -29,7 +29,7 @@ export interface RuleTarget {
 }
 type What = "delete" | "off"
 
-const hosts = (n: number) =>
+export const hosts = (n: number) =>
   `${n.toLocaleString()} ${n === 1 ? "host" : "hosts"}`
 
 /** What happens to the tags a tag rule has set. */
@@ -41,7 +41,12 @@ function tagsGo({ hosts: n, keep }: { hosts: number; keep: boolean }): string {
 }
 
 /** The requests, the tag rule first: it is the one that can be refused. */
-async function run(what: What, t: RuleTarget, tag: boolean, check: boolean) {
+export async function run(
+  what: What,
+  t: RuleTarget,
+  tag: boolean,
+  check: boolean
+) {
   const both = tag && check
   if (tag && t.tag) {
     const url = `/api/tag-rules/${t.tag.id}/`

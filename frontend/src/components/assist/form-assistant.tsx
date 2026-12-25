@@ -283,15 +283,22 @@ function Asking({
                       // The keys of a step are shown as one.
                       const at = key in labels ? key : "steps"
                       setUndo((was) => ({
-                        run: was ? was.run : back,
+                        // The newest first, so all of it goes.
+                        run: () => {
+                          back()
+                          was?.run()
+                        },
                         keys: [...new Set([...(was?.keys ?? []), at])],
                       }))
-                      setAnswer({
-                        ...answer,
-                        new_tags: answer.new_tags?.filter(
-                          (t) => !places.includes(t)
-                        ),
-                      })
+                      setAnswer(
+                        (was) =>
+                          was && {
+                            ...was,
+                            new_tags: was.new_tags?.filter(
+                              (t) => t.name !== places[0].name
+                            ),
+                          }
+                      )
                     }}
                   />
                   {undo && (
@@ -356,7 +363,15 @@ function NewTags({
       tag.id
     )
   )
+  const [all, setAll] = useState(false)
+  const createAll = async () => {
+    setAll(true)
+    // One that can't be made has said why, and keeps its button.
+    for (const n of names) await create.mutateAsync(n).catch(() => null)
+    setAll(false)
+  }
   if (!names.length) return null
+  const busy = all || create.isPending
   const quoted = names.map((n) => `"${n}"`).join(" and ")
   if (!may)
     return (
@@ -374,12 +389,24 @@ function NewTags({
           writes="POST /api/tags/"
           type="button"
           size="xs"
-          disabled={create.isPending}
+          variant={names.length > 1 ? "outline" : "default"}
+          disabled={busy}
           onClick={() => create.mutate(n)}
         >
           <Plus /> Create tag "{n}"
         </Button>
       ))}
+      {names.length > 1 && (
+        <Button
+          writes="POST /api/tags/"
+          type="button"
+          size="xs"
+          disabled={busy}
+          onClick={() => void createAll()}
+        >
+          <Plus /> Create all
+        </Button>
+      )}
     </div>
   )
 }

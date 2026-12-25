@@ -244,3 +244,26 @@ class RunTests(Base):
         TagRule.objects.all().delete()
         self.assertEqual(asked(entered), ([], []))
         self.assertEqual(asked(EolSettings.load().save), ([], []))
+
+
+class PlatformNameTests(Base):
+    """One system is many platforms, so a rule can ask for the name."""
+
+    @staticmethod
+    def named(text, cmp="~"):
+        return {"kind": "cmp", "field": "platform_name", "cmp": cmp, "value": text}
+
+    def names(self, condition):
+        from core.expressions import compile_q
+
+        from .fields import Registry
+
+        reg = Registry(self.tenant)
+        q = compile_q(condition, reg.field_on("device"), "device")
+        return set(Device.objects.filter(q, tenant=self.tenant).values_list("name", flat=True))
+
+    def test_finds_every_release(self):
+        self.assertEqual(self.names(self.named("debian 1")), {"ten", "twelve"})
+
+    def test_a_host_without_a_platform_does_not_have_the_name(self):
+        self.assertEqual(self.names(self.named("debian", "!~")), {"bare", "by-hand", "no-os"})

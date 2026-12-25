@@ -257,6 +257,16 @@ def _prefix_vlan_site(values):
     return qs.values("pk")
 
 
+_SOFTWARE_VERSION = _s("software_version", "Software version",
+                       help="The version number alone, such as 10.0.19045. For the name of the "
+                            "operating system use Platform name.")
+#: One system is many platforms, a release each: "contains Windows 10" is all of them.
+_PLATFORM_NAME = _s("platform_name", "Platform name", "platform__name",
+                    help="The name of the operating system. Contains Windows 10 finds every "
+                         "platform with that in its name. Long-term releases have LTSC in "
+                         "it.")
+
+
 def _installed(tenant, object_type: str) -> list[FieldDef]:
     """What a host has (:mod:`compliance.subjects`)."""
     from .subjects import fields
@@ -274,10 +284,10 @@ def _static_fields(object_type: str) -> list[FieldDef]:
     if object_type == "device":
         return [
             _s("name", "Name"), _s("description", "Description"),
-            _s("software_version", "Software version"),
+            _SOFTWARE_VERSION,
             _s("serial_number", "Serial number"), _s("asset_tag", "Asset tag"),
             status, _ref("role", "Device role", "devicerole"),
-            _ref("platform", "Platform", "platform"), site, region,
+            _ref("platform", "Platform", "platform"), _PLATFORM_NAME, site, region,
             _ref("location", "Location", "location"), _ref("rack", "Rack", "rack"),
             _ref("cluster", "Cluster", "cluster"),
             _ref("device_type", "Device type", "devicetype"),
@@ -297,9 +307,9 @@ def _static_fields(object_type: str) -> list[FieldDef]:
     if object_type == "virtualmachine":
         return [
             _s("name", "Name"), _s("description", "Description"),
-            _s("software_version", "Software version"),
+            _SOFTWARE_VERSION,
             status, _ref("role", "Device role", "devicerole"),
-            _ref("platform", "Platform", "platform"), site, region,
+            _ref("platform", "Platform", "platform"), _PLATFORM_NAME, site, region,
             _ref("cluster", "Cluster", "cluster"),
             _ref("vm_group", "VM group", "virtualmachinegroup", "group"),
             _ref("host", "Host device", "device", "device"),

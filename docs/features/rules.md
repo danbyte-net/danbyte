@@ -42,6 +42,13 @@ checked, its severity and more. **Download** takes the columns you see.
 
 **Customize → Tags → Automatic** is the same list with only the rules that set a tag.
 
+## Copy a rule
+
+Tick the rule and press **Duplicate**. The copy opens, so you can change it. For example, copy the rule for Windows 10 and make it
+about Windows 11.
+
+You can also tick several. A copy is off until you turn it on.
+
 ## Turn off or delete
 
 Press the switch or the bin at the end of the line. When a rule tags hosts and also has a check, Danbyte asks about both. Untick
@@ -49,6 +56,8 @@ what you want to keep.
 
 - **The tag** goes from the hosts, unless the rule says to keep it.
 - **The check** is no longer counted under **Compliance**.
+
+To delete several rules, tick them and press **Delete**.
 
 ## Who sees what
 

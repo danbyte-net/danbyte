@@ -346,3 +346,20 @@ it("tells a change from the same thing written another way", () => {
     )
   ).toEqual({})
 })
+
+it("makes all the missing tags with one press, and undoes them all", async () => {
+  await open()
+  ask("x")
+  answer({
+    new_tags: [missing("Old-os", 0), missing("Extended", 1)],
+    may_add_tags: true,
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+  await waitFor(() => expect(screen.queryByText(/Create/)).toBeNull())
+  expect(made.mock.calls.map((c) => c[1])).toEqual([
+    { name: "Old-os" },
+    { name: "Extended" },
+  ])
+  fireEvent.click(screen.getByText("Undo"))
+  expect(tags()).toBe("none")
+})
