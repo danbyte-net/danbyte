@@ -93,7 +93,6 @@ it("has no way back to an older release, and none while one runs", () => {
         busy={false}
         why={why}
         onUpgrade={() => {}}
-        footer={null}
       />
     )
   card()

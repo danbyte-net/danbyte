@@ -30,7 +30,6 @@ import {
   StepsCard,
   VersionStatus,
 } from "@/components/settings/upgrade-cards"
-import { InfoTip } from "@/components/ui/info-tip"
 import {
   SettingsCard,
   SettingsGrid,
@@ -45,6 +44,7 @@ import {
 import {
   UPGRADE_STATUS,
   isUpgrading,
+  looksStuck,
   useUpgradeStatus,
 } from "@/lib/upgrade-status"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -258,29 +258,27 @@ function UpdatesSettingsPage() {
       )}
     </SettingsCard>
   )
-  const clearButton = (
-    <>
-      <Button
-        writes="POST /api/system/upgrade/cancel/"
-        size="sm"
-        variant="outline"
-        // A download has a Cancel of its own, in the bar.
-        disabled={cancelStuck.isPending || upgradeStatus?.can_cancel}
-        onClick={() => cancelStuck.mutate()}
-      >
-        {cancelStuck.isPending ? "Clearing…" : "Clear interrupted upgrade"}
-      </Button>
-      <InfoTip>
-        Only if Danbyte says an upgrade is running and there is none. Not
-        possible during an upgrade.
-      </InfoTip>
-    </>
-  )
-
   return (
     <div className="space-y-4">
       <SettingsHeader title="Updates" />
       <UpgradeBar status={upgradeStatus} restarting={restarting} />
+      {!restarting && looksStuck(upgradeStatus) && (
+        <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-[13px]">
+          <p className="min-w-0 flex-1">
+            An upgrade looks interrupted. It is normally finished or rolled back
+            by itself within five minutes. If not, clear it.
+          </p>
+          <Button
+            writes="POST /api/system/upgrade/cancel/"
+            size="sm"
+            variant="outline"
+            disabled={cancelStuck.isPending}
+            onClick={() => cancelStuck.mutate()}
+          >
+            {cancelStuck.isPending ? "Clearing…" : "Clear interrupted upgrade"}
+          </Button>
+        </div>
+      )}
       {!running && (
         <VersionStatus
           info={info.data}
@@ -352,7 +350,6 @@ function UpdatesSettingsPage() {
             busy={upgrade.isPending}
             why={whyNot}
             onUpgrade={doUpgrade}
-            footer={clearButton}
           />
         )}
         <SettingsCard

@@ -134,21 +134,19 @@ export function ReleasesCard({
   busy,
   why,
   onUpgrade,
-  footer,
 }: {
   updates?: SystemUpdates
   loading: boolean
   busy: boolean
   why?: string
   onUpgrade: (tag: string) => void
-  footer: React.ReactNode
 }) {
   const { formatDate } = useDateFormat()
   const offers = (r: SystemUpdates["releases"][number]) =>
     !r.is_current && !r.is_older
   const some = d?.releases.some(offers)
   return (
-    <SettingsCard title="Releases" layout="flush" footer={footer}>
+    <SettingsCard title="Releases" layout="flush">
       {loading ? (
         <Loading className="py-6" />
       ) : !d?.releases.length ? (

@@ -69,6 +69,15 @@ export interface UpgradeProgress {
 export const isUpgrading = (st?: UpgradeProgress | null) =>
   st?.state === "running" && st.active !== false
 
+/** The status and the lock disagree, or it takes far longer than an upgrade
+ * does: it was cut off, and somebody may have to clear it. */
+export function looksStuck(st?: UpgradeProgress | null): boolean {
+  if (!st || st.can_cancel) return false
+  if (st.state !== "running") return st.active === true
+  if (st.active === false) return true
+  return !!st.started_at && Date.now() / 1000 - st.started_at > 30 * 60
+}
+
 /** A failure is news for a day. */
 export const failedLately = (st?: UpgradeProgress | null) =>
   st?.state === "failed" &&

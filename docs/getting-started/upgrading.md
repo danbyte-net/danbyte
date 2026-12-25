@@ -115,7 +115,7 @@ sudo make -C /root/danbyte-vX.Y.Z host-sync APP=/opt/danbyte/danbyte
 | *Danbyte is stopped* | `sudo danbyte upgrade recover` {: #when-the-restore-fails } |
 | *The download stopped*, *The connection was lost* | Nothing has changed. Start the upgrade again: it goes on where the download stopped |
 | *Not enough free disk space* | See [Room for upgrades](run-the-server.md#disk-space-for-upgrades) |
-| *An upgrade is already running* | Wait five minutes: one that was cut off is finished or rolled back by itself. If not, press **Clear interrupted upgrade** |
+| *An upgrade is already running* | Wait five minutes: one that was cut off is finished or rolled back by itself. If not, press **Clear interrupted upgrade**, which then shows at the top of the page |
 | *running code is behind the database* | Restart every service |
 | *the database is behind the running code* | `manage.py migrate`, then restart |
 | *not enough free space* | See [Room for upgrades](run-the-server.md#disk-space-for-upgrades) |

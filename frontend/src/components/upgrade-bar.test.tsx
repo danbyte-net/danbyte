@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { UpgradeBar, showsUpgrade } from "./upgrade-bar"
-import { stepText } from "@/lib/upgrade-status"
+import { looksStuck, stepText } from "@/lib/upgrade-status"
 import type { UpgradeProgress } from "@/lib/upgrade-status"
 
 const api = vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(() =>
@@ -114,4 +114,17 @@ it("reads the status of an older release", () => {
       download: { done: 1e6, total: 9e6, retrying: true },
     })
   ).toBe("Downloading 1 of 9 MB. Connection lost, trying again")
+})
+
+it("offers to clear only an upgrade that was cut off", () => {
+  const now = Date.now() / 1000
+  const run = { state: "running", active: true, started_at: now - 60 }
+  expect(looksStuck(undefined)).toBe(false)
+  expect(looksStuck({ state: "idle", active: false })).toBe(false)
+  expect(looksStuck(run)).toBe(false)
+  expect(looksStuck({ ...download, started_at: now - 7200 })).toBe(false)
+  // Its process is gone, its lock is left behind, or it takes too long.
+  expect(looksStuck({ ...run, active: false })).toBe(true)
+  expect(looksStuck({ state: "failed", active: true })).toBe(true)
+  expect(looksStuck({ ...run, started_at: now - 3600 })).toBe(true)
 })
