@@ -233,6 +233,11 @@ def _platform(request, tenant, platform_id, action: str = "view"):
     return qs.filter(pk=platform_id).first()
 
 
+def _with_releases(tenant) -> list:
+    return list(eol.products_for(tenant.pk).only(
+        "source", "name", "label", "aliases", "releases"))
+
+
 def _product_row(p: EolProduct) -> dict:
     return {"source": p.source, "name": p.name, "label": p.label,
             "category": p.category, "custom": p.source == CUSTOM}
@@ -247,6 +252,9 @@ def _product_row(p: EolProduct) -> dict:
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def eol_products(request):
+    """``platform`` or ``application`` adds ``suggestions`` for it, the best
+    first. ``clear`` marks the one that is certain, for a platform its
+    ``cycle`` too; at most one is."""
     tenant, err = _tenant_gate(request, "view", _CATALOG_READERS)
     if err:
         return err
@@ -273,9 +281,9 @@ def eol_products(request):
         platform = _platform(request, tenant, pid)
         if platform is None:
             return Response({"detail": "Not found."}, status=404)
-        catalog = eol.products_for(tenant.pk).only(
-            "source", "name", "label", "aliases", "releases")
-        out["suggestions"] = eol.suggest_products(platform, catalog)
+        catalog = _with_releases(tenant)
+        out["suggestions"] = eol.suggest_products(
+            platform, catalog, clear=eol.ClearProducts(products=catalog).platform(platform.name))
     aid = request.query_params.get("application")
     if aid:
         from api.models import Application
@@ -289,9 +297,9 @@ def eol_products(request):
             app = None
         if app is None:
             return Response({"detail": "Not found."}, status=404)
-        catalog = eol.products_for(tenant.pk).only(
-            "source", "name", "label", "aliases", "releases")
-        out["suggestions"] = eol.suggest_products(app, catalog)
+        catalog = _with_releases(tenant)
+        sure = eol.ClearProducts(products=catalog).application(app.name, app.slug)
+        out["suggestions"] = eol.suggest_products(app, catalog, clear=(sure, ""))
     return Response(out)
 
 

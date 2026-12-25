@@ -42,6 +42,19 @@ returns products with cycles. A plugin can add one. The key `custom` belongs to 
 - A mapping is written only when a fact changes, so that the change log shows changes and not refreshes.
 - Installs of one application on one cycle share a mapping. It goes when the last install does.
 
+## When a product is clear {#clear-products}
+
+`ClearProducts` in `compliance/eol.py` answers the one product a name stands for, or none. Discovery sets and proposes
+only those, and the card *End of life* offers them as *Suggested*.
+
+- An application: its name or slug is in the list of known programs (`discovery/known_software.py`), or is the same as
+  the name, label or alias of a product.
+- A platform: the name ends in a version, the rest is the same as a product, and the version is one of its cycles.
+- Two products that fit, also the tenant's own one beside the one from the source, are not clear.
+
+The ranking in `suggest_products` is loose: *OpenSSH server* also gives *Apache HTTP Server*. It is only for the list
+that somebody picks from. The API marks the clear one, so that the browser doesn't decide it.
+
 ## Whose version counts {#where-the-running-version-comes-from}
 
 `api/software_versions.py` decides who may write `software_version`:

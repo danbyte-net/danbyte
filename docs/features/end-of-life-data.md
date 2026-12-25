@@ -32,6 +32,8 @@ Or enter your own mirror as **Source URL**. It must use `https://`, and an inter
 2. Pick the **Product**. Likely ones are first, under *Suggested*.
 3. Pick the **Cycle**, such as 22.04. Save.
 
+When the name says it clearly, such as *Ubuntu 22.04*, the card shows it as **Suggested**. Press **Use** and you are done.
+
 You need *change* on the platform. A platform has only one cycle, so make one for each release: *Debian 12* and *Debian
 13*, not only *Debian*. [Discovery](discovery-packages.md#platform-proposals) can propose the right one for each host.
 
@@ -41,6 +43,10 @@ If a product or cycle disappears from endoflife.date, the last dates stay, marke
 
 Do the same on an [application](applications.md), but pick only the product. The cycle comes from the version of each
 install: `16.4` is cycle 16.
+
+An application that [Discovery](discovery-findings.md) adds gets its product by itself when the name fits one product.
+One that you already have gets the finding **Set end-of-life product**. If you remove a product, Discovery doesn't
+propose it again.
 
 ## Add a product of your own {#custom-products}
 

@@ -31,7 +31,7 @@ export const AUTO_MAP_LABELS: Record<AutoMap, string> = {
 }
 
 export const AUTO_MAP_INFO =
-  "A mapped application is compared with vulnerability records. A mapping someone made, switched off or took back is left alone."
+  "A mapped application is checked for vulnerabilities. Unless this is off, an application whose name fits one end-of-life product gets that product too. What someone set, switched off, removed or took back is left alone."
 
 export const AUTO_MAP_OPTIONS = (Object.keys(AUTO_MAP_LABELS) as AutoMap[]).map(
   (value) => ({ value, label: AUTO_MAP_LABELS[value] })

@@ -9,8 +9,9 @@ address) may propose, for a person to accept or ignore:
               an application of that name: add the install, and the
               application when the tenant has none of that name (needs
               *add* on installed software, and on applications for a new
-              one). The version comes from the banner; an existing install
-              is never touched;
+              one, with its end-of-life product when that is clear,
+              ``compliance.eol.ClearProducts``). The version comes from the
+              banner; an existing install is never touched;
 ``join``      the host has that install and a service on that port, and the
               two are not linked: link them (needs *change* on installed
               software). A program can answer on several ports, one link for
@@ -339,6 +340,7 @@ def accept_join(request, tenant, o) -> dict:
 def accept_software(request, tenant, o) -> dict:
     from api.models import Application, InstalledSoftware
     from auth_api import rbac
+    from compliance.eol import clear_product
 
     kind, host = _host(o)
     if _loose(o):
@@ -358,7 +360,9 @@ def accept_software(request, tenant, o) -> dict:
         while Application.objects.filter(tenant=tenant, slug=slug).exists():
             n += 1
             slug = f"{base}-{n}"
-        app = Application(tenant=tenant, name=o.product[:128], slug=slug)
+        eol = clear_product(tenant.pk, o.product[:128], base)
+        app = Application(tenant=tenant, name=o.product[:128], slug=slug,
+                          eol_source=eol.source if eol else "", eol_product=eol.name if eol else "")
         app.save()
         created_app = app
     if InstalledSoftware.objects.filter(tenant=tenant, application=app, **{kind: host}).exists():

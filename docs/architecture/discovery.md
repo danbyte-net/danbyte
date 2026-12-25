@@ -13,7 +13,7 @@ Danbyte. The modules are in `discovery/`, and what touches a host is in `danbyte
 | `runner.py`, `outposts.py`, `outpost_api.py` | Runs, here and on Outposts |
 | `danbyte_checks/inventory.py`, `inventory_windows.py`, `discovery/winrm.py` | Reading packages |
 | `danbyte_checks/service_scan.py`, `discovery/nmap.py` | Scanning ports |
-| `findings.py`, `inventory_findings.py`, `accepting.py`, `automatic.py`, `seen.py` | Findings |
+| `findings.py`, `inventory_findings.py`, `eol_findings.py`, `accepting.py`, `automatic.py`, `seen.py` | Findings |
 | `software.py`, `os_platform.py`, `os_windows.py`, `advisories.py`, `banner_builds.py` | What a reading feeds |
 | `readings.py`, `host_updates.py`, `windows_updates.py` | What each source read about a host, and its updates |
 
@@ -265,6 +265,12 @@ on it. Each is a small transaction, so that one that is refused doesn't hold up 
 choose. What decides which login a host gets is never accepted by itself: a shared login can follow the platform. It
 runs with the rights of the user who authorised the profile, asked again each time, and never above the level they
 authorised.
+
+The finding `eol` (`eol_findings.py`) is about an application, not a port or a host. An open port and a read both lead to
+it, so it needs *view* on IP addresses or on installed software, and an ignore is kept by its id in
+`InventoryFindingDecision`. The clear names are worked out first, then who has them: a fixed number of queries. Removing
+the product on the page of the application is kept as an ignore too, so that no run sets it again. What counts as clear
+is in [Lifecycle](lifecycle.md#clear-products).
 
 A service whose port is closed later isn't deleted. The scan may have been blocked.
 

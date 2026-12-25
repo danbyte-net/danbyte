@@ -67,6 +67,7 @@ describe("service scan columns", () => {
       "Set software version",
       "Set serial number",
       "Set DNS name",
+      "Set end-of-life product",
     ])
   })
 })

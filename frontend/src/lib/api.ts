@@ -3773,6 +3773,9 @@ export interface EolSuggestion {
   label: string
   score: number
   cycle: string
+  /** Certain enough to use without looking (for a platform with its cycle).
+   * At most one is. */
+  clear: boolean
 }
 
 export interface PlatformWritePayload {
@@ -22929,8 +22932,11 @@ export type FindingKind =
   | "version"
   | "serial"
   | "dns_name"
+  // From either: an application without an end-of-life product.
+  | "eol"
 
-/** A host and the package that put it in an `application`/`link` finding. */
+/** A host and the package that put it in an `application`/`link` finding. For
+ * `eol` the application itself. */
 export interface FindingPackageEvidence {
   kind: "device" | "virtual_machine"
   id: string
@@ -22981,9 +22987,12 @@ export interface DiscoveryFinding {
     platform_name?: string
     current?: { id: string; name: string } | string | null
     eol?: { product: string; cycle: string } | null
+    /** `eol`: the end-of-life product the application gets. */
+    product?: { source: string; name: string; label: string }
     /** `application` / `link`. */
     software?: string
     package_names?: string[]
+    /** Also `eol`. */
     hosts?: number
     /** `version`, `serial`, `dns_name`: what was read, what is recorded now is
      * in `current`, and who read it, the most trusted first. */

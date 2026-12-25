@@ -849,12 +849,14 @@ INVENTORY_FINDING_KINDS = [
     ("version", "Set software version"),
     ("serial", "Set serial number"),
     ("dns_name", "Set DNS name"),
+    ("eol", "Set end-of-life product"),
 ]
 
 
 class InventoryFindingDecision(models.Model):
     """An Ignore of a finding the package inventory raised (``platform``,
-    ``application``, ``link``; ``discovery.inventory_findings``). ``key`` is
+    ``application``, ``link``; ``discovery.inventory_findings``), or of an
+    end-of-life product (``discovery.eol_findings``). ``key`` is
     the finding id; the finding stays hidden while its ``evidence`` (the OS
     and release read, the host's platform) is the same. Queue state, not
     change-logged."""

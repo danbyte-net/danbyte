@@ -31,10 +31,13 @@ also says on how many more hosts it was found. **Review** opens those.
 | **Add software** | The [installed software](applications.md#installed-software) with its version. Also the application, if you don't have it |
 | **Link to service** | One more service the software answers on |
 | **Map to CPE** | The [product](vulnerabilities/mappings.md) of the application, for known vulnerabilities |
+| **Set end-of-life product** | The [end-of-life product](end-of-life-data.md#map-an-application) of an application that has none |
 
 Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds) too.
 
 - Nothing that you recorded is changed. A version you entered stays.
+- **Set end-of-life product** is one finding for the application, on however many hosts it is. It only comes when the
+  name fits one product.
 - An ignored finding comes back when the port shows something else. **Show ignored** lists them.
 - When a port is closed later, its service stays and says *Not seen since*.
 - Software that answers on several ports, such as nginx on 80 and 443, is linked to the service of each.
@@ -82,6 +85,10 @@ Software is only checked for [vulnerabilities](vulnerabilities/mappings.md) when
 | **Also by name, with one clear match** | Also by the name of the application, when nothing else comes near |
 
 It works only while findings are accepted automatically. A mapping it made says **Automatic**, and you can [take it back](#take-back-what-was-accepted). One that somebody made, turned off or ignored is never changed. Where the sources don't agree, it is left to you.
+
+Unless it is **Off**, it also sets the [end-of-life product](end-of-life-data.md#map-an-application) of applications on
+the hosts of the run, when the name fits one product. It leaves an application alone when somebody chose, removed, took
+back or ignored its product.
 
 The user who authorised the profile needs *change* on applications.
 
@@ -133,5 +140,5 @@ certificate and the site filled in. The services then move to it. A scan never m
 | Accept or ignore a service | *add* on services, for that host |
 | Accept or ignore software | *add* on installed software, and on applications if it is new |
 | Accept or ignore a link | *change* on installed software |
-| Accept or ignore **Map to CPE** | *change* on the application |
+| Accept or ignore **Map to CPE** or **Set end-of-life product** | *change* on the application |
 | Take back | *delete* on what goes |
