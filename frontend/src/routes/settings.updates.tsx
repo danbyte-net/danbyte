@@ -226,7 +226,8 @@ function UpdatesSettingsPage() {
         Only administrators can open this page.
       </p>
     )
-  if (info.isError) return <QueryError error={info.error} />
+  // Not while Danbyte restarts: the page then has its data and the bar.
+  if (info.isError && !info.data) return <QueryError error={info.error} />
 
   const d = updates.data
   const sys = info.data
@@ -615,7 +616,8 @@ docker compose -f docker-compose.prod.yml up -d`}
                 size="sm"
                 variant="outline"
                 className="h-7 text-xs"
-                disabled={cancelStuck.isPending}
+                // A download has a Cancel of its own, in the bar.
+                disabled={cancelStuck.isPending || upgradeStatus?.can_cancel}
                 onClick={() => cancelStuck.mutate()}
               >
                 {cancelStuck.isPending
