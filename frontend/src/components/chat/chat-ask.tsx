@@ -34,7 +34,7 @@ export function ChatAskForm({
   disabled,
 }: {
   ask: ChatAsk
-  onAnswer: (answer: string) => void
+  onAnswer: (answer: string, pressed?: string) => void
   disabled: boolean
 }) {
   const steps = ask.steps
@@ -56,7 +56,9 @@ export function ChatAskForm({
       .filter(Boolean)
     if (!lines.length) return
     setSent(lines.join("\n"))
-    onAnswer(lines.join("\n"))
+    const { press } = ask
+    const chosen = press && String(form.get(steps[0].name)) === press.label
+    onAnswer(lines.join("\n"), chosen ? press.id : undefined)
   }
 
   if (steps.length === 0) {

@@ -25,6 +25,8 @@ from auth_api import rbac
 from auth_api.object_types import model_for
 from core.secret_fields import is_secret_field
 
+from . import write_types
+
 logger = logging.getLogger(__name__)
 
 _factory = APIRequestFactory()
@@ -122,6 +124,16 @@ def resolve(slug: str, settings_row=None) -> tuple[str, str, Any]:
     if allowed and resolved not in allowed:
         raise ToolError(f"Agent access here is limited to: {', '.join(sorted(allowed))}.")
     return resolved, entry[0], entry[1]
+
+
+def resolve_for_write(slug: str, settings_row, payload=None) -> tuple[str, str, Any]:
+    """:func:`resolve`, for a type a tool may write. Live or into a change set
+    makes no difference (:mod:`agents.write_types`)."""
+    resolved, prefix, viewset = resolve(slug, settings_row)
+    reason = write_types.why_not(resolved, payload)
+    if reason:
+        raise ToolError(reason)
+    return resolved, prefix, viewset
 
 
 # ─── result cleaning ────────────────────────────────────────────────────────
@@ -580,7 +592,7 @@ def _done(body, viewset, slug: str, what: str) -> dict:
 
 
 def create_object(principal, slug: str, payload: dict, *, settings_row=None) -> dict:
-    resolved, prefix, viewset = resolve(slug, settings_row)
+    resolved, prefix, viewset = resolve_for_write(slug, settings_row, payload)
     _refuse_masked(payload, resolved)
     request = _factory.post(f"/api/{prefix}/", payload or {}, format="json")
     status, body = _dispatch(principal, viewset, {"post": "create"}, request)
@@ -603,7 +615,7 @@ def post_action(principal, slug: str, action: str, payload: dict, *,
 
 
 def update_object(principal, slug: str, ident: str, payload: dict, *, settings_row=None) -> dict:
-    resolved, prefix, viewset = resolve(slug, settings_row)
+    resolved, prefix, viewset = resolve_for_write(slug, settings_row, payload)
     _refuse_masked(payload, resolved)
     pk = _identify(principal, resolved, prefix, viewset, ident, settings_row)
     request = _factory.patch(f"/api/{prefix}/{pk}/", payload or {}, format="json")
@@ -614,12 +626,20 @@ def update_object(principal, slug: str, ident: str, payload: dict, *, settings_r
     return _done(body, viewset, resolved, "updated")
 
 
-def delete_object(principal, slug: str, ident: str, confirm: str, *, settings_row=None) -> dict:
-    resolved, prefix, viewset = resolve(slug, settings_row)
+def label_of(row: dict) -> str:
+    """What a person calls an object: a delete has to repeat it."""
+    return str(row.get("name") or row.get("address") or row.get("prefix") or "")
+
+
+def delete_object(principal, slug: str, ident: str, confirm: str, *, settings_row=None,
+                  sure: bool = False) -> dict:
+    """``sure``: a person pressed Delete under the object's name, which may be
+    empty for a cable (``assistant.asking``)."""
+    resolved, prefix, viewset = resolve_for_write(slug, settings_row)
     pk = _identify(principal, resolved, prefix, viewset, ident, settings_row)
     current = get_object(principal, resolved, pk, settings_row=settings_row)["object"]
-    label = str(current.get("name") or current.get("address") or current.get("prefix") or "")
-    if not confirm or confirm.strip() != label:
+    label = label_of(current)
+    if (confirm or "").strip() != label.strip() or not (confirm or sure):
         raise ToolError(
             f"To delete this {resolved}, pass confirm={label!r} - the object's own name."
         )

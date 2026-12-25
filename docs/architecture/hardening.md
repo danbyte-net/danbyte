@@ -106,6 +106,22 @@ Checks are the exception, since watching internal hosts is what they are for. Th
 
 When the address, the port or the check of the certificate of a connection changes, its secret must be typed again. Whoever may edit a connection could otherwise have it sent to their own server. Secrets that only sign aren't sent, so they stay.
 
+## What a browser keeps {#browser-storage}
+
+People share computers, and one person works in several tenants. So names and texts of records must not wait in the browser for whoever comes next. `frontend/src/lib/kept-here.ts` sees to that:
+
+| Kept | How |
+|---|---|
+| Recent searches, the topology map and its role order, what is hidden or folded on a map, the user name for a terminal, the project on a report, the dashboard's layout | In `localStorage`, under a key that ends with the person and the tenant. It is there again after signing out and in |
+| The change set somebody works in, drafts of forms and blueprints | In `sessionStorage`. Gone when they sign out, switch tenant, or somebody else signs in |
+| Widths, theme, sort, open panels | In `localStorage`, for everybody at that browser. They hold no names |
+
+Use `readKept` and `writeKept` for anything new that has a name or a text in it. This doesn't hide it from somebody who opens the browser's own tools on the same account of the computer.
+
+A tab keeps to the tenant it was loaded in. When another tab switches, this one still shows the old data, and must not keep it under the new tenant.
+
+Before 0.22 the first group was one for everybody. Nothing in it said whose it was, so it is dropped, except the topology map (`components/topology/old-map.ts`). That one holds the ids of its devices: it goes to the first person who opens the map and may view all of them. Somebody who may view only some gets the places of those and the look of the diagram, without zones and notes.
+
 ## The converter for DWG {#cad}
 
 It reads files that many can upload. So it runs in bubblewrap, as `nobody`, without network, capabilities or unix sockets, and sees only itself, the drawing and one folder to write in. There are limits for 5 minutes, memory and 256 MB of output. An own converter also sees the system's folders and its own, read-only. If it is in Danbyte's folder, it is refused. The path comes only from the environment. The reader of DXF is Python in a process of its own.

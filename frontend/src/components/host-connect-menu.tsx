@@ -16,6 +16,7 @@ import type { ConnectProtocol } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { hostFilterParam } from "@/lib/connect-host"
 import type { ConnectHost } from "@/lib/connect-host"
+import { readKept, writeKept } from "@/lib/kept-here"
 import { useLoginChoices } from "@/lib/logins"
 import { useMe } from "@/lib/use-me"
 import { getLucideIcon } from "@/components/dynamic-icon"
@@ -182,20 +183,12 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
   }, [credsQ.data])
 
   const storeKey = `danbyte.connect.username.${target.id}`
-  const [username, setUsername] = useState<string>(() => {
-    try {
-      return localStorage.getItem(storeKey) ?? ""
-    } catch {
-      return ""
-    }
-  })
+  const [username, setUsername] = useState(
+    () => readKept<string>(storeKey) ?? ""
+  )
   const chooseUsername = (u: string) => {
     setUsername(u)
-    try {
-      localStorage.setItem(storeKey, u)
-    } catch {
-      // Ignore - private-mode / disabled storage just loses the last-used hint.
-    }
+    writeKept(storeKey, u)
   }
 
   if (!canConnect) return null

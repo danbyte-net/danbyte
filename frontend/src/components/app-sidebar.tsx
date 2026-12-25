@@ -180,6 +180,7 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
+import { signedOut } from "@/lib/kept-here"
 import { openWhatsNew } from "@/lib/whats-new"
 import { openGettingStarted } from "@/lib/setup-events"
 import { closeAllTerminals } from "@/lib/terminal-sessions"
@@ -2812,6 +2813,7 @@ export function UserMenu() {
       return auth.logout()
     },
     onSuccess: async () => {
+      signedOut()
       // Drop every cached query so the next account in this browser can't be
       // served the previous user's data (cross-account cache leak).
       qc.clear()

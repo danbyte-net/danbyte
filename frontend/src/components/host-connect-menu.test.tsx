@@ -14,6 +14,7 @@ import type { Device, VirtualMachine } from "@/lib/api"
 import { deviceConnectHost, vmConnectHost } from "@/lib/connect-host"
 import { setProofAsker } from "@/lib/prove"
 import type { ProofQuestion } from "@/lib/prove"
+import { keptFor, writeKept } from "@/lib/kept-here"
 import { HostConnectMenu } from "./host-connect-menu"
 import { HostTerminalDialog } from "./host-terminal-dialog"
 
@@ -175,7 +176,8 @@ describe("HostConnectMenu on a VM", () => {
   })
 
   it("fills {host} from the primary IP and {username} from the credential", async () => {
-    localStorage.setItem("danbyte.connect.username.vm1", "vmadmin")
+    keptFor(1, "t")
+    writeKept("danbyte.connect.username.vm1", "vmadmin")
     wrap(<HostConnectMenu host={vmConnectHost(VM)} />)
     openMenu()
     const sub = await screen.findByText("SSH")
@@ -213,7 +215,7 @@ describe("HostConnectMenu on a VM", () => {
 describe("HostConnectMenu on a device", () => {
   it("still filters on ?device= and uses the OOB IP when there is no primary", async () => {
     meState.grants = { device: ["view", "connect"] }
-    localStorage.setItem("danbyte.connect.username.dev1", "")
+    writeKept("danbyte.connect.username.dev1", "")
     wrap(<HostConnectMenu host={deviceConnectHost(DEVICE)} />)
     openMenu()
     const sub = await screen.findByText("SSH")

@@ -5,7 +5,7 @@ icon: lucide/bookmark
 # Topology: saved views {#saved-views}
 
 A saved view keeps a map by name for everyone in the tenant: its filters or its devices, where each card stands, what is under
-**Display**, the bands, zones and notes, and what is hidden. **No view** is your own map, and is kept only in this browser.
+**Display**, the bands, zones and notes, and what is hidden. **No view** is your own map. It is kept only in this browser, for you in this tenant.
 
 ## Save a map
 

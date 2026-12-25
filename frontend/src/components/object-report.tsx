@@ -41,6 +41,7 @@ import type {
   SensitivityLabelRef,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { readKept, writeKept } from "@/lib/kept-here"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
@@ -184,6 +185,8 @@ const ORIENTATION_ITEMS: { value: Orientation; label: string }[] = [
   { value: "landscape", label: "Landscape" },
 ]
 
+/** Who the last reports were for: text, so kept for this person and tenant. */
+const PROJECT_KEY = "danbyte-report-project"
 const prefsKey = (kind: ReportKind) => `object-report:${kind}`
 
 export function readReportPrefs(kind: ReportKind): Partial<ReportPrefs> | null {
@@ -191,7 +194,8 @@ export function readReportPrefs(kind: ReportKind): Partial<ReportPrefs> | null {
     const raw = window.localStorage.getItem(prefsKey(kind))
     if (!raw) return null
     const v = JSON.parse(raw) as unknown
-    return v && typeof v === "object" ? v : null
+    if (!v || typeof v !== "object") return null
+    return { ...v, coverProject: readKept<string>(PROJECT_KEY) ?? undefined }
   } catch {
     return null
   }
@@ -199,11 +203,13 @@ export function readReportPrefs(kind: ReportKind): Partial<ReportPrefs> | null {
 
 export function writeReportPrefs(kind: ReportKind, prefs: ReportPrefs) {
   try {
+    const { coverProject, ...picks } = prefs
+    writeKept(PROJECT_KEY, coverProject || null)
     // "No grouping" is kept as "": a remembered null is from before a type
     // had a default grouping, and starts from that default.
     window.localStorage.setItem(
       prefsKey(kind),
-      JSON.stringify({ ...prefs, groupBy: prefs.groupBy ?? "" })
+      JSON.stringify({ ...picks, groupBy: prefs.groupBy ?? "" })
     )
   } catch {
     /* private window or full storage: the picks are not kept */

@@ -8,7 +8,7 @@ worker hostage and still be cut off mid-sentence. daphne already serves
 Frames, matching the terminal's short-tag style
 (``monitoring/ssh_terminal_consumer.py``):
 
-    client → {"t": "ask", "text": …, "conversation": id?}
+    client → {"t": "ask", "text": …, "conversation": id?, "pressed": id?}
              {"t": "fill", "n": 1, "form": …, "text": …, "values": {…}, "id"?, "said"?}
              {"t": "stop"}                       the fill that runs
              {"t": "ping"}
@@ -16,6 +16,7 @@ Frames, matching the terminal's short-tag style
              {"t": "start", "conversation": id, "title": …}
              {"t": "delta", "d": "…"}            text as it arrives
              {"t": "tool", "name", "args", "rows", "error"}
+             {"t": "ask", "asked", "steps", "press"?: {"id", "label"}}
              {"t": "done", "message": id}
              {"t": "step", "n": 1, "m": "Counting devices"}
              {"t": "filled", "n": 1, "text", "choices", "body", "refs",
@@ -25,6 +26,8 @@ Frames, matching the terminal's short-tag style
 
 ``fill`` is the assistant on a form (:mod:`assistant.forms`). ``n`` is the browser's
 number for a request, so an answer to one it stopped is not taken for the next.
+``press`` is on a question that Danbyte asks itself (:mod:`assistant.asking`): the
+answer with that label sends the id back as ``pressed``.
 """
 from __future__ import annotations
 
@@ -38,6 +41,7 @@ from django.utils import timezone
 
 from auth_api.socket_auth import key_of, signed_in_user
 
+from . import running
 from .models import Conversation, Message
 
 logger = logging.getLogger(__name__)
@@ -180,7 +184,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             # the assistant adds to that set.
             await self._answer(question, content.get("conversation"),
                                content.get("context"),
-                               into=str(content.get("change_set") or "")[:40] or None)
+                               into=str(content.get("change_set") or "")[:40] or None,
+                               pressed=str(content.get("pressed") or "")[:40])
         except Exception as exc:  # noqa: BLE001 - never drop the socket on one bad turn
             logger.exception("assistant turn failed")
             await self.send_json({"t": "error", "m": _readable(exc)})
@@ -210,6 +215,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             self._threads -= 1
 
     def _fill_now(self, content: dict, step, stopped) -> dict:
+        with running.place_of(self.user) as free:
+            return self._filled(content, step, stopped) if free else {"m": running.FULL_UP}
+
+    def _filled(self, content: dict, step, stopped) -> dict:
         from core.models import DeploymentSettings, Tenant
 
         from . import forms, loop, providers
@@ -234,7 +243,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             return {"m": str(exc)}
 
     async def _answer(self, question: str, conversation_id, context=None, *,
-                      into: str | None = None) -> None:
+                      into: str | None = None, pressed: str = "") -> None:
         setup = await self._begin(question, conversation_id)
         if setup.get("error"):
             await self.send_json({"t": "error", "m": setup["error"]})
@@ -242,7 +251,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({"t": "start", "conversation": setup["conversation"],
                               "title": setup["title"]})
 
-        frames = await self._run(setup["conversation"], question, context, into)
+        frames = await self._run(setup["conversation"], question, context, into,
+                                 pressed)
         final = None
         for frame in frames:
             if frame["t"] == "final":
@@ -277,7 +287,14 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def _run(self, conversation_id: str, question: str, context=None,
-             into: str | None = None) -> list[dict]:
+             into: str | None = None, pressed: str = "") -> list[dict]:
+        with running.place_of(self.user) as free:
+            if not free:
+                return [{"t": "error", "m": running.FULL_UP}]
+            return self._turn(conversation_id, question, context, into, pressed)
+
+    def _turn(self, conversation_id: str, question: str, context, into: str | None,
+              pressed: str) -> list[dict]:
         """The whole turn, in one worker thread.
 
         The model call and the tool calls are both blocking, and every tool
@@ -288,25 +305,43 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         from agents.views import agent_mode
         from core.models import DeploymentSettings, Tenant
 
-        from . import loop, providers
+        from . import asking, loop, providers
 
         tenant = Tenant.objects.get(pk=self.tenant_id)
         conversation = Conversation.objects.get(pk=conversation_id, user=self.user)
         conn = providers.connection_from(DeploymentSettings.load())
+        waited = asking.take(conversation)
         ctx = loop.context_for(self.user, tenant, mode=agent_mode(tenant),
-                               conversation=conversation, into=into)
+                               conversation=conversation, into=into,
+                               answered=waited is not None)
         history = _history(conversation, conn.provider)
         out: list[dict] = []
+
+        def take(frame: dict) -> None:
+            out.append(frame)
+            if frame["t"] == "tool":
+                Message.objects.create(
+                    conversation=conversation, role="tool",
+                    tool={"name": frame["name"], "arguments": frame["args"],
+                          "rows": frame["rows"], "error": frame["error"],
+                          "card": frame.get("card")},
+                )
+            elif frame["t"] == "ask":
+                pk = asking.keep(conversation, frame.pop("deletes", []))
+                if frame.pop("press", False):
+                    frame["press"] = {"id": pk, "label": asking.DELETE}
+
+        if pressed:
+            if waited is None or waited["id"] != pressed or not waited["deletes"]:
+                return [{"t": "error", "m": "That question is too old. Nothing was "
+                                            "deleted. Ask again."}]
+            frames, note = loop.delete_pressed(ctx, waited["deletes"])
+            for frame in frames:
+                take(frame)
+            question = f"{question}\n\n{note}"
         try:
             for frame in loop.answer(conn, ctx, history, question, _clean_context(context)):
-                out.append(frame)
-                if frame["t"] == "tool":
-                    Message.objects.create(
-                        conversation=conversation, role="tool",
-                        tool={"name": frame["name"], "arguments": frame["args"],
-                              "rows": frame["rows"], "error": frame["error"],
-                              "card": frame.get("card")},
-                    )
+                take(frame)
         except providers.ProviderError as exc:
             out.append({"t": "error", "m": str(exc)})
         return out

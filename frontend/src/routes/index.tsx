@@ -8,6 +8,7 @@ import { api } from "@/lib/api"
 import type { HomeDashboard } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDashboardData } from "@/lib/use-dashboard-data"
+import { readKept, writeKept } from "@/lib/kept-here"
 import { useMe } from "@/lib/use-me"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { Button } from "@/components/ui/button"
@@ -47,14 +48,8 @@ const LS_KEY = "danbyte-dashboard-widgets"
  * existing user's arrangement upgrades in place instead of resetting. */
 function loadLocalLayout(): DashItem[] | null {
   if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(LS_KEY)
-    return raw
-      ? normalizeLayout(JSON.parse(raw), metaForItem, builtinLayout())
-      : null
-  } catch {
-    return null
-  }
+  const kept = readKept(LS_KEY)
+  return kept ? normalizeLayout(kept, metaForItem, builtinLayout()) : null
 }
 
 /** The user's landing-page preference, honoured once per browser session: the
@@ -174,11 +169,7 @@ function OwnDashboard() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const persist = (next: DashItem[]) => {
     setItems(next)
-    try {
-      window.localStorage.setItem(LS_KEY, JSON.stringify({ v: 2, items: next }))
-    } catch {
-      /* storage blocked */
-    }
+    writeKept(LS_KEY, { v: 2, items: next })
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => void putServer(next), 400)
   }
@@ -196,11 +187,7 @@ function OwnDashboard() {
     } catch {
       /* offline - local reset still applies */
     }
-    try {
-      window.localStorage.removeItem(LS_KEY)
-    } catch {
-      /* ignore */
-    }
+    writeKept(LS_KEY, null)
     const tenantDefault = normalizeLayout(
       q.data?.default_widgets,
       metaForItem,

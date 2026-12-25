@@ -32,6 +32,9 @@ export interface ChatAskStep {
 export interface ChatAsk {
   asked: string
   steps: ChatAskStep[]
+  /** On a question Danbyte asks itself: the answer with this label sends the
+   * id back, and that is what deletes. */
+  press?: { id: string; label: string }
 }
 
 export interface ChatToolCall {
@@ -147,33 +150,37 @@ export function useChatSocket() {
     }
   }, [])
 
-  const ask = useCallback((text: string, context?: PageContext | null) => {
-    const ws = socket.current
-    if (!ws || ws.readyState !== WebSocket.OPEN) return
-    setError("")
-    setBusy(true)
-    setTurns((was) => [
-      ...was,
-      { id: crypto.randomUUID(), role: "user", text, tools: [] },
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        text: "",
-        tools: [],
-        pending: true,
-      },
-    ])
-    ws.send(
-      JSON.stringify({
-        t: "ask",
-        text,
-        conversation: conversation.current ?? undefined,
-        context: context ?? undefined,
-        // What the assistant writes then goes into this change set.
-        change_set: workingSet()?.id,
-      })
-    )
-  }, [])
+  const ask = useCallback(
+    (text: string, context?: PageContext | null, pressed?: string) => {
+      const ws = socket.current
+      if (!ws || ws.readyState !== WebSocket.OPEN) return
+      setError("")
+      setBusy(true)
+      setTurns((was) => [
+        ...was,
+        { id: crypto.randomUUID(), role: "user", text, tools: [] },
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text: "",
+          tools: [],
+          pending: true,
+        },
+      ])
+      ws.send(
+        JSON.stringify({
+          t: "ask",
+          text,
+          conversation: conversation.current ?? undefined,
+          context: context ?? undefined,
+          // What the assistant writes then goes into this change set.
+          change_set: workingSet()?.id,
+          pressed,
+        })
+      )
+    },
+    []
+  )
 
   const reset = useCallback(() => {
     conversation.current = null

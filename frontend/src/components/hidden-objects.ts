@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 
+import { readKept, writeKept } from "@/lib/kept-here"
+
 /**
  * What a map's eye toggles have switched off, by group key.
  *
@@ -70,30 +72,17 @@ export function normalizeHidden<TKey extends string>(
   return out
 }
 
-/** A hidden set remembered per browser under `storageKey`. */
+/** A hidden set remembered under `storageKey` (lib/kept-here.ts): it holds the
+ * names of roles and regions. */
 export function useStoredHidden<TKey extends string>(
   storageKey: string,
   keys: readonly TKey[],
   legacyKey?: TKey
 ): [HiddenSet<TKey>, (next: HiddenSet<TKey>) => void] {
   const [hidden, setHiddenState] = useState<HiddenSet<TKey>>(() => {
-    try {
-      return normalizeHidden(
-        JSON.parse(localStorage.getItem(storageKey)!),
-        keys,
-        legacyKey
-      )
-    } catch {
-      return emptyHidden(keys)
-    }
+    return normalizeHidden(readKept(storageKey), keys, legacyKey)
   })
-  useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(hidden))
-    } catch {
-      /* storage full or blocked - the session still works */
-    }
-  }, [storageKey, hidden])
+  useEffect(() => writeKept(storageKey, hidden), [storageKey, hidden])
   const set = useCallback((next: HiddenSet<TKey>) => setHiddenState(next), [])
   return [hidden, set]
 }

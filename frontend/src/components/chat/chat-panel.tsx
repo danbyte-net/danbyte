@@ -164,7 +164,9 @@ export function ChatPanel({
                   key={turn.id}
                   turn={turn}
                   busy={chat.busy}
-                  onAnswer={(answer) => chat.ask(answer, pageContext)}
+                  onAnswer={(answer, pressed) =>
+                    chat.ask(answer, pageContext, pressed)
+                  }
                 />
               ))
             )}
