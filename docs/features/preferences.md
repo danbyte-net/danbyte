@@ -62,6 +62,16 @@ It is quicker to click the **⋯** beside a section in the menu and choose **Hid
 
 An administrator can give the tenant a menu to start with, under **Settings → Tables & menu → Menu**.
 
+### Favorites {#favorites}
+
+The star at the top saves the page you are on. It is then under **Favorites** in the menu. The **+** there makes folders, and adds other addresses.
+
+| You save | Where you see it |
+|---|---|
+| A page of the menu, such as *Prefixes*, or a link to another website | In every tenant |
+| One device, prefix or other object | Only in its tenant |
+| A list with filters | Only in the tenant where you saved it |
+
 ### The menu in two columns {#side-panel}
 
 As **Menu style**, choose **Side panel**. The sections are then in one column and the pages of a section in the next.

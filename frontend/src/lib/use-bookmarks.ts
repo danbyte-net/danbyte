@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, type Bookmark, type BookmarkFolder } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 
-/** Per-user page bookmarks, backed by /api/bookmarks/. */
+/** The person's saved pages, backed by /api/bookmarks/: those every tenant has, and
+ * the ones of this tenant. */
 export function useBookmarks() {
   const qc = useQueryClient()
   const q = useQuery({
@@ -16,9 +17,11 @@ export function useBookmarks() {
     queryFn: () => apiAll<BookmarkFolder>("/api/bookmark-folders/"),
     staleTime: 60_000,
   })
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["bookmarks"] })
-  const invalidateFolders = () =>
-    qc.invalidateQueries({ queryKey: ["bookmark-folders"] })
+  // Both: a folder shows by what is in it, and takes that along when it goes.
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["bookmarks"] })
+    void qc.invalidateQueries({ queryKey: ["bookmark-folders"] })
+  }
 
   const add = useMutation({
     mutationFn: (b: { label: string; url: string; folder?: string | null }) =>
@@ -47,7 +50,7 @@ export function useBookmarks() {
         method: "POST",
         body: JSON.stringify(f),
       }),
-    onSuccess: invalidateFolders,
+    onSuccess: invalidate,
   })
   const updateFolder = useMutation({
     mutationFn: (f: Partial<BookmarkFolder> & { id: string }) =>
@@ -55,15 +58,12 @@ export function useBookmarks() {
         method: "PATCH",
         body: JSON.stringify(f),
       }),
-    onSuccess: invalidateFolders,
+    onSuccess: invalidate,
   })
   const removeFolder = useMutation({
     mutationFn: (id: string) =>
       api(`/api/bookmark-folders/${id}/`, { method: "DELETE" }),
-    onSuccess: () => {
-      invalidateFolders()
-      invalidate()
-    },
+    onSuccess: invalidate,
   })
 
   return {

@@ -1305,8 +1305,9 @@ class BookmarkFolder(TimestampedModel):
 
 class Bookmark(TimestampedModel):
     """A per-user saved page link, surfaced on the dashboard. Stores the SPA
-    path (with query string) so a filtered view can be saved verbatim. Scoped
-    to the user, not the tenant - bookmarks follow the person."""
+    path (with query string) so a filtered view can be saved verbatim. A page
+    that every tenant has follows the person; one device or a filtered list
+    stays in its tenant (``core.bookmarks.for_every_tenant``)."""
 
     from django.conf import settings as _settings
 
@@ -1323,6 +1324,10 @@ class Bookmark(TimestampedModel):
         blank=True,
         related_name="bookmarks",
     )
+    #: The tenant it belongs to. None: shown in all of them.
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+    )
     label = models.CharField(max_length=120)
     url = models.CharField(max_length=500, help_text="SPA path, e.g. /prefixes?status=active")
     weight = models.IntegerField(default=0)
@@ -1330,7 +1335,9 @@ class Bookmark(TimestampedModel):
     class Meta:
         ordering = ["folder__weight", "folder__name", "weight", "label"]
         constraints = [
-            models.UniqueConstraint(fields=["user", "url"], name="uniq_user_bookmark_url")
+            models.UniqueConstraint(
+                fields=["user", "tenant", "url"], name="uniq_user_tenant_bookmark_url",
+                nulls_distinct=False)
         ]
 
     def __str__(self) -> str:
