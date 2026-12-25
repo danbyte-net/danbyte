@@ -17,6 +17,7 @@ import { useUrlTableFilters } from "@/components/table-filters"
 import { ListPageShell } from "@/components/list-page-shell"
 import { TenantDeleteDialog } from "@/components/tenant-delete-dialog"
 import { TenantBulkBar } from "@/components/tenant-bulk-bar"
+import { TenantTile } from "@/components/tenant-tile"
 import { TenantGroupsSection } from "@/components/tenant-groups-section"
 import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
@@ -59,6 +60,7 @@ function TenantsPage() {
     [switchTenant]
   )
 
+  const pictures = !!query.data?.results.some((t) => t.picture)
   const columns = useMemo<ColumnDef<Tenant>[]>(
     () =>
       buildTenantColumns({
@@ -67,8 +69,9 @@ function TenantsPage() {
         onSwitch: handleSwitch,
         canEdit,
         canDelete,
+        pictures,
       }),
-    [activeId, handleDelete, handleSwitch, canEdit, canDelete]
+    [activeId, handleDelete, handleSwitch, canEdit, canDelete, pictures]
   )
 
   const allRows = query.data?.results ?? []
@@ -129,6 +132,8 @@ interface ColumnOpts {
   onSwitch: (t: Tenant) => void
   canEdit: boolean
   canDelete: boolean
+  /** One of the tenants has a picture: each gets its tile, in line. */
+  pictures?: boolean
 }
 
 export function buildTenantColumns({
@@ -137,6 +142,7 @@ export function buildTenantColumns({
   onSwitch,
   canEdit,
   canDelete,
+  pictures = false,
 }: ColumnOpts): ColumnDef<Tenant>[] {
   return [
     selectionColumn<Tenant>(),
@@ -151,8 +157,9 @@ export function buildTenantColumns({
             <Link
               to="/tenants/$id"
               params={{ id: row.original.id }}
-              className="hover:opacity-90"
+              className="flex items-center gap-2 hover:opacity-90"
             >
+              {pictures && <TenantTile tenant={row.original} size="sm" />}
               <ColorBadge
                 name={row.original.name}
                 color={row.original.color || undefined}

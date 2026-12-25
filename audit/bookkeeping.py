@@ -60,6 +60,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "core.deploymentsettings": ("config_drift_last_run", "version_first_seen"),
     # Who switched it is on the entry itself.
     "core.scheduledjob": ("by",),
+    # Read out of the picture, which is logged.
+    "core.tenant": ("picture_ground",),
     "core.tenantsettings": ("digest_last_run", "cert_digest_last_run"),
     "discovery.inventoryprofile": ("last_run_at",),
     "discovery.inventoryrun": ("counts",),

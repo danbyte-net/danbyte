@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api, type Tenant } from "@/lib/api"
 import { TenantForm } from "@/components/tenant-form"
+import { TenantPictureCard } from "@/components/tenant-picture-card"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { QueryError } from "@/components/query-error"
 
@@ -33,11 +34,14 @@ function EditTenantPage() {
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {q.isError && <QueryError error={q.error} />}
       {q.data && (
-        <TenantForm
-          tenant={q.data}
-          onSaved={backToDetail}
-          onCancel={backToDetail}
-        />
+        <div className="grid gap-4">
+          <TenantPictureCard tenant={q.data} />
+          <TenantForm
+            tenant={q.data}
+            onSaved={backToDetail}
+            onCancel={backToDetail}
+          />
+        </div>
       )}
     </EditPageShell>
   )

@@ -55,8 +55,21 @@ export function TenantForm({ tenant, onSaved, onCancel }: TenantFormProps) {
     queryFn: () => apiAll<TenantGroup>("/api/tenant-groups/"),
   })
 
-  useEffect(() => {
-    if (!tenant) return
+  // By value: a new picture or count on the tenant leaves what is typed.
+  const was = JSON.stringify(
+    tenant && [
+      tenant.id,
+      tenant.name,
+      tenant.slug,
+      tenant.color,
+      tenant.description,
+      tenant.is_active,
+      tenant.group?.id ?? null,
+    ]
+  )
+  const [filled, setFilled] = useState(was)
+  if (tenant && was !== filled) {
+    setFilled(was)
     setName(tenant.name)
     setSlug(tenant.slug)
     setSlugDirty(true)
@@ -64,8 +77,8 @@ export function TenantForm({ tenant, onSaved, onCancel }: TenantFormProps) {
     setDescription(tenant.description)
     setIsActive(tenant.is_active)
     setGroupId(tenant.group?.id ?? null)
-    reset()
-  }, [tenant, reset])
+  }
+  useEffect(() => reset(), [filled, reset])
 
   function onNameChange(v: string) {
     setName(v)
