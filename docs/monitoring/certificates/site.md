@@ -10,7 +10,7 @@ superuser can change it. The card shows the certificate in use, its names and wh
 ## Get one from Let's Encrypt or your own CA {#from-acme}
 
 1. Turn on a [secret store](../../access/secret-store.md). The private key is kept there between renewals.
-2. Press **Get from Let's Encrypt or ACME**.
+2. Press **Replace certificate → Get from Let's Encrypt or another CA**.
 3. Pick **Let's Encrypt** and enter your email, or pick an [issuer](request.md#issuers-acme-automated-issuance) you
     added.
 4. Enter the **Names**. A public CA takes no IP addresses.
@@ -31,31 +31,32 @@ Danbyte installs the certificate and renews it by itself.
 
 ## Use a certificate you have {#upload}
 
-Press **Upload certificate** and paste the certificate, its private key and the chain. Danbyte checks that they belong
+Press **Replace certificate → Upload certificate** and paste the certificate, its private key and the chain. Danbyte checks that they belong
 together and are in date.
 
 ## Self-signed {#self-signed}
 
-**New self-signed certificate** makes one for the names in use, valid for 825 days. **Self-signed for other names** lets
-you choose them. Browsers show a warning until users trust it.
+Press **Replace certificate → New self-signed certificate** and check the names. It is valid for 825 days. Browsers show
+a warning until users trust it.
 
-**Renew self-signed automatically** is on from the start. It makes a new one when fewer than 30 days are left.
+**Renews by itself** is on from the start. Danbyte makes a new one when fewer than 30 days are left.
 
 ## If it isn't installed {#the-sites-own-certificate}
 
-A small service on the server, `danbyte-tls.path`, installs the certificate in nginx. The card shows how it went.
+A small service on the server, `danbyte-tls.path`, installs the certificate in nginx. The card has a row **Installation** when
+something is wrong or not finished.
 
 | The card says | What to do |
 |---|---|
 | **waiting for the server** | Wait some seconds |
-| **applied** | Done |
-| **installation failed** | Read the reason beside it. nginx uses the old certificate |
-| **installer not set up** | Run `sudo ./install.sh --host-only` once, from the unpacked release bundle. Until then, install by hand with `danbyte tls install deploy/nginx/certs/` |
+| **older certificate installed** | The last one you saved isn't the one in nginx. Save it again |
+| **installation failed** | Read the reason below it. nginx uses the old certificate |
+| **not set up** | Run `sudo ./install.sh --host-only` once, from the unpacked release bundle. Until then, install by hand with `danbyte tls install deploy/nginx/certs/` |
 | **folder is read-only** | Run the `chown` command the card shows |
 
 If nginx uses files from certbot, Danbyte leaves them alone. Renew those with certbot.
 
 On the server, `manage.py site_certificate` does the same with `status`, `self-signed`, `upload` or `acme`.
 
-Press **Watch … for expiry** with the name of your site, and Danbyte alerts before its own certificate expires. It adds the name to the
+Press **Alert before it expires**, and Danbyte alerts before its own certificate expires. It adds the name to the
 [watched endpoints](../certificates.md#watched-endpoints).

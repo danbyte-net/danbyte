@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { ChevronDown } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -20,6 +20,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -32,8 +38,9 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { KvTable, mono } from "@/components/kv-card"
+import type { KvRow } from "@/components/kv-card"
 import { SettingsCard } from "@/components/settings/settings-card"
-import { ConfirmButton } from "@/components/settings/plugins-section"
 import { answersFor } from "@/lib/allowed-hosts"
 
 /** What `/api/system/site-certificate/` answers. */
@@ -121,6 +128,7 @@ export function SiteCertificateCard() {
   const [dialog, setDialog] = useState<
     "upload" | "self-signed" | "acme" | null
   >(null)
+  const [details, setDetails] = useState(false)
   const refresh = () => qc.invalidateQueries({ queryKey: KEY })
 
   const autoRenew = useMutation({
@@ -130,18 +138,6 @@ export function SiteCertificateCard() {
         body: JSON.stringify({ auto_renew: on }),
       }),
     onSuccess: refresh,
-    onError: (e) => apiErrorToast(e),
-  })
-  const selfSigned = useMutation({
-    mutationFn: () =>
-      api("/api/system/site-certificate/self-signed/", {
-        method: "POST",
-        body: JSON.stringify({}),
-      }),
-    onSuccess: () => {
-      toast.success("Certificate saved. The server installs it now.")
-      refresh()
-    },
     onError: (e) => apiErrorToast(e),
   })
   const watch = useMutation({
@@ -180,6 +176,127 @@ export function SiteCertificateCard() {
   const a = d.apply
   const applied = a.applied
   const appliedMatches = applied?.sha256 === d.dropped_sha256
+  const names = s?.names.map((n) => n.split(":", 2)[1]) ?? []
+
+  // Where the served certificate comes from, in words.
+  const kind = !s
+    ? null
+    : d.source === "acme" && !s.self_signed
+      ? `From ${d.acme?.issuer?.name ?? s.issuer}`
+      : s.self_signed
+        ? "Self-signed"
+        : d.source === "upload"
+          ? "Uploaded"
+          : "Installed on the server by hand"
+
+  const state = !a.writable ? (
+    <Badge variant="destructive">folder is read-only</Badge>
+  ) : !a.unit_installed ? (
+    <Badge variant="warning">not set up</Badge>
+  ) : a.pending ? (
+    <Badge variant="warning">waiting for the server</Badge>
+  ) : applied && d.dropped_sha256 ? (
+    applied.outcome !== "applied" ? (
+      <Badge variant="destructive">installation failed</Badge>
+    ) : appliedMatches ? null : (
+      <Badge variant="destructive">older certificate installed</Badge>
+    )
+  ) : null
+
+  // Only what somebody has to act on, or is waiting for.
+  const order = d.acme?.order
+  const problem = !a.writable ? (
+    <>
+      Danbyte can't write to <code>{a.drop_dir}</code>. Run on the server:{" "}
+      <code>chown -R danbyte:danbyte {a.drop_dir}</code>
+    </>
+  ) : !a.unit_installed ? (
+    <>
+      The server can't install certificates by itself yet. Run{" "}
+      <code>sudo ./install.sh --host-only</code> once, from the unpacked release
+      bundle. Until then, install a new certificate with{" "}
+      <code>danbyte tls install deploy/nginx/certs/</code>.
+    </>
+  ) : order?.error ? (
+    <span className="break-words whitespace-pre-line text-destructive">
+      {order.error}
+    </span>
+  ) : applied?.outcome === "failed" && !a.pending ? (
+    <span className="text-destructive">{applied.detail}</span>
+  ) : null
+
+  const rows: KvRow[] = [
+    ...(s
+      ? [
+          { label: "Type", value: kind },
+          { label: "Names", value: mono(names.join(", ")) },
+          { label: "Expires", value: formatDateTime(s.not_after) },
+          {
+            label: "Renews by itself",
+            value: s.self_signed ? (
+              <span className="flex items-center gap-2">
+                <Switch
+                  aria-label="Renews by itself"
+                  writes="PATCH /api/system/site-certificate/"
+                  checked={d.auto_renew}
+                  onCheckedChange={(on) => autoRenew.mutate(on)}
+                />
+                <InfoTip>
+                  Danbyte makes a new one for the same names when fewer than 30
+                  days are left.
+                </InfoTip>
+              </span>
+            ) : d.source === "acme" ? (
+              "Yes"
+            ) : (
+              "No"
+            ),
+          },
+        ]
+      : [
+          {
+            label: "Certificate",
+            value: `No answer on port 443 of ${d.host}.`,
+          },
+        ]),
+    ...(state ? [{ label: "Installation", value: state }] : []),
+    ...(order && order.status !== "valid"
+      ? [
+          {
+            label: "Order",
+            value: `${order.identifiers.join(", ")}: ${order.status} (${order.challenge_type})`,
+          },
+        ]
+      : []),
+    ...(s && details
+      ? [
+          { label: "Subject", value: mono(s.subject) },
+          ...(s.self_signed
+            ? []
+            : [{ label: "Issuer", value: mono(s.issuer) }]),
+          { label: "Valid from", value: formatDateTime(s.not_before) },
+          { label: "Key", value: mono(s.key) },
+          { label: "TLS", value: mono(s.tls_version) },
+          {
+            label: "SHA-256",
+            value: (
+              <span className="font-mono text-[11px] break-all whitespace-normal">
+                {s.fingerprint}
+              </span>
+            ),
+            copy: s.fingerprint,
+          },
+          ...(d.dropped_at
+            ? [
+                {
+                  label: "Last replaced",
+                  value: `${formatDateTime(d.dropped_at)} (${d.dropped_reason})`,
+                },
+              ]
+            : []),
+        ]
+      : []),
+  ]
 
   return (
     <SettingsCard
@@ -195,161 +312,41 @@ export function SiteCertificateCard() {
           <Badge variant="destructive">No certificate on port 443</Badge>
         )
       }
-      description="The TLS certificate of the Danbyte website. The server installs a new certificate by itself."
+      description="The TLS certificate of the Danbyte website."
+      layout="flush"
     >
-      {s ? (
-        <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
-          <dt className="text-muted-foreground">Subject</dt>
-          <dd className="font-mono text-xs">
-            {s.subject}
-            {s.self_signed && (
-              <span className="ml-2 text-muted-foreground">self-signed</span>
-            )}
-          </dd>
-          {!s.self_signed && (
-            <>
-              <dt className="text-muted-foreground">Issuer</dt>
-              <dd className="font-mono text-xs">{s.issuer}</dd>
-            </>
-          )}
-          <dt className="text-muted-foreground">Names</dt>
-          <dd className="font-mono text-xs">
-            {s.names.map((n) => n.split(":", 2)[1]).join("  ") || "-"}
-          </dd>
-          <dt className="text-muted-foreground">Valid</dt>
-          <dd className="font-mono text-xs">
-            {formatDateTime(s.not_before)} → {formatDateTime(s.not_after)}
-          </dd>
-          <dt className="text-muted-foreground">Key</dt>
-          <dd className="font-mono text-xs">
-            {s.key} · {s.tls_version}
-          </dd>
-          <dt className="text-muted-foreground">SHA-256</dt>
-          <dd className="truncate font-mono text-xs text-muted-foreground">
-            {s.fingerprint}
-          </dd>
-        </dl>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          No answer on port 443 of {d.host}.
-        </p>
+      <KvTable inset rows={rows} />
+
+      {problem && (
+        <div className="border-t border-border px-4 py-3 text-[13px]">
+          {problem}
+        </div>
       )}
 
-      <div className="mt-3 rounded-lg border border-border bg-card p-3 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Source</span>
-          <Badge variant="secondary">
-            {
-              {
-                none: "Set up by hand on the server",
-                upload: "uploaded",
-                "self-signed": "self-signed",
-                acme: "ACME",
-              }[d.source]
-            }
-          </Badge>
-          {d.acme?.issuer && (
-            <span className="text-muted-foreground">
-              from{" "}
-              <Link to="/certificate-issuers" className="link">
-                {d.acme.issuer.name}
-              </Link>
-            </span>
-          )}
-          <span className="ml-auto flex items-center gap-2">
-            {!a.writable ? (
-              <Badge variant="destructive">folder is read-only</Badge>
-            ) : !a.unit_installed ? (
-              <Badge variant="warning">installer not set up</Badge>
-            ) : a.pending ? (
-              <Badge variant="warning">waiting for the server</Badge>
-            ) : applied && d.dropped_sha256 ? (
-              <Badge
-                variant={
-                  applied.outcome === "applied" && appliedMatches
-                    ? "success"
-                    : "destructive"
-                }
-              >
-                {applied.outcome === "applied"
-                  ? appliedMatches
-                    ? "applied"
-                    : "older certificate installed"
-                  : "installation failed"}
-              </Badge>
-            ) : null}
-          </span>
-        </div>
-        {d.dropped_at && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Saved {formatDateTime(d.dropped_at)} ({d.dropped_reason})
-            {applied && (
-              <>
-                . Server: {applied.detail}, {formatDateTime(applied.at)}
-              </>
-            )}
-          </p>
-        )}
-        {!a.writable && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Danbyte can't write to <code>{a.drop_dir}</code>. Run on the server:{" "}
-            <code>chown -R danbyte:danbyte {a.drop_dir}</code>
-          </p>
-        )}
-        {!a.unit_installed && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            The server can't install certificates by itself yet. Run{" "}
-            <code>sudo ./install.sh --host-only</code> once, from the unpacked
-            release bundle. Until then, install a new certificate with{" "}
-            <code>danbyte tls install deploy/nginx/certs/</code>.
-          </p>
-        )}
-        {d.acme?.order && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Order {d.acme.order.status} ({d.acme.order.challenge_type},{" "}
-            {d.acme.order.identifiers.join(", ")})
-          </p>
-        )}
-        {d.acme?.order?.error && (
-          <p className="mt-1 text-xs break-words whitespace-pre-line text-destructive">
-            {d.acme.order.error}
-          </p>
-        )}
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          writes="POST /api/system/site-certificate/upload/"
-          size="sm"
-          onClick={() => setDialog("acme")}
-        >
-          Get from Let's Encrypt or ACME
-        </Button>
-        <ConfirmButton
-          label="New self-signed certificate"
-          pendingLabel="Creating…"
-          title="Create a new self-signed certificate?"
-          body={`For ${(s?.names.map((n) => n.split(":", 2)[1]) ?? [d.host]).join(", ")}${s?.names.some((n) => n.endsWith(`:${d.host}`)) ? "" : ` and ${d.host}`}. Browsers show a warning until users trust the new certificate.`}
-          onConfirm={() => selfSigned.mutate()}
-          disabled={selfSigned.isPending}
-          small
-        />
-        <Button
-          writes="POST /api/system/site-certificate/upload/"
-          size="sm"
-          variant="ghost"
-          onClick={() => setDialog("self-signed")}
-        >
-          Self-signed for other names
-        </Button>
-        <Button
-          writes="POST /api/system/site-certificate/upload/"
-          size="sm"
-          variant="outline"
-          onClick={() => setDialog("upload")}
-        >
-          Upload certificate
-        </Button>
+      <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              writes="POST /api/system/site-certificate/upload/"
+              size="sm"
+              variant="outline"
+            >
+              Replace certificate
+              <ChevronDown className="h-3.5 w-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem onSelect={() => setDialog("acme")}>
+              Get from Let's Encrypt or another CA
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setDialog("upload")}>
+              Upload certificate
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setDialog("self-signed")}>
+              New self-signed certificate
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           writes="POST /api/system/site-certificate/watch/"
           size="sm"
@@ -357,20 +354,18 @@ export function SiteCertificateCard() {
           onClick={() => watch.mutate()}
           disabled={watch.isPending}
         >
-          Monitor {d.host}
+          Alert before it expires
         </Button>
-        {(d.source === "self-signed" || s?.self_signed) && (
-          <label className="ml-auto flex items-center gap-2 text-sm">
-            <Switch
-              writes="PATCH /api/system/site-certificate/"
-              checked={d.auto_renew}
-              onCheckedChange={(on) => autoRenew.mutate(on)}
-            />
-            Renew self-signed automatically
-            <InfoTip>
-              When fewer than 30 days are left, for the same names.
-            </InfoTip>
-          </label>
+        {s && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto"
+            aria-expanded={details}
+            onClick={() => setDetails(!details)}
+          >
+            {details ? "Hide details" : "Details"}
+          </Button>
         )}
       </div>
 
@@ -533,8 +528,8 @@ function SelfSignedDialog({
         <DialogHeader>
           <DialogTitle>New self-signed certificate</DialogTitle>
           <DialogDescription>
-            All names of this website, separated with commas. The first is the
-            common name. localhost is added.
+            All names of this website, separated with commas. Browsers show a
+            warning until users trust the new certificate.
           </DialogDescription>
         </DialogHeader>
         <Input

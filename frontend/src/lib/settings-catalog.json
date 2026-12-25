@@ -1985,6 +1985,10 @@
       ],
       "who": "superuser",
       "fields": [
+        "Replace certificate",
+        "Upload certificate",
+        "Renews by itself",
+        "Alert before it expires",
         "Self-signed",
         "Certificate",
         "Private key",

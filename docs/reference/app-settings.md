@@ -1226,10 +1226,11 @@ The TLS certificate of the Danbyte website.
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Get from Let's Encrypt or ACME** | Requests a certificate and renews it. | - |
-| **New self-signed certificate** | For the names it has, or for other names. | - |
-| **Upload certificate** | **Certificate**, **Private key** and, if there is one, the **Certificate chain**. | - |
-| **Renew self-signed automatically** |  | On |
+| **Replace certificate → Get from Let's Encrypt or another CA** | Requests a certificate and renews it. | - |
+| **Replace certificate → New self-signed certificate** | For the names it has, or for other names. | - |
+| **Replace certificate → Upload certificate** | **Certificate**, **Private key** and, if there is one, the **Certificate chain**. | - |
+| **Renews by itself** | Makes a new self-signed certificate when fewer than 30 days are left. | On |
+| **Alert before it expires** | Adds the certificate to the monitored ones. | - |
 
 More: [The site's own certificate](../monitoring/certificates/site.md).
 
