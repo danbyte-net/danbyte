@@ -148,6 +148,10 @@ says how old the links are, and how many hosts have no interface with that name.
 | `refs` | The names and colours of those ids |
 | `problems` | `path` and `detail` of what is wrong. When a name fits several records or none, `options` has what there is |
 | `preview` | The same as `preview/`, when it is ok |
+| `new_tags` | Tags the rule should set and that don't exist: `name`, `field` and `step`. They are left out of `body` |
+| `may_add_tags` | Whether you may make them |
+| `used_tags` | An existing tag that was taken for nearly the same name: `asked` and `tag` |
+| `open` | What the rule still needs. The rest of `body` is right |
 
 Only records that you can view are found. `/api/tag-rules/draft/` does the same for a tag rule.
 

@@ -30,7 +30,7 @@ import {
 } from "@/lib/filter-expr"
 import { useDebounced } from "@/lib/use-debounced"
 import { useDraft } from "@/lib/use-rule-draft"
-import type { FormDraft } from "@/lib/use-form-fill"
+import type { FormDraft, NewTag } from "@/lib/use-form-fill"
 import { useMe } from "@/lib/use-me"
 import { FormAssistant, Marked } from "@/components/assist/form-assistant"
 import type { Expr, TreeGroup, TreeRule } from "@/lib/filter-expr"
@@ -489,6 +489,16 @@ export function ComplianceRuleForm({
       setCondition(before.condition)
     }
   }
+  const addTag = (places: NewTag[], id: number) => {
+    const failing = places.some((p) => p.field === "fail_tag_ids")
+    const passing = places.some((p) => p.field === "pass_tag_ids")
+    if (failing) setFailTags((was) => [...was, id])
+    if (passing) setPassTags((was) => [...was, id])
+    return () => {
+      if (failing) setFailTags(failTags)
+      if (passing) setPassTags(passTags)
+    }
+  }
   useDraft(draft, (d) => fill(d.body, d.refs))
 
   const save = useMutation({
@@ -644,6 +654,7 @@ export function ComplianceRuleForm({
         values={body}
         labels={FILL_LABELS}
         fill={fillFrom}
+        addTag={addTag}
         onMark={setMarked}
       />
       <FormColumns>

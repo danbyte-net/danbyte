@@ -57,7 +57,8 @@ def guide(ctx, kind: str = "", object_types=None, id: str = "", **_kw) -> dict:
     if not (drafts.may_view(ctx.user, ctx.tenant, slug)
             or drafts.may_write(ctx.user, ctx.tenant, slug, bool(id))):
         raise ToolError("You can't view these rules.")
-    out = drafts.guide(slug, ctx.tenant, ctx.user, types)
+    out = drafts.guide(slug, ctx.tenant, ctx.user, types,
+                       lambda ref: may_name(ctx.settings, ref))
     if now is not None:
         out["now"] = drafts.with_names(
             slug, as_body(slug, now), ctx.tenant, ctx.user,
@@ -104,6 +105,16 @@ def dispatch_object(value) -> dict:
 
 def told(ctx, slug: str, got: dict) -> dict:
     """What a model may read of a draft: problems, how many hosts, a few names."""
+    tags = {}
+    if got.get("new_tags"):
+        tags["not_made_yet"] = [t["name"] for t in got["new_tags"]]
+    if got.get("used_tags"):
+        tags["existing_tag_used"] = [
+            f"{t['tag']} for {t['asked']}" if may_name(ctx.settings, "tag") else t["asked"]
+            for t in got["used_tags"]]
+    if got.get("open") and not got["problems"]:
+        return {"ok": False, "open": got["open"], **tags,
+                "do": "The rest is right. Ask for what is open, with answers to click."}
     if not got["ok"]:
         out = []
         for p in got["problems"][:20]:
@@ -116,9 +127,9 @@ def told(ctx, slug: str, got: dict) -> dict:
                                       "Ask the person to choose it in the form."
             out.append(line)
         return {"ok": False, "problems": out,
-                "do": "Correct it and check again. If a name fits several or none, ask the "
-                      "person which one."}
-    return {"ok": True, **numbers(ctx, slug, got["preview"])}
+                "do": "Correct it and check again: `there_is` has the names that exist. Ask "
+                      "only when nothing says which one is meant, with those as answers."}
+    return {"ok": True, **tags, **numbers(ctx, slug, got["preview"])}
 
 
 def numbers(ctx, slug: str, preview: dict) -> dict:
@@ -156,6 +167,7 @@ def keep(ctx, slug: str, got: dict) -> str:
     cache.set(_key(pk), {
         "user": str(ctx.user.pk), "tenant": str(ctx.tenant.pk), "kind": slug,
         "id": got.get("id") or "", "body": got["body"], "refs": got["refs"],
+        "new_tags": got["new_tags"],
         "turn": getattr(ctx, "turn", "")}, KEPT)
     return pk
 
@@ -182,13 +194,20 @@ def check(ctx, kind: str = "", rule=None, id: str = "", **_kw) -> dict:
     out = told(ctx, slug, got)
     if not got["ok"] or out.get("error"):
         return out
+    if got["new_tags"] and ctx.writes_enabled and got["may_add_tags"]:
+        return {**out, "ok": False, "do": (
+            "Nothing else is wrong. Ask whether to make the tag, with the rule "
+            "in the same question. After a yes make it with `create`, and check again.")}
     pk = keep(ctx, slug, got)
     return {**out, "draft": pk, "changes_rule": got.get("id") or None,
             "name": got["body"].get("name") or "", "kind": slug,
             "open_in_form": form_link(slug, got.get("id") or "", pk),
-            "do": "Say in plain words what the rule does and how many hosts it is about, "
-                  "and that it can be opened in the form. Then ask whether to save it. After a "
-                  "yes, call `rule_save` with this draft."}
+            **({"tag": "It isn't made yet, and you can't make it here. The person adds it in "
+                       "the form: say so, and don't ask whether to save."}
+               if got["new_tags"] else {}),
+            "do": "Say in plain words what the rule does, what you assumed and how many hosts it "
+                  "is about, and that it can be opened in the form. Then ask whether to save "
+                  "it. After a yes, call `rule_save` with this draft."}
 
 
 def save(ctx, draft: str = "", **_kw) -> dict:
@@ -199,6 +218,9 @@ def save(ctx, draft: str = "", **_kw) -> dict:
     if turn and row["turn"] == turn:
         raise ToolError("The person has not seen this draft yet. Show what it does, and ask "
                         "with `ask_user` before saving it.")
+    if row.get("new_tags"):
+        raise ToolError("It needs a tag that isn't made yet. Make it, and run `rule_check` "
+                        "again.")
     body = row["body"]
     if row["id"]:
         return dispatch.update_object(ctx.principal, row["kind"], row["id"], body,

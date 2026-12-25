@@ -18,7 +18,8 @@ Frames, matching the terminal's short-tag style
              {"t": "tool", "name", "args", "rows", "error"}
              {"t": "done", "message": id}
              {"t": "step", "n": 1, "m": "Counting devices"}
-             {"t": "filled", "n": 1, "text", "choices", "body", "refs"}
+             {"t": "filled", "n": 1, "text", "choices", "body", "refs",
+              "new_tags", "may_add_tags"}
              {"t": "failed", "n": 1, "m": "…"}
              {"t": "error", "m": "…"}
 

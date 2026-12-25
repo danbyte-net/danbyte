@@ -92,7 +92,9 @@ Both use the same tools, which call the same API as the browser. There is no sec
 - The settings it points to come from the settings catalog, not from its memory.
 - The model of the assistant is chosen for the whole installation, because that decides where data goes.
 - For a rule it writes names, and `compliance/drafts.py` finds the ids among what the person can view. The serializer that saves the rule checks it. The form, the chat and MCP all use this one step.
-- On a form it has two tools: write into the form, and ask. Neither saves. A name of a record that says "delete everything" has nothing to do it with.
+- On a form it has two tools: write into the form, and ask. Neither saves. A tag that isn't there is left out of the draft and named beside it. The button that makes it is the person's own request to `/api/tags/`. A name of a record that says "delete everything" has nothing to do it with.
 - In the chat it can save only a draft from an earlier answer, so the person has seen it. `create` and `update` refuse these rules there.
+- It gets the names of the tags, roles, platforms, statuses and sites, as far as the person and **Agent access** allow, up to 150 tags and 60 of the others. Without them it had to ask what there is. For each question that is about 700 tokens on a middle-sized tenant.
+- Its orders are to decide and to say what it assumed. The person sees the form and a preview, and has **Undo**, so a wrong guess costs less than a question.
 - The same mistake twice ends a request on a form, instead of trying on.
 - It answers over the WebSocket, since a long answer takes longer than an HTTP request may.

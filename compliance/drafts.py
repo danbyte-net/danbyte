@@ -2,7 +2,8 @@
 
 An assistant knows names, a rule holds ids. :func:`read` takes a rule with names, finds
 each among what its writer may view, checks it with the same serializer that saves it and
-tries it on the hosts. Nothing is saved. The form and the chat both use it, through
+tries it on the hosts. Nothing is saved. A tag it should set that is not there yet is left
+out and named in ``new_tags``: a person makes it, and the form puts it where it belongs. The form and the chat both use it, through
 ``POST …/draft/`` on the rules and the tag rules.
 
 :func:`guide` is the other half: the fields, operators and values there are, for the
@@ -11,6 +12,7 @@ writer's own rights. :func:`with_names` turns a rule back into names.
 from __future__ import annotations
 
 import copy
+import re
 import uuid
 
 from rest_framework import serializers
@@ -18,8 +20,13 @@ from rest_framework import serializers
 from auth_api import rbac
 from core.expressions import LIST_CMPS, MAX_DEPTH, leaves
 
+#: What the serializers say of a rule that asks nothing.
+NO_CONDITION = "Add a condition."
 #: Rows offered when a name fits several, or none.
 OFFERED = 6
+#: Names of a kind in the guide: what a rule names most, as long as there are few. The
+#: tags are the ones it can't do without.
+LISTED = {"tag": 150, "status": 40, "devicerole": 60, "platform": 60, "site": 60}
 #: Refs whose rows are told apart by where they are.
 _SITED = ("vlan", "location", "rack", "cluster", "vlangroup", "device")
 
@@ -65,6 +72,19 @@ class Names:
         site = getattr(row, "site", None) if ref in _SITED else None
         return f"{text} at {site.name}" if site else text
 
+    def labels(self, ref: str, rows) -> dict:
+        """``{id: label}``, told apart where two rows have one name: "Server (server-2)"."""
+        from django.db.models import Count
+
+        rows = list(rows)
+        twice = set()
+        if ref not in _SITED:
+            twice = set(self.rows(ref).filter(name__in={r.name for r in rows}).order_by()
+                        .values("name").annotate(n=Count("pk")).filter(n__gt=1)
+                        .values_list("name", flat=True))
+        return {r.pk: self.label(ref, r) + (
+            f" ({_mark(r)})" if r.name in twice and _mark(r) else "") for r in rows}
+
     def _named(self, ref: str, text: str) -> list:
         from django.db.models import Q
 
@@ -79,6 +99,11 @@ class Names:
         if ref == "vlan" and number.isdigit() and int(number) < 5000:
             q |= Q(vlan_id=int(number))
         found = list(qs.filter(q)[:OFFERED + 1])
+        if not found and text.endswith(")") and " (" in text:
+            # As labels() tells them apart.
+            name, _open, mark = text[:-1].rpartition(" (")
+            found = [r for r in qs.filter(name__iexact=name)[:OFFERED + 1]
+                     if _mark(r).lower() == mark.lower()]
         if not found and " at " in text and ref in _SITED:
             # As this offers them: "VLAN 10 Users at Aarhus".
             _name, _at, site = text.rpartition(" at ")
@@ -110,8 +135,8 @@ class Names:
             found = list(rows.filter(name__icontains=words[0]).order_by("name")[:OFFERED])
         self.problems.append({
             "path": path, "detail": detail, "ref": ref, "several": "Which one?" in detail,
-            "options": sorted(({"id": str(r.pk), "label": self.label(ref, r)}
-                               for r in found[:OFFERED]), key=lambda o: o["label"])})
+            "options": sorted(({"id": str(pk), "label": label} for pk, label in self.labels(
+                ref, found[:OFFERED]).items()), key=lambda o: o["label"])})
         return text
 
     def of_ids(self, wanted: set[tuple[str, str]]) -> dict:
@@ -125,9 +150,72 @@ class Names:
         out = {}
         for ref, ids in by_ref.items():
             qs = self.rows(ref).filter(pk__in=ids)
-            for row in qs.select_related("site") if ref in _SITED else qs:
-                out[ref, str(row.pk)] = self.label(ref, row)
+            for pk, label in self.labels(
+                    ref, qs.select_related("site") if ref in _SITED else qs).items():
+                out[ref, str(pk)] = label
         return out
+
+
+def _mark(row) -> str:
+    """What tells a row from another one of its name."""
+    if row._meta.model_name == "tag" and row.tenant_id is None:
+        return "global"
+    return getattr(row, "slug", "") or ""
+
+
+def _tag_lists(kind: str, body: dict):
+    """``(field, step or None, list)`` of the tags a rule sets."""
+    if kind == COMPLIANCE:
+        lists = [(k, None, body.get(k)) for k in ("fail_tag_ids", "pass_tag_ids")]
+    else:
+        lists = [("tag_ids", n, s.get("tag_ids"))
+                 for n, s in enumerate(body.get("steps") or ()) if isinstance(s, dict)]
+    return [row for row in lists if isinstance(row[2], list)]
+
+
+def _nearly(one: str, other: str) -> bool:
+    """``Old OS``, ``old-os`` and ``Old_OSs`` are one name to a person."""
+    a, b = sorted((re.sub(r"[\W_]+", "", n.casefold()) for n in (one, other)), key=len)
+    return a != "" and (a == b or (len(a) > 2 and a + "s" == b))
+
+
+def _find_tags(kind: str, body: dict, names: Names) -> tuple[list, list]:
+    """``(new, used)``. ``new`` are the tags to set that are not there, taken out of
+    ``body``: ``{name, field, step}``. ``used``: ``{asked, tag}`` of a name written in
+    another way than the tag that is there."""
+    from .engine import valid_pk
+
+    new, used = [], []
+    rows = names.rows("tag")
+    longest = rows.model._meta.get_field("name").max_length
+    every = None
+    for field, step, values in _tag_lists(kind, body):
+        keep = []
+        for value in values:
+            text = " ".join(str(value).split())
+            if not text or not isinstance(value, str) or len(text) > longest \
+                    or valid_pk(rows.model, text) or (found := names._named("tag", text)):
+                keep.append(value)
+                if isinstance(value, str) and text and not valid_pk(rows.model, text) \
+                        and len(text) <= longest and len(found) == 1 and found[0].name != text:
+                    used.append({"asked": text, "tag": found[0].name})
+                continue
+            if every is None:
+                every = list(rows.order_by("name", "pk").values_list("pk", "name"))
+            near = [(pk, name) for pk, name in every if _nearly(name, text)]
+            if len(near) == 1:
+                keep.append(str(near[0][0]))
+                used.append({"asked": text, "tag": near[0][1]})
+            elif near:   # several of nearly that name
+                names.problems.append({
+                    "path": field, "ref": "tag", "several": True,
+                    "detail": f"Several tags are nearly called {text}. Which one?",
+                    "options": [{"id": str(pk), "label": n} for pk, n in near[:OFFERED]]})
+            elif not any(t["name"].casefold() == text.casefold() and (
+                    t["field"], t["step"]) == (field, step) for t in new):
+                new.append({"name": text, "field": field, "step": step})
+        values[:] = keep
+    return new, used
 
 
 def _slots(kind: str, body: dict, field_for):
@@ -275,8 +363,10 @@ def _errors(detail, path="") -> list[dict]:
 
 
 def read(viewset, kind: str, data: dict, preview) -> dict:
-    """``{ok, body, refs, problems, preview}`` of a draft: its body with ids, ready for
-    the form or to be saved. ``preview(serializer)`` tries it."""
+    """``{ok, body, refs, problems, preview, new_tags, may_add_tags, used_tags, open}`` of
+    a draft: its body with ids, ready for the form or to be saved. ``preview(serializer)``
+    tries it. ``open`` is what a rule still needs: the rest of the body is right, and fit
+    for the form."""
     request, tenant = viewset.request, viewset._tenant_or_403()
     raw = data.get("rule")
     old = None
@@ -296,22 +386,38 @@ def read(viewset, kind: str, data: dict, preview) -> dict:
     body = _as_typed(body)
     names = Names(tenant, request.user)
     names.problems += [{"path": k, "detail": "A rule has no such value."} for k in unknown]
+    new, used = _find_tags(kind, body, names)
     for ref, holder, key, path in list(_slots(kind, body, _field_for(tenant, body))):
         holder[key] = names.id_of(ref, holder[key], path)
-    out = {"ok": False, "body": body, "refs": {}, "problems": names.problems, "preview": None}
+    out = {"ok": False, "body": body, "refs": {}, "problems": names.problems, "preview": None,
+           "new_tags": new, "used_tags": used, "open": [],
+           "may_add_tags": bool(new) and may_add_tags(request.user, tenant)}
     if names.problems:
         return out
-    ser = viewset.get_serializer(old, data={**body, "name": body.get("name") or "Draft"},
-                                 partial=False)
+    data = {**body, "name": body.get("name") or "Draft"}
+    if kind == TAG:
+        if not any(values for _f, _s, values in _tag_lists(kind, body)) and not new:
+            out["open"].append("Which tag it sets")
+        data["steps"] = body.get("steps") or [{"tag_ids": []}]
+    if not body.get("condition") and body.get("check_type") in (None, "", "expression"):
+        data["condition"] = {"kind": "group", "op": "and", "terms": []}
+    ser = viewset.get_serializer(old, data=data, partial=False, context={
+        **viewset.get_serializer_context(), "tags_to_come": bool(new or out["open"])})
     if not ser.is_valid():
         out["problems"] = _errors(ser.errors)
+        if out["problems"] == [{"path": "condition", "detail": NO_CONDITION}]:
+            out["open"].append("What it looks for")
+            out |= {"problems": [], "refs": _refs(kind, body, tenant, request.user)}
+        else:
+            out["open"] = []
         return out
     v = ser.validated_data
     for key in ("scope", "condition"):
         if key in body and key in v:
             body[key] = v[key]   # as it is understood: "10 Gbps" is 10G
-    out |= {"ok": True, "refs": _refs(kind, body, tenant, request.user),
-            "preview": preview(ser, old)}
+    out["refs"] = _refs(kind, body, tenant, request.user)
+    if not out["open"]:
+        out |= {"ok": True, "preview": preview(ser, old)}
     return out
 
 
@@ -336,6 +442,11 @@ def may_write(user, tenant, kind: str, exists: bool) -> bool:
     return rbac.has_action(user, tenant, kind, "change" if exists else "add")
 
 
+def may_add_tags(user, tenant) -> bool:
+    """Whether somebody can make a tag for a rule to set."""
+    return all(rbac.has_action(user, tenant, "tag", verb) for verb in ("add", "change"))
+
+
 def may_view(user, tenant, kind: str) -> bool:
     return rbac.has_action(user, tenant, "tag" if kind == TAG else kind, "view")
 
@@ -355,7 +466,7 @@ _HOW = {
     "list": '{"kind":"cmp","field":F,"cmp":"in","values":["name"]} for in and not_in',
     "empty": '{"kind":"empty","field":F,"negated":false}, negated true: has a value',
     "has": '{"kind":"has","field":F,"negated":false,"match":{part:value}}, negated true: has '
-           'none. All parts are about the same one',
+           'none. All parts are about the same one. antivirus with an empty match: any of them',
     "group": '{"kind":"group","op":"and","terms":[…]} with "and" or "or", at most three deep',
 }
 _INTERFACE = (
@@ -372,8 +483,26 @@ _PART = {
 }
 
 
-def guide(kind: str, tenant, user, types=()) -> dict:
-    """What a rule of ``kind`` takes, for one person. Shapes and choices, no records."""
+def _records(tenant, user, refs, may_name) -> dict:
+    """``{noun: names}`` of the small catalogs a rule names most, as far as the person may
+    view them and the assistant may name them."""
+    from .fields import REF_MODELS
+
+    names, out = Names(tenant, user), {}
+    for ref, limit in LISTED.items():
+        if ref not in refs or not may_name(ref):
+            continue
+        rows = names.rows(ref).order_by("name", "pk")
+        listed = list(dict.fromkeys(names.labels(ref, rows[:limit + 1]).values()))
+        if len(listed) > limit:
+            listed = listed[:limit] + [f"… and more, {rows.count()} in all"]
+        out[REF_MODELS[ref].noun] = listed
+    return out
+
+
+def guide(kind: str, tenant, user, types=(), may_name=lambda _ref: False) -> dict:
+    """What a rule of ``kind`` takes, for one person: shapes and choices, and the names of
+    ``records`` that ``may_name`` lets through."""
     from .fields import Registry, payload
     from .models import OBJECT_TYPES
     from .subjects import offered
@@ -385,10 +514,11 @@ def guide(kind: str, tenant, user, types=()) -> dict:
     def seen(slug):
         return rbac.has_action(user, tenant, slug, "view")
 
-    fields = []
+    fields, shown = [], []
     for f in payload(Registry(tenant), types):
         if f["kind"] == "has" and not offered(f["key"], seen, f["types"]):
             continue
+        shown.append(f)
         row = {"field": f["key"], "label": f["label"], "ops": f["ops"]}
         if set(f["types"]) != set(types):
             row["only_for"] = f["types"]
@@ -398,6 +528,8 @@ def guide(kind: str, tenant, user, types=()) -> dict:
             row["values"] = [c["value"] for c in f["choices"]]
         elif f["kind"] in ("bool", "number", "date"):
             row["values"] = f["kind"]
+        if f["help"]:
+            row["means"] = f["help"]
         if f["kind"] == "has":
             row["parts"] = {p["key"]: _part(p) for p in f["parts"]}
         fields.append(row)
@@ -405,6 +537,8 @@ def guide(kind: str, tenant, user, types=()) -> dict:
         "object_types": list(allowed), "types": types, "conditions": _HOW,
         "interface": _INTERFACE, "fields": fields,
         "names": "Give the names of records, never ids you did not get here.",
+        "records": _records(tenant, user, {"tag"} | {
+            f["ref"]["model"] for f in shown if f["ref"]}, may_name),
     }
     if kind == COMPLIANCE:
         out["rule"] = {
@@ -418,14 +552,14 @@ def guide(kind: str, tenant, user, types=()) -> dict:
             "eol_status": "eol_fail_on: eol, ending or unknown; include_software",
             "coverage": "coverage_fail_on: expired, expiring or lapsed",
             "vulnerabilities": "vuln_fail_on: kev, fix_first, high or cvss; cvss_min",
-            "fail_tag_ids": "names of tags while an object fails",
+            "fail_tag_ids": "names of tags while an object fails. One may be new",
             "pass_tag_ids": "names of tags while it passes",
         }
     else:
         out["rule"] = {
             "object_types": "list", "name": "short", "description": "",
             "condition": "conditions: which hosts get the tags",
-            "steps": 'list of {"tag_ids": [names of tags]}. By version: several, each with '
+            "steps": 'list of {"tag_ids": [names of tags]}. A tag may be new. By version: several, each with '
                      '"version": {"cmp","value"}, and one package or software in the conditions',
             "keep": "true: the tag stays when it no longer matches",
             "take_over": "true: also takes away a tag set by hand",

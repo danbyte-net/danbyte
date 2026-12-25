@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Sparkles } from "lucide-react"
+import { Plus, Sparkles } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { ChatStatus } from "@/lib/api"
 import { changedBy, useFormFill } from "@/lib/use-form-fill"
-import type { Filled, FormDraft } from "@/lib/use-form-fill"
+import type { Filled, FormDraft, NewTag } from "@/lib/use-form-fill"
+import { useCreateTag } from "@/lib/use-create-tag"
 import { cn } from "@/lib/utils"
 import { TitleAside } from "@/components/edit-page-shell"
 import { Button } from "@/components/ui/button"
@@ -29,6 +30,7 @@ export function FormAssistant({
   values,
   labels,
   fill,
+  addTag,
   onMark,
 }: {
   form: string
@@ -42,6 +44,8 @@ export function FormAssistant({
   labels: Record<string, string>
   /** Puts what changed in the form; gives back what undoes it. */
   fill: (changes: FormDraft["body"], refs: FormDraft["refs"]) => () => void
+  /** Puts a tag that was just made in its places in the form, undone as the above. */
+  addTag: (places: NewTag[], id: number) => () => void
   /** The fields to mark for a moment. */
   onMark: (keys: string[]) => void
 }) {
@@ -54,7 +58,9 @@ export function FormAssistant({
   if (!allowed || !status.data?.forms?.includes(form)) return null
   return (
     <TitleAside>
-      <Asking {...{ form, id, placeholder, values, labels, fill, onMark }} />
+      <Asking
+        {...{ form, id, placeholder, values, labels, fill, addTag, onMark }}
+      />
     </TitleAside>
   )
 }
@@ -66,6 +72,7 @@ function Asking({
   values,
   labels,
   fill,
+  addTag,
   onMark,
 }: Omit<Parameters<typeof FormAssistant>[0], "allowed">) {
   const [open, setOpen] = useState(false)
@@ -267,6 +274,26 @@ function Asking({
                       ))}
                     </div>
                   )}
+                  <NewTags
+                    tags={answer.new_tags ?? []}
+                    may={!!answer.may_add_tags}
+                    onMade={(places, tag) => {
+                      const back = addTag(places, tag)
+                      const key = places[0].field
+                      // The keys of a step are shown as one.
+                      const at = key in labels ? key : "steps"
+                      setUndo((was) => ({
+                        run: was ? was.run : back,
+                        keys: [...new Set([...(was?.keys ?? []), at])],
+                      }))
+                      setAnswer({
+                        ...answer,
+                        new_tags: answer.new_tags?.filter(
+                          (t) => !places.includes(t)
+                        ),
+                      })
+                    }}
+                  />
                   {undo && (
                     <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
                       <span className="min-w-0 flex-1">
@@ -307,6 +334,52 @@ function Asking({
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** The tags a rule should set and that aren't there yet: a button makes one, as the person,
+ * and puts it in the form. */
+function NewTags({
+  tags,
+  may,
+  onMade,
+}: {
+  tags: NewTag[]
+  may: boolean
+  onMade: (places: NewTag[], id: number) => void
+}) {
+  const names = [...new Set(tags.map((t) => t.name))]
+  const create = useCreateTag((tag, name) =>
+    onMade(
+      tags.filter((t) => t.name === name),
+      tag.id
+    )
+  )
+  if (!names.length) return null
+  const quoted = names.map((n) => `"${n}"`).join(" and ")
+  if (!may)
+    return (
+      <p>
+        {names.length === 1
+          ? `The tag ${quoted} doesn't exist, and you can't add tags.`
+          : `The tags ${quoted} don't exist, and you can't add tags.`}
+      </p>
+    )
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {names.map((n) => (
+        <Button
+          key={n}
+          writes="POST /api/tags/"
+          type="button"
+          size="xs"
+          disabled={create.isPending}
+          onClick={() => create.mutate(n)}
+        >
+          <Plus /> Create tag "{n}"
+        </Button>
+      ))}
     </div>
   )
 }
