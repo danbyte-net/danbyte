@@ -15,6 +15,7 @@ Never manages the database. The set of manageable units is configurable via
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -176,13 +177,28 @@ def _worker_dropin_path() -> Path:
     return base / "override.conf"
 
 
+def _unit_worker_count() -> int | None:
+    """The number the unit starts, whichever file sets it: the unit itself or
+    a drop-in, also one made by hand. None when systemd can't tell."""
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "show", f"{WORKERS_UNIT}.service", "-p", "Environment",
+             "--value"],
+            capture_output=True, text=True, timeout=5, env=_systemd_env(),
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.findall(r"(?:^|\s)\"?RQ_WORKERS=(\d+)", out)
+    return int(found[-1]) if found else None
+
+
 def worker_config() -> dict:
-    """Configured worker count + bounds + whether this environment manages it."""
+    """The worker count in use + bounds + whether this environment manages it."""
     from core.models import DeploymentSettings
 
     managed = "workers" in {s["key"] for s in list_services()}
     return {
-        "rq_workers": DeploymentSettings.load().rq_workers,
+        "rq_workers": (managed and _unit_worker_count()) or DeploymentSettings.load().rq_workers,
         "min": WORKER_MIN,
         "max": WORKER_MAX,
         "managed": managed,
