@@ -87,7 +87,8 @@ When an amber badge **After upgrade** shows at the top, click it and do the step
 For the steps that need root, run this on the server with the version that runs now. It downloads the release again and asks for your sudo password:
 
 ```bash
-cd && curl -fsSL https://danbyte.net/install.sh | DANBYTE_VERSION=<version> bash -s -- --host-only
+curl -fsSL https://danbyte.net/install.sh | sudo DANBYTE_VERSION=<version> \
+  sh -c 'cd /root && bash -s -- --host-only && rm -rf danbyte-install-<version>'
 ```
 
 Without internet, copy the release bundle to the server, unpack it there and run `sudo ./install.sh --host-only` in its folder.

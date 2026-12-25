@@ -82,11 +82,12 @@ def host_sync_command() -> str:
     from danbyte import __version__
 
     # An upgrade from the app deletes its bundle when it is done, so the
-    # installer of the website fetches it again and checks its SHA-256. It
-    # needs no root shell: it asks for sudo itself, for the last part only.
+    # installer of the website fetches it again and checks its SHA-256. In
+    # /root, so nobody else can change what root runs, and removed afterwards.
     v = __version__
     return (
-        f"cd && curl -fsSL https://danbyte.net/install.sh | DANBYTE_VERSION={v} bash -s -- --host-only\n"
+        f"curl -fsSL https://danbyte.net/install.sh | sudo DANBYTE_VERSION={v} \\\n"
+        f"  sh -c 'cd /root && bash -s -- --host-only && rm -rf danbyte-install-{v}'\n"
         f"# without internet, copy danbyte-{v}-linux-x86_64.tar.gz to the server and unpack it there. Then, in its folder:\n"
         "sudo ./install.sh --host-only"
     )

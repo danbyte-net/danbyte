@@ -199,9 +199,8 @@ class RealNotesTests(APITestCase):
 
         command = un.host_sync_command()
         # the root steps of the release that runs, for anyone with sudo
-        self.assertIn(f"| DANBYTE_VERSION={__version__} bash -s -- --host-only\n", command)
-        self.assertTrue(command.startswith("cd && curl "))
-        self.assertNotIn("/root", command)
+        self.assertIn(f"| sudo DANBYTE_VERSION={__version__} ", command)
+        self.assertIn("sh -c 'cd /root && bash -s -- --host-only && ", command)
         self.assertEqual(command.splitlines()[-1], "sudo ./install.sh --host-only")
         note = next(n for n in un.NOTES if n.id == "0.16.12-logrotate")
         self.assertTrue(note.as_dict()["snippet"].startswith(f"{command}\n# or by hand:\n"))
