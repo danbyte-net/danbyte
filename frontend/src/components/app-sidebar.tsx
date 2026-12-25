@@ -142,6 +142,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { TruncatedText } from "@/components/ui/truncated-text"
+import { TenantTile } from "@/components/tenant-tile"
 import { UserAvatar } from "@/components/user-avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -2576,7 +2577,6 @@ export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
     active.data && "id" in active.data && active.data.id
       ? (active.data as TenantPicker)
       : (tenants[0] ?? null)
-  const initial = activeTenant?.name.slice(0, 1).toUpperCase() ?? "·"
 
   return (
     <SidebarMenu className="gap-0.5 menu-compact:gap-0">
@@ -2592,15 +2592,7 @@ export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
                   "gap-1.5 px-1 group-data-[collapsible=icon]:justify-center"
               )}
             >
-              <div
-                className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg text-sidebar-primary-foreground"
-                style={{
-                  backgroundColor:
-                    activeTenant?.color || "var(--sidebar-primary)",
-                }}
-              >
-                {initial}
-              </div>
+              <TenantTile tenant={activeTenant} size="lg" />
               <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
                 <TruncatedText className="font-medium">
                   {activeTenant?.name ?? "No tenant"}
@@ -2637,12 +2629,7 @@ export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
                   onClick={() => switchMutation.mutate({ id: t.id })}
                   className="gap-2 p-2"
                 >
-                  <div
-                    className="flex size-6 items-center justify-center rounded-md text-[10px] text-white"
-                    style={{ backgroundColor: t.color || "var(--muted)" }}
-                  >
-                    {t.name.slice(0, 1).toUpperCase()}
-                  </div>
+                  <TenantTile tenant={t} />
                   <div className="flex flex-1 flex-col leading-tight">
                     <span className="text-sm">{t.name}</span>
                     <span className="font-mono text-[11px] text-muted-foreground">

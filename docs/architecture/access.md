@@ -68,6 +68,8 @@ When a form is saved, `keep_hidden()` keeps the people that the user couldn't se
 
 **Pictures** are decoded and written again as a WebP of 256 pixels, so that nothing else in the file is kept. The number of pixels is read from the header first: at most 40 million, and 5 MB.
 
+A person's is cut to a square. A tenant's is fitted into one (`core/pictures.py`), and `picture_ground` says whether it reads on a light or a dark tile. Its file goes only to people who may use that tenant, and to superusers.
+
 **Last seen** is one value per person, overwritten at most once a minute and only by use of the mouse or keyboard.
 
 ## Sign-in

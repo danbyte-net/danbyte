@@ -17,6 +17,12 @@ If you only want to separate the sites of one company, use [Permissions](../feat
 
 You need *add* on tenants, without a limit to tenants. Everybody switches between theirs at the top of the menu.
 
+### Its picture {#picture}
+
+A superuser can give a tenant a picture, such as a logo: open the tenant, **Edit**, **Picture → Upload**. It takes the place of the letter in the menu, and everybody in the tenant sees it. PNG, JPEG, GIF or WebP, up to 5 MB.
+
+A logo is never cut. One with a see-through background gets a white or a dark one, whichever it reads on.
+
 ## Put tenants in groups {#tenant-groups}
 
 With many customers, make groups on the same page, such as *Customers → Large*, and pick the **Tenant group** on the tenant. Deleting a group keeps its tenants. You need *add*, *change* or *delete* on tenant groups.
