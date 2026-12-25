@@ -27,6 +27,7 @@ from django.utils import timezone
 from api.models import IPAddress
 from core import batch_memo
 from core.models import Tenant
+from core.tenant_lock import leave_out
 
 from . import gaps
 from .engine_drivers import driver_claims_kind, driver_for, engine_usable
@@ -209,7 +210,8 @@ def _materialise_chunk(ips, now, prefix_index) -> int:
 
 def materialise_states(tenant: Tenant | None = None, now=None) -> dict:
     now = now or timezone.now()
-    tenants = [tenant] if tenant else list(Tenant.objects.all())
+    tenants = [tenant] if tenant else list(
+        leave_out(Tenant.objects.all(), "pk"))
     total_ips = 0
     total_checks = 0
     from .exclusion import heal_orphans
@@ -253,7 +255,7 @@ def reap_stale_in_flight(now=None) -> dict:
     """
     now = now or timezone.now()
     cutoff = now - timedelta(seconds=_inflight_deadline_seconds())
-    stuck = CheckState.objects.filter(in_flight=True).filter(
+    stuck = leave_out(CheckState.objects.filter(in_flight=True)).filter(
         models.Q(in_flight_since__isnull=True) | models.Q(in_flight_since__lt=cutoff)
     )
     n = stuck.update(in_flight=False, in_flight_since=None, next_run=now)
@@ -305,7 +307,7 @@ def check_engine_health(now=None) -> dict:
     now = now or timezone.now()
     away: dict = {}
     flagged = recovered = 0
-    engines = MonitoringEngine.objects.filter(enabled=True).exclude(
+    engines = leave_out(MonitoringEngine.objects.filter(enabled=True)).exclude(
         kind=MonitoringEngine.LOCAL
     )
     for eng in engines:
@@ -425,7 +427,7 @@ def dispatch_drivers(now=None) -> int:
     """
     now = now or timezone.now()
     total = 0
-    engines = MonitoringEngine.objects.filter(enabled=True).exclude(
+    engines = leave_out(MonitoringEngine.objects.filter(enabled=True)).exclude(
         kind__in=(MonitoringEngine.LOCAL, MonitoringEngine.REMOTE)
     )
     for eng in engines:
@@ -456,7 +458,7 @@ def _unclaimed_driver_states(now) -> list:
     exists *because* the driver registered it, so there is nothing to disown.
     """
     states = list(
-        CheckState.objects.filter(next_run__lte=now, in_flight=False)
+        leave_out(CheckState.objects.filter(next_run__lte=now, in_flight=False))
         .exclude(engine__isnull=True)
         .exclude(engine__kind__in=(MonitoringEngine.LOCAL, MonitoringEngine.REMOTE))
         .exclude(kind=models.F("engine__kind"))
@@ -556,7 +558,7 @@ def dispatch(now=None, sync: bool = False) -> dict:
     # states are left unclaimed for their Outpost to pull via /api/outpost/work,
     # and driver states were just handled above.
     due = (
-        CheckState.objects.filter(next_run__lte=now, in_flight=False)
+        leave_out(CheckState.objects.filter(next_run__lte=now, in_flight=False))
         .filter(
             models.Q(engine__isnull=True)
             | models.Q(engine__kind=MonitoringEngine.LOCAL)

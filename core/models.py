@@ -1401,6 +1401,10 @@ class Tenant(TimestampedModel):
     )
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    #: Set while a background run deletes it (``core.tenant_lock``), with what
+    #: ``is_active`` was before: it is off meanwhile.
+    deleting_at = models.DateTimeField(null=True, blank=True, editable=False)
+    deleting_was_active = models.BooleanField(null=True, blank=True, editable=False)
     prefs = models.JSONField(
         default=dict, blank=True,
         help_text=("Tenant-wide admin-set defaults: page size override, "

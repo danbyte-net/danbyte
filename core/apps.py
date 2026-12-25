@@ -9,6 +9,7 @@ class CoreConfig(AppConfig):
         from django.contrib.auth.signals import user_logged_in
         from django.db.models.signals import m2m_changed, post_migrate
 
+        from . import tenant_delete_run  # noqa: F401 - registers its run
         from . import batch_memo, db_session, reserved_ids
         from .middleware import start_idle_window
         from .models import TaggedItem

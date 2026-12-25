@@ -224,6 +224,9 @@ MIDDLEWARE = [
     "planning.proposing.ProposeMiddleware",
     # A write made while working in a change set goes into the set, never live.
     "planning.collecting.CollectMiddleware",
+    # Whoever is in a tenant that is being deleted is told so, by views that
+    # are not the REST framework's too.
+    "core.tenant_lock.TenantLockMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -343,6 +346,9 @@ RQ_QUEUES = {
     # so they never hold up vulnerability recomputes (#451 decision 8).
     "discovery": DANBYTE_REDIS.rq(_RQ_DB, "6h"),
 }
+
+# Not run for a tenant that is being deleted (jobs/gate.py).
+RQ = {"JOB_CLASS": "jobs.gate.Job"}
 
 # List pagination (#447). A list request without ?page_size= gets API_PAGE_SIZE
 # rows: serializing 10,000 rows held a sync gunicorn worker for seconds, and a

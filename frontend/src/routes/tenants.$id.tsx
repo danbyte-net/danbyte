@@ -5,8 +5,8 @@ import { useQuery } from "@tanstack/react-query"
 import { ArrowRightLeft } from "lucide-react"
 import { useCallback, useState } from "react"
 
-import { api   } from "@/lib/api"
-import type {Tenant, TenantPicker} from "@/lib/api";
+import { api } from "@/lib/api"
+import type { Tenant, TenantPicker } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -14,8 +14,8 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { QueryError } from "@/components/query-error"
 import { TenantDeleteDialog } from "@/components/tenant-delete-dialog"
-import { KvCard  } from "@/components/kv-card"
-import type {KvRow} from "@/components/kv-card";
+import { KvCard } from "@/components/kv-card"
+import type { KvRow } from "@/components/kv-card"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
@@ -27,28 +27,44 @@ export const Route = createFileRoute("/tenants/$id")({
 
 function TenantDetail() {
   const { id } = Route.useParams()
+  const [deleting, setDeleting] = useState<Tenant | null>(null)
   const tenant = useQuery({
     queryKey: ["tenant", id],
     queryFn: () => api<Tenant>(`/api/tenants/${id}/`),
+    refetchInterval: (now) => (now.state.data?.deleting ? 5000 : false),
   })
   if (tenant.isLoading)
     return <p className="p-6 text-sm text-muted-foreground">Loading…</p>
-  if (tenant.isError)
+  // A run that is watched to its end is not cut off by the tenant being gone.
+  if (tenant.isError && !(tenant.data && deleting))
     return (
       <div className="p-6">
         <QueryError error={tenant.error} />
       </div>
     )
   if (!tenant.data) return null
-  return <TenantDetailBody tenant={tenant.data} />
+  return (
+    <TenantDetailBody
+      tenant={tenant.data}
+      deleting={deleting}
+      setDeleting={setDeleting}
+    />
+  )
 }
 
-function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
+function TenantDetailBody({
+  tenant: t,
+  deleting,
+  setDeleting,
+}: {
+  tenant: Tenant
+  deleting: Tenant | null
+  setDeleting: (t: Tenant | null) => void
+}) {
   const [tab, setTab] = useUrlTab<
     "overview" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
-  const [deleting, setDeleting] = useState<Tenant | null>(null)
   const { canDo } = useMe()
 
   const active = useQuery({
@@ -60,10 +76,10 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
 
   const switchMutation = useSwitchTenant()
 
-  const openDelete = useCallback(() => setDeleting(t), [t])
+  const openDelete = useCallback(() => setDeleting(t), [t, setDeleting])
   const closeDelete = useCallback((o: boolean) => {
     if (!o) setDeleting(null)
-  }, [])
+  }, [setDeleting])
   const goBack = useCallback(() => nav({ to: "/tenants" }), [nav])
 
   return (
@@ -73,12 +89,18 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
       title={t.name}
       presence={{ type: "tenant", id: t.id }}
       edit={
+        !t.deleting &&
         canDo("tenant", "change") && (
           <EditButton to="/tenants/$id/edit" params={{ id: t.id }} />
         )
       }
       actions={
         <>
+          {t.deleting && canDo("tenant", "delete") && (
+            <Button size="sm" variant="outline" onClick={openDelete}>
+              Progress
+            </Button>
+          )}
           {!isActive && t.is_active && (
             <Button
               size="sm"
@@ -94,6 +116,7 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
         </>
       }
       remove={
+        !t.deleting &&
         canDo("tenant", "delete") && <DeleteButton onClick={openDelete} />
       }
       hero={
@@ -112,7 +135,11 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
                   {t.slug}
                 </span>
                 {isActive && <Badge variant="secondary">active</Badge>}
-                {!t.is_active && <Badge variant="outline">inactive</Badge>}
+                {t.deleting ? (
+                  <Badge variant="warning">Being deleted</Badge>
+                ) : (
+                  !t.is_active && <Badge variant="outline">inactive</Badge>
+                )}
               </>
             }
             description={t.description}
@@ -176,7 +203,9 @@ function TenantOverview({ tenant: t }: { tenant: Tenant }) {
     },
     {
       label: "Status",
-      value: t.is_active ? (
+      value: t.deleting ? (
+        <Badge variant="warning">Being deleted</Badge>
+      ) : t.is_active ? (
         <Badge variant="secondary">active</Badge>
       ) : (
         <Badge variant="outline">inactive</Badge>

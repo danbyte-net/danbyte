@@ -17,6 +17,8 @@ from django.utils import timezone
 
 from danbyte_checks.tls_cert import ERR_POLICY, UNKNOWN, VERIFIED
 
+from core.tenant_lock import leave_out
+
 from .certificates import observe_endpoint
 from .models import WatchedEndpoint
 
@@ -105,7 +107,7 @@ def run_due_watched_endpoints(now=None) -> dict:
     now = now or timezone.now()
     ran = 0
     tenants = set()
-    for ep in WatchedEndpoint.objects.filter(enabled=True).select_related("tenant"):
+    for ep in leave_out(WatchedEndpoint.objects.filter(enabled=True)).select_related("tenant"):
         due = (
             ep.last_run_at is None
             or (now - ep.last_run_at).total_seconds() >= ep.interval_seconds

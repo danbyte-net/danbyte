@@ -30,10 +30,18 @@ Turn off **Active** on its form. It is then hidden, its API tokens and Outposts 
 !!! danger "Everything in it is deleted for good"
     Prefixes, devices, sites, circuits, results of checks and the change log, and the files: documents, pictures, 3D models and floor plans. Make a [backup](../getting-started/backup-restore.md) first, or turn the tenant off instead.
 
-Danbyte shows how much there is, and asks you to type the name. It either deletes all or, if something goes wrong, nothing. A large tenant takes a while. A file that another tenant uses too stays.
+Danbyte shows how much there is, and asks you to type the name. A small tenant is gone at once. A large one takes some minutes, and you see how far it is. You can close the window: a notification tells you when it is done. To look again, click **Progress** at the tenant in the list.
+
+Until then, the tenant says *Being deleted*:
+
+- Nobody can work in it. Whoever is in it is told so and chooses another tenant.
+- Its API tokens, Outposts, checks and syncs stop.
+- You can still **Cancel**. Nothing is deleted then, and everybody can go on.
+
+Danbyte deletes all of it or nothing. If it doesn't work, you are told why, the tenant is back as it was, and you can start again. A file that another tenant uses too stays.
 
 ## Many at once {#bulk-actions}
 
-Tick tenants to change the group or turn them on or off, or to delete them.
+Tick tenants to change the group or turn them on or off, or to delete them. Large ones are deleted one after another. If one can't be deleted, the others still are.
 
 How it works inside: [Tenants and VRFs: how it works](../architecture/tenant-vrf.md).

@@ -965,6 +965,11 @@ class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
     prefix_count = serializers.SerializerMethodField()
     vlan_count = serializers.SerializerMethodField()
     ip_count = serializers.SerializerMethodField()
+    #: A background run is deleting it: nobody can work in it.
+    deleting = serializers.SerializerMethodField()
+
+    def get_deleting(self, obj) -> bool:
+        return obj.deleting_at is not None
 
     # The list annotates the four counts (``*_n``); a single tenant counts.
     # Either way only the rows the reader may view in that tenant (#448).
@@ -987,7 +992,7 @@ class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
     class Meta:
         model = Tenant
         fields = [
-            "id", "name", "slug", "color", "description", "is_active",
+            "id", "name", "slug", "color", "description", "is_active", "deleting",
             "group", "group_id",
             "site_count", "prefix_count", "vlan_count", "ip_count",
             "created_at", "updated_at", "document_count",

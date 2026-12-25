@@ -23,6 +23,8 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 from .models import Alert, AlertSeverity, AlertStatus, CheckState, MonitoringSettings
 
 log = logging.getLogger("monitoring.escalation")
@@ -38,7 +40,7 @@ def advance_recurring_windows(now=None) -> int:
     now = now or timezone.now()
     moved = 0
     for event in (
-        MaintenanceEvent.objects.exclude(recurrence="")
+        leave_out(MaintenanceEvent.objects.exclude(recurrence=""))
         .filter(silence__ends_at__lte=now, status__is_closed=False)
         .select_related("status", "silence", "tenant")
     ):
@@ -72,7 +74,7 @@ def run_alert_maintenance(now=None) -> dict:
     except Exception:  # noqa: BLE001 - never sinks the rest of the sweep
         log.exception("advancing recurring maintenance windows failed")
     firing = list(
-        Alert.objects.filter(status=AlertStatus.FIRING).select_related(
+        leave_out(Alert.objects.filter(status=AlertStatus.FIRING)).select_related(
             "target_ip", "template", "watched_endpoint"
         )
     )

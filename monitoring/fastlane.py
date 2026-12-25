@@ -35,6 +35,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core import scheduler_watch
+from core.tenant_lock import leave_out
 
 from .checkers import CheckOutcome
 from .models import CheckResult, CheckState, MonitoringEngine, MonitoringSettings
@@ -266,9 +267,9 @@ def fast_states(engine=None):
     local one) by default, or one remote engine's. Never an excluded
     address's: this one filter keeps them off the local lane (within a
     reload), off an Outpost's ``/fast-work``, and out of its samples."""
-    qs = CheckState.objects.filter(
+    qs = leave_out(CheckState.objects.filter(
         interval_ms__isnull=False, target_ip__monitoring_excluded=False
-    ).select_related("target_ip", "template", "assignment", "engine")
+    )).select_related("target_ip", "template", "assignment", "engine")
     if engine is None:
         qs = qs.filter(Q(engine__isnull=True) | Q(engine__kind=MonitoringEngine.LOCAL))
     else:

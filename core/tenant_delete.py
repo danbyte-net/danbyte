@@ -12,6 +12,10 @@ it, deletes those first (which cascades their children), then retries - peeling
 the PROTECT graph layer by layer until the tenant itself goes. Everything runs
 in one transaction, so a failure leaves the tenant untouched.
 
+Before that, every table with more than :data:`CHUNK` rows of the tenant is
+emptied a chunk at a time, inside the same transaction: Django holds every row
+it is about to delete in memory, which was 1.2 GB for 12,500 devices.
+
 The files that the deleted rows name go once that transaction is committed
 (``core.stored_files``), except those another row still names.
 
@@ -22,10 +26,11 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from contextlib import nullcontext
 from contextvars import ContextVar
 from functools import partial
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models.deletion import PROTECT, Collector, ProtectedError
 
 from audit.context import suspended as audit_suspended
@@ -66,6 +71,9 @@ def none_left(model, tenant_id) -> bool:
 # this converges in a handful of passes; the cap only stops a pathological loop.
 _MAX_PASSES = 500
 
+#: Rows of one table deleted at a time, with everything that hangs on them.
+CHUNK = 2000
+
 #: Fewer rows than this are looked up by their ids, as Django does.
 MANY = 100
 
@@ -85,6 +93,41 @@ def _tenant_path(model) -> str | None:
     return None
 
 
+def _owned() -> dict:
+    """The models whose rows say whose they are, and how."""
+    from django.apps import apps
+
+    return {m: path for m in apps.get_models(include_auto_created=True)
+            if m._meta.managed and not m._meta.proxy and (path := _tenant_path(m))}
+
+
+def rows_of(tenant, most: int | None = None) -> int:
+    """How many rows ``tenant`` has. ``most``: stop counting there."""
+    n = 0
+    for model, path in _owned().items():
+        rows = model._base_manager.filter(**{path: tenant}).order_by()
+        n += rows.count() if most is None else rows[:most - n].count()
+        if most is not None and n >= most:
+            return most
+    return n
+
+
+class _Counter:
+    """Tells ``tell`` how many of the rows of :func:`rows_of` are gone."""
+
+    def __init__(self, tell):
+        self.tell = tell
+        self.tables = {m._meta.db_table for m in _owned()}
+        self.n = 0
+
+    def __call__(self, execute, sql, params, many, context):
+        out = execute(sql, params, many, context)
+        if sql.startswith("DELETE FROM ") and sql.split('"', 2)[1] in self.tables:
+            self.n += max(context["cursor"].rowcount, 0)
+            self.tell(self.n)
+        return out
+
+
 class _Collector(Collector):
     """Django's collector asks every table that points at a row for the rows
     pointing at it, with all the ids: some 80 tables for each of 120,000 ports,
@@ -95,7 +138,8 @@ class _Collector(Collector):
     def __init__(self, tenant, **kwargs):
         super().__init__(**kwargs)
         self.tenant = tenant
-        self.empty: dict = {}
+        # The same for every chunk.
+        self.empty: dict = _going.get()["empty"]
         self.own: dict = {}
 
     def files(self) -> set[str]:
@@ -216,22 +260,64 @@ def _delete_null_colliders(tenant) -> int:
     for model in _null_colliders():
         try:
             with transaction.atomic():
-                total += _delete(tenant, model._default_manager.filter(tenant=tenant))
+                pks = list(model._default_manager.filter(tenant=tenant).order_by()
+                           .values_list("pk", flat=True))
+                for i in range(0, len(pks), CHUNK):
+                    total += _delete(tenant, model._default_manager.filter(
+                        pk__in=pks[i:i + CHUNK]))
         except ProtectedError:
             continue
     return total
 
 
-def force_delete_tenant(tenant) -> int:
+def _drain(tenant) -> int:
+    """Empty the tenant's large tables, chunk by chunk. What is still protected
+    stays for a later round, or for the passes that peel."""
+    # What little else points at goes first, as in _null_colliders.
+    left = sorted(_owned().items(), key=lambda m: len(m[0]._meta.related_objects))
+    total = 0
+    while True:
+        before, again = total, []
+        for model, path in left:
+            rows = model._base_manager.filter(**{path: tenant}).order_by()
+            if rows[:CHUNK + 1].count() <= CHUNK:
+                continue
+            pks = list(rows.values_list("pk", flat=True))
+            whole = True
+            for i in range(0, len(pks), CHUNK):
+                try:
+                    total += _delete_blocking(tenant, model, pks[i:i + CHUNK])
+                except ProtectedError:
+                    whole = False
+            if not whole:
+                again.append((model, path))
+        if not again or total == before:
+            return total
+        left = again
+
+
+def _keep_out(tenant) -> None:
+    """From here until the commit nothing new can point at the tenant. Taken
+    at the end, and after PostgreSQL has checked all the references (that is a
+    third of the time), so that nobody waits for it for minutes."""
+    with connection.cursor() as cur:
+        cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        cur.execute("SET CONSTRAINTS ALL DEFERRED")
+    type(tenant)._base_manager.select_for_update(of=("self",)).filter(pk=tenant.pk).first()
+
+
+def force_delete_tenant(tenant, tell=None) -> int:
     """Delete ``tenant`` and all of its data, cascading through PROTECT.
+    ``tell(n)`` hears how many of its :func:`rows_of` are gone.
 
     Returns the total number of rows deleted. Raises the original
     ``ProtectedError`` if a pass can make no progress (so a genuinely
     un-deletable reference still surfaces rather than looping forever).
     """
-    token = _going.set({"tenant": tenant.pk, "files": set()})
+    token = _going.set({"tenant": tenant.pk, "files": set(), "empty": {}})
     try:
-        return _delete_all(tenant)
+        with connection.execute_wrapper(_Counter(tell)) if tell else nullcontext():
+            return _delete_all(tenant)
     finally:
         _going.reset(token)
 
@@ -244,6 +330,8 @@ def _delete_all(tenant) -> int:
     # and the whole deletion rolls back (#37).
     with audit_suspended(), transaction.atomic():
         total += _delete_null_colliders(tenant)
+        total += _drain(tenant)
+        _keep_out(tenant)
         for _ in range(_MAX_PASSES):
             try:
                 total += _delete(tenant, type(tenant)._default_manager.filter(

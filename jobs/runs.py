@@ -111,6 +111,11 @@ class Handler:
         gives the worker back."""
         return None
 
+    def acting(self, run):
+        """``(request, tenant)`` as whoever started it, with their rights of
+        now, or :class:`Stop`."""
+        return acting(run)
+
     def cause(self, run) -> str:
         """The reason written on every change-log entry the run makes."""
         return ""
@@ -135,6 +140,13 @@ class Handler:
     def ended(self, run) -> None:
         """The run is over, one way or another. In the transaction that says
         so."""
+
+    def resuming(self, run) -> None:
+        """Somebody starts a stopped run again. In the transaction that queues
+        it; :class:`Stop` when it can't be."""
+
+    def sweep(self) -> None:
+        """Every minute: put right what a run left behind."""
 
     def issues_file(self, run):
         """``(file, extension)`` with the units that failed and why."""
@@ -308,7 +320,7 @@ def nudge(run) -> bool:
         run.job_id = job_id
         queue.enqueue(
             work, str(run.pk), job_id=job_id, job_timeout=JOB_TIMEOUT, result_ttl=3600,
-            description=f"{run.kind.capitalize()}: {run.title}")
+            description=f"{run.kind.replace('_', ' ').capitalize()}: {run.title}")
     except Exception:  # noqa: BLE001 - the sweep asks again within a minute
         log.warning("background run %s not queued", run.pk, exc_info=True)
         return False
@@ -451,7 +463,7 @@ def _batch(run_id, holder, handler, opened, *, limit, careful) -> bool:
             with connection.cursor() as cur:
                 cur.execute(f"SET LOCAL lock_timeout = {int(LOCK_WAIT_MS)}")
             run = _locked(run_id, holder)
-            request, tenant = acting(run)
+            request, tenant = handler.acting(run)
             with _logged_as(run, request.user, handler):
                 finished = handler.step(run, opened, request, tenant, limit)
             outbox = _write_down(run)
@@ -549,7 +561,7 @@ def _whole(run, holder, handler, opened) -> None:
     pulse = _Pulse(run.pk, holder) if handler.one_transaction else contextlib.nullcontext(
         _beater(run.pk, holder))
     with pulse as beat, rbac.short_memo():
-        request, tenant = acting(run)
+        request, tenant = handler.acting(run)
         with _logged_as(run, request.user, handler):
             handler.whole(run, opened, request, tenant, beat)
     # Through: a cancel that came in meanwhile is too late.
@@ -663,13 +675,16 @@ def can_continue(run) -> bool:
 
 
 def resume(run_id) -> BackgroundRun | None:
-    """Queue a stopped or cancelled run again, from where it stopped."""
+    """Queue a stopped or cancelled run again, from where it stopped.
+    :class:`Stop` when what it is about says no."""
     if not queue_up():
         raise QueueDown
     with transaction.atomic():
         run = BackgroundRun.objects.select_for_update(of=("self",)).get(pk=run_id)
         if not can_continue(run):
             return None
+        if handler := HANDLERS.get(run.kind):
+            handler.resuming(run)
         run.state = BackgroundRun.QUEUED
         run.detail = ""
         run.attempts = 0
@@ -693,6 +708,11 @@ def sweep() -> dict:
     for run in BackgroundRun.objects.filter(
             state=BackgroundRun.RUNNING, heartbeat_at__lt=now - STALE):
         picked += nudge(run)
+    for handler in HANDLERS.values():
+        try:
+            handler.sweep()
+        except Exception:  # noqa: BLE001 - next minute
+            log.exception("background runs: the sweep of %s failed", handler.kind)
     _send_left_behind(now)
     if now.minute == 0:
         _ask_tidy()

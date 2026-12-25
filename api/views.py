@@ -82,7 +82,8 @@ def _get_active_tenant(request=None):
     else picks the user's session-stored tenant if they still have access;
     else falls back to the home tenant, then the first allowed tenant.
     Anonymous callers or users without any granted tenants get None - views
-    should handle that with ``api/no_org.html``.
+    should handle that with ``api/no_org.html``. Whoever is in a tenant that is
+    being deleted gets a 409 (``core.tenant_lock``), not another tenant.
 
     Unauthenticated calls (no request, or anonymous user) keep the legacy
     behaviour of returning the first active tenant. Anything signed in is
@@ -125,8 +126,13 @@ def _get_active_tenant(request=None):
         # provisioning sets it to where the user's grants live, so a
         # multi-tenant user does not land on an arbitrary first tenant), else
         # the first allowed.
-        from auth_api.permissions import active_tenant
-        tenant = active_tenant(request.user, session)
+        from auth_api.permissions import chosen_tenant
+        from core.tenant_lock import nothing_in
+
+        tenant = chosen_tenant(request.user, session)
+        if tenant is not None and tenant.deleting_at is not None:
+            # None where one can do without, 409 everywhere else.
+            tenant = nothing_in(tenant, request)
     try:
         holder._danbyte_active_tenant = (key, tenant)
     except AttributeError:

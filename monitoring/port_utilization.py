@@ -21,6 +21,8 @@ import logging
 
 from django.core.cache import cache
 
+from core.tenant_lock import leave_out
+
 from .notify import About, notify_event
 
 log = logging.getLogger("monitoring.port_utilization")
@@ -157,7 +159,7 @@ def evaluate_port_rules(tenant=None) -> dict:
 
     from .models import PortUtilizationRule
 
-    rules = PortUtilizationRule.objects.filter(enabled=True).select_related(
+    rules = leave_out(PortUtilizationRule.objects.filter(enabled=True)).select_related(
         "tenant"
     )
     if tenant is not None:

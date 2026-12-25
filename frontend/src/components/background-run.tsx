@@ -51,6 +51,7 @@ const KIND: Partial<Record<string, string>> = {
   merge: "Merge",
   review: "Review",
   renumber: "Renumber",
+  tenant_delete: "Delete",
 }
 
 type Outcomes = BackgroundRun["counts"]

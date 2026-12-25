@@ -25,6 +25,8 @@ from datetime import datetime, timedelta
 
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 log = logging.getLogger("monitoring.sla")
 
 #: No second "firing" message for the same rule inside this long.
@@ -235,7 +237,8 @@ def run(now=None) -> dict:
 
     now = now or timezone.now()
     n = failed = 0
-    for agreement in SlaAgreement.objects.filter(status="active").select_related("tenant"):
+    for agreement in leave_out(
+            SlaAgreement.objects.filter(status="active")).select_related("tenant"):
         if not any(r.get("on") for r in agreement.burn_alerts or []):
             if agreement.burn_state:
                 SlaAgreement.objects.filter(pk=agreement.pk).update(burn_state={})
