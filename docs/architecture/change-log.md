@@ -19,7 +19,7 @@ How the [change log](../features/change-log.md) is written and read. For develop
 
 Names in an entry are checked against what the reader may view now. A related object they can't view is *hidden*: `null` in the API, with `old_hidden` and `new_hidden`, and listed in `hidden_related`. For a reader with limited permissions a deleted object is hidden too, because its site can't be checked any more. Titles made from names, such as those of flows and support coverage, are masked in the same way, also in the search of the log.
 
-Entries about users and permissions belong to the installation. A tenant administrator gets those that concern the tenant.
+Entries about users and permissions belong to the installation. A tenant administrator gets those that concern the tenant. Names from other tenants are only counted ("2 outside this tenant"). `Reader` in `audit/access.py` does that when an entry is read. Older entries about a deleted user or group have only the names of its permissions; there it shows those that are a permission in this tenant today.
 
 ## Clearing up
 

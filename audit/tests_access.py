@@ -385,6 +385,35 @@ class WhoReadsTests(Base):
         self.bea.groups.add(self.ops)
         self.assertIn("bea", {r["object_repr"] for r in self.read()})
 
+    def test_the_permissions_of_a_deleted_account(self):
+        for name, where in (("ours", [self.a]), ("theirs", [self.b]), ("shared", [self.a, self.b]),
+                            ("for all", [])):
+            self.permission(name, where, ["device"], ["view"], users=[self.bob])
+        self.bob.delete()
+        e = self.one(action="delete")
+        self.as_(self.adam)
+        seen = self.client.get(f"/api/changelog/{e.pk}/").json()["pre_change"]["permissions"]
+        self.assertEqual(seen, ["for all", "ours", "shared", "1 outside this tenant"])
+        self.as_(self.root)
+        seen = self.client.get(f"/api/changelog/{e.pk}/").json()["pre_change"]["permissions"]
+        self.assertEqual(seen, ["for all", "ours", "shared", "theirs"])
+
+    def test_the_permissions_of_an_account_deleted_earlier(self):
+        """Older entries hold the names alone."""
+        self.permission("ours", [self.a], ["device"], ["view"])
+        self.permission("theirs", [self.b], ["device"], ["view"])
+        self.bob.delete()
+        e = self.one(action="delete")
+        names = ["gone since", "ours", "theirs"]
+        ChangeLogEntry.objects.filter(pk=e.pk).update(
+            pre_change={**e.pre_change, "permissions": names})
+        self.as_(self.adam)
+        seen = self.client.get(f"/api/changelog/{e.pk}/").json()["pre_change"]["permissions"]
+        self.assertEqual(seen, ["ours", "2 outside this tenant"])
+        self.as_(self.root)
+        seen = self.client.get(f"/api/changelog/{e.pk}/").json()["pre_change"]["permissions"]
+        self.assertEqual(seen, names)
+
     def test_nobody_else(self):
         self.bob.groups.add(self.ops)
         self.permission("views users", [self.a], ["*", "user", "group", "objectpermission"],

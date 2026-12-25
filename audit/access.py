@@ -110,6 +110,12 @@ def _tenants(qs) -> list[dict]:
     return _refs("tenant", qs.order_by("name").values_list("pk", "name"))
 
 
+def _grants(qs) -> list[dict]:
+    """With the tenants each is for: none is for all of them."""
+    return [_ref("permission", p.pk, p.name, t=sorted(str(t.pk) for t in p.tenants.all()))
+            for p in qs.order_by("name").prefetch_related("tenants")]
+
+
 def _user(u) -> dict:
     from auth_api.models import UserProfile
 
@@ -198,9 +204,9 @@ def _gone(label, obj) -> dict:
     """What else to keep of an object that is being deleted."""
     if label == GROUP:
         return {"members": _users(obj.user_set),
-                "permissions": sorted(obj.object_permissions.values_list("name", flat=True))}
+                "permissions": _grants(obj.object_permissions)}
     if label == USER:
-        return {"permissions": sorted(obj.object_permissions.values_list("name", flat=True))}
+        return {"permissions": _grants(obj.object_permissions)}
     return {}
 
 
@@ -662,10 +668,25 @@ class Reader:
             return ref["id"] == here
         if kind == "site":
             return ref.get("t") == here
+        if kind == "permission":
+            return not ref.get("t") or here in ref["t"]
         return ref["id"] in (self._people if kind == "user" else
                              self._groups if kind == "group" else ())
 
-    def value(self, value):
+    @cached_property
+    def _permissions(self) -> frozenset:
+        from auth_api.models import ObjectPermission
+
+        return frozenset(ObjectPermission.objects.filter(
+            Q(tenants=self.tenant) | Q(tenants__isnull=True)).values_list("name", flat=True))
+
+    def value(self, value, name=""):
+        if name == "permissions" and isinstance(value, list) and not self.everything and (
+                any(isinstance(v, str) for v in value)):
+            # Older entries kept the names alone, not whose they are. Those
+            # that are a permission here today are told.
+            value = [{"k": "permission", "n": v, "t": [] if v in self._permissions else ["-"]}
+                     for v in value]
         if not _is_refs(value):
             return value
         said = [r["n"] for r in value if self._may_name(r)]
@@ -679,4 +700,4 @@ class Reader:
                 if isinstance(diff, dict) else diff for name, diff in (changes or {}).items()}
 
     def snapshot(self, facts: dict | None) -> dict | None:
-        return None if facts is None else {k: self.value(v) for k, v in facts.items()}
+        return None if facts is None else {k: self.value(v, k) for k, v in facts.items()}
