@@ -15,14 +15,46 @@ See also [External monitors](external-monitors.md) for Zabbix and PRTG, and [Ser
 |---|---|---|
 | Resolve | `resolver.py`, `policy_scopes.py` | Which checks apply to an address, and with what settings |
 | Materialise, every 5 minutes | `scheduler.py` | Writes one `CheckState` for each address and template |
-| Dispatch, every minute | `scheduler.py` | Reads the due rows by `next_run` and makes RQ jobs |
+| Dispatch, every 10 seconds | `scheduler.py` | Reads the due rows by `next_run` and makes RQ jobs |
 | Run | `runner.py`, `worker.py` | Asks the address and hands over the outcome |
 | Decide | `state.py` | Changes the status when enough answers agree |
 | Tell | `alerts.py`, `notify.py` | Opens and closes alerts, sends messages |
 
-Resolving walks the tree of prefixes, which is slow for a large one. That is why it runs on its own, and the minute round only reads flat rows.
+Resolving walks the tree of prefixes, which is slow for a large one. That is why it runs on its own, and dispatch only reads flat rows.
 
 Ping goes to many addresses in one call. A shard has 2,000 addresses at a concurrency of 2,000, other checks 200 at 100. A `/16` then takes seconds instead of minutes.
+
+### Starting checks every 10 seconds {#short-rounds}
+
+A check has its own second in its interval (`worker.next_turn`). Until 0.22 the scheduler only looked once a minute, so all checks of a minute still started at second 0. Now there are short rounds at :10, :20, :30, :40 and :50
+(`ScheduledTask.between` in `core/schedule.py`, `scheduler.dispatch_between`).
+
+| | Minute run | Short round |
+|---|---|---|
+| Hands out what is due | yes | yes, with the same code |
+| Engines that are away, gaps, stuck checks, Zabbix and PRTG, digests | yes | no |
+| Row on the **Jobs** page | yes | no |
+| In the scheduler's log | start and end | only when it fails |
+
+- A round is left out while the minute run or another round is going. The minute run never waits for a round: the round has a lock of its own, and `claim_states` gives a check to only one of the two.
+- After a stop of three minutes a round does nothing until a minute run has ended. That run writes the gap and spreads the late checks.
+- A round that fails is not tried again before the next minute run. Without Redis there are no rounds.
+- The switch of **Run checks** on the **Jobs** page also stops the rounds.
+- `dispatch_checks` from a timer or cron, and `run_scheduler --once`, have no rounds and work once a minute.
+- Outposts are not part of this. They ask for work every 15 seconds. Outposts over SSH are still asked once a minute.
+
+Measured with ping checks every minute, without a network:
+
+| | Once a minute | Every 10 seconds |
+|---|---|---|
+| 6,000 checks: started together | 6,000 | about 1,000 |
+| 6,000 checks: CPU of the workers in a minute | 5.4 s | 5.4 s |
+| 60 checks: CPU of the workers in a minute | 0.08 s | 0.26 s |
+| Time between two runs of a check | 59 to 119 s | 50 to 70 s |
+
+About 1% of the runs are more than 2 seconds off: those of checks whose second is close to the start of a round.
+
+A round with nothing due is one query on the index of `next_run`: 0.02 ms with 50,000 checks. With the fork and the database connection it takes 27 ms of CPU, so five rounds add 0.13 seconds of CPU a minute.
 
 ### Which policy wins
 
@@ -66,14 +98,14 @@ A status can be renamed, but the stored value stays. Rules and webhooks don't no
 
 ## Checks under a minute {#fast-lane}
 
-The minute round starts a process, and each run writes a row. For a check every second that is too slow and too many rows. `fastlane.py` is one process that stays, with its schedule in memory.
+Dispatch starts a process each time, and each run writes a row. For a check every second that is too slow and too many rows. `fastlane.py` is one process that stays, with its schedule in memory.
 
 | | |
 |---|---|
 | Shortest interval | 200 ms for ping, 1 second for what opens a connection |
 | Schedule read again | every 10 seconds |
 | Written | a status change at once, else one row for each *record every*: 60 seconds, 5 at least |
-| Heartbeat | gone for 45 seconds, and the minute round takes over at the check's ordinary interval |
+| Heartbeat | gone for 45 seconds, and dispatch takes over at the check's ordinary interval |
 
 - Rise and fall use the same code as other checks, so a change can't mean something else here.
 - *Stale after failed checks* counts at the ordinary pace. Ten failed answers in ten seconds isn't a long outage.

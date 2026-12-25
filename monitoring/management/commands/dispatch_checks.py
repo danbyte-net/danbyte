@@ -1,15 +1,17 @@
 """Enqueue all due checks. Run every minute by a systemd timer (the
-minute-resolution beat) - the scheduler's ``dispatch`` job.
+minute-resolution beat) - the scheduler's ``dispatch`` job. Between two of its
+runs the scheduler does short rounds with ``--between``.
 
     manage.py dispatch_checks            # enqueue onto RQ
     manage.py dispatch_checks --sync     # run inline (no worker needed)
+    manage.py dispatch_checks --between  # only hand out what is due
 """
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
 
 from core.scheduled_runs import record_run
-from monitoring.scheduler import dispatch
+from monitoring.scheduler import dispatch, dispatch_between
 
 
 class Command(BaseCommand):
@@ -23,8 +25,17 @@ class Command(BaseCommand):
             action="store_true",
             help="Run due checks inline instead of enqueuing onto RQ.",
         )
+        parser.add_argument(
+            "--between",
+            action="store_true",
+            help="A short round between two runs: hand out what is due and nothing else. "
+                 "Not listed on the Jobs page.",
+        )
 
     def handle(self, *args, **opts):
+        if opts["between"]:
+            dispatch_between(sync=opts["sync"])
+            return
         with record_run("dispatch", "Check engine (dispatch)") as run:
             result = dispatch(sync=opts["sync"])
             # Watched-endpoint TLS polling piggybacks the minute beat - isolated

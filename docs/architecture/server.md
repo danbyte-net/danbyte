@@ -23,6 +23,7 @@ nginx compresses only files. Django compresses the API's answers and adds a rand
 Until 0.22 each job was a systemd timer that started Python and Django for itself. That took 1.5 seconds of CPU each time, close to 800 times an hour, all on the same second of the minute. A fork takes a few milliseconds.
 
 - A job that still runs when it is due again skips that turn. A lock in Redis holds the same for a second scheduler and for a run by hand.
+- *Run checks* has short rounds between its runs. See [Monitoring](monitoring.md#short-rounds).
 - Each run is a process of its own, so a slow or failing job holds up no other.
 - What has run is remembered in Redis. A restart doesn't send this morning's summary again.
 - Four jobs keep a timer of their own: backups, prune and the renewal of certificates write where the scheduler may not, and the automatic upgrade stops the scheduler.

@@ -182,6 +182,10 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         commands=("dispatch_checks",),
         every=MINUTE,
         after="danbyte-materialise",
+        # Each check has its own second (monitoring.worker.next_turn). Without
+        # these, all that are due in a minute start at second 0.
+        between="dispatch_checks --between",
+        between_every=10,
         title="Run checks",
         does="Starts every check that is due.",
         stops="Checks stop. Statuses stay as they are, and no new alerts come.",
