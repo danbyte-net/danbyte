@@ -1,5 +1,5 @@
 import { useMemo, type MouseEvent } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { TriangleAlert } from "lucide-react"
 
@@ -8,7 +8,7 @@ import type {
   ComplianceEvaluation,
   ComplianceSeverity,
   ComplianceViolation,
-  DeviceComplianceStatus,
+  ObjectComplianceStatus,
 } from "@/lib/api"
 import {
   Tooltip,
@@ -142,49 +142,38 @@ export function ViolationBadge({
   )
 }
 
+/** What one object fails, asked for it alone. */
+export const objectCompliance = (type: string, id: string) => ({
+  queryKey: ["object-compliance", type, id],
+  queryFn: () =>
+    api<ObjectComplianceStatus>(`/api/compliance/objects/${type}/${id}/`),
+})
+
 /**
- * The device page's hero marker. The shared evaluation runs every rule over
- * every object in the tenant - megabytes and seconds on a big install - so a
- * single device asks for its own status (`/api/compliance/devices/<id>/`,
- * shared with its compliance page) unless a list already fetched the shared
- * evaluation, which then answers for free.
+ * The marker beside the name on an object's own page. The shared evaluation
+ * runs every rule over the whole tenant and lists only the first violations,
+ * so an object could be missing from it: a page asks for its own.
  */
-export function DeviceViolationBadge({
-  deviceId,
-  className,
+export function ObjectViolationBadge({
+  type,
+  id,
 }: {
-  deviceId: string
-  className?: string
+  type: string
+  id: string
 }) {
-  const qc = useQueryClient()
-  // Only while it is as fresh as the shared hook keeps it.
-  const state = qc.getQueryState<ComplianceEvaluation>(["compliance-evaluate"])
-  const shared =
-    state?.data &&
-    !state.isInvalidated &&
-    Date.now() - state.dataUpdatedAt < EVALUATION_STALE_MS
-      ? state.data
-      : undefined
   const own = useQuery({
-    queryKey: ["device-compliance", deviceId],
-    queryFn: () =>
-      api<DeviceComplianceStatus>(`/api/compliance/devices/${deviceId}/`),
-    enabled: !shared,
+    ...objectCompliance(type, id),
     staleTime: EVALUATION_STALE_MS,
     refetchOnWindowFocus: false,
     // A reader without compliance rights gets a 403: no marker, no retries.
     retry: false,
   })
-  const violations = shared
-    ? buildMap(shared.violations).get(deviceId)
-    : own.data?.violations
   return (
     <ViolationMarker
-      violations={violations}
-      objectId={deviceId}
-      objectType="device"
+      violations={own.data?.violations}
+      objectId={id}
+      objectType={type}
       prominent
-      className={className}
     />
   )
 }
@@ -236,6 +225,16 @@ function ViolationMarker({
           <Link
             to="/devices/$id/compliance"
             params={{ id: objectId }}
+            aria-label={label}
+            className={linkClass}
+            onClick={stop}
+          >
+            {inner}
+          </Link>
+        ) : objectType ? (
+          <Link
+            to="/compliance/$type/$id"
+            params={{ type: objectType, id: objectId }}
             aria-label={label}
             className={linkClass}
             onClick={stop}

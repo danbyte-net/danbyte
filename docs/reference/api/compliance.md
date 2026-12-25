@@ -21,7 +21,8 @@ Reading needs *view* on compliance rules.
 | `GET /api/compliance-rules/<id>/violations/` | The objects that fail one rule |
 | `GET /api/compliance-rules/<id>/results/` | Results of a [check on connections](../../features/compliance/checks.md#connections) or a rule on [software](../../features/compliance/software.md). `state` is `failed`, `unknown` or `passed` |
 | `GET /api/compliance/run/`, `POST /api/compliance/run/` | How the background run stands, and asking for one |
-| `GET /api/compliance/devices/<id>/` | One device. It also needs *view* on it |
+| `GET /api/compliance/objects/<type>/<id>/` | The rules one object fails now. The type is `device`, `virtualmachine`, `prefix`, `ipaddress`, `vlan`, `vrf` or `site`. It also needs *view* on it |
+| `GET /api/compliance/devices/<id>/` | The same for a device |
 | `GET /api/compliance/packs/`, `GET /api/compliance/packs/<key>/` | Rule packs, and what each rule would find. Saves nothing |
 | `POST /api/compliance/packs/<key>/` | `add` with keys of rules, `update: true` to take what is new |
 | `GET /api/compliance/places/` | [What is what](../../features/compliance.md#what-is-what): the roles and statuses that packs mean. `state` is `chosen`, `none`, `used` (from rules added before), `guess` or `missing` |

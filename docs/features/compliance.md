@@ -107,8 +107,8 @@ Rules are checked against your data each time you open the page. **Evaluate now*
 
 **Governance → [Rules](rules.md)** has all rules, also those that are off. Click a rule to see its objects under **Results**.
 
-An object that fails has a small warning sign beside its name, in lists and on its page. On a device it opens the
-compliance page of that device.
+An object that fails has a small warning sign beside its name, on its page and in most lists. On its page it opens the rules
+that the object fails, and how to fix them.
 
 A rule can also say:
 

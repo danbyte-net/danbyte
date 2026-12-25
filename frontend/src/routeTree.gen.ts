@@ -586,6 +586,7 @@ import { Route as ClustersIdEditRouteImport } from './routes/clusters.$id_.edit'
 import { Route as CommunitiesIdEditRouteImport } from './routes/communities.$id_.edit'
 import { Route as CommunityListsIdEditRouteImport } from './routes/community-lists.$id_.edit'
 import { Route as ComplianceRulesIdEditRouteImport } from './routes/compliance-rules.$id_.edit'
+import { Route as ComplianceTypeIdRouteImport } from './routes/compliance_.$type.$id'
 import { Route as ConfigBundlesIdEditRouteImport } from './routes/config-bundles.$id_.edit'
 import { Route as ConfigContextsIdEditRouteImport } from './routes/config-contexts.$id_.edit'
 import { Route as ContactGroupsIdEditRouteImport } from './routes/contact-groups.$id_.edit'
@@ -3580,6 +3581,11 @@ const ComplianceRulesIdEditRoute = ComplianceRulesIdEditRouteImport.update({
   path: '/compliance-rules/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ComplianceTypeIdRoute = ComplianceTypeIdRouteImport.update({
+  id: '/compliance_/$type/$id',
+  path: '/compliance/$type/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConfigBundlesIdEditRoute = ConfigBundlesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -4687,6 +4693,7 @@ export interface FileRoutesByFullPath {
   '/communities/$id/edit': typeof CommunitiesIdEditRoute
   '/community-lists/$id/edit': typeof CommunityListsIdEditRoute
   '/compliance-rules/$id/edit': typeof ComplianceRulesIdEditRoute
+  '/compliance/$type/$id': typeof ComplianceTypeIdRoute
   '/config-bundles/$id/edit': typeof ConfigBundlesIdEditRoute
   '/config-contexts/$id/edit': typeof ConfigContextsIdEditRoute
   '/contact-groups/$id/edit': typeof ContactGroupsIdEditRoute
@@ -5285,6 +5292,7 @@ export interface FileRoutesByTo {
   '/communities/$id/edit': typeof CommunitiesIdEditRoute
   '/community-lists/$id/edit': typeof CommunityListsIdEditRoute
   '/compliance-rules/$id/edit': typeof ComplianceRulesIdEditRoute
+  '/compliance/$type/$id': typeof ComplianceTypeIdRoute
   '/config-bundles/$id/edit': typeof ConfigBundlesIdEditRoute
   '/config-contexts/$id/edit': typeof ConfigContextsIdEditRoute
   '/contact-groups/$id/edit': typeof ContactGroupsIdEditRoute
@@ -5969,6 +5977,7 @@ export interface FileRoutesById {
   '/communities/$id_/edit': typeof CommunitiesIdEditRoute
   '/community-lists/$id_/edit': typeof CommunityListsIdEditRoute
   '/compliance-rules/$id_/edit': typeof ComplianceRulesIdEditRoute
+  '/compliance_/$type/$id': typeof ComplianceTypeIdRoute
   '/config-bundles/$id_/edit': typeof ConfigBundlesIdEditRoute
   '/config-contexts/$id_/edit': typeof ConfigContextsIdEditRoute
   '/contact-groups/$id_/edit': typeof ContactGroupsIdEditRoute
@@ -6654,6 +6663,7 @@ export interface FileRouteTypes {
     | '/communities/$id/edit'
     | '/community-lists/$id/edit'
     | '/compliance-rules/$id/edit'
+    | '/compliance/$type/$id'
     | '/config-bundles/$id/edit'
     | '/config-contexts/$id/edit'
     | '/contact-groups/$id/edit'
@@ -7252,6 +7262,7 @@ export interface FileRouteTypes {
     | '/communities/$id/edit'
     | '/community-lists/$id/edit'
     | '/compliance-rules/$id/edit'
+    | '/compliance/$type/$id'
     | '/config-bundles/$id/edit'
     | '/config-contexts/$id/edit'
     | '/contact-groups/$id/edit'
@@ -7935,6 +7946,7 @@ export interface FileRouteTypes {
     | '/communities/$id_/edit'
     | '/community-lists/$id_/edit'
     | '/compliance-rules/$id_/edit'
+    | '/compliance_/$type/$id'
     | '/config-bundles/$id_/edit'
     | '/config-contexts/$id_/edit'
     | '/contact-groups/$id_/edit'
@@ -8316,6 +8328,7 @@ export interface RootRouteChildren {
   ClusterTypesIdEditRoute: typeof ClusterTypesIdEditRoute
   ClustersIdEditRoute: typeof ClustersIdEditRoute
   ComplianceRulesIdEditRoute: typeof ComplianceRulesIdEditRoute
+  ComplianceTypeIdRoute: typeof ComplianceTypeIdRoute
   DeviceLibraryPacksIdRoute: typeof DeviceLibraryPacksIdRoute
   DeviceProfilesIdEditRoute: typeof DeviceProfilesIdEditRoute
   DeviceRolesIdEditRoute: typeof DeviceRolesIdEditRoute
@@ -12389,6 +12402,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ComplianceRulesIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/compliance_/$type/$id': {
+      id: '/compliance_/$type/$id'
+      path: '/compliance/$type/$id'
+      fullPath: '/compliance/$type/$id'
+      preLoaderRoute: typeof ComplianceTypeIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/config-bundles/$id_/edit': {
       id: '/config-bundles/$id_/edit'
       path: '/$id/edit'
@@ -14972,6 +14992,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClusterTypesIdEditRoute: ClusterTypesIdEditRoute,
   ClustersIdEditRoute: ClustersIdEditRoute,
   ComplianceRulesIdEditRoute: ComplianceRulesIdEditRoute,
+  ComplianceTypeIdRoute: ComplianceTypeIdRoute,
   DeviceLibraryPacksIdRoute: DeviceLibraryPacksIdRoute,
   DeviceProfilesIdEditRoute: DeviceProfilesIdEditRoute,
   DeviceRolesIdEditRoute: DeviceRolesIdEditRoute,

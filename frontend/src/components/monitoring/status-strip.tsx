@@ -57,8 +57,8 @@ export function StatusStrip({
   height?: number
   className?: string
   scope?: StripScope
-  /** In a table of many: time that was fine is drawn muted, so that the
-   * colour left is what was not. */
+  /** In a table of many: time that was fine is drawn in a soft tone, so that
+   * what was not stands out. Never grey: that is time without data. */
   quiet?: boolean
 }) {
   const labels = useStatusLabels()
@@ -138,7 +138,7 @@ export function StatusStrip({
                   width: `max(1px, ${b.width * 100}%)`,
                   background:
                     quiet && b.s.status === "up"
-                      ? "color-mix(in oklab, var(--muted-foreground) 30%, transparent)"
+                      ? `color-mix(in oklab, ${statusColor(b.s.status, labels)} 45%, transparent)`
                       : statusColor(b.s.status, labels),
                   opacity:
                     b.s.status === "unknown" || b.s.status === "skipped"
@@ -162,7 +162,11 @@ export function StatusStrip({
           </TooltipTrigger>
         </div>
         {seg && (
-          <TooltipContent side="top" className="flex items-center gap-2">
+          <TooltipContent
+            side="top"
+            variant="panel"
+            className="flex items-center gap-2"
+          >
             <SegmentBadge segment={seg.s} />
             <span className="num">{fmtSpan(seg.b - seg.a)}</span>
             <span className="text-muted-foreground">

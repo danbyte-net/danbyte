@@ -124,7 +124,7 @@ import { DeviceLocateButton } from "@/components/device-locate"
 import { DeviceSyncTypeDialog } from "@/components/device-sync-type-dialog"
 import { StatusBadge } from "@/components/status-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
-import { DeviceViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import {
   DeviceDriftBadge,
   DriftDot,
@@ -583,7 +583,7 @@ function Body({ device: d }: { device: Device }) {
           mono
           badges={
             <>
-              <DeviceViolationBadge deviceId={d.id} />
+              <ObjectViolationBadge type="device" id={d.id} />
               <DeviceDriftBadge deviceId={d.id} prominent />
               {/* The planned-change pill renders in the DetailShell header,
                   route-derived - same as every other detail page. */}

@@ -33,7 +33,7 @@ import { CaptureBlueprintDialog } from "@/components/blueprints/capture-dialog"
 import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { RECORDS } from "@/lib/tab-groups"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import { Button } from "@/components/ui/button"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
@@ -178,7 +178,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       hero={
         <DetailHero
           title={s.name}
-          badges={<ViolationBadge objectId={s.id} prominent />}
+          badges={<ObjectViolationBadge type="site" id={s.id} />}
           subtitle={s.location}
           tags={s.tags.length > 0 && <TagList tags={s.tags} listTo="/sites" />}
           description={s.description}

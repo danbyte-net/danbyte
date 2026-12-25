@@ -12290,14 +12290,14 @@ export interface DeviceComplianceViolation {
   link?: string
 }
 
-/** Response of GET /api/compliance/devices/<id>/ - one device's compliance
+/** Response of GET /api/compliance/objects/<type>/<id>/ - one object's compliance
  * status: all-clear, or the rules it currently fails (grouped per rule). */
-export interface DeviceComplianceStatus {
-  device: { id: string; name: string }
+export interface ObjectComplianceStatus {
+  object: { id: string; name: string; object_type: string }
   all_clear: boolean
   total: number
   violations: DeviceComplianceViolation[]
-  /** Enabled rules for devices with nothing to judge on yet. */
+  /** Enabled rules for its type with nothing to judge on yet. */
   not_checked?: { rule_id: string; rule_name: string; reason: string }[]
   /** Connection rules too little is documented to answer. */
   unknown?: { rule_id: string; rule_name: string; detail: string }[]

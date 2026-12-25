@@ -45,7 +45,7 @@ import { buildVlanColumns } from "@/components/columns/vlan-columns"
 import { EmptyState } from "@/components/empty-state"
 import { QueryError } from "@/components/query-error"
 import { VrfDeleteDialog } from "@/components/vrf-delete-dialog"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import {
   EmbeddedBGPSessionTable,
   EmbeddedStaticRouteTable,
@@ -133,7 +133,7 @@ function VrfDetailBody({ vrf: v }: { vrf: VRF }) {
                   RD {v.rd}
                 </span>
               )}
-              <ViolationBadge objectId={v.id} prominent />
+              <ObjectViolationBadge type="vrf" id={v.id} />
             </>
           }
           tags={v.tags.length > 0 && <TagList tags={v.tags} listTo="/vrfs" />}

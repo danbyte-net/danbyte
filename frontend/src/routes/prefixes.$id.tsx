@@ -34,7 +34,7 @@ import { Badge } from "@/components/ui/badge"
 import { StatusBadge } from "@/components/status-badge"
 import { QueryError } from "@/components/query-error"
 import { EmbeddedStaticRouteTable } from "@/components/embedded-tables"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { TagList } from "@/components/cells/tag-list"
 import { VrfCell } from "@/components/cells/vrf-cell"
@@ -372,7 +372,7 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
           mono
           badges={
             <>
-              <ViolationBadge objectId={p.id} prominent />
+              <ObjectViolationBadge type="prefix" id={p.id} />
               <VrfCell vrf={p.vrf} showRd />
               <StatusBadge status={p.status} />
               {p.role && (

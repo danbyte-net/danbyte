@@ -37,6 +37,7 @@ import { VmDeleteDialog } from "@/components/vm-delete-dialog"
 import { Badge } from "@/components/ui/badge"
 import { DriftDot } from "@/components/monitoring/device-drift-badge"
 import { StatusBadge } from "@/components/status-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import { PowerBadge } from "@/components/cells/power-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
@@ -260,6 +261,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
             <>
               <StatusBadge status={vm.status} />
               <PowerBadge state={vm.power_state} status={vm.status} />
+              <ObjectViolationBadge type="virtualmachine" id={vm.id} />
               {vm.intended && (
                 <Badge variant="outline" className="gap-1 text-[10px]">
                   <Target className="h-3 w-3" />

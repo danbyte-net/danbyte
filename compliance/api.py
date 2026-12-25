@@ -1129,32 +1129,61 @@ def _facets(violations: list[dict], tag_info: dict) -> dict:
 @permission_classes([IsAuthenticated])
 def compliance_device_status(request, device_id):
     """One device's compliance status: the rules it currently fails (with
-    their remediation guides), or an all-clear flag.
+    their remediation guides), or an all-clear flag. The same as
+    ``compliance/objects/device/<id>/``, with the device under ``device``."""
+    answer = _status_of(request, "device", device_id)
+    if "object" in answer.data:
+        answer.data["device"] = {k: answer.data["object"][k] for k in ("id", "name")}
+    return answer
 
-    RBAC: requires ``compliancerule.view`` plus row-scoped visibility of the
-    device itself - a device outside the caller's constraints 404s
-    (non-leaking), the same contract as the rest of the app.
-    """
-    from api.models import Device
+
+@extend_schema(
+    summary="The compliance status of one object (failing rules or all-clear)",
+    tags=["compliance"],
+    request=None,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description=(
+            "The object, an all_clear flag, total, and the failed rules with "
+            "their remediation guides."
+        ),
+    ),
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def compliance_object_status(request, object_type, pk):
+    """Judges this one object, so it is right however many others fail:
+    ``compliance/evaluate/`` lists only the first violations of a big tenant."""
+    if object_type not in OBJECT_TYPES:
+        return Response({"detail": "Not found."}, status=404)
+    return _status_of(request, object_type, pk)
+
+
+def _status_of(request, object_type: str, pk) -> Response:
+    """Requires ``compliancerule.view`` plus row-scoped visibility of the object
+    itself - one outside the caller's constraints 404s (non-leaking)."""
+    from .fields import model_for
 
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"detail": "No active tenant selected."}, status=403)
     if not rbac.has_action(request.user, tenant, "compliancerule", "view"):
         return Response({"detail": "compliancerule.view required."}, status=403)
-    qs = Device.objects.filter(tenant=tenant)
-    qs = rbac.restrict_queryset(qs, request.user, tenant, "device", "view")
-    device = qs.filter(pk=device_id).first()
-    if device is None:
+    model = model_for(object_type)
+    qs = rbac.restrict_queryset(
+        model.objects.filter(tenant=tenant), request.user, tenant,
+        model._meta.model_name, "view")
+    obj = qs.filter(pk=pk).first()
+    if obj is None:
         return Response({"detail": "Not found."}, status=404)
 
-    failed = evaluate_for_object(tenant, "device", device)
+    failed = evaluate_for_object(tenant, object_type, obj)
     scope = _view_scope(request, tenant)
     connected = connection_details(
-        tenant, [(rule, "device", device.pk) for rule in failed], scope)
-    undecided = connection_results_for(tenant, device.pk, "unknown")
+        tenant, [(rule, object_type, obj.pk) for rule in failed], scope)
+    undecided = connection_results_for(tenant, obj.pk, "unknown")
     undecided_text = sentences(
-        tenant, [(rule, device.pk, "unknown", facts) for rule, facts in undecided], scope)
+        tenant, [(rule, obj.pk, "unknown", facts) for rule, facts in undecided], scope)
     refs = refs_for(failed, tenant, request.user) if failed else {}
     violations = [
         {
@@ -1164,13 +1193,13 @@ def compliance_device_status(request, device_id):
             "description": rule.description,
             "remediation": rule.remediation,
             **_check_fields(rule, refs),
-            "detail": connected.get((rule.id, str(device.pk))) or detail_for(
-                rule, device, may_view=scope.may_view),
-            "link": _link(rule, "device", device),
+            "detail": connected.get((rule.id, str(obj.pk))) or detail_for(
+                rule, obj, may_view=scope.may_view),
+            "link": _link(rule, object_type, obj),
         }
         for rule in failed
     ]
-    if _device_has_config_drift(tenant, device):
+    if object_type == "device" and _device_has_config_drift(tenant, obj):
         violations.append(
             {
                 "rule_id": CONFIG_DRIFT_RULE_ID,
@@ -1188,26 +1217,27 @@ def compliance_device_status(request, device_id):
         )
     return Response(
         {
-            "device": {"id": str(device.pk), "name": device.name or str(device.pk)},
+            "object": {"id": str(obj.pk), "name": str(obj)[:120] or str(obj.pk),
+                       "object_type": object_type},
             "all_clear": not violations,
             "total": len(violations),
             "violations": violations,
-            # Rules for devices with nothing to judge on: neither passed nor
+            # Rules for its type with nothing to judge on: neither passed nor
             # failed.
             "not_checked": [
                 {"rule_id": str(rule.id), "rule_name": rule.name, "reason": why}
-                for rule, why in not_checked_for(tenant, "device")
+                for rule, why in not_checked_for(tenant, object_type)
             ],
             # Connection rules that could not tell from what is documented.
             "unknown": [
                 {"rule_id": str(rule.id), "rule_name": rule.name,
-                 "detail": undecided_text[rule.id, str(device.pk)]}
+                 "detail": undecided_text[rule.id, str(obj.pk)]}
                 for rule, _facts in undecided
             ] + [
                 {"rule_id": str(rule.id), "rule_name": rule.name, "detail":
-                 why_not_read(tenant, "device", rule, [device.pk], scope.may_view).get(
-                     device.pk, "")}
-                for rule in not_read_for(tenant, "device", device)
+                 why_not_read(tenant, object_type, rule, [obj.pk], scope.may_view).get(
+                     obj.pk, "")}
+                for rule in not_read_for(tenant, object_type, obj)
             ],
         }
     )

@@ -19,7 +19,7 @@ import { useDiscoveryStatus } from "@/components/discovery/status"
 import { ServicesPane } from "@/components/services-pane"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 
 import { api, type IPAddress, type IPRange } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
@@ -556,7 +556,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           mono
           badges={
             <>
-              <ViolationBadge objectId={ip.id} prominent />
+              <ObjectViolationBadge type="ipaddress" id={ip.id} />
               <CatalogCell value={ip.status} />
               <RoleChip
                 role={ip.role}

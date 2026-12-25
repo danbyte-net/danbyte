@@ -216,6 +216,37 @@ class ComplianceApiTests(APITestCase):
         r = self.client.get(f"/api/compliance/devices/{self.device.id}/")
         self.assertIn(r.status_code, (401, 403))
 
+    def test_any_type_has_a_status(self):
+        from api.models import Cluster, ClusterType, Site, VirtualMachine
+
+        hosts = ObjectPermission.objects.create(
+            name="hosts", object_types=["virtualmachine", "site"], actions=["view"])
+        hosts.users.add(self.user)
+        hosts.tenants.add(self.tenant)
+        kind = ClusterType.objects.create(tenant=self.tenant, name="K", slug="k")
+        cluster = Cluster.objects.create(tenant=self.tenant, name="C", type=kind)
+        vm = VirtualMachine.objects.create(tenant=self.tenant, name="vm1", cluster=cluster)
+        site = Site.objects.create(tenant=self.tenant, name="HQ")
+        for t in ("virtualmachine", "site"):
+            ComplianceRule.objects.create(
+                tenant=self.tenant, name=f"{t} described", object_type=t,
+                check_type="required", field="description", severity="critical")
+        for t, obj in (("virtualmachine", vm), ("site", site), ("device", self.device)):
+            r = self.client.get(f"/api/compliance/objects/{t}/{obj.pk}/")
+            self.assertEqual(r.status_code, 200, r.content)
+            body = r.json()
+            self.assertEqual([v["severity"] for v in body["violations"]], ["critical"])
+            self.assertEqual(
+                body["object"], {"id": str(obj.pk), "name": obj.name, "object_type": t})
+        for path in (f"device/{vm.pk}", f"cable/{vm.pk}"):
+            self.assertEqual(
+                self.client.get(f"/api/compliance/objects/{path}/").status_code, 404)
+
+    def test_an_object_status_needs_view_on_the_object(self):
+        self._login_as("rules only", ["compliancerule"])
+        r = self.client.get(f"/api/compliance/objects/device/{self.device.pk}/")
+        self.assertEqual(r.status_code, 404)
+
     # ── affected-object rows ───────────────────────────────────────────────
     def _login_as(self, name, object_types, sites=()):
         user = User.objects.create_user(name, password="x")

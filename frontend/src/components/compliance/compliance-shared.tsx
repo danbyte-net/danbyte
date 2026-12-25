@@ -359,7 +359,7 @@ export function invalidateCompliance(qc: QueryClient) {
     "compliance-packs",
     "compliance-pack",
     "compliance-rule-results",
-    "device-compliance",
+    "object-compliance",
   ])
     void qc.invalidateQueries({ queryKey: [key] })
 }

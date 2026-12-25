@@ -88,6 +88,7 @@ from auth_api.working_hours import my_working_hours
 from compliance.api import (
     ComplianceRuleViewSet,
     compliance_device_status,
+    compliance_object_status,
     compliance_evaluate,
     compliance_fields,
     compliance_installed,
@@ -716,6 +717,8 @@ urlpatterns = [
     path("compliance/installed/", compliance_installed, name="compliance-installed"),
     path("compliance/devices/<uuid:device_id>/", compliance_device_status,
          name="compliance-device-status"),
+    path("compliance/objects/<slug:object_type>/<uuid:pk>/", compliance_object_status,
+         name="compliance-object-status"),
     path("eol/settings/", eol_settings, name="eol-settings"),
     path("eol/refresh/", eol_refresh, name="eol-refresh"),
     path("eol/import/", eol_import, name="eol-import"),
