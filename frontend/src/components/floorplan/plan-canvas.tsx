@@ -100,6 +100,7 @@ export function PlanCanvas({
   calibration,
   theme,
   openTile,
+  clickTile = openTile,
   onDropRows,
   selectionToolbar,
   overlays,
@@ -193,6 +194,8 @@ export function PlanCanvas({
   calibration: CadCalibration
   theme: CadTheme
   openTile: (tile: FloorPlanTile) => void
+  /** A plain click while viewing, when that is not the same as opening. */
+  clickTile?: (tile: FloorPlanTile) => void
 }) {
   // A live view made from a room: outside the room reads dimmed.
   const mask = viewMask(plan)
@@ -413,7 +416,7 @@ export function PlanCanvas({
         // open as they always have.
         onClickTile={(tile) => {
           popover.close()
-          openTile(tile)
+          clickTile(tile)
         }}
         exportRef={exportRef}
         liveState={liveState}

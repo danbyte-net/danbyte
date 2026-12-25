@@ -57,7 +57,7 @@ Choose **Open as my dashboard** on the one you want. **Stop opening this one** g
 | SLA | One SLA with its budget, all SLAs, availability by group, slowest against normal, coverage, maintenance |
 | Sites | By risk, needs attention, arriving equipment, fullest sites |
 | Certificates | Health, expiring, expired |
-| Maps | The site map and one floor plan. **Color by risk** colors the sites by risk |
+| Maps | The site map and one floor plan. **Color by risk** colors the sites by risk. On the floor plan, a click keeps the popover open, and its **Details** opens the plan |
 | PRTG | One sensor, and all sensors with an alarm |
 | Your work | My tasks, planned at my sites |
 
