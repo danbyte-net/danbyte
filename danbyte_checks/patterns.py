@@ -42,6 +42,11 @@ QUICK = 0.005
 REST = 60
 STRIKES = 5
 
+#: How long a pattern may be with its repeats written out. ``regex`` does that when it
+#: compiles, which no deadline stops: ``((a{999}){999}){999}`` takes all memory.
+SIZE = 20_000
+
+TOO_BIG = "This pattern repeats too much; simplify it."
 TOO_SLOW = "This pattern takes too long to match; simplify it."
 
 IGNORECASE = re.IGNORECASE
@@ -148,12 +153,44 @@ def _with_deadline(run, args, seconds: float):
         signal.signal(signal.SIGALRM, before)
 
 
+def _written_out(pattern: str) -> int:
+    """The length of ``pattern`` with its repeats written out."""
+    from re import _parser
+
+    try:
+        return _length(_parser.parse(pattern))
+    except re.error:
+        # Something only ``regex`` knows, such as \\p{L}: as if all repeats were nested.
+        size = max(len(pattern), 1)
+        for low, high in re.findall(r"\{(\d*),?(\d*)\}", pattern):
+            size *= max(int(low or 1), int(high or 1), 1)
+        return size
+
+
+def _length(node) -> int:
+    if isinstance(node, tuple) and len(node) == 3 and isinstance(node[0], int) \
+            and isinstance(node[1], int) and hasattr(node[2], "data"):
+        low, high, inside = node   # of a repeat
+        times = low if high == _ENDLESS else high
+        return max(times, 1) * _length(inside)
+    if isinstance(node, (tuple, list)) or hasattr(node, "data"):
+        return max(sum(_length(n) for n in node), 1)
+    return 1
+
+
+_ENDLESS = re._constants.MAXREPEAT if hasattr(re, "_constants") else None
+
+
 def compile(pattern: str, flags: int = 0) -> Pattern:  # noqa: A001 - like re's
     """``pattern`` ready to match, or :class:`PatternError`."""
     engine = regex or re
     try:
+        if regex is not None and _written_out(pattern) > SIZE:
+            raise PatternError(TOO_BIG)
         return Pattern(engine.compile(pattern, _flags(engine, flags)), pattern)
-    except (*_ERRORS, OverflowError, RecursionError) as exc:
+    except RecursionError:
+        raise PatternError(TOO_BIG) from None
+    except (*_ERRORS, OverflowError) as exc:
         raise PatternError(str(exc)) from None
 
 
@@ -166,9 +203,11 @@ def check(pattern: str, flags: int = 0) -> str:
     for ``re`` too, which is what an Outpost has, and get through a few texts
     made to be hard on it."""
     try:
-        re.compile(pattern, flags)
         rx = compile(pattern, flags)
+        re.compile(pattern, flags)
     except (PatternError, re.error, OverflowError, RecursionError) as exc:
+        if str(exc) == TOO_BIG:
+            return TOO_BIG
         return f"Not a valid regular expression: {exc}."
     with budget(EACH):
         try:

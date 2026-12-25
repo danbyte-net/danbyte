@@ -31,6 +31,7 @@ class ParsingTests(SimpleTestCase):
         self.assertEqual(parse_traffic_name("(001) GigabitEthernet0/1 Traffic"),
                          ("1", "GigabitEthernet0/1"))
         self.assertEqual(parse_traffic_name("(10101) Gi1/0/1 Traffic"), ("10101", "Gi1/0/1"))
+        self.assertEqual(parse_traffic_name(" (7)  Port   3  traffic "), ("7", "Port 3"))
         self.assertEqual(parse_traffic_name("eth0 Traffic"), ("", "eth0"))
         self.assertEqual(parse_traffic_name("Traffic eth0"), ("", "eth0"))
 

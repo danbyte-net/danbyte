@@ -13,6 +13,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, transaction
 from django.db.models.functions import Coalesce
 from django.db.models import Count, Exists, OuterRef, Prefetch, ProtectedError, Q, Subquery
+from django.utils.html import escape
 from django.utils.text import slugify
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -13034,7 +13035,7 @@ class LabelTemplateViewSet(
                     tmpl, obj, base_url=base, tenant=tenant, user=request.user
                 )
             except TemplateError as exc:
-                rendered = {"html": f"<pre>{exc}</pre>", "qr": ""}
+                rendered = {"html": f"<pre>{escape(str(exc))}</pre>", "qr": ""}
             out.append({"id": str(obj.pk), **rendered})
         return Response({"labels": out})
 

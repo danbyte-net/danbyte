@@ -45,10 +45,16 @@ def _norm(value) -> str:
     return (value or "").strip().lower()
 
 
+def one_line(name) -> str:
+    """A name from PRTG with single spaces and an end. The patterns here get slow on long
+    runs of spaces."""
+    return " ".join((name or "")[:2000].split())
+
+
 def parse_traffic_name(name: str) -> tuple[str, str]:
     """``(ifIndex, interface name)`` from a traffic sensor's name; either may
     be blank."""
-    m = _TRAFFIC_NAME.match(name or "")
+    m = _TRAFFIC_NAME.match(one_line(name))
     if not m:
         return "", ""
     index = str(int(m.group("index"))) if m.group("index") else ""

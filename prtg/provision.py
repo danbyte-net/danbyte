@@ -56,6 +56,7 @@ from .models import (
     PrtgSensorOverride,
     PrtgSensorProfile,
 )
+from .objects import one_line
 
 log = logging.getLogger("prtg.provision")
 
@@ -743,7 +744,7 @@ _TRAFFIC_NAME = re.compile(r"^\s*\(\d+\)\s*|\s+traffic\s*$", re.I)
 
 
 def _sensor_iface_name(sensor) -> str:
-    return _TRAFFIC_NAME.sub("", sensor.name or "").strip().lower()
+    return _TRAFFIC_NAME.sub("", one_line(sensor.name)).strip().lower()
 
 
 def find_sensor(inst: dict, sensors: list, claimed: set):

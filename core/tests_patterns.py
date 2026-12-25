@@ -196,6 +196,16 @@ class DeadlineTests(SimpleTestCase):
                 patterns.compile("^(a+)+$").fullmatch("a" * 60 + "!")
             self.assertTrue(patterns.compile("^A+$", patterns.IGNORECASE).search("aaa"))
 
+    def test_one_that_grows_too_big_is_refused(self):
+        for text in ("(((a{999}){999}){999}){999}", "(" * 90 + "a" + "){1,9}" * 90,
+                     r"(\p{L}{999}){999}"):
+            with self.assertRaises(patterns.PatternError) as caught:
+                patterns.compile(text)
+            self.assertEqual(str(caught.exception), patterns.TOO_BIG)
+        self.assertEqual(patterns.check("(a{999}){999}"), patterns.TOO_BIG)
+        for text in (r"^\d{1,3}(\.\d{1,3}){3}$", r"([a-z0-9-]{1,63}\.){1,8}[a-z]{2,}", r"\p{L}{1,50}"):
+            patterns.compile(text)
+
     def test_on_save(self):
         self.assertEqual(patterns.check(r"Version\s+([0-9]\S*)"), "")
         self.assertIn("Not a valid regular expression", patterns.check("("))

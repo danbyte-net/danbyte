@@ -63,7 +63,8 @@ def is_ours(text: str) -> bool:
 def parse_ack(text: str) -> tuple[str, str]:
     """``(who, note)`` from the message of an acknowledged sensor."""
     text = (text or "").strip()
-    m = _ACKED_BY.search(text)
+    # PRTG puts it near the start. The pattern gets slow on a very long text.
+    m = _ACKED_BY.search(text[:4000])
     if not m:
         return "", text
     return m.group("who").strip(), text[: m.start()].strip()
