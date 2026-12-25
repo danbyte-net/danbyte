@@ -658,14 +658,18 @@ def _upgrade_busy(ctx: Ctx) -> str:
 
 def _lock_left_over(ctx: Ctx, unit: str) -> bool:
     """The lock is one of an upgrade that is over: its status says how it
-    ended, or it was a download that was killed. An upgrade from the web app
-    leaves its lock behind, and start_upgrade takes over such a lock."""
+    ended, it was a download that was killed, or its unit is long gone. An
+    upgrade from the web app leaves its lock behind. start_upgrade looks again
+    and takes over such a lock, or says that an upgrade must be recovered."""
     if unit not in ("inactive", "failed"):
         return False
     lock = _read_owned(ctx, ctx.app / ".upgrade.lock")
     if not lock.get("launch_confirmed"):
         return False
     if lock.get("download"):
+        return True
+    # The same two minutes as LOCK_LAUNCH_GRACE_SECONDS in core/upgrade.py.
+    if lock.get("via") == "systemd-run" and time.time() - (lock.get("launched_at") or 0) > 120:
         return True
     status = _read_owned(ctx, ctx.app / ".upgrade-status.json")
     try:

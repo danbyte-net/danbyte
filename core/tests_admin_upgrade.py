@@ -12,6 +12,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -158,6 +159,18 @@ class AdminUpgradeTests(SimpleTestCase):
                                          ("running", 100, True), ("done", 90, True)):
                 status.write_text(json.dumps({"state": state, "started_at": started}))
                 with self.subTest(state=state, started=started):
+                    self.assertEqual(bool(ADMIN._upgrade_busy(self.ctx)), held)
+
+    def test_an_upgrade_killed_early_holds_the_next_one_two_minutes(self):
+        lock = self.app / ".upgrade.lock"
+        (self.app / ".upgrade-status.json").write_text(
+            json.dumps({"state": "running", "step": "backup", "started_at": 1}))
+        with mock.patch.object(ADMIN, "systemctl", return_value=_run(out="inactive")):
+            for ago, held in ((60, True), (130, False)):
+                lock.write_text(json.dumps({
+                    "launch_confirmed": True, "via": "systemd-run", "status_started_at": 1.5,
+                    "launched_at": time.time() - ago}))
+                with self.subTest(ago=ago):
                     self.assertEqual(bool(ADMIN._upgrade_busy(self.ctx)), held)
 
     def test_recover_runs_the_stages_recovery_with_retry(self):
