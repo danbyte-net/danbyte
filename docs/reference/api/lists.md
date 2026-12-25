@@ -16,6 +16,8 @@ The endpoints behind [lists and columns](../../features/table-preferences.md), [
 | `POST`, `DELETE /api/saved-filters/<id>/pin/` | `scope` is `me` or `tenant` |
 | `GET /api/list-fields/` | The fields a list has |
 | `GET`, `PUT /api/me/prefs/` | Your preferences |
+| `GET /api/notifications/` | Your 30 newest notifications, and how many are `unread`. `?limit=` takes 1 to 200 |
+| `POST /api/notifications/read/` | Marks them read: `{"ids": […]}` or `{"all": true}` |
 | `GET`, `PUT`, `DELETE /api/prefs/sidebar/default/` | The menu that the tenant starts with |
 
 Two keys of `/api/me/prefs/` hold more than a value:

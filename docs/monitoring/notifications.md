@@ -9,7 +9,7 @@ A channel sends alerts to mail, chat, PagerDuty or your own system.
 ## Get told about one device, prefix or address
 
 Press **Notify me** on its page. You get a mail at your own address each time its status changes. Turn it off again under
-**Notifications**.
+**Notifications → Subscriptions**.
 
 ## Add a channel {#add-a-channel}
 
@@ -54,12 +54,12 @@ A change that the receiver didn't accept is sent again.
 
 You can add users and groups to a mail channel, besides the addresses on it.
 
-- **Notifications → For you** shows what you get and why. You can leave what you joined yourself.
+- **Notifications → Subscriptions** shows what you get and why. You can leave what you joined yourself.
 - What an administrator gave you, or your group, you can't leave.
 - A channel marked **self-subscribable** can be joined by users with *subscribe* on notification channels. Administrators don't have that
   permission by default. Superusers do.
 
-**All channels** shows an administrator who gets what.
+**All channels** shows an administrator who gets what. The **Inbox** beside them has the messages of [the bell](../features/preferences.md#bell).
 
 ## A summary each day or week
 

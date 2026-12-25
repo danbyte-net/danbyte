@@ -16,7 +16,7 @@ import { NotificationBell } from "./notification-bell"
 const { nav, api } = vi.hoisted(() => ({ nav: vi.fn(), api: vi.fn() }))
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => nav,
-  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+  Link: ({ to, ...rest }: { to: string }) => <a href={to} {...rest} />,
 }))
 vi.mock("@/lib/api", async (real) => ({ ...(await real<object>()), api }))
 vi.mock("@/components/cells/time-ago", () => ({ TimeCell: () => <i>now</i> }))
@@ -70,7 +70,7 @@ const switched = () =>
 
 test("one of this tenant opens at once", async () => {
   fireEvent.click(await screen.findByText("here"))
-  expect(nav).toHaveBeenCalledWith({ to: "/devices/here" })
+  expect(nav).toHaveBeenCalledWith({ href: "/devices/here" })
   expect(screen.queryByRole("alertdialog")).toBeNull()
 })
 
@@ -94,6 +94,17 @@ test("one of a tenant you may not enter says so", async () => {
     "disabled",
     true
   )
+})
+
+test("See all opens the Inbox and closes the popup", async () => {
+  await screen.findByText("here")
+  // The popup asks for the short list only.
+  expect(api.mock.calls.map(([url]) => url)).toEqual(["/api/notifications/"])
+  const all = screen.getByText("See all")
+  expect(all.getAttribute("href")).toBe("/notifications")
+  all.addEventListener("click", (e) => e.preventDefault())
+  fireEvent.click(all)
+  await waitFor(() => expect(screen.queryByText("here")).toBeNull())
 })
 
 test("goes on only to a page of this app", () => {
