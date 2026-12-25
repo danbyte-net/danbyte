@@ -27,6 +27,12 @@ import {
   type CheckOption,
 } from "@/components/forms"
 import { useSaveObject } from "@/lib/save-object"
+import { useMe } from "@/lib/use-me"
+import {
+  HOLDERS_LOCKED,
+  VERB_LOCKED,
+  makesSuperusers,
+} from "@/lib/superuser-guard"
 import {
   picksUnderWildcard,
   stateToTypes,
@@ -104,6 +110,9 @@ export function PermissionForm({
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const saveObject = useSaveObject()
+  const { canGrantSuperuser } = useMe()
+  // It can make superusers, and you can't: nobody can be added.
+  const locked = !canGrantSuperuser && makesSuperusers(permission)
 
   const [name, setName] = useState(permission?.name ?? "")
   const [description, setDescription] = useState(permission?.description ?? "")
@@ -195,10 +204,18 @@ export function PermissionForm({
   )
   const groupOptions: CheckOption<number>[] = (
     groupsQuery.data?.results ?? []
-  ).map((g) => ({ value: g.id, label: g.name }))
+  ).map((g) => ({
+    value: g.id,
+    label: g.name,
+    disabled: locked && !permission?.groups.some((x) => x.id === g.id),
+  }))
   const userOptions: CheckOption<number>[] = (
     usersQuery.data?.results ?? []
-  ).map((u) => ({ value: u.id, label: u.username }))
+  ).map((u) => ({
+    value: u.id,
+    label: u.username,
+    disabled: locked && !permission?.users.some((x) => x.id === u.id),
+  }))
   const tenantOptions: CheckOption<string>[] = (
     tenantsQuery.data?.results ?? []
   ).map((t) => ({ value: t.id, label: t.name }))
@@ -315,6 +332,7 @@ export function PermissionForm({
               label="Enabled"
               checked={enabled}
               onChange={setEnabled}
+              disabled={locked && !permission?.enabled}
               hint="Disabled permissions grant nothing"
             />
           </FormSection>
@@ -330,7 +348,17 @@ export function PermissionForm({
                   <FormCheckbox
                     key={a}
                     label={a}
-                    hint={ACTION_HINT[a]}
+                    hint={
+                      a === "grant_superuser" && !canGrantSuperuser
+                        ? VERB_LOCKED
+                        : ACTION_HINT[a]
+                    }
+                    disabled={
+                      a === "grant_superuser" &&
+                      !canGrantSuperuser &&
+                      !actions.includes(a) &&
+                      !permission?.actions.includes(a)
+                    }
                     checked={actions.includes(a)}
                     onChange={() => toggleAction(a)}
                   />
@@ -379,7 +407,11 @@ export function PermissionForm({
         <FormColumn>
           <FormSection title="Assigned to" card>
             <div className="grid gap-3 @md:grid-cols-2">
-              <Field label="Groups" hint="Members get this grant">
+              <Field
+                label="Groups"
+                hint={locked ? HOLDERS_LOCKED : "Members get this grant"}
+                error={fieldErrors.group_ids}
+              >
                 <CheckList
                   options={groupOptions}
                   value={groupIds}
@@ -387,7 +419,11 @@ export function PermissionForm({
                   empty="No groups yet."
                 />
               </Field>
-              <Field label="Users" hint="Direct grants (besides groups)">
+              <Field
+                label="Users"
+                hint={locked ? undefined : "Direct grants (besides groups)"}
+                error={fieldErrors.user_ids}
+              >
                 <CheckList
                   options={userOptions}
                   value={userIds}
@@ -402,6 +438,7 @@ export function PermissionForm({
             <Field
               label="Tenant scope"
               hint="Empty = every tenant the user can access"
+              error={fieldErrors.tenant_ids}
             >
               <CheckList
                 options={tenantOptions}

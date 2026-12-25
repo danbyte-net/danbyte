@@ -14,6 +14,7 @@ The code behind [permissions](../features/permissions.md), [sign-in](../features
 | `people_scope.py` | Whose names a person sees |
 | `prove.py` | *Confirm it's you* |
 | `sso.py`, `saml.py`, `ldap.py` | Sign-in through others |
+| `superuser_guard.py` | Who can give the right to make superusers |
 | `site_access.py` | Local IT per site |
 | `working_site.py` | The site filter of the lists |
 
@@ -26,13 +27,28 @@ There are only grants, no denials. What a user may do with a type is the union o
 - `RBACViewSetMixin` gives both to a viewset. New endpoints are closed by default.
 - Extra verbs such as *reveal*, *connect* and *deploy* are never implied by *change*.
 
-**All object types** leaves out users, groups and permissions. Whoever may change those can give themselves anything, so a permission has to name them. For the same reason such a permission takes no site limit and no row filter: neither narrows those types, and it would only look safer than it is.
+**All object types** leaves out users, groups and permissions. Whoever may change those can give themselves any other right, except the one to make superusers (see [below](#superusers)). So a permission has to name them. For the same reason such a permission takes no site limit and no row filter: neither narrows those types, and it would only look safer than it is.
 
 A permission without sites means all sites. So when a site or tenant is deleted, a permission that was limited to only that one is deleted with it, and never becomes wider.
 
-### Superusers
+### Superusers {#superusers}
 
 *Grant superuser* lets somebody set the flag without having it. It counts only without a limit to tenants, because superusers reach them all. With it one can change the flag on a superuser's account, but not the password or the address. Otherwise the right to remove a superuser would be the right to become one.
+
+**The verb guards itself** (`superuser_guard.py`). A holder can make themselves a superuser, so only a holder or a superuser can give it. Otherwise a user administrator would take it in two steps. The check is on what a change does, by every way there is:
+
+| Way | What is refused without the verb |
+|---|---|
+| A permission | Adding the verb, or *Users* to one that has it. New holders. Turning it on. Removing the last tenant |
+| A group that gives it | A new member, a new mapping from a directory or provider, or making it a provider's default group |
+| An account that has it | A new password, name, mail address or sign-in, less two-factor, a reset link, and turning it on again |
+| A directory or provider that signs in superusers, or makes them | A new server, certificate, filter, search base or groups claim |
+
+Taking the right away is always allowed, and a form that leaves it as it was can be saved.
+
+What it doesn't stop: an administrator can still give themselves *trust* on scripts, and a trusted script can write to the database. They can also change the mail server that carries reset links. So give *Administrator* only to people you would trust with that.
+
+**An account that is a superuser, Django staff or has the verb** is signed in by a directory only when it is marked as an LDAP account. Any other account is adopted by its name, as before. Every sign-in through a directory sets the mark. The check runs before the directory is asked.
 
 `bulk_guards.py` refuses what would lock everybody out: your own account, the last superuser, the built-in groups, and the permissions through which you manage users.
 
@@ -82,11 +98,13 @@ A tenant's own provider can only give groups that stay within that tenant. This 
 
 ### Single sign-on {#single-sign-on}
 
-**Which account.** An account is bound to the provider's own id for the person: `sub`, or `NameID` for SAML. An e-mail address can change hands, so it is used at most once, for the first link, and only if the provider says it is verified. The first link is refused for an account that has a password, belongs to another provider or has administrator rights. Without this, whoever controls a provider could take over an administrator.
+**Which account.** An account is bound to the provider's own id for the person: `sub`, or `NameID` for SAML. An e-mail address can change hands, so it is used at most once, for the first link, and only if the provider says it is verified. The first link is refused for an account that has a password, belongs to another provider, has administrator rights or can make superusers. Without this, whoever controls a provider could take over an administrator.
 
 **OIDC** uses `state`, `nonce` and PKCE with S256. The ID token is checked against the provider's keys: issuer, audience, `azp`, nonce and expiry.
 
 **SAML** must start at Danbyte. The assertion must be signed, and issuer, audience, recipient, `InResponseTo` and time are all required. Each request can be answered once. They are kept in the database, because the provider's answer is a POST from another site and arrives without the session cookie.
+
+So the answer alone signs nobody in: any browser could have sent it, and somebody could be signed in to an account that isn't theirs. `sso_acs` checks it and redirects to `/api/auth/sso/<slug>/finish/` with a signed ticket that lasts two minutes. That is a normal GET of our own, so the browser sends the session cookie, and the session must have started that request. It needs no `SameSite=None` cookie, so it also works on plain http.
 
 Metadata is read again every hour, so a new certificate at the provider doesn't stop the sign-in.
 

@@ -18,6 +18,8 @@ site access setup.
 * A tenant's own directory or provider may only map a group whose grants are all
   limited to this tenant (``group_is_tenant_safe``), as on the settings page and
   again at every sign-in.
+* A group that can make superusers is mapped only by somebody who can
+  (``auth_api.superuser_guard``).
 * Nothing here makes a superuser: mappings are made with ``grants_superuser``
   off, and one that has it is left to the settings page.
 """
@@ -57,6 +59,7 @@ class Source:
     tenant: object | None  # the tenant a tenant-scoped source belongs to
     configured: bool
     provider: IdentityProvider | None = None
+    may_give: bool = False  # the caller can make superusers
 
     def payload(self) -> dict:
         return {"id": self.key, "kind": self.kind, "name": self.name}
@@ -83,10 +86,16 @@ class Source:
         return self.mappings().select_related("group").filter(
             **{f"{field}__iexact": value}).first()
 
-    def may_map(self, group) -> bool:
+    def why_not(self, group) -> str | None:
+        """Why this source's people can't come into ``group``."""
         from .ldap import group_is_tenant_safe
+        from .superuser_guard import group_refused, new_strong_groups
 
-        return self.tenant is None or group_is_tenant_safe(group, self.tenant)
+        if self.tenant is not None and not group_is_tenant_safe(group, self.tenant):
+            return f"{group.name} has rights outside this tenant."
+        if not self.may_give and new_strong_groups([group]):
+            return group_refused([group.name])
+        return None
 
     def create(self, group, value: str):
         if self.kind == "sso":
@@ -107,7 +116,7 @@ def sources(user, tenant) -> list[Source]:
     """Every source ``user`` may manage mappings of, configured or not."""
     from core.models import DeploymentSettings, TenantSettings
 
-    from .permissions import can_manage_admin, can_manage_deployment
+    from .permissions import can_grant_superuser, can_manage_admin, can_manage_deployment
 
     out = []
     deployment_admin = can_manage_deployment(user)
@@ -125,6 +134,9 @@ def sources(user, tenant) -> list[Source]:
 
         for p in IdentityProvider.objects.filter(Q(tenant__isnull=True) | Q(tenant=tenant)):
             out.append(Source(f"{SSO}{p.pk}", p.name, "sso", p.tenant, p.enabled, p))
+    may_give = can_grant_superuser(user)
+    for s in out:
+        s.may_give = may_give
     return out
 
 
@@ -241,8 +253,8 @@ def apply_setup(want: dict | None, rows, shown: list[dict | None]) -> None:
             continue
         if d["action"] == "taken":
             errors.append(f"{d['value']} is mapped to {d['taken_by']}.")
-        elif d["action"] == "create" and not source.may_map(row.group):
-            errors.append(f"{row.group.name} has rights outside this tenant.")
+        elif d["action"] == "create" and (why := source.why_not(row.group)):
+            errors.append(why)
     if errors:
         raise Refused({"directory": errors})
     for row, d in zip(rows, shown, strict=True):
@@ -324,9 +336,9 @@ def site_access_directory(request):
     taken = source.find(value)
     if taken is not None:
         return Response({"value": [f"Mapped to {taken.group.name} already."]}, status=400)
-    if not source.may_map(row.group):
-        return Response({"group_id": [f"{row.group.name} has rights outside this tenant."]},
-                        status=400)
+    why = source.why_not(row.group)
+    if why:
+        return Response({"group_id": [why]}, status=400)
     try:
         with transaction.atomic():
             m = source.create(row.group, value)

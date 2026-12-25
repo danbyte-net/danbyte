@@ -20,6 +20,7 @@ Changing users, groups and permissions needs an administrator without a limit to
 | `GET`, `PUT /api/deployment/prove/` | How often it asks: `ask` is `always`, `secrets` or `off`, and `minutes` |
 | `GET`, `PUT /api/working-site/` | The [working site](../../access/working-site.md) of a browser session: `{"site": "<id>"}` or `{"home": "<id>"}`, `null` for all |
 
+- `can_make_superusers` on a user or group, and `server_locked` on a directory or provider, say what is guarded. Changing it without [the right](../../features/permissions.md#grant-superuser) is a 400 on the field.
 - A weak password is a 400 with the reasons under `password`.
 - `403` with the code `proof_required` means that somebody must confirm it in a browser. `token_no_secrets` means that the token may not read stored passwords.
 - Something you may not see answers 404, not 403.

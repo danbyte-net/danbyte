@@ -62,11 +62,24 @@ To see what somebody can do, open the user. A line at the top says it in words.
 | **view credits**, **view cost** | SLAs, support contracts | See the money |
 | **merge** | Change sets | [Put the changes live](change-sets.md#permissions) |
 | **approve**, **approve business** | Change sets | [Approve](change-sets/approval.md#permissions) them |
-| **grant superuser** | Users | Make somebody a superuser, or take it away. Only without a limit to tenants |
+| **grant superuser** | Users | Make somebody a superuser, or take it away. Only without a limit to tenants. [Who can give it](#grant-superuser) |
 
 *Change* never includes them, so give each one yourself. Administrators have **deploy**, the money and those on change sets from the start. Operators have **merge**.
 
 **Compliance triage** is a kind of its own. Changing a rule and [accepting a violation](compliance.md#triage-acknowledge-and-snooze) can be given to different people.
+
+### Who can make superusers {#grant-superuser}
+
+Only a superuser, or somebody who has **grant superuser**, can give that right to others. For everybody else, administrators too, Danbyte refuses to:
+
+- tick **grant superuser** on a permission,
+- add people or groups to a permission that has it, turn it on, or remove its limit to tenants,
+- put somebody in a group that has it, or [map](sign-in.md#company-directory-ldap-active-directory) a company group to it,
+- change the password, name, mail address or sign-in of a user who has it.
+
+An administrator can still take somebody out, and do everything else with users, groups and permissions.
+
+No built-in group has **grant superuser**.
 
 ## People of one site {#site-roles-local-it-in-one-click}
 

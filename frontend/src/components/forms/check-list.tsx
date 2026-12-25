@@ -11,6 +11,8 @@ export interface CheckOption<V extends string | number> {
   value: V
   label: string
   hint?: string
+  /** Shown dimmed and not to be ticked; the hint says why. */
+  disabled?: boolean
   /** Shown before the label, e.g. a person's avatar. */
   icon?: ReactNode
 }
@@ -49,13 +51,17 @@ export function CheckList<V extends string | number>({
       {options.map((o) => (
         <label
           key={String(o.value)}
-          className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-muted/50"
+          className={cn(
+            "flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-muted/50",
+            o.disabled && "cursor-not-allowed opacity-50"
+          )}
         >
           {/* Each box is named by its own row; a surrounding Field's id
               would otherwise land on every one of them. */}
           <NoFieldControl>
             <Checkbox
               checked={set.has(o.value)}
+              disabled={o.disabled}
               onCheckedChange={() => toggle(o.value)}
             />
           </NoFieldControl>

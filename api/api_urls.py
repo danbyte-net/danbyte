@@ -82,6 +82,7 @@ from auth_api.sso_api import (
     sso_login,
     sso_metadata,
     sso_providers,
+    sso_saml_finish,
 )
 from auth_api.token_api import ApiTokenViewSet
 from auth_api.working_hours import my_working_hours
@@ -960,6 +961,7 @@ urlpatterns = [
     path("auth/sso/<slug:slug>/login/", sso_login, name="sso-login"),
     path("auth/sso/<slug:slug>/callback/", sso_callback, name="sso-callback"),
     path("auth/sso/<slug:slug>/acs/", sso_acs, name="sso-acs"),
+    path("auth/sso/<slug:slug>/finish/", sso_saml_finish, name="sso-saml-finish"),
     path("auth/sso/<slug:slug>/metadata/", sso_metadata, name="sso-metadata"),
     path("auth/set-password/", set_password_api, name="auth-set-password"),
     # Self-service password change (session + CSRF) and reset by email (#492).

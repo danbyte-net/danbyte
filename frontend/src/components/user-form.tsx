@@ -26,6 +26,8 @@ import {
 import { useSaveObject } from "@/lib/save-object"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { useMe } from "@/lib/use-me"
+import { ACCOUNT_LOCKED, groupOption } from "@/lib/superuser-guard"
+import { LockedFields } from "@/components/locked-fields"
 
 export interface UserFormProps {
   user?: RBACUser
@@ -68,6 +70,8 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
   // Defaults on when this tenant runs enhanced site separation - that's when
   // "most new users are local IT" is the likely intent.
   const { siteSeparation, canGrantSuperuser } = useMe()
+  // Their account is as good as the right it has.
+  const locked = !!user?.can_make_superusers && !canGrantSuperuser
   const [siteScoped, setSiteScoped] = useState(siteSeparation)
   const [siteRoleSites, setSiteRoleSites] = useState<string[]>([])
   const [siteRole, setSiteRole] = useState<"editor" | "viewer">("editor")
@@ -106,9 +110,10 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
     sitesQuery.data?.results ?? []
   ).map((s) => ({ value: s.id, label: s.name }))
 
+  const had = user?.groups.map((g) => g.id)
   const groupOptions: CheckOption<number>[] = (
     groupsQuery.data?.results ?? []
-  ).map((g) => ({ value: g.id, label: g.name }))
+  ).map((g) => groupOption(g, canGrantSuperuser, had))
   const tenantOptions: CheckOption<string>[] = (
     tenantsQuery.data?.results ?? []
   ).map((t) => ({ value: t.id, label: t.name }))
@@ -185,7 +190,11 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
       <FormColumns>
         <FormColumn>
           <FormSection title="Identity" card>
-            <div className="grid gap-3 @md:grid-cols-2">
+            <LockedFields
+              locked={locked}
+              why={ACCOUNT_LOCKED}
+              className="grid gap-3 @md:grid-cols-2"
+            >
               <FormText
                 label="Username"
                 required
@@ -202,6 +211,8 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
                 onChange={setEmail}
                 error={fieldErrors.email}
               />
+            </LockedFields>
+            <div className="grid gap-3 @md:grid-cols-2">
               <FormText
                 label="First name"
                 value={firstName}
@@ -218,70 +229,72 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
           </FormSection>
 
           <FormSection title="Authentication" card>
-            <FormSelect
-              label="Authentication"
-              value={authSource}
-              onChange={(v) => setAuthSource(v as "local" | "ldap" | "sso")}
-              options={[
-                { value: "local", label: "Local password" },
-                { value: "ldap", label: "LDAP / directory" },
-                { value: "sso", label: "SSO / SAML" },
-              ]}
-              hint={
-                authSource === "ldap"
-                  ? "The user signs in with the password from LDAP."
-                  : authSource === "sso"
-                    ? "The user signs in with the identity provider. The first sign-in connects the account."
-                    : undefined
-              }
-              error={fieldErrors.set_auth_source}
-            />
+            <LockedFields locked={locked} className="grid gap-3">
+              <FormSelect
+                label="Authentication"
+                value={authSource}
+                onChange={(v) => setAuthSource(v as "local" | "ldap" | "sso")}
+                options={[
+                  { value: "local", label: "Local password" },
+                  { value: "ldap", label: "LDAP / directory" },
+                  { value: "sso", label: "SSO / SAML" },
+                ]}
+                hint={
+                  authSource === "ldap"
+                    ? "The user signs in with the password from LDAP."
+                    : authSource === "sso"
+                      ? "The user signs in with the identity provider. The first sign-in connects the account."
+                      : undefined
+                }
+                error={fieldErrors.set_auth_source}
+              />
 
-            {authSource === "local" && (
-              <div className="grid gap-3 rounded-md border border-border p-3">
-                {!isEdit && (
-                  <SegmentedTabs
-                    items={[
-                      { value: "invite", label: "Email an invite" },
-                      { value: "manual", label: "Set a password" },
-                    ]}
-                    value={pwMode}
-                    onValueChange={(v) => setPwMode(v as "invite" | "manual")}
-                  />
-                )}
+              {authSource === "local" && (
+                <div className="grid gap-3 rounded-md border border-border p-3">
+                  {!isEdit && (
+                    <SegmentedTabs
+                      items={[
+                        { value: "invite", label: "Email an invite" },
+                        { value: "manual", label: "Set a password" },
+                      ]}
+                      value={pwMode}
+                      onValueChange={(v) => setPwMode(v as "invite" | "manual")}
+                    />
+                  )}
 
-                {!isEdit && pwMode === "invite" ? (
-                  <p className="text-xs text-muted-foreground">
-                    The user gets an email with a link to choose their own
-                    password - you never set or see it. Requires an email
-                    address above.
-                  </p>
-                ) : (
-                  <FormText
-                    label={isEdit ? "Set new password" : "Password"}
-                    type="password"
-                    placeholder={
-                      isEdit
-                        ? "Leave blank to keep current"
-                        : "Choose a password"
-                    }
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={setPassword}
-                    error={fieldErrors.password}
-                  />
-                )}
+                  {!isEdit && pwMode === "invite" ? (
+                    <p className="text-xs text-muted-foreground">
+                      The user gets an email with a link to choose their own
+                      password - you never set or see it. Requires an email
+                      address above.
+                    </p>
+                  ) : (
+                    <FormText
+                      label={isEdit ? "Set new password" : "Password"}
+                      type="password"
+                      placeholder={
+                        isEdit
+                          ? "Leave blank to keep current"
+                          : "Choose a password"
+                      }
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={setPassword}
+                      error={fieldErrors.password}
+                    />
+                  )}
 
-                {isEdit && (
-                  <FormCheckbox
-                    label="Email a password-reset link"
-                    checked={pwMode === "invite"}
-                    onChange={(v) => setPwMode(v ? "invite" : "manual")}
-                    hint="Sends the user a link to set a new password themselves"
-                  />
-                )}
-              </div>
-            )}
+                  {isEdit && (
+                    <FormCheckbox
+                      label="Email a password-reset link"
+                      checked={pwMode === "invite"}
+                      onChange={(v) => setPwMode(v ? "invite" : "manual")}
+                      hint="Sends the user a link to set a new password themselves"
+                    />
+                  )}
+                </div>
+              )}
+            </LockedFields>
           </FormSection>
 
           <FormSection title="Account" card>
@@ -289,6 +302,7 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
               label="Active"
               checked={isActive}
               onChange={setIsActive}
+              disabled={locked && !user?.is_active}
               hint="Inactive users can't sign in"
             />
             {/* Hidden without the power: the server strips the flag for
@@ -306,6 +320,7 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
               label="Require MFA"
               checked={requireMfa}
               onChange={setRequireMfa}
+              disabled={locked && user?.require_mfa}
               hint="Asks for a code at sign-in"
             />
           </FormSection>
@@ -355,7 +370,11 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
           )}
 
           <FormSection title="Membership" card>
-            <Field label="Groups" hint="Permissions are granted through groups">
+            <Field
+              label="Groups"
+              hint="Permissions are granted through groups"
+              error={fieldErrors.group_ids}
+            >
               <CheckList
                 options={groupOptions}
                 value={groupIds}

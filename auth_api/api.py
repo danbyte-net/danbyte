@@ -25,6 +25,7 @@ from api.bulk_delete import MAX_IDS, SafeBulkDeleteMixin, int_bulk_ids
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.edit_version import EditVersionMixin
 
+from . import superuser_guard
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
 from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
@@ -79,6 +80,8 @@ class UserSerializer(serializers.ModelSerializer):
     require_mfa = serializers.SerializerMethodField()
     mfa_active = serializers.SerializerMethodField()
     avatar = serializers.SerializerMethodField()
+    #: Through a permission, so not the superuser flag (auth_api.superuser_guard).
+    can_make_superusers = serializers.SerializerMethodField()
 
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     # Kept on the profile, for the overwrite check (api.edit_version).
@@ -123,6 +126,12 @@ class UserSerializer(serializers.ModelSerializer):
         from .avatars import avatar_for
 
         return avatar_for(obj)
+
+    def get_can_make_superusers(self, obj) -> bool:
+        if "_holders" not in self.context:  # once for a whole list
+            self.context["_holders"] = set(
+                superuser_guard.holders().values_list("pk", flat=True))
+        return obj.pk in self.context["_holders"]
 
     def get_tenants(self, obj):
         p = self._profile(obj)
@@ -196,7 +205,21 @@ class UserSerializer(serializers.ModelSerializer):
         if actor is None or not can_grant_superuser(actor):
             attrs.pop("is_superuser", None)
             attrs.pop("is_staff", None)
+            self._keep_power(attrs)
         return attrs
+
+    def _keep_power(self, attrs):
+        """Refuse what gives this user, or somebody else through their account,
+        the right to make superusers."""
+        user = self.instance
+        problems = superuser_guard.account_problems(user, attrs) if user is not None else {}
+        if "groups" in attrs:
+            had = set(user.groups.values_list("pk", flat=True)) if user is not None else set()
+            names = superuser_guard.new_strong_groups(attrs["groups"], had)
+            if names:
+                problems["group_ids"] = [superuser_guard.group_refused(names)]
+        if problems:
+            raise serializers.ValidationError(problems)
 
     @transaction.atomic
     def create(self, validated):
@@ -266,7 +289,7 @@ class UserSerializer(serializers.ModelSerializer):
             "id", "username", "email", "first_name", "last_name",
             "is_active", "is_superuser", "is_staff", "last_login", "date_joined",
             "groups", "tenants", "auth_source", "require_mfa", "mfa_active",
-            "avatar", "password", "send_invite", "group_ids", "tenant_ids",
+            "avatar", "can_make_superusers", "password", "send_invite", "group_ids", "tenant_ids",
             "set_auth_source", "set_require_mfa", "site_role",
         ]
         read_only_fields = ["id", "last_login", "date_joined"]
@@ -312,6 +335,12 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.Mo
         if updates.get("is_active") is not False:
             if any(u.is_superuser for u in rows) and not self.request.user.is_superuser:
                 raise PermissionDenied(SUPERUSER_TARGET)
+            if not superuser_guard.may_give(self.request.user):
+                off = [u.pk for u in rows if not u.is_active]
+                kept = superuser_guard.holders().filter(pk__in=off).first()
+                if kept is not None:
+                    raise ValidationError(
+                        {"is_active": f"{kept.username}: {superuser_guard.ACCOUNT_REFUSED}"})
             return
         for pk, why in user_blockers(self.request.user, rows).items():
             name = next(u.username for u in rows if u.pk == pk)
@@ -436,6 +465,9 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.Mo
         """
         user = self.get_object()
         self._forbid_superuser_target(user)
+        if superuser_guard.is_holder(user) and not superuser_guard.may_give(request.user):
+            return Response({"detail": superuser_guard.ACCOUNT_REFUSED},
+                            status=status.HTTP_403_FORBIDDEN)
         if not user.email:
             return Response(
                 {"detail": "This user has no email address to send a link to."},
@@ -462,6 +494,8 @@ class GroupSerializer(serializers.ModelSerializer):
     built_in = serializers.SerializerMethodField()
     user_count = serializers.SerializerMethodField()
     permission_count = serializers.SerializerMethodField()
+    #: Its members can make superusers (auth_api.superuser_guard).
+    can_make_superusers = serializers.SerializerMethodField()
     set_description = serializers.CharField(write_only=True, required=False, allow_blank=True)
     version_extra = {
         "set_description": lambda g: getattr(getattr(g, "profile", None), "description", None),
@@ -505,6 +539,12 @@ class GroupSerializer(serializers.ModelSerializer):
         p = getattr(obj, "profile", None)
         return bool(p and p.built_in)
 
+    def get_can_make_superusers(self, obj) -> bool:
+        if "_strong_groups" not in self.context:  # once for a whole list
+            self.context["_strong_groups"] = set(
+                superuser_guard.strong_groups().values_list("pk", flat=True))
+        return obj.pk in self.context["_strong_groups"]
+
     # The list annotates both (#444); a bare instance counts.
     def get_user_count(self, obj) -> int:
         n = getattr(obj, "user_n", None)
@@ -542,7 +582,7 @@ class GroupSerializer(serializers.ModelSerializer):
     class Meta:
         model = Group
         fields = ["id", "name", "description", "built_in", "user_count",
-                  "permission_count", "set_description", "site_role", "start_dashboard"]
+                  "permission_count", "can_make_superusers", "set_description", "site_role", "start_dashboard"]
         read_only_fields = ["id"]
 
 
@@ -690,10 +730,15 @@ class ObjectPermissionSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)
+        actor = getattr(self.context.get("request"), "user", None)
+        if not superuser_guard.may_give(actor):
+            problems = superuser_guard.permission_problems(self.instance, attrs)
+            if problems:
+                raise serializers.ValidationError(problems)
         # Users, groups and permissions have no site, and nothing that checks
         # them reads row constraints, so either limit on a grant naming them
         # would look narrower than it is: its holders manage every account.
-        attrs = super().validate(attrs)
         if not {"object_types", "site_ids", "constraints"} & set(attrs):
             return attrs  # an enable/rename of an existing grant
         inst = self.instance
@@ -814,6 +859,11 @@ class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin,
         from .bulk_guards import permission_blockers
 
         if updates.get("enabled") is not False:
+            if updates.get("enabled") and not superuser_guard.may_give(self.request.user):
+                for p in rows:
+                    if not p.enabled and superuser_guard.carries(p.object_types, p.actions):
+                        raise ValidationError(
+                            {"enabled": f"{p.name}: {superuser_guard.WIDER_REFUSED}"})
             return
         for pk, why in permission_blockers(self.request.user, rows).items():
             name = next(p.name for p in rows if p.pk == pk)

@@ -16,6 +16,9 @@ import type {
   TenantPicker,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useMe } from "@/lib/use-me"
+import { SERVER_LOCKED, VERB_LOCKED, groupOption } from "@/lib/superuser-guard"
+import { LockedFields } from "@/components/locked-fields"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { useLocksLogins } from "@/components/settings/locks-logins"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
@@ -328,10 +331,13 @@ function ProviderDialog({
     enabled: open,
     staleTime: 5 * 60_000,
   })
+  const { canGrantSuperuser } = useMe()
+  const had = provider?.default_group ? [provider.default_group] : []
   const groupOptions = (groupsQ.data?.results ?? []).map((g) => ({
+    ...groupOption(g, canGrantSuperuser, had),
     value: String(g.id),
-    label: g.name,
   }))
+  const locked = !!provider?.server_locked
 
   const values = (): IdentityProviderWritePayload => ({
     name: name.trim(),
@@ -422,7 +428,11 @@ function ProviderDialog({
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <LockedFields
+            locked={locked}
+            why={SERVER_LOCKED}
+            className="grid gap-4 sm:grid-cols-2"
+          >
             <FormSelect
               label="Protocol"
               value={protocol}
@@ -441,7 +451,7 @@ function ProviderDialog({
               searchPlaceholder="Search tenants…"
               emptyText="No tenants."
             />
-          </div>
+          </LockedFields>
 
           {protocol === "oidc" ? (
             <div className="grid gap-4 rounded-lg border border-border bg-card p-3">
@@ -450,6 +460,7 @@ function ProviderDialog({
                 label="Issuer URL"
                 mono
                 value={oidcIssuer}
+                disabled={locked}
                 onChange={setOidcIssuer}
                 placeholder="https://login.microsoftonline.com/<tenant>/v2.0"
                 hint="The address before /.well-known/openid-configuration"
@@ -504,6 +515,7 @@ function ProviderDialog({
                 label="Metadata URL of the identity provider"
                 mono
                 value={samlMetadataUrl}
+                disabled={locked}
                 onChange={setSamlMetadataUrl}
                 placeholder="https://login.microsoftonline.com/<tenant>/federationmetadata/2007-06/federationmetadata.xml?appid=<app-id>"
                 error={fieldErrors.saml_idp_metadata_url}
@@ -513,6 +525,7 @@ function ProviderDialog({
                 label="Entity ID of the identity provider"
                 mono
                 value={samlEntityId}
+                disabled={locked}
                 onChange={setSamlEntityId}
                 error={fieldErrors.saml_idp_entity_id}
               />
@@ -520,6 +533,7 @@ function ProviderDialog({
                 label="SSO URL of the identity provider"
                 mono
                 value={samlSsoUrl}
+                disabled={locked}
                 onChange={setSamlSsoUrl}
                 error={fieldErrors.saml_idp_sso_url}
               />
@@ -527,6 +541,7 @@ function ProviderDialog({
                 label="X.509 certificate of the identity provider"
                 rows={4}
                 value={samlX509}
+                disabled={locked}
                 onChange={setSamlX509}
                 placeholder="-----BEGIN CERTIFICATE-----"
                 error={fieldErrors.saml_idp_x509}
@@ -609,6 +624,7 @@ function ProviderDialog({
               label="Groups claim"
               mono
               value={claimGroups}
+              disabled={locked}
               onChange={setClaimGroups}
               placeholder="groups"
               hint="Save first, then add group mappings below."
@@ -719,9 +735,10 @@ function GroupMappings({ provider }: { provider: IdentityProvider }) {
     onError: (err) => apiErrorToast(err),
   })
 
+  const { canGrantSuperuser } = useMe()
   const groupOptions = (groups.data?.results ?? []).map((g) => ({
+    ...groupOption(g, canGrantSuperuser),
     value: String(g.id),
-    label: g.name,
   }))
   const rows = mappings.data?.results ?? []
 
@@ -796,7 +813,12 @@ function GroupMappings({ provider }: { provider: IdentityProvider }) {
         {!provider.tenant && (
           <FormCheckbox
             label="Make members superusers"
-            hint="Stays until you turn it off on the user."
+            hint={
+              canGrantSuperuser
+                ? "Stays until you turn it off on the user."
+                : VERB_LOCKED
+            }
+            disabled={!canGrantSuperuser}
             checked={grantsSuperuser}
             onChange={setGrantsSuperuser}
           />

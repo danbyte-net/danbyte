@@ -62,6 +62,12 @@ At each sign-in a person's groups are set from the directory. Only mapped groups
 - **Make members superusers** on a mapping does so at sign-in. It never takes it away again: do that on the user.
 - To map a group to one site's IT, use the site's **Access** tab.
 
+**Superusers and LDAP**
+
+- A superuser can sign in with LDAP only if **Authentication** on the user is **LDAP / directory**. A user who has signed in with LDAP before has that already. Another superuser can set it on the user's form.
+- If no superuser can sign in, set a password on the server: `danbyte users passwd <user>`.
+- When superusers sign in with LDAP, only somebody who [can make superusers](permissions.md#grant-superuser) can change the server, its encryption, or where Danbyte searches.
+
 ## Pictures {#avatars}
 
 Everybody can choose a color and upload a picture under **Preferences → Profile → Picture**: PNG, JPEG, GIF or WebP up to 5 MB. An administrator can remove one.
