@@ -697,3 +697,11 @@ class AppDirectoryTests(Server):
         done = self.run_it("status")
         self.assertEqual(done.returncode, 1)
         self.assertRegex(done.stdout, r"Firewall +DIFFERS +the firewall is off")
+
+
+class InstallerOptionTests(SimpleTestCase):
+    def test_the_lists_need_harden(self):
+        done = subprocess.run(["bash", str(REPO / "scripts/install.sh"), "--allow", "10.0.0.0/8"],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("--allow only works together with --harden", done.stderr)

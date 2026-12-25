@@ -250,6 +250,8 @@ HOST_SYNC_SOURCES = (
     "deploy/systemd/danbyte-tls.path.template",
     "deploy/systemd/danbyte-tls.service.template",
     "deploy/nginx/danbyte.prod.conf.template",
+    "scripts/danbyte-harden",
+    "deploy/harden/ports.json",
 )
 
 
@@ -814,7 +816,85 @@ def _whose_timezone() -> str:
     return " ".join(said) or "No time zone was set before, so each user now sees their own."
 
 
+#: The root-owned copy of scripts/danbyte-harden, the list of ports it opens,
+#: and its answers, which are there only on a hardened server.
+HARDEN_COMMAND = "/usr/local/libexec/danbyte/danbyte-harden"
+HARDEN_PORTS = "/usr/local/libexec/danbyte/harden-ports.json"
+HARDEN_ANSWERS = "/etc/danbyte/harden.json"
+
+
+def _harden_installed() -> bool:
+    from pathlib import Path
+
+    return Path(HARDEN_COMMAND).exists()
+
+
+def _release_ports() -> list[dict]:
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    try:
+        return json.loads((root / "deploy/harden/ports.json").read_text())["ports"]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def _closed_ports() -> list[dict]:
+    """Ports this release needs that a hardened server's firewall doesn't
+    know yet: an upgrade from the web app has no root to open them."""
+    import json
+    from pathlib import Path
+
+    if not Path(HARDEN_ANSWERS).exists():
+        return []
+    try:
+        known = {(p["port"], p["protocol"]) for p in json.loads(Path(HARDEN_PORTS).read_text())["ports"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        known = set()
+    return [p for p in _release_ports() if (p["port"], p["protocol"]) not in known]
+
+
+def _which_closed_ports() -> str:
+    return "Closed now: " + ", ".join(
+        f"{p['port']}/{p['protocol']} ({p['name']})" for p in _closed_ports()) + "."
+
+
+def _newest_port() -> str:
+    """The release that last added a port. It is in the note's id and version,
+    so the next port is a new step, also for who did the last one."""
+    return max((p["since"] for p in _release_ports()),
+               key=lambda v: [int(n) for n in v.split(".")], default="0.1.0")
+
+
 NOTES: tuple[UpgradeNote, ...] = (
+    UpgradeNote(
+        id=f"{_newest_port()}-harden-ports",
+        version=_newest_port(),
+        title="Open the new ports in the firewall",
+        body=(
+            "This server is hardened, and this release uses ports that its firewall "
+            "keeps closed. The command shows them and asks before it opens them."
+        ),
+        snippet="sudo danbyte-harden update",
+        docs="getting-started/hardening/#firewall",
+        platforms=("systemd",),
+        check=lambda: not _closed_ports(),
+        says=_which_closed_ports,
+    ),
+    UpgradeNote(
+        id="0.22.0-harden-command",
+        version="0.22.0",
+        title="Get the command that hardens this server",
+        body=(
+            "Only needed if you want Danbyte to set up a firewall, fail2ban and SSH on "
+            "this server. After this step, run sudo danbyte-harden."
+        ),
+        docs="getting-started/hardening/#firewall",
+        platforms=("systemd",),
+        check=_harden_installed,
+        host=True,
+    ),
     UpgradeNote(
         id="0.22.0-switched-off-lost",
         version="0.22.0",

@@ -230,6 +230,28 @@ class HostSyncTests(HostSandbox):
         self.sync()
         self.assertEqual(self.stamp()["nginx"], "current")
 
+    def test_danbyte_harden_goes_in_as_a_root_copy_and_syncs_a_hardened_host(self):
+        for args in (("--fresh", "--host", "db.example.test"), ("--no-nginx",)):
+            r = self.sync(*args)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            libexec = self.root / "usr/local/libexec/danbyte"
+            self.assertEqual((libexec / "danbyte-harden").read_text(),
+                             (REPO / "scripts/danbyte-harden").read_text())
+            self.assertEqual((libexec / "danbyte-harden").stat().st_mode & 0o777, 0o755)
+            self.assertEqual((libexec / "harden-ports.json").read_text(),
+                             (REPO / "deploy/harden/ports.json").read_text())
+            self.assertEqual(os.readlink(self.root / "usr/local/sbin/danbyte-harden"),
+                             "/usr/local/libexec/danbyte/danbyte-harden")
+            self.assertNotIn("hardening", r.stdout + r.stderr)
+            shutil.rmtree(libexec)
+        # Hardened: the new release's rules go in. What stops it doesn't stop
+        # the rest of the root steps.
+        (self.root / "etc/danbyte/harden.json").write_text("{}")
+        r = self.sync()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("the hardening could not be updated", r.stderr)
+        self.assertTrue(self.stamp()["ok"])
+
     def test_an_install_without_nginx_stays_without_it(self):
         # make host-sync passes no --no-nginx; an install made with it must
         # not get a site, a certificate and the default site removed.
