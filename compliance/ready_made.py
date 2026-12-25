@@ -434,8 +434,8 @@ USES: tuple[Use, ...] = (
         (Program("runtime", ".NET", dotnet="runtime", proof=_DOTNET_DOCS, eol="dotnet"),
          Program("framework", ".NET Framework", dotnet="framework", proof=_DOTNET_DOCS,
                  eol="dotnetfx")),
-        info="One old .NET is enough, also beside a newer one. Of .NET Framework only the "
-             "newest on the host counts."),
+        info="A PC can have several versions of .NET. The rule finds the PC if one of them is "
+             "too old. For .NET Framework it looks only at the newest one."),
     Use("use-no-updates", "No recent Windows update",
         "The newest update on the host is older than the days you set.",
         "not-updated", _AMBER, "days", days=60, of="The newest update",
