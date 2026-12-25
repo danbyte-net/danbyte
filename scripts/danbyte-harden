@@ -1,0 +1,2062 @@
+#!/usr/bin/python3 -I
+"""Lock down the server Danbyte runs on: firewall, fail2ban, SSH, kernel
+settings and security updates.
+
+    sudo danbyte-harden                 ask, show the plan, do it
+    sudo danbyte-harden --dry-run       ask and show the plan, change nothing
+    sudo danbyte-harden keep            it works: stop the way back
+    sudo danbyte-harden undo            take it all away again
+    danbyte-harden status               what is on and what differs
+    sudo danbyte-harden allow ADDRESS   [--ssh]
+    sudo danbyte-harden remove ADDRESS  [--ssh]
+    sudo danbyte-harden unban ADDRESS
+    sudo danbyte-harden update          open ports a new release needs
+
+Three more are for units and scripts: `revert` (the way back), `check` (the
+hourly look, writes state.json) and `sync` (scripts/host-sync.sh after an
+upgrade).
+
+It runs as root from a copy root owns, /usr/local/libexec/danbyte/, and never
+from the app's directory: the account `danbyte` can write there. All it takes
+from that directory is the release's list of ports, as data, on `update`. No
+command goes through a shell. Python's standard library only, 3.10 or later:
+it has to run before Danbyte's own Python is there.
+
+Why it works the way it does: docs/architecture/hardening.md.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import http.client
+import ipaddress
+import json
+import os
+import pwd
+import re
+import shlex
+import shutil
+import signal
+import socket
+import ssl
+import stat
+import subprocess
+import sys
+import time
+from contextlib import suppress
+from pathlib import Path
+
+# Tests put the server's files under a scratch root; empty on a real server.
+R = os.environ.get("DANBYTE_HOST_ROOT", "")
+if not R:
+    os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+SYSTEMS = {"ubuntu": ("22.04", "24.04", "26.04"), "debian": ("12", "13")}
+PACKAGES = ("ufw", "fail2ban", "python3-systemd", "unattended-upgrades")
+WAY_BACK_MINUTES = 5
+COMMENT = "danbyte"  # marks our rules in ufw
+MARK = "# Written by danbyte-harden. Changes here are lost."
+
+LIBEXEC = "/usr/local/libexec/danbyte"
+SELF = f"{LIBEXEC}/danbyte-harden"
+PORTS = f"{LIBEXEC}/harden-ports.json"
+COMMAND = "/usr/local/sbin/danbyte-harden"
+CONFIG = "/etc/danbyte/harden.json"
+VAR = "/var/lib/danbyte-harden"
+STATE = f"{VAR}/state.json"
+ORIGIN = f"{VAR}/origin.json"
+ANSWERS = f"{VAR}/answers.json"
+BEFORE = f"{VAR}/before"
+UNITS = "/etc/systemd/system"
+REVERT = "danbyte-harden-revert"
+CHECK = "danbyte-harden-check"
+SITE = "/etc/nginx/sites-available/danbyte.conf"
+WATCH_LOG = "/var/log/nginx/danbyte-watch.log"
+SSHD_CONF = "/etc/ssh/sshd_config.d/10-danbyte.conf"
+SYSCTL_CONF = "/etc/sysctl.d/98-danbyte-harden.conf"
+APT_CONF = "/etc/apt/apt.conf.d/52danbyte-harden"
+JAIL_CONF = "/etc/fail2ban/jail.d/zz-danbyte.conf"
+F2B_CONF = "/etc/fail2ban/fail2ban.d/danbyte.conf"
+LOGIN_FILTER = "/etc/fail2ban/filter.d/danbyte-login.conf"
+PROBE_FILTER = "/etc/fail2ban/filter.d/danbyte-probe.conf"
+NGINX_ACTION = "/etc/fail2ban/action.d/danbyte-nginx.conf"
+NGINX_WATCH = "/etc/nginx/conf.d/danbyte-watch.conf"
+NGINX_REAL_IP = "/etc/nginx/conf.d/danbyte-real-ip.conf"
+NGINX_BANNED = "/etc/nginx/conf.d/danbyte-banned.conf"
+BANNED_DIR = "/etc/nginx/danbyte-banned"
+
+#: What the way back puts back: every file a run may change.
+CHANGED = (
+    CONFIG, PORTS, ORIGIN, SSHD_CONF, SYSCTL_CONF, APT_CONF, JAIL_CONF, F2B_CONF,
+    LOGIN_FILTER, PROBE_FILTER, NGINX_ACTION, NGINX_WATCH, NGINX_REAL_IP, NGINX_BANNED,
+    "/etc/default/ufw", "/etc/ufw/ufw.conf", "/etc/ufw/user.rules", "/etc/ufw/user6.rules",
+    f"{UNITS}/{CHECK}.service", f"{UNITS}/{CHECK}.timer",
+)
+
+
+class Stop(Exception):
+    """Say this and end. Nothing was changed, unless the text says so."""
+
+
+class Bad(ValueError):
+    """An address that can't be used; ``better`` is what was probably meant."""
+
+    def __init__(self, text: str, better: str = ""):
+        super().__init__(text)
+        self.better = better
+
+
+# ── small helpers ────────────────────────────────────────────────────────────
+def say(text: str = "") -> None:
+    # The terminal may be gone (a dropped SSH session): the work goes on.
+    with suppress(OSError, ValueError):
+        print(text, flush=True)
+
+
+def clean(text: object, limit: int = 80) -> str:
+    """Text from elsewhere, safe on a terminal."""
+    return "".join(c if c.isprintable() else "?" for c in str(text))[:limit]
+
+
+def run(*argv: str, ok: bool = False, timeout: int = 120, **extra) -> subprocess.CompletedProcess:
+    """Run a command without a shell; ``ok`` turns a failure into an error."""
+    env = {**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive", **extra.pop("env", {})}
+    try:
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              errors="replace", timeout=timeout, env=env, check=False, **extra)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        done = subprocess.CompletedProcess(argv, 127, "", clean(exc, 200))
+    if ok and done.returncode:
+        last = (done.stderr.strip() or done.stdout.strip()).splitlines()[-3:]
+        raise RuntimeError(f"{shlex.join(argv[:4])}: " + clean(" ".join(last), 300))
+    return done
+
+
+def real(path: str) -> Path:
+    return Path(R + path)
+
+
+def read(path: str) -> str | None:
+    try:
+        return real(path).read_text(errors="replace")
+    except OSError:
+        return None
+
+
+def write(path: str, text: str, mode: int = 0o644) -> None:
+    """Replace a file in one step, on disk before this returns."""
+    target = real(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".danbyte-tmp")
+    with suppress(FileNotFoundError):
+        tmp.unlink()
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fchmod(f.fileno(), mode)
+        os.fsync(f.fileno())
+    os.replace(tmp, target)
+
+
+def remove(path: str) -> None:
+    with suppress(FileNotFoundError):
+        real(path).unlink()
+
+
+def read_json(path: str) -> dict | None:
+    try:
+        data = json.loads(read(path) or "")
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_json(path: str, data: dict, mode: int = 0o644) -> None:
+    write(path, json.dumps(data, indent=2) + "\n", mode)
+
+
+def active(unit: str) -> bool:
+    return run("systemctl", "is-active", "--quiet", unit).returncode == 0
+
+
+def enabled(unit: str) -> bool:
+    return run("systemctl", "is-enabled", unit).stdout.strip() in ("enabled", "enabled-runtime")
+
+
+def when(stamp: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+
+
+# ── addresses ────────────────────────────────────────────────────────────────
+def address(item: str) -> str:
+    """One address or network the way ufw writes it, or ``any``."""
+    text = item.strip()
+    if text.lower() == "any":
+        return "any"
+    shown = clean(text, 45)
+    if not re.fullmatch(r"[0-9A-Fa-f:.]+(/[0-9.]+)?", text) or not re.search(r"[.:/]", text):
+        raise Bad(f'"{shown}" is not an address. Examples: 10.0.0.5 or 192.168.0.0/24')
+    better = ""
+    short = re.fullmatch(r"(\d{1,3}(?:\.\d{1,3}){0,2})\.?/(\d{1,2})", text)
+    if short:  # 192.168.0/24
+        full = short[1] + ".0" * (3 - short[1].count("."))
+        with suppress(ValueError):
+            better = str(ipaddress.ip_network(f"{full}/{short[2]}", strict=False))
+    if better:
+        raise Bad(f'"{shown}" is not complete. Did you mean {better}?', better)
+    try:
+        net = ipaddress.ip_network(text, strict=False)
+        typed = ipaddress.ip_address(text.split("/")[0])
+    except ValueError:
+        raise Bad(f'"{shown}" is not an address. Examples: 10.0.0.5 or 192.168.0.0/24') from None
+    if net.prefixlen == 0:
+        raise Bad(f'"{shown}" is every address. Write any if you mean that.')
+    if typed.is_multicast or typed.is_unspecified:
+        raise Bad(f'"{shown}" is not the address of a computer.')
+    if typed.version == 6 and typed.ipv4_mapped and net.prefixlen == 128:
+        return str(typed.ipv4_mapped)
+    if net.prefixlen == net.max_prefixlen:
+        return str(net.network_address)
+    if typed != net.network_address:
+        raise Bad(f"{shown} is one address inside a network. The network is {net}.", str(net))
+    return str(net)
+
+
+def addresses(text: str, accept=None) -> list[str]:
+    """A list with commas. ``accept(message, better)`` may take a correction."""
+    if re.fullmatch(r"\s*\d{1,3}(,\d{1,3}){3}(/\d{1,2})?\s*", text):
+        dots = text.strip().replace(",", ".")
+        raise Bad(f'"{text.strip()}" has commas inside the address. Did you mean {dots}?')
+    out: list[str] = []
+    for item in re.split(r"[,;\s]+", text.strip(" ,;\t\n")):
+        try:
+            one = address(item)
+        except Bad as exc:
+            if not (exc.better and accept and accept(str(exc), exc.better)):
+                raise
+            one = exc.better
+        if one not in out:
+            out.append(one)
+    return ["any"] if "any" in out else out
+
+
+def covered(addr: str, sources: list[str]) -> bool:
+    if "any" in sources:
+        return True
+    net = ipaddress.ip_network(addr)
+    return any(net.version == s.version and net.subnet_of(s)
+               for s in map(ipaddress.ip_network, sources))
+
+
+def words(sources: list[str]) -> str:
+    return "every address" if sources == ["any"] else ", ".join(sources)
+
+
+# ── the lists: ports of the release, and the answers ─────────────────────────
+def parse_ports(text: str) -> list[dict]:
+    """The release's list of ports, strictly: `update` reads one that the
+    account danbyte could have written."""
+    try:
+        data = json.loads(text)
+        if set(data) != {"version", "ports"} or data["version"] != 1:
+            raise ValueError
+        rows = data["ports"]
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 20:
+            raise ValueError
+        for row in rows:
+            if set(row) != {"port", "protocol", "name", "who", "since"}:
+                raise ValueError
+            if type(row["port"]) is not int or not 1 <= row["port"] <= 65535:
+                raise ValueError
+            if row["protocol"] not in ("tcp", "udp") or row["who"] != "allow":
+                raise ValueError
+            if not re.fullmatch(r"[A-Za-z0-9 ,.()'/-]{1,60}", row["name"]):
+                raise ValueError
+            if not re.fullmatch(r"\d+\.\d+\.\d+", row["since"]):
+                raise ValueError
+        if len({(r["port"], r["protocol"]) for r in rows}) != len(rows):
+            raise ValueError
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise Stop("The list of ports is not valid.") from None
+    return rows
+
+
+def bundled_ports() -> Path:
+    """The list beside this script: the root-owned copy, or the bundle's."""
+    here = Path(__file__).resolve()
+    beside = here.with_name("harden-ports.json")
+    return beside if beside.exists() else here.parent.parent / "deploy/harden/ports.json"
+
+
+def ports() -> list[dict]:
+    return parse_ports(read(PORTS) or bundled_ports().read_text())
+
+
+#: The lines of our sshd file, and the only ones an answers file may hold.
+SSHD_LINES = {
+    "permitrootlogin": "PermitRootLogin prohibit-password",
+    "maxauthtries": "MaxAuthTries 4",
+    "x11forwarding": "X11Forwarding no",
+    "passwordauthentication": "PasswordAuthentication no",
+    "kbdinteractiveauthentication": "KbdInteractiveAuthentication no",
+}
+KEYS_ONLY = ("passwordauthentication", "kbdinteractiveauthentication")
+
+
+def load_config(path: str = CONFIG, outside_root: bool = False) -> dict | None:
+    """The answers, checked field by field; None when there are none."""
+    if outside_root:
+        text = Path(path).read_text()
+    else:
+        text = read(path)
+        if text is None:
+            return None
+    try:
+        raw = json.loads(text)
+        port = lambda v: type(v) is int and 1 <= v <= 65535  # noqa: E731
+        cfg = {
+            "version": 1,
+            "at": int(raw["at"]),
+            "app": str(raw["app"]),
+            **{key: [address(a) for a in raw[key]]
+               for key in ("allow", "allow_ssh", "proxy", "never_ban")},
+            "acme": raw["acme"] is True,
+            "ssh_ports": sorted({p for p in raw["ssh_ports"] if port(p)}),
+            "sshd": [k for k in SSHD_LINES if k in raw["sshd"]],
+            "keep_open": [
+                {"port": k["port"], "protocol": k["protocol"], "name": clean(k["name"], 30)}
+                for k in raw["keep_open"] if port(k["port"]) and k["protocol"] in ("tcp", "udp")],
+        }
+        if not cfg["allow"] or not cfg["app"].startswith("/"):
+            raise ValueError
+        return cfg
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise Stop(f"{path} is not valid. Run: sudo danbyte-harden") from None
+
+
+# ── what this server is like ─────────────────────────────────────────────────
+def check_system() -> None:
+    release = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', read("/etc/os-release") or "", re.M))
+    name, version = release.get("ID", ""), release.get("VERSION_ID", "")
+    if version not in SYSTEMS.get(name, ()):
+        raise Stop(f"{clean(release.get('PRETTY_NAME') or 'This system')} is not supported. "
+                   "Supported: Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13. "
+                   "Nothing was changed.")
+    if not real("/run/systemd/system").is_dir():
+        raise Stop("This server does not run systemd, so it is not supported. "
+                   "Nothing was changed.")
+
+
+def service_user() -> pwd.struct_passwd | None:
+    try:
+        return pwd.getpwnam("danbyte")
+    except KeyError:
+        return None
+
+
+def find_app() -> str:
+    user = service_user()
+    return f"{user.pw_dir if user else '/opt/danbyte'}/danbyte"
+
+
+#: Chains of programs that keep their own rules beside ufw's.
+KNOWN_TABLES = ("f2b-table", "lxd", "incus", "libvirt_network", "docker-bridges")
+KNOWN_JUMPS = ("ufw-", "ufw6-", "f2b-", "ts-", "LIBVIRT_", "DOCKER", "KUBE-")
+
+
+def other_firewall() -> str:
+    """What else manages the firewall here, or "" when nothing does."""
+    for unit, name in (("firewalld", "firewalld"), ("nftables", "the nftables service"),
+                       ("netfilter-persistent", "iptables-persistent")):
+        if active(f"{unit}.service") or enabled(f"{unit}.service"):
+            return name
+    if shutil.which("nft"):
+        try:
+            items = json.loads(run("nft", "-j", "list", "ruleset").stdout or "{}").get("nftables", [])
+        except ValueError:
+            items = []
+        for item in items:
+            chain = item.get("chain", {})
+            if chain.get("hook") != "input" or chain.get("type") != "filter" \
+                    or chain["table"] in KNOWN_TABLES:
+                continue
+            here = (chain["family"], chain["table"], chain["name"])
+            rules = [i["rule"] for i in items if "rule" in i
+                     and (i["rule"]["family"], i["rule"]["table"], i["rule"]["chain"]) == here]
+            jumps = [str(e["jump"].get("target")) if "jump" in e else ""
+                     for r in rules for e in r.get("expr", [])[-1:]]
+            if any(not j.startswith(KNOWN_JUMPS) for j in jumps) \
+                    or (chain.get("policy") == "drop" and not ufw_active()):
+                return f"nftables rules (table {clean(chain['table'], 30)})"
+    for save, names in (("iptables-legacy-save", "ip_tables_names"),
+                        ("ip6tables-legacy-save", "ip6_tables_names")):
+        if (read(f"/proc/net/{names}") or "").strip():
+            text = run(save).stdout
+            jumps = re.findall(r"^-A INPUT .*-j (\S+)", text, re.M)
+            if any(not j.startswith(KNOWN_JUMPS) for j in jumps):
+                return "iptables rules"
+    return ""
+
+
+def listeners() -> list[dict]:
+    """Every program that listens on the network, from ``ss``."""
+    out = []
+    for line in run("ss", "-Htulnp").stdout.splitlines():
+        col = line.split(None, 6)
+        if len(col) < 6 or col[0] not in ("tcp", "udp"):
+            continue
+        host, _, port = col[4].rpartition(":")
+        host = host.split("%")[0].strip("[]")
+        with suppress(ValueError):
+            if not port.isdigit() or (host != "*" and ipaddress.ip_address(host).is_loopback):
+                continue
+            who = re.search(r'\(\("([^"]*)",pid=(\d+)', line)
+            out.append({"protocol": col[0], "port": int(port), "host": host,
+                        "name": clean(who[1], 30) if who else "", "pid": who[2] if who else ""})
+    return out
+
+
+def other_programs(open_ports: set[tuple[int, str]]) -> list[dict]:
+    """Programs that can be reached from the network and aren't Danbyte or SSH.
+
+    Left out: DHCP answers, name lookups on the local network, UDP ports a
+    program took for its own requests (their answers still come in), and what
+    Docker publishes, which ufw doesn't close. When ufw is on already, what is
+    closed stays closed and what has a rule keeps it: nothing to ask."""
+    if ufw_active() and ufw_default("DEFAULT_INPUT_POLICY") in ("DROP", "REJECT"):
+        return []
+    low, high = 32768, 60999
+    with suppress(ValueError, AttributeError):
+        low, high = map(int, read("/proc/sys/net/ipv4/ip_local_port_range").split())
+    out, seen = [], set()
+    for row in sorted(listeners(), key=lambda r: (r["name"], r["port"], r["protocol"])):
+        key = (row["port"], row["protocol"])
+        if key in seen or key in open_ports or row["name"] == "docker-proxy":
+            continue
+        seen.add(key)
+        if row["protocol"] == "udp" and (
+                row["port"] in (68, 546, 5353, 5355) or (row["name"] and low <= row["port"] <= high)):
+            continue
+        out.append({"port": row["port"], "protocol": row["protocol"],
+                    "name": row["name"] or "unknown", "pid": row["pid"]})
+    return out
+
+
+def ssh_settings() -> dict[str, str]:
+    """``sshd -T``: what the SSH server really uses, {} without one."""
+    if not shutil.which("sshd"):
+        return {}
+    folder = real("/run/sshd")  # sshd wants it, and a socket makes it only later
+    made = False
+    with suppress(FileExistsError, FileNotFoundError):
+        folder.mkdir(mode=0o755)
+        made = True
+    try:
+        text = run("sshd", "-T").stdout
+    finally:
+        if made and not active("ssh.service"):
+            with suppress(OSError):
+                folder.rmdir()
+    found: dict[str, str] = {}
+    for line in text.splitlines():
+        key, _, value = line.partition(" ")
+        found[key] = f"{found[key]} {value}" if key == "port" and key in found else value
+    return found
+
+
+def ssh_ports() -> list[int]:
+    """The ports SSH listens on. With ssh.socket, systemd listens and the
+    socket says where; sshd's own file may not."""
+    if active("ssh.socket"):
+        text = run("systemctl", "show", "ssh.socket", "-p", "Listen").stdout
+        found = re.findall(r":(\d+) \(Stream\)|^Listen=(\d+) \(Stream\)", text, re.M)
+        return sorted({int(a or b) for a, b in found})
+    if active("ssh.service"):
+        return sorted({int(p) for p in ssh_settings().get("port", "").split()})
+    return []
+
+
+def ssh_peers(open_ports: list[int]) -> list[str]:
+    """``address port`` of everybody signed in over SSH now."""
+    out = []
+    for line in run("ss", "-Htn", "state", "established").stdout.splitlines():
+        col = line.split()
+        if len(col) >= 4 and col[2].rpartition(":")[2] in map(str, open_ports):
+            host, _, port = col[3].rpartition(":")
+            out.append(f"{plain(host)} {port}")
+    return out
+
+
+def plain(host: str) -> str:
+    """An address from ``ss`` or sshd: no brackets, no interface, no mapping."""
+    with suppress(ValueError):
+        ip = ipaddress.ip_address(host.split("%")[0].strip("[]"))
+        return str(getattr(ip, "ipv4_mapped", None) or ip)
+    return ""
+
+
+class Session:
+    """The SSH session this runs in. sudo takes SSH_CONNECTION away, so it is
+    read from the processes above. In tmux it may be of an older session; it
+    then counts everybody who is signed in now."""
+
+    def __init__(self, open_ports: list[int]):
+        self.key = ""
+        self.port = 0
+        self.addresses: list[str] = []
+        pid = os.getpid()
+        found = os.environ.get("SSH_CONNECTION", "") if R else ""
+        over_ssh = bool(found)
+        while pid > 1 and not found and not R:
+            with suppress(OSError):
+                for item in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+                    if item.startswith(b"SSH_CONNECTION="):
+                        found = item.split(b"=", 1)[1].decode(errors="replace")
+            try:
+                line = Path(f"/proc/{pid}/stat").read_text()
+                over_ssh = over_ssh or "(sshd" in line
+                pid = int(line.rpartition(")")[2].split()[1])
+            except (OSError, ValueError, IndexError):
+                break
+        if not found and not over_ssh:
+            return  # on the server's own console
+        part = found.split()
+        if len(part) != 4 or not plain(part[0]) or not part[3].isdigit():
+            part = ["", "", "", "0"]
+        port = int(part[3])
+        peers = ssh_peers([*open_ports, port])
+        if f"{plain(part[0])} {part[1]}" in peers:
+            self.key, self.port = found, port
+            self.addresses = [plain(part[0])]
+        else:
+            self.addresses = sorted({p.split()[0] for p in peers})
+
+
+def person() -> tuple[str, str]:
+    """Who runs this, before sudo: (name, home)."""
+    uid = os.getuid()
+    with suppress(OSError, ValueError):
+        login = int(Path("/proc/self/loginuid").read_text())
+        uid = login if login != 4294967295 else int(os.environ.get("SUDO_UID", uid))
+    try:
+        who = pwd.getpwuid(uid)
+    except KeyError:
+        return "root", "/root"
+    return who.pw_name, who.pw_dir
+
+
+def has_key(home: str) -> bool:
+    for name in ("authorized_keys", "authorized_keys2"):
+        with suppress(OSError):
+            for line in Path(R + home, ".ssh", name).read_text(errors="replace").splitlines():
+                if line.strip() and not line.lstrip().startswith("#"):
+                    return True
+    return False
+
+
+def seen_in_nginx() -> tuple[set[str], set[str]]:
+    """(addresses of Outposts, every address that used the API) in nginx's
+    log of the last days. That is where they really connect from; what an
+    Outpost says about itself may be an address behind NAT."""
+    outposts, everybody = set(), set()
+    line_re = re.compile(r'^(\S+) .*"[A-Z]+ (/api/\S*) HTTP/[\d.]+" [23]\d\d ')
+    for name in ("access.log.1", "access.log"):
+        with suppress(OSError), open(real(f"/var/log/nginx/{name}"), errors="replace") as log:
+            for line in log:
+                hit = line_re.match(line)
+                addr = plain(hit[1]) if hit else ""
+                if addr and not ipaddress.ip_address(addr).is_loopback:
+                    everybody.add(addr)
+                    if hit[2].startswith("/api/outpost/"):
+                        outposts.add(addr)
+    return outposts, everybody
+
+
+def by_number(addrs) -> list[str]:
+    return sorted(addrs, key=lambda a: (ipaddress.ip_address(a).version, ipaddress.ip_address(a)))
+
+
+def nginx_proxies() -> list[str]:
+    """The proxies nginx already trusts, from files that are not ours."""
+    if not read(SITE):
+        return []
+    out, ours = [], False
+    for line in run("nginx", "-T").stdout.splitlines():
+        head = re.match(r"# configuration file (.*):$", line)
+        if head:
+            ours = head[1].endswith(NGINX_REAL_IP) and MARK in (read(NGINX_REAL_IP) or "")
+        hit = re.match(r"\s*set_real_ip_from\s+([^;]+);", line)
+        if hit and not ours:
+            with suppress(Bad):
+                out.append(address(hit[1]))
+    return list(dict.fromkeys(out))
+
+
+def certificate_from_lets_encrypt() -> bool:
+    path = re.search(r"^\s*ssl_certificate\s+([^;]+);", read(SITE) or "", re.M)
+    if not path:
+        return False
+    return "Let's Encrypt" in run("openssl", "x509", "-noout", "-issuer", "-in", R + path[1]).stdout
+
+
+# ── ufw ──────────────────────────────────────────────────────────────────────
+def ufw_active() -> bool:
+    return bool(shutil.which("ufw")) and "Status: active" in run("ufw", "status").stdout
+
+
+def ufw_rules() -> list[tuple[str, str]]:
+    """(rule, comment) of every rule, as ``ufw show added`` writes them."""
+    out = []
+    for line in run("ufw", "show", "added").stdout.splitlines():
+        hit = re.fullmatch(r"ufw (.*?)(?: comment '(.*)')?", line.strip())
+        if hit and line.startswith("ufw "):
+            out.append((hit[1], hit[2] or ""))
+    return out
+
+
+def ufw_default(key: str) -> str:
+    hit = re.search(rf'^{key}="?(\w+)"?', read("/etc/default/ufw") or "", re.M)
+    return hit[1] if hit else ""
+
+
+def rule(source: str, port: int, protocol: str) -> str:
+    if source == "any":
+        return f"allow {port}/{protocol}"
+    return f"allow from {source} to any port {port} proto {protocol}"
+
+
+def opened(cfg: dict) -> list[dict]:
+    """Every port that is open: {port, protocol, name, from}."""
+    web = cfg["allow"] + [p for p in cfg["proxy"] if not covered(p, cfg["allow"])]
+    rows = [{**p, "from": ["any"] if p["port"] == 80 and cfg["acme"] else web} for p in ports()]
+    rows += [{"port": p, "protocol": "tcp", "name": "SSH", "from": cfg["allow_ssh"]}
+             for p in cfg["ssh_ports"]]
+    rows += [{**k, "from": ["any"]} for k in cfg["keep_open"]]
+    return rows
+
+
+def wanted_rules(cfg: dict) -> list[str]:
+    return list(dict.fromkeys(rule(source, row["port"], row["protocol"])
+                              for row in opened(cfg) for source in row["from"]))
+
+
+def wider_rules(cfg: dict) -> list[str]:
+    """Rules somebody else made that open our ports for more than the lists."""
+    ours = {(r["port"], r["protocol"]): r["from"] for r in opened(cfg)}
+    out = []
+    for text, comment in ufw_rules():
+        if comment == COMMENT or not text.startswith(("allow", "limit")):
+            continue
+        for (port, protocol), sources in ours.items():
+            hits = text in (f"allow {port}", f"limit {port}", f"allow {port}/{protocol}",
+                            f"limit {port}/{protocol}")
+            hits = hits or (port == 22 and re.search(r"\b(OpenSSH|SSH)$", text)) \
+                or (port in (80, 443) and re.search(r"\b(Nginx|WWW) (Full|HTTPS?|Secure)\b", text))
+            if hits and sources != ["any"] and text not in out:
+                out.append(text)
+    return out
+
+
+# ── the parts ────────────────────────────────────────────────────────────────
+# Each has differs(cfg): what is not as it should be, [] when all is; and
+# apply(cfg), which changes only that.
+class Firewall:
+    id, title = "firewall", "Firewall"
+
+    @staticmethod
+    def differs(cfg: dict) -> list[str]:
+        if not shutil.which("ufw"):
+            return ["ufw is not installed"]
+        out = []
+        if not ufw_active():
+            out.append("the firewall is off")
+        if ufw_default("DEFAULT_INPUT_POLICY") not in ("DROP", "REJECT"):
+            out.append("ports without a rule are open")
+        have = ufw_rules()
+        want = wanted_rules(cfg)
+        out += [f"missing rule: {r}" for r in want if r not in [h for h, _ in have]]
+        out += [f"rule too many: {r}" for r, c in have if c == COMMENT and r not in want]
+        if ufw_default("IPV6") == "no" and any(":" in r for r in want):
+            out.append("ufw leaves out IPv6")
+        live = ssh_ports()
+        out += [f"SSH also uses port {p}, which has no rule" for p in live
+                if p not in cfg["ssh_ports"]]
+        return out
+
+    @staticmethod
+    def apply(cfg: dict) -> None:
+        want = wanted_rules(cfg)
+        have = ufw_rules()
+        if ufw_default("IPV6") == "no" and any(":" in r for r in want):
+            text = read("/etc/default/ufw") or ""
+            write("/etc/default/ufw", re.sub(r"(?m)^IPV6=.*$", "IPV6=yes", text))
+            if ufw_active():
+                run("ufw", "reload", ok=True)
+        for one in want:
+            if one not in [h for h, _ in have]:
+                run("ufw", *one.split(), "comment", COMMENT, ok=True)
+        for one, comment in have:
+            if comment == COMMENT and one not in want:
+                run("ufw", "--force", "delete", *one.split(), ok=True)
+        if ufw_default("DEFAULT_INPUT_POLICY") not in ("DROP", "REJECT"):
+            run("ufw", "default", "deny", "incoming", ok=True)
+        if not ufw_active():
+            run("ufw", "--force", "enable", ok=True)
+        run("systemctl", "enable", "ufw.service")
+
+
+class Ssh:
+    id, title = "ssh", "SSH"
+
+    @staticmethod
+    def text(cfg: dict) -> str:
+        return "\n".join([MARK, *(SSHD_LINES[k] for k in cfg["sshd"])]) + "\n"
+
+    @classmethod
+    def differs(cls, cfg: dict) -> list[str]:
+        if not cfg["ssh_ports"] or not cfg["sshd"]:
+            return []
+        if read(SSHD_CONF) != cls.text(cfg):
+            return ["the SSH settings are not there"]
+        live = ssh_settings()
+        out = []
+        for key in cfg["sshd"]:
+            value = SSHD_LINES[key].split()[1]
+            now = live.get(key, value).replace("without-password", "prohibit-password")
+            if now != value:
+                out.append(f"another SSH file sets {SSHD_LINES[key].split()[0]} to {clean(now, 30)}")
+        return out
+
+    @classmethod
+    def apply(cls, cfg: dict) -> None:
+        if read(SSHD_CONF) == cls.text(cfg):
+            return  # another file wins; that is for the administrator
+        write(SSHD_CONF, cls.text(cfg), 0o600)
+        reload_ssh()
+
+
+def reload_ssh() -> None:
+    """Only with settings sshd takes. A running session stays."""
+    if active("ssh.service"):
+        run("sshd", "-t", ok=True)
+        run("systemctl", "reload", "ssh.service", ok=True)
+    elif shutil.which("sshd") and not ssh_settings():
+        raise RuntimeError("sshd does not take the new settings")
+
+
+SYSCTL = {
+    "net/ipv4/conf/{}/accept_redirects": "0",
+    "net/ipv4/conf/{}/send_redirects": "0",
+    "net/ipv4/conf/{}/accept_source_route": "0",
+    "net/ipv4/conf/{}/rp_filter": "2",
+    "net/ipv6/conf/{}/accept_redirects": "0",
+    "net/ipv6/conf/{}/accept_source_route": "0",
+}
+
+
+class Kernel:
+    id, title = "kernel", "Kernel"
+
+    @staticmethod
+    def values() -> dict[str, str]:
+        """{path under /proc/sys: value} for what this server has. A server
+        that already checks return paths strictly keeps that."""
+        origin = read_json(ORIGIN) or {}
+        strict = (origin.get("sysctl") or {}).get("net/ipv4/conf/all/rp_filter") == "1"
+        out = {"net/ipv4/tcp_syncookies": "1"}
+        for name, value in SYSCTL.items():
+            if name.endswith("rp_filter") and strict:
+                continue
+            folder = real(f"/proc/sys/{name.split('{')[0]}")
+            for link in sorted(folder.iterdir()) if folder.is_dir() else []:
+                out[name.format(link.name)] = value
+        return {k: v for k, v in out.items() if real(f"/proc/sys/{k}").exists()}
+
+    @staticmethod
+    def now(path: str) -> str:
+        return (read(f"/proc/sys/{path}") or "").strip()
+
+    @staticmethod
+    def text() -> str:
+        strict = "net/ipv4/conf/all/rp_filter" not in Kernel.values()
+        lines = [MARK, "net/ipv4/tcp_syncookies = 1"]
+        for name, value in SYSCTL.items():
+            if not (name.endswith("rp_filter") and strict):
+                lines += [f"{name.format(link)} = {value}" for link in ("all", "default", "*")]
+        return "\n".join(lines) + "\n"
+
+    @classmethod
+    def writable(cls) -> bool:
+        return os.access(real("/proc/sys/net/ipv4/tcp_syncookies"), os.W_OK) \
+            and not os.statvfs(real("/proc/sys/net/ipv4")).f_flag & os.ST_RDONLY
+
+    @classmethod
+    def differs(cls, cfg: dict) -> list[str]:
+        if not cls.writable():
+            return []
+        out = [] if read(SYSCTL_CONF) == cls.text() else ["the file with kernel settings is not there"]
+        out += [f"{k.replace('/', '.')} is {cls.now(k)}, not {v}"
+                for k, v in cls.values().items() if cls.now(k) != v]
+        return out
+
+    @classmethod
+    def apply(cls, cfg: dict) -> None:
+        write(SYSCTL_CONF, cls.text())
+        cls.set(cls.values())
+
+    @classmethod
+    def set(cls, values: dict[str, str]) -> None:
+        for path, value in values.items():
+            # An interface may be gone since; the file covers the next start.
+            if cls.now(path) != value:
+                with suppress(OSError):
+                    real(f"/proc/sys/{path}").write_text(value + "\n")
+
+
+def updates_on() -> bool:
+    if not real("/usr/bin/unattended-upgrade").exists():
+        return False
+    text = run("apt-config", "dump", "APT::Periodic::Unattended-Upgrade").stdout
+    return bool(re.search(r'"[1-9]\d*"', text)) and enabled("apt-daily-upgrade.timer")
+
+
+class Updates:
+    id, title = "updates", "Security updates"
+
+    @staticmethod
+    def text() -> str:
+        lines = [
+            MARK.replace("#", "//"),
+            'APT::Periodic::Update-Package-Lists "1";',
+            'APT::Periodic::Unattended-Upgrade "1";',
+            'Unattended-Upgrade::Automatic-Reboot "false";',
+        ]
+        if 'ID=debian' in (read("/etc/os-release") or "").replace('"', "").splitlines():
+            # Debian's own list also takes every other update of a point release.
+            lines += [
+                "#clear Unattended-Upgrade::Origins-Pattern;",
+                "Unattended-Upgrade::Origins-Pattern {",
+                '    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";',
+                "};",
+            ]
+        return "\n".join(lines) + "\n"
+
+    @classmethod
+    def differs(cls, cfg: dict) -> list[str]:
+        # Somebody who had them on already keeps their own settings.
+        if not (read_json(ORIGIN) or {}).get("updates") and read(APT_CONF) != cls.text():
+            return ["the settings for security updates are not there"]
+        return [] if updates_on() else ["security updates are off"]
+
+    @classmethod
+    def apply(cls, cfg: dict) -> None:
+        if not (read_json(ORIGIN) or {}).get("updates"):
+            write(APT_CONF, cls.text())
+        run("systemctl", "enable", "--now", "apt-daily.timer", "apt-daily-upgrade.timer")
+
+
+# nginx writes a log of its own for this: a request that counts gives a line
+# with the address, the time, a word and the status, and nothing the visitor
+# typed. The normal log has the path as it was sent (/api/auth/%6cogin/ would
+# slip past) and may have another format on this server.
+WATCH_TEXT = f"""{MARK}
+map "$request_method $uri" $danbyte_watch_kind {{
+    default "";
+    "~^POST /api/auth/(login|mfa/verify|mfa/resend|password-reset|password-reset/confirm|set-password)/$" login;
+    "~*^[A-Z]+ /(\\.env|\\.git/|wp-login\\.php|phpmyadmin)" probe;
+}}
+map "$danbyte_watch_kind $status" $danbyte_watch {{
+    default 0;
+    "login 400" 1;
+    "login 429" 1;
+    "~^probe " 1;
+}}
+log_format danbyte_watch '$remote_addr [$time_local] $danbyte_watch_kind $status';
+access_log {WATCH_LOG} danbyte_watch if=$danbyte_watch;
+"""
+
+
+def filter_text(word: str) -> str:
+    return (f"{MARK}\n[Definition]\n"
+            f"failregex = ^<ADDR> \\[[^\\]]*\\] {word} \\d+$\n"
+            "ignoreregex =\n"
+            "datepattern = %%d/%%b/%%Y:%%H:%%M:%%S %%z\n")
+
+
+NGINX_ACTION_TEXT = f"""{MARK}
+# Behind a proxy the firewall only sees the proxy, so nginx refuses the address.
+[Definition]
+actionstart = mkdir -p {BANNED_DIR} && : > '<list>' && <refresh>
+actionstop = rm -f '<list>' && <refresh>
+actionflush = : > '<list>' && <refresh>
+actioncheck =
+actionban = echo 'deny <ip>;' >> '<list>' && <refresh>
+actionunban = sed -i '\\#^deny <ip>;$#d' '<list>' && <refresh>
+[Init]
+list = {BANNED_DIR}/<name>.conf
+refresh = nginx -t -q && systemctl reload nginx
+"""
+
+
+class Fail2ban:
+    id, title = "fail2ban", "fail2ban"
+
+    @staticmethod
+    def web(cfg: dict) -> str:
+        """Why the two jails for Danbyte are off, or ""."""
+        site = read(SITE)
+        if site is None:
+            return "Danbyte's nginx site is not on this server"
+        if re.search(r"^\s*access_log\s+(?!off)", site, re.M):
+            return (f"{SITE} has its own access_log. Add this line below it: access_log "
+                    f"{WATCH_LOG} danbyte_watch if=$danbyte_watch;") \
+                if WATCH_LOG not in site else ""
+        theirs = nginx_proxies()
+        missing = [p for p in cfg["proxy"] if theirs and not covered(p, theirs)]
+        if missing:
+            return f"nginx trusts other proxies than {', '.join(missing)} (set_real_ip_from)"
+        return ""
+
+    @classmethod
+    def jails(cls, cfg: dict) -> list[str]:
+        return [*(["sshd"] if cfg["ssh_ports"] else []),
+                *([] if cls.web(cfg) else ["danbyte-login", "danbyte-probe"]), "recidive"]
+
+    @classmethod
+    def files(cls, cfg: dict) -> dict[str, str | None]:
+        """What each file should hold; None: it should not be there."""
+        jails = cls.jails(cfg)
+        web, proxy = "danbyte-login" in jails, bool(cfg["proxy"])
+        never = " ".join(dict.fromkeys(["127.0.0.0/8", "::1", *cfg["proxy"], *cfg["never_ban"]]))
+        ports_ = ",".join(str(p["port"]) for p in ports() if p["protocol"] == "tcp")
+
+        def jail(name: str, tries: int, find: str, ban: str, port: str, *more: str) -> str:
+            kind = f'type=multiport, port="{port}"' if port else "type=allports"
+            action = [f'nftables[name={name}, {kind}, protocol="tcp"]'] \
+                if not (proxy and name.startswith("danbyte")) else []
+            if proxy and name != "sshd":
+                action.append(f"danbyte-nginx[name={name}]")
+            return "\n".join([
+                "", f"[{name}]", "enabled = true", f"filter = {name}", *more,
+                f"maxretry = {tries}", f"findtime = {find}", f"bantime = {ban}", "usedns = no",
+                f"ignoreip = {never}", "action = " + "\n         ".join(action), ""])
+
+        log = ("backend = auto", f"logpath = {WATCH_LOG}")
+        text = MARK + "\n"
+        if "sshd" in jails:
+            text += jail("sshd", 5, "10m", "1h", ",".join(map(str, cfg["ssh_ports"])),
+                         "backend = systemd",
+                         "journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session")
+        if web:
+            text += jail("danbyte-login", 10, "10m", "30m", ports_, *log)
+            text += jail("danbyte-probe", 3, "10m", "1d", ports_, *log)
+        text += jail("recidive", 5, "1d", "1w", "", "backend = auto",
+                     "logpath = /var/log/fail2ban.log")
+        nginx = read(SITE) is not None
+        return {
+            NGINX_WATCH: WATCH_TEXT if web or (nginx and "its own access_log" in cls.web(cfg)) else None,
+            NGINX_REAL_IP: "".join([
+                f"{MARK}\n", *(f"set_real_ip_from {p};\n" for p in cfg["proxy"]),
+                "real_ip_header X-Forwarded-For;\nreal_ip_recursive on;\n",
+            ]) if proxy and nginx and not nginx_proxies() else None,
+            NGINX_BANNED: f"{MARK}\ninclude {BANNED_DIR}/*.conf;\n" if proxy and nginx else None,
+            LOGIN_FILTER: filter_text("login") if web else None,
+            PROBE_FILTER: filter_text("probe") if web else None,
+            NGINX_ACTION: NGINX_ACTION_TEXT if proxy else None,
+            # recidive looks back a day and bans for a week: keep that long.
+            F2B_CONF: f"{MARK}\n[Definition]\ndbpurgeage = 8d\n",
+            JAIL_CONF: text,
+        }
+
+    @classmethod
+    def wrong(cls, cfg: dict) -> dict[str, str | None]:
+        out = {}
+        for path, text in cls.files(cfg).items():
+            now = read(path)
+            if now == text or (text is None and MARK not in (now or "")):
+                continue  # as it should be, or a file of somebody else's
+            out[path] = text
+        return out
+
+    @classmethod
+    def differs(cls, cfg: dict) -> list[str]:
+        if not shutil.which("fail2ban-client"):
+            return ["fail2ban is not installed"]
+        out = [f"{path} was changed" if read(path) else f"{path} is not there"
+               for path in cls.wrong(cfg)]
+        if not active("fail2ban.service"):
+            return [*out, "fail2ban is not running"]
+        if not enabled("fail2ban.service"):
+            out.append("fail2ban does not start with the server")
+        on = running_jails()
+        return out + [f"the jail {j} is off" for j in cls.jails(cfg) if j not in on]
+
+    @classmethod
+    def apply(cls, cfg: dict) -> None:
+        wrong = cls.wrong(cfg)
+        old = {path: read(path) for path in wrong}
+        for path, text in wrong.items():
+            if text is None:
+                remove(path)
+            else:
+                write(path, text)
+        if cfg["proxy"]:
+            real(BANNED_DIR).mkdir(mode=0o755, parents=True, exist_ok=True)
+        if any(path.startswith("/etc/nginx/") for path in wrong):
+            if run("nginx", "-t").returncode:
+                error = run("nginx", "-t").stderr.strip().splitlines()[:1]
+                for path, text in old.items():
+                    remove(path) if text is None else write(path, text)
+                raise RuntimeError("nginx does not take the new settings: " + clean(error, 200))
+            run("systemctl", "reload", "nginx", ok=True)
+        if "danbyte-login" in cls.jails(cfg) and not real(WATCH_LOG).exists():
+            wait(real(WATCH_LOG).exists, 5)  # nginx makes it on the reload
+        if not cls.differs(cfg):
+            return
+        real("/var/log/fail2ban.log").touch()
+        run("fail2ban-client", "-t", ok=True)
+        run("systemctl", "enable", "fail2ban.service")
+        run("systemctl", "restart", "fail2ban.service", ok=True)
+        if not wait(lambda: set(cls.jails(cfg)) <= set(running_jails()), 20):
+            raise RuntimeError("fail2ban did not start all its jails: sudo journalctl -u fail2ban")
+
+
+def wait(test, seconds: float) -> bool:
+    until = time.monotonic() + seconds
+    while not test():
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def running_jails() -> list[str]:
+    hit = re.search(r"Jail list:\s*(.*)", run("fail2ban-client", "status").stdout)
+    return [j.strip() for j in hit[1].split(",")] if hit else []
+
+
+PARTS = (Firewall, Fail2ban, Ssh, Kernel, Updates)
+
+
+# ── what it only looks at ────────────────────────────────────────────────────
+def app_env(app: str) -> tuple[int, dict[str, bool]] | None:
+    """(mode of .env, which of two keys have a value). The file belongs to the
+    account danbyte: no links are followed and nothing in it is repeated."""
+    try:
+        fd = os.open(R + app + "/.env", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        text = f.read(65536).decode(errors="replace")
+    return stat.S_IMODE(info.st_mode), {
+        key: bool(re.search(rf"^{key}=\S", text, re.M))
+        for key in ("DJANGO_SUPERUSER_PASSWORD", "REDIS_PASSWORD")}
+
+
+def looks(cfg: dict) -> list[dict]:
+    rows = []
+
+    def row(id_: str, ok: bool, good: str, bad: str) -> None:
+        rows.append({"id": id_, "ok": ok, "text": good if ok else bad})
+
+    env = app_env(cfg["app"])
+    if env:
+        mode, has = env
+        row("env", not mode & 0o077, "Only Danbyte can read .env",
+            f"Others can read .env. Run: sudo chmod 600 {clean(cfg['app'])}/.env")
+        row("admin-password", not has["DJANGO_SUPERUSER_PASSWORD"],
+            "The first admin password is not in .env",
+            "The first admin password is still in .env. Change it in Danbyte and remove "
+            "DJANGO_SUPERUSER_PASSWORD")
+        row("redis-password", has["REDIS_PASSWORD"], "Redis has a password",
+            "Redis has no password")
+    outside = {r["port"] for r in listeners()}
+    row("postgresql", 5432 not in outside, "PostgreSQL listens only on this server",
+        "PostgreSQL listens on the network (port 5432)")
+    row("redis", 6379 not in outside, "Redis listens only on this server",
+        "Redis listens on the network (port 6379)")
+    path = re.search(r"^\s*ssl_certificate\s+([^;]+);", read(SITE) or "", re.M)
+    if path:
+        text = run("openssl", "x509", "-noout", "-subject", "-issuer", "-in", R + path[1]).stdout
+        names = [line.partition("=")[2].strip() for line in text.splitlines()]
+        row("certificate", len(names) == 2 and names[0] != names[1],
+            "The certificate is from a certificate authority", "The certificate is self-signed")
+    return rows
+
+
+# ── state.json, for the terminal and the settings page ───────────────────────
+def bans() -> list[dict]:
+    out = []
+    for jail in running_jails():
+        for line in run("fail2ban-client", "get", jail, "banip", "--with-time").stdout.splitlines():
+            hit = re.match(r"(\S+)\s.*= (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", line)
+            if hit and plain(hit[1]):
+                out.append({"jail": jail, "address": plain(hit[1]), "until": hit[2]})
+    return out[:500]
+
+
+def take_stock(cfg: dict | None = None, **extra) -> dict:
+    """Look at every part and write state.json."""
+    cfg = cfg or load_config()
+    pending = read_json(f"{BEFORE}/manifest.json")
+    state: dict = {"version": 1, "checked_at": int(time.time()), "hardened": bool(cfg),
+                   "keep_before": pending["until"] if pending else None, **extra}
+    if cfg:
+        state["parts"] = []
+        for part in PARTS:
+            differs = part.differs(cfg)
+            row = {"id": part.id, "title": part.title, "state": "differs" if differs else "on",
+                   "details": differs}
+            if part is Kernel and not Kernel.writable():
+                row.update(state="skipped", details=["this server does not let it be changed"])
+            if part is Ssh and not cfg["ssh_ports"]:
+                row.update(state="skipped", details=["SSH is not running"])
+            if part is Fail2ban and not differs and cfg["allow"] and Fail2ban.web(cfg):
+                row.update(state="differs",
+                           details=[f"sign-ins to Danbyte are not watched: {Fail2ban.web(cfg)}"])
+            state["parts"].append(row)
+        found = looks(cfg)
+        state["parts"].append({"id": "checks", "title": "Checks",
+                               "state": "on" if all(r["ok"] for r in found) else "warning",
+                               "details": [r["text"] for r in found if not r["ok"]]})
+        state["checks"] = found
+        state["ports"] = [{k: r[k] for k in ("port", "protocol", "name", "from")}
+                          for r in opened(cfg)]
+        state["others_rules"] = wider_rules(cfg)
+        state["bans"] = bans()
+    real(VAR).mkdir(mode=0o755, parents=True, exist_ok=True)
+    write_json(STATE, state)
+    return state
+
+
+def show_status(state: dict) -> int:
+    if not state.get("hardened"):
+        say("Hardened: no")
+        if state.get("put_back_at"):
+            say(f"The last try was put back on {when(state['put_back_at'])}: {state['put_back_why']}")
+        say("Start with: sudo danbyte-harden")
+        return 1
+    rows = state["parts"]
+    good = sum(r["state"] in ("on", "skipped") for r in rows)
+    say(f"Hardened: yes, {good} of {len(rows)} parts      checked {when(state['checked_at'])}")
+    if state.get("keep_before"):
+        say(f"\nNOT KEPT YET. All is put back at {when(state['keep_before'])}, unless you open a "
+            "new SSH\nsession and run: sudo danbyte-harden keep")
+    word = {"on": "ok", "differs": "DIFFERS", "warning": "look", "skipped": "left out"}
+    say()
+    for r in rows:
+        details = r["details"][:6] or [""]
+        for n, text in enumerate(details):
+            say(f"  {r['title'] if not n else '':<18}{word[r['state']] if not n else '':<10}{text}".rstrip())
+    say()
+    show_ports(state["ports"])
+    for text in state["others_rules"]:
+        say(f"\nA rule of your own opens more than the lists: {text}"
+            f"\n  To remove it: sudo ufw delete {text}")
+    if state["bans"]:
+        say("\nBlocked now:")
+        for b in state["bans"][:20]:
+            say(f"  {b['address']:<40}{b['jail']:<16}until {b['until']}")
+        if len(state["bans"]) > 20:
+            say(f"  and {len(state['bans']) - 20} more")
+    if any(r["state"] == "differs" for r in rows):
+        say("\nTo repair it: sudo danbyte-harden")
+        return 1
+    return 0
+
+
+def show_ports(rows: list[dict]) -> None:
+    say(f"  {'Port':<12}{'What':<28}Open for")
+    for r in rows:
+        name = r["name"]
+        say(f"  {str(r['port']) + '/' + r['protocol']:<12}{name:<28}{words(r['from'])}")
+    say(f"  {'':<12}{'Ping':<28}every address")
+
+
+# ── questions ────────────────────────────────────────────────────────────────
+class Asker:
+    """Asks on the terminal, also when the script itself comes from a pipe."""
+
+    def __init__(self, unattended: bool):
+        self.unattended = unattended
+        self.tty = None
+
+    def open(self) -> None:
+        if self.tty is None and not self.unattended:
+            try:
+                self.tty = sys.stdin if sys.stdin and sys.stdin.isatty() else open("/dev/tty")
+            except OSError:
+                raise Stop("There is no terminal to ask on. Give the answers as options and add "
+                           "-y, for example:\n  --allow 192.168.0.0/24 --allow-ssh 192.168.0.0/24 "
+                           "-y\nNothing was changed.") from None
+
+    def ask(self, prompt: str) -> str:
+        self.open()
+        with suppress(OSError):
+            print(prompt, end="", flush=True)
+        line = self.tty.readline()
+        if not line:
+            raise Stop("\nNo answer. Nothing was changed.")
+        return line.strip()
+
+    def yes(self, question: str, default: bool | None) -> bool:
+        hint = {True: "[Y/n]", False: "[y/N]", None: "[y/n]"}[default]
+        while True:
+            answer = self.ask(f"{question} {hint} ").lower()
+            if not answer and default is not None:
+                return default
+            if answer in ("y", "yes"):
+                return True
+            if answer in ("n", "no"):
+                return False
+            say("Please answer y or n.")
+
+    def fix(self, message: str, better: str) -> bool:
+        say(message)
+        return self.yes(f"Use {better}?", True)
+
+    def list(self, option: str, given: str | None, default: list[str] | None, text: str,
+             none: bool = False) -> list[str]:
+        """A list of addresses, from the option or by asking. ``none``: the
+        answer may be `no`."""
+        first = given
+        if first is None and self.unattended:
+            if default is None:
+                raise Stop(f"{option} is missing. Example: {option} 192.168.0.0/24,10.0.0.5\n"
+                           "Nothing was changed.")
+            return default
+        if first is None:
+            say("\n" + text)
+        while True:
+            if first is not None:
+                answer, first = first, None
+            else:
+                shown = f" [{', '.join(default) or 'no'}]" \
+                    if default is not None else ""
+                answer = self.ask(f"{'Proxy' if none else 'Addresses'}{shown}: ")
+            if not answer and default is not None:
+                return default
+            if none and answer.lower() in ("no", "none", "n"):
+                return []
+            try:
+                if not answer:
+                    raise Bad("Write at least one address, or any for every address.")
+                found = addresses(answer, None if self.unattended else self.fix)
+                if none and found == ["any"]:
+                    raise Bad("Write the address of the proxy, or no.")
+                return found
+            except Bad as exc:
+                if self.unattended:
+                    raise Stop(f"{option}: {exc}\nNothing was changed.") from None
+                say(str(exc))
+
+
+def questions(args, asker: Asker) -> dict:
+    asker.open()
+    old = load_config()
+    last = old
+    if not last and not args.yes:
+        with suppress(Stop):  # the answers of a try that was put back
+            last = load_config(ANSWERS)
+    live_ports = ssh_ports()
+    session = Session(live_ports)
+    if session.port and session.port not in live_ports:
+        # The port this session came in on, also behind a port forward.
+        live_ports = sorted({*live_ports, session.port})
+    outposts, everybody = seen_in_nginx()
+
+    text = ("Who may open Danbyte?\n"
+            "  Addresses and networks, with commas. Example: 192.168.0.0/24, 10.0.0.5\n"
+            "  Write any to allow every address.\n"
+            "  Also add your Outposts, and other systems that use Danbyte's API.")
+    if outposts:
+        text += f"\n  Outposts connect from: {', '.join(by_number(outposts)[:20])}"
+    allow = asker.list("--allow", args.allow, last["allow"] if last else None, text)
+
+    allow_ssh: list[str] = []
+    if live_ports:
+        here = session.addresses
+        text = "Who may use SSH to this server?"
+        if here:
+            text += (f"\n  You are signed in from {', '.join(here)}. "
+                     "That address is always added.")
+        known = last["allow_ssh"] if last else None
+        if known is None and (here or not args.yes):
+            known = allow
+        allow_ssh = asker.list("--allow-ssh", args.allow_ssh, known, text)
+        allow_ssh = allow_ssh + [a for a in here if not covered(a, allow_ssh)]
+
+    known = last["proxy"] if last else nginx_proxies()
+    proxy = asker.list(
+        "--proxy", args.proxy, known,
+        "Is there another proxy or load balancer in front of Danbyte?\n"
+        "  Example: 10.0.0.9. If not, write no.", none=True)
+
+    acme = False
+    if allow != ["any"]:
+        acme = args.allow_acme
+        if acme is None:
+            known = last["acme"] if last else certificate_from_lets_encrypt()
+            if args.yes:
+                acme = known
+            else:
+                say("\nDoes this server get its certificate from Let's Encrypt over HTTP?\n"
+                    "  Port 80 is then open for every address, because Let's Encrypt connects "
+                    "to it.")
+                acme = asker.yes("Let's Encrypt over HTTP?", known)
+
+    who, home = person()
+    sshd = list(last["sshd"]) if last else []
+    if live_ports:
+        now = ssh_settings()
+        if not old:
+            sshd = []
+            # Only what makes it stricter than it is.
+            if now.get("permitrootlogin") == "yes" and (who != "root" or has_key("/root")):
+                sshd.append("permitrootlogin")
+            if int(now.get("maxauthtries", 6)) > 4:
+                sshd.append("maxauthtries")
+            if now.get("x11forwarding") == "yes":
+                sshd.append("x11forwarding")
+        keys_only = args.ssh_keys_only
+        already = "passwordauthentication" in sshd
+        if keys_only and not has_key(home):
+            raise Stop(f"--ssh-keys-only: there is no SSH key for {who} in {home}/.ssh/"
+                       "authorized_keys. You could not sign in again. Add one with ssh-copy-id "
+                       "first.\nNothing was changed.")
+        if keys_only is None:
+            keys_only = already
+            if not args.yes and has_key(home) and now.get("passwordauthentication") == "yes":
+                say(f"\nTurn off SSH sign-in with a password?\n  {who} has an SSH key on this "
+                    "server. After this, only SSH keys work, for everybody.")
+                keys_only = asker.yes("Only SSH keys?", False)
+        sshd = [k for k in sshd if k not in KEYS_ONLY] + (list(KEYS_ONLY) if keys_only else [])
+    root_password = bool(live_ports and who == "root" and "permitrootlogin" not in sshd
+                         and ssh_settings().get("permitrootlogin") == "yes")
+
+    cfg = {"version": 1, "at": old["at"] if old else int(time.time()), "app": args.app or
+           (old["app"] if old else find_app()), "allow": allow, "allow_ssh": allow_ssh,
+           "proxy": proxy, "acme": acme, "ssh_ports": live_ports,
+           "sshd": [k for k in SSHD_LINES if k in sshd],
+           "never_ban": session.addresses or (old["never_ban"] if old else []), "keep_open": []}
+
+    ask = other_programs({(r["port"], r["protocol"]) for r in opened(cfg)})
+    cfg["keep_open"] = keep_open(args, asker, ask, old)
+
+    say("\nThis is what will be open:\n")
+    show_ports(opened(cfg))
+    theirs = [r for r, c in ufw_rules() if c != COMMENT] if shutil.which("ufw") else []
+    say("\nAll other ports are closed" + (", except for your own rules below" if theirs else "")
+        + ". Connections from this server to others still work.")
+    closes = [p for p in ask if (p["port"], p["protocol"]) not in
+              {(k["port"], k["protocol"]) for k in cfg["keep_open"]}]
+    if closes:
+        say("  Closed: " + ", ".join(f"{p['name']} {p['port']}/{p['protocol']}" for p in closes[:20]))
+    if shutil.which("docker") and active("docker.service"):
+        say("  Ports that Docker containers publish stay open. Docker goes past this firewall.")
+    missing = [a for a in by_number(everybody) if not covered(a, allow + proxy)]
+    if missing:
+        say("\nThese addresses used Danbyte in the last days, and can't after this:\n  "
+            + ", ".join(a + (" (Outpost)" if a in outposts else "") for a in missing[:20])
+            + (f" and {len(missing) - 20} more" if len(missing) > 20 else ""))
+    if proxy and allow != ["any"]:
+        say("\nWho comes through the proxy has the address of the proxy here. Limit that on the "
+            "proxy.")
+    if theirs:
+        say("\nYour own firewall rules stay:\n" + "\n".join(f"  {clean(r)}" for r in theirs[:20]))
+        for text in wider_rules(cfg):
+            say(f"  This one opens more than your list: {text}")
+    say("\nAlso:")
+    say("  fail2ban   blocks an address for a while after many wrong passwords")
+    if live_ports:
+        parts = [t for k, t in (("permitrootlogin", "no sign-in as root with a password"),
+                                ("maxauthtries", "4 tries for each connection"),
+                                ("x11forwarding", "no X11"),
+                                ("passwordauthentication", "only SSH keys")) if k in cfg["sshd"]]
+        say("  SSH        " + (", ".join(parts) or "is strict enough already"))
+        if root_password:
+            say("             root can still sign in with a password, because you do. Use another "
+                "account\n             with sudo, or an SSH key, and run this again.")
+    say("  Kernel     refuses redirected and forged packets")
+    say("  Updates    security updates install by themselves; the server never restarts by itself")
+    return cfg
+
+
+def keep_open(args, asker: Asker, found: list[dict], old: dict | None) -> list[dict]:
+    """Which other programs stay reachable."""
+    def key(p: dict) -> tuple[int, str]:
+        return p["port"], p["protocol"]
+
+    if args.keep_open is not None:
+        wanted = set()
+        if args.keep_open.lower() not in ("none", "no"):
+            for item in re.split(r"[,\s]+", args.keep_open.strip()):
+                hit = re.fullmatch(r"(\d{1,5})(?:/(tcp|udp))?", item.lower())
+                if not hit or not 1 <= int(hit[1]) <= 65535:
+                    raise Stop(f'--keep-open: "{clean(item, 30)}" is not a port. Example: '
+                               "--keep-open 445/tcp,137/udp or --keep-open none\n"
+                               "Nothing was changed.")
+                wanted.add((int(hit[1]), hit[2] or "tcp"))
+        names = {key(p): p["name"] for p in found}
+        return [{"port": p, "protocol": t, "name": names.get((p, t), "other")}
+                for p, t in sorted(wanted)]
+    kept = list(old["keep_open"]) if old else []
+    new = [p for p in found if key(p) not in {key(k) for k in kept}]
+    if not new:
+        return kept
+    if args.yes:
+        ports_ = ",".join(f"{p['port']}/{p['protocol']}" for p in new)
+        raise Stop("Other programs on this server can be reached from the network:\n"
+                   + "\n".join(f"  {p['name']}, port {p['port']}/{p['protocol']}" for p in new)
+                   + f"\nSay which stay open: --keep-open {ports_} or --keep-open none\n"
+                   "Nothing was changed.")
+    say("\nOther programs on this server can be reached from the network.")
+    for name, pid in dict.fromkeys((p["name"], p["pid"]) for p in new):
+        rows = [p for p in new if (p["name"], p["pid"]) == (name, pid)]
+        where = ", ".join(f"{p['port']}/{p['protocol']}" for p in rows)
+        if asker.yes(f"  {name}, port {where}: keep it open?", None):
+            kept += [{k: p[k] for k in ("port", "protocol", "name")} for p in rows]
+    return kept
+
+
+# ── the way back ─────────────────────────────────────────────────────────────
+def server_state() -> dict:
+    """What undo and the way back need to know and no file says."""
+    f2b = shutil.which("fail2ban-client")
+    return {
+        "ufw_active": ufw_active(),
+        "ufw_input": ufw_default("DEFAULT_INPUT_POLICY") or "DROP",
+        "ufw_ipv6": ufw_default("IPV6") or "yes",
+        "fail2ban": bool(f2b) and (active("fail2ban.service") or enabled("fail2ban.service")),
+        "updates": updates_on(),
+        "sysctl": {k: Kernel.now(k) for k in Kernel.values()},
+    }
+
+
+UNIT_REVERT = f"""{MARK}
+[Unit]
+Description=Put this server back as it was before danbyte-harden
+ConditionPathExists={BEFORE}/manifest.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart={SELF} revert
+Restart=on-failure
+RestartSec=20
+"""
+# Counted from when the timer starts. It is enabled, so after a restart of the
+# server it counts again and nothing is forgotten; a clock that jumps does
+# not matter.
+UNIT_REVERT_TIMER = f"""{MARK}
+[Unit]
+Description=Put this server back unless danbyte-harden keep is run
+
+[Timer]
+OnActiveSec={WAY_BACK_MINUTES}min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+"""
+UNIT_CHECK = f"""{MARK}
+[Unit]
+Description=Look whether this server is still hardened
+
+[Service]
+Type=oneshot
+ExecStart={SELF} check
+"""
+UNIT_CHECK_TIMER = f"""{MARK}
+[Unit]
+Description=Look every hour whether this server is still hardened
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def arm(before: dict, session: str) -> None:
+    """Copy what may change, then start the timer that puts it back. Nothing
+    is changed before the timer runs."""
+    folder = real(BEFORE)
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(mode=0o700, parents=True)
+    files = {}
+    for n, path in enumerate(CHANGED):
+        source = real(path)
+        if source.is_file():
+            info = source.stat()
+            shutil.copyfile(source, folder / str(n))
+            files[path] = [str(n), stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid]
+        else:
+            files[path] = None
+    until = int(time.time()) + WAY_BACK_MINUTES * 60
+    write_json(f"{BEFORE}/manifest.json",
+               {"files": files, "state": before, "session": session, "until": until}, 0o600)
+    write(f"{UNITS}/{REVERT}.service", UNIT_REVERT)
+    write(f"{UNITS}/{REVERT}.timer", UNIT_REVERT_TIMER)
+    os.sync()
+    run("systemctl", "daemon-reload", ok=True)
+    run("systemctl", "enable", f"{REVERT}.timer", ok=True)
+    run("systemctl", "restart", f"{REVERT}.timer", ok=True)
+    if not active(f"{REVERT}.timer"):
+        raise RuntimeError("the timer for the way back did not start")
+
+
+def disarm() -> None:
+    # The copies go first: without them the timer has nothing to put back,
+    # also when this is stopped half way.
+    remove(f"{BEFORE}/manifest.json")
+    shutil.rmtree(real(BEFORE), ignore_errors=True)
+    run("systemctl", "disable", f"{REVERT}.timer")
+    # Not from inside the service it started: that ends by itself.
+    run("systemctl", "stop", f"{REVERT}.timer")
+    remove(f"{UNITS}/{REVERT}.timer")
+    remove(f"{UNITS}/{REVERT}.service")
+    run("systemctl", "daemon-reload")
+
+
+def put_back(why: str) -> None:
+    """Every file as it was before this run, and the services with it. One
+    step that fails doesn't stop the others; a failure at the end makes
+    systemd start it again."""
+    manifest = read_json(f"{BEFORE}/manifest.json")
+    if not manifest:
+        return
+    before = manifest["state"]
+    failed: list[str] = []
+
+    def step(name: str, *argv: str) -> None:
+        done = run(*argv)
+        if done.returncode:
+            failed.append(f"{name}: {clean(done.stderr.strip() or done.stdout.strip(), 200)}")
+
+    # The firewall first, so that somebody can sign in whatever comes next.
+    if shutil.which("ufw") and not before["ufw_active"]:
+        if run("ufw", "--force", "disable").returncode:
+            step("ufw", "/usr/lib/ufw/ufw-init", "force-stop")
+    if manifest["files"].get(f"{UNITS}/{CHECK}.timer") is None:
+        run("systemctl", "disable", "--now", f"{CHECK}.timer")
+    for path, saved in manifest["files"].items():
+        try:
+            if saved is None:
+                remove(path)
+                continue
+            name, mode, uid, gid = saved
+            target = real(path)
+            tmp = target.with_name(target.name + ".danbyte-tmp")
+            shutil.copyfile(real(BEFORE) / name, tmp)
+            if not R:
+                os.chown(tmp, uid, gid)
+            os.chmod(tmp, mode)
+            os.replace(tmp, target)
+        except OSError as exc:
+            failed.append(f"{path}: {exc}")
+    os.sync()
+    if shutil.which("ufw") and before["ufw_active"]:
+        step("ufw", "ufw", "reload")
+    if active("ssh.service"):
+        step("SSH", "systemctl", "reload", "ssh.service")
+    Kernel.set(before["sysctl"])
+    if not read(NGINX_BANNED):
+        shutil.rmtree(real(BANNED_DIR), ignore_errors=True)
+    if active("nginx.service"):
+        step("nginx", "systemctl", "reload", "nginx")
+    if shutil.which("fail2ban-client"):
+        if before["fail2ban"]:
+            step("fail2ban", "systemctl", "restart", "fail2ban.service")
+        else:
+            step("fail2ban", "systemctl", "disable", "--now", "fail2ban.service")
+    run("systemctl", "daemon-reload")
+    if failed:
+        say("Not everything could be put back:\n  " + "\n  ".join(failed))
+        raise RuntimeError("the server is not completely as it was")
+    disarm()
+    take_stock(put_back_at=int(time.time()), put_back_why=why)
+
+
+# ── doing it ─────────────────────────────────────────────────────────────────
+def install_self() -> None:
+    """The root-owned copy, for the timers and the next time."""
+    here = Path(__file__).resolve()
+    if here != real(SELF):
+        real(LIBEXEC).mkdir(mode=0o755, parents=True, exist_ok=True)
+        write(SELF, here.read_text(), 0o755)
+    link = real(COMMAND)
+    if not link.exists():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        with suppress(FileNotFoundError):
+            link.unlink()
+        link.symlink_to(SELF)
+
+
+def install_packages() -> None:
+    need = [p for p in PACKAGES
+            if "install ok installed" not in run("dpkg-query", "-W", "-f=${Status}", p).stdout]
+    if not shutil.which("nft"):
+        need.append("nftables")  # fail2ban blocks with it; a small Ubuntu 22.04 has none
+    if not need:
+        return
+    say(f"\nInstalling {', '.join(need)} ...")
+    wait_lock = ("-o", "DPkg::Lock::Timeout=900")
+    run("apt-get", *wait_lock, "update", "-qq", timeout=1200)
+    done = run("apt-get", *wait_lock, "install", "-y", "-q", *need, timeout=1800)
+    if done.returncode:
+        raise Stop(f"apt could not install {', '.join(need)}:\n  "
+                   + "\n  ".join(clean(line, 200) for line in done.stderr.splitlines()[-4:])
+                   + "\nOn a server without internet they must be on your package mirror. "
+                     "The firewall and SSH are as they were.")
+
+
+def healthy() -> bool | None:
+    """Does Danbyte answer through nginx? None without its site."""
+    name = re.search(r"^\s*server_name\s+([^\s;]+)", read(SITE) or "", re.M)
+    if not name:
+        return None
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        link = http.client.HTTPSConnection("127.0.0.1", 443, timeout=10, context=context)
+        link.request("GET", "/api/health/", headers={"Host": name[1]})
+        return link.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+
+
+def ssh_answers() -> bool:
+    for row in listeners():
+        if row["protocol"] == "tcp" and row["port"] in ssh_ports():
+            host = {"*": "127.0.0.1", "0.0.0.0": "127.0.0.1", "::": "::1"}.get(row["host"], row["host"])
+            with suppress(OSError), socket.create_connection((host, row["port"]), timeout=10) as s:
+                s.settimeout(10)
+                if s.recv(4) == b"SSH-":
+                    return True
+    return False
+
+
+def check_works(cfg: dict, was_healthy: bool | None) -> None:
+    left = [f"{part.title}: {text}" for part in (Firewall, Fail2ban) for text in part.differs(cfg)]
+    if left:
+        raise RuntimeError("; ".join(left[:4]))
+    if was_healthy and not wait(healthy, 20):
+        raise RuntimeError("Danbyte does not answer any more")
+    if cfg["ssh_ports"] and not wait(ssh_answers, 10):
+        raise RuntimeError("SSH does not answer any more")
+
+
+def harden(cfg: dict, unattended: bool) -> int:
+    """Do what differs, with the way back running."""
+    state = None
+    if not read_json(ORIGIN):
+        # Before the packages: some switch themselves on when installed.
+        state = server_state()
+    install_self()
+    install_packages()
+    if load_config() == cfg and not any(part.differs(cfg) for part in PARTS) \
+            and enabled(f"{CHECK}.timer"):
+        take_stock(cfg)
+        say("\nNothing to change. This server is hardened.")
+        return 0
+    before = {**server_state(), **({"fail2ban": state["fail2ban"]} if state else {})}
+    was_healthy = healthy()
+    session = Session(cfg["ssh_ports"])
+
+    def stop(*_):
+        raise KeyboardInterrupt
+
+    for number in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(number, stop)
+    say("\nChanging the server ...")
+    try:
+        arm(before, session.key)
+        if state:
+            write_json(ORIGIN, state, 0o600)
+        if not read(PORTS):
+            write(PORTS, bundled_ports().read_text())
+        write_json(ANSWERS, cfg, 0o600)
+        write_json(CONFIG, cfg)
+        for part in PARTS:
+            if part.differs(cfg):
+                say(f"  {part.title}")
+                part.apply(cfg)
+        write(f"{UNITS}/{CHECK}.service", UNIT_CHECK)
+        write(f"{UNITS}/{CHECK}.timer", UNIT_CHECK_TIMER)
+        run("systemctl", "daemon-reload", ok=True)
+        run("systemctl", "enable", "--now", f"{CHECK}.timer", ok=True)
+        check_works(cfg, was_healthy)
+    except (Exception, KeyboardInterrupt) as exc:
+        for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            signal.signal(number, signal.SIG_IGN)
+        why = "it was stopped" if isinstance(exc, KeyboardInterrupt) else clean(exc, 400)
+        say(f"\nIt did not work: {why}\nPutting everything back ...")
+        put_back(why)
+        say("The server is as it was.")
+        return 1
+    if unattended or not cfg["ssh_ports"]:
+        disarm()
+        take_stock(cfg)
+        say("\nThis server is hardened. See it with: danbyte-harden status")
+        return 0
+    # The five minutes start when the person can start.
+    manifest = read_json(f"{BEFORE}/manifest.json")
+    write_json(f"{BEFORE}/manifest.json",
+               {**manifest, "until": int(time.time()) + WAY_BACK_MINUTES * 60}, 0o600)
+    run("systemctl", "restart", f"{REVERT}.timer")
+    take_stock(cfg)
+    say(f"""
+This server is hardened, but not for good yet.
+
+  1. Leave this session open.
+  2. Open a NEW SSH session to this server.
+  3. In the new session, run:  sudo danbyte-harden keep
+
+If you don't, everything is put back in {WAY_BACK_MINUTES} minutes.""")
+    return 0
+
+
+def keep(args, asker: Asker) -> int:
+    manifest = read_json(f"{BEFORE}/manifest.json")
+    if not manifest:
+        say("There is nothing to keep." if not load_config() else "It is kept already.")
+        return 0 if load_config() else 1
+    here = Session(ssh_ports()).key
+    if here and here == manifest["session"] and not args.yes:
+        say("This is the SSH session from before. It says nothing about whether you can sign in "
+            "again.\nOpen a new SSH session and run it there.")
+        if not asker.yes("Keep it anyway?", False):
+            return 1
+    disarm()
+    take_stock()
+    say("Kept. See it with: danbyte-harden status")
+    return 0
+
+
+def undo(args, asker: Asker) -> int:
+    cfg, origin = load_config(), read_json(ORIGIN)
+    if not cfg or not origin:
+        raise Stop("This server is not hardened. There is nothing to undo.")
+    others = [r for r, c in ufw_rules() if c != COMMENT]
+    say("This takes away Danbyte's firewall rules and its settings for fail2ban, SSH and the "
+        "kernel.")
+    if not origin["ufw_active"]:
+        say("The firewall is turned off, as it was before."
+            + (" Your own rules in it then do nothing:\n" + "\n".join(f"  {clean(r)}" for r in others)
+               if others else ""))
+    say("The programs stay installed, and security updates stay on.")
+    if not args.yes and not asker.yes("Go on?", False):
+        return 1
+    disarm()
+    if shutil.which("ufw"):
+        if not origin["ufw_active"]:
+            run("ufw", "--force", "disable", ok=True)
+        for one, comment in ufw_rules():
+            if comment == COMMENT:
+                run("ufw", "--force", "delete", *one.split(), ok=True)
+        text = read("/etc/default/ufw") or ""
+        text = re.sub(r"(?m)^IPV6=.*$", f"IPV6={origin['ufw_ipv6']}", text)
+        text = re.sub(r"(?m)^DEFAULT_INPUT_POLICY=.*$",
+                      f'DEFAULT_INPUT_POLICY="{origin["ufw_input"]}"', text)
+        if text != read("/etc/default/ufw"):
+            write("/etc/default/ufw", text)
+            if origin["ufw_active"]:
+                run("ufw", "reload", ok=True)
+    for path in (SSHD_CONF, SYSCTL_CONF, APT_CONF, JAIL_CONF, F2B_CONF, LOGIN_FILTER, PROBE_FILTER,
+                 NGINX_ACTION, NGINX_WATCH, NGINX_REAL_IP, NGINX_BANNED):
+        if MARK.lstrip("# ") in (read(path) or ""):
+            remove(path)
+    if active("ssh.service"):
+        run("systemctl", "reload", "ssh.service")
+    ours = Kernel.values()
+    Kernel.set({k: v for k, v in origin["sysctl"].items() if Kernel.now(k) == ours.get(k)})
+    if shutil.which("fail2ban-client"):
+        run("systemctl", *(("restart",) if origin["fail2ban"] else ("disable", "--now")),
+            "fail2ban.service")
+    shutil.rmtree(real(BANNED_DIR), ignore_errors=True)
+    if active("nginx.service"):
+        run("systemctl", "reload", "nginx")
+    run("systemctl", "disable", "--now", f"{CHECK}.timer")
+    for path in (f"{UNITS}/{CHECK}.timer", f"{UNITS}/{CHECK}.service", CONFIG, ORIGIN):
+        remove(path)
+    run("systemctl", "daemon-reload")
+    take_stock()
+    say("Done. This server is not hardened any more.")
+    return 0
+
+
+def hardened() -> dict:
+    cfg = load_config()
+    if not cfg:
+        raise Stop("This server is not hardened. Start with: sudo danbyte-harden")
+    if real(f"{BEFORE}/manifest.json").exists():
+        raise Stop("The last change is not kept yet. Run first: sudo danbyte-harden keep")
+    return cfg
+
+
+def change_list(args, add: bool) -> int:
+    cfg = hardened()
+    key = "allow_ssh" if args.ssh else "allow"
+    name = "SSH" if args.ssh else "Danbyte"
+    try:
+        one = address(args.address or "")
+    except Bad as exc:
+        raise Stop(f"{exc}\nNothing was changed.") from None
+    new = list(cfg[key])
+    if add:
+        if one != "any" and covered(one, new):
+            say(f"{one} may already use {name}.")
+            return 0
+        new = ["any"] if one == "any" else [*new, one]
+    else:
+        if one not in new:
+            raise Stop(f"{one} is not in the list: {words(new)}\nNothing was changed.")
+        new.remove(one)
+        here = Session(cfg["ssh_ports"]).addresses if args.ssh else []
+        if not new:
+            raise Stop(f"{one} is the last address. Nobody could use {name} any more.\n"
+                       "Nothing was changed.")
+        if any(not covered(a, new) for a in here):
+            raise Stop(f"You are signed in from {', '.join(here)}, and could not sign in again.\n"
+                       "Nothing was changed.")
+    changed = {**cfg, key: new}
+    try:
+        write_json(CONFIG, changed)
+        Firewall.apply(changed)
+    except RuntimeError:
+        write_json(CONFIG, cfg)
+        Firewall.apply(cfg)
+        raise
+    take_stock(changed)
+    say(f"{name} is open for: {words(new)}")
+    return 0
+
+
+def unban(args) -> int:
+    try:
+        one = address(args.address or "")
+    except Bad as exc:
+        raise Stop(str(exc)) from None
+    if "/" in one or one == "any":
+        raise Stop("Write one address, not a network.")
+    done = run("fail2ban-client", "unban", one, ok=True)
+    if load_config():
+        take_stock()
+    say(f"{one} is free again." if done.stdout.strip() != "0" else f"{one} was not blocked.")
+    return 0
+
+
+def read_from_app(app: str) -> str:
+    """The new release's list, from the directory of the account danbyte: a
+    plain file, no links, and its text is never repeated in an error."""
+    path = R + app + "/deploy/harden/ports.json"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise OSError
+            data = f.read(16385)
+    except OSError:
+        raise Stop(f"There is no list of ports in {clean(app)}.") from None
+    if len(data) > 16384:
+        raise Stop("The list of ports is not valid.")
+    return data.decode(errors="replace")
+
+
+def update(args, asker: Asker) -> int:
+    cfg = hardened()
+    text = read_from_app(args.app or cfg["app"])
+    new, old = parse_ports(text), ports()
+
+    def keys(rows: list[dict]) -> dict:
+        return {(r["port"], r["protocol"]): r["name"] for r in rows}
+
+    opens = {k: v for k, v in keys(new).items() if k not in keys(old)}
+    closes = {k: v for k, v in keys(old).items() if k not in keys(new)}
+    if not opens and not closes:
+        say("Nothing new. The firewall has all ports that this release needs.")
+        return 0
+    for (port, protocol), name in opens.items():
+        say(f"Open    {port}/{protocol}  {name}  for {words(cfg['allow'])}")
+    for (port, protocol), name in closes.items():
+        say(f"Close   {port}/{protocol}  {name}")
+    if not args.yes and not asker.yes("Go on?", False):
+        say("Nothing was changed.")
+        return 1
+    # Written again from what was checked, not copied.
+    write_json(PORTS, {"version": 1, "ports": new})
+    sync(cfg)
+    say("Done.")
+    return 0
+
+
+def sync(cfg: dict) -> int:
+    """New rules and files of a release, with the answers that are there. What
+    somebody turned off by hand stays off; status says so."""
+    if ufw_active():
+        Firewall.apply(cfg)
+    if active("fail2ban.service"):
+        Fail2ban.apply(cfg)
+    if read(SYSCTL_CONF) is not None and Kernel.writable():
+        Kernel.apply(cfg)
+    for path, text in ((f"{UNITS}/{CHECK}.service", UNIT_CHECK),
+                       (f"{UNITS}/{CHECK}.timer", UNIT_CHECK_TIMER)):
+        if read(path) not in (None, text):
+            write(path, text)
+            run("systemctl", "daemon-reload")
+    state = take_stock(cfg)
+    off = [r["title"] for r in state["parts"] if r["state"] == "differs"]
+    say(f"hardening: {len(opened(cfg))} ports open"
+        + (f"; differs: {', '.join(off)} (danbyte-harden status)" if off else ""))
+    return 0
+
+
+# ── the command ──────────────────────────────────────────────────────────────
+def options(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="danbyte-harden", description="Lock down the server Danbyte runs on.")
+    p.add_argument("command", nargs="?", default="run", metavar="COMMAND",
+                   choices=("run", "status", "allow", "remove", "unban", "keep", "undo", "update",
+                            "check", "sync", "revert"),
+                   help="status, allow, remove, unban, keep, undo or update; "
+                        "without one it asks and hardens the server")
+    p.add_argument("address", nargs="?", metavar="ADDRESS", help="for allow, remove and unban")
+    p.add_argument("--allow", metavar="LIST",
+                   help="who may open Danbyte: 192.168.0.0/24,10.0.0.5 or any")
+    p.add_argument("--allow-ssh", metavar="LIST", help="who may use SSH")
+    p.add_argument("--proxy", metavar="LIST", help="address of a proxy in front of Danbyte, or no")
+    p.add_argument("--allow-acme", action=argparse.BooleanOptionalAction,
+                   help="open port 80 for Let's Encrypt")
+    p.add_argument("--ssh-keys-only", action=argparse.BooleanOptionalAction,
+                   help="turn off SSH sign-in with a password")
+    p.add_argument("--keep-open", metavar="LIST",
+                   help="ports of other programs that stay open: 445/tcp,137/udp or none")
+    p.add_argument("--ssh", action="store_true", help="allow and remove: the list for SSH")
+    p.add_argument("--dry-run", action="store_true", help="show the plan and change nothing")
+    p.add_argument("-y", "--yes", action="store_true", help="ask nothing")
+    p.add_argument("--json", action="store_true", help="status: as JSON")
+    p.add_argument("--app", metavar="DIR", help="where Danbyte is installed")
+    # install.sh asks before it installs anything and hardens at the end.
+    p.add_argument("--save", metavar="FILE", help=argparse.SUPPRESS)
+    p.add_argument("--answers", metavar="FILE", help=argparse.SUPPRESS)
+    return p.parse_args(argv)
+
+
+def lock() -> object:
+    """One at a time. The way back doesn't wait for ever for a run that hangs."""
+    real(VAR).mkdir(mode=0o755, parents=True, exist_ok=True)
+    handle = open(real(f"{VAR}/lock"), "w")
+    if not wait(lambda: _locked(handle), 60):
+        if "revert" not in sys.argv[1:]:
+            raise Stop("danbyte-harden is running already. Try again later.")
+    return handle
+
+
+def _locked(handle) -> bool:
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def start(args, asker: Asker) -> int:
+    check_system()
+    found = other_firewall()
+    if found:
+        raise Stop(f"This server already has a firewall: {found}. Danbyte does not change it.\n"
+                   "Open the ports for Danbyte there. Nothing was changed.")
+    if args.answers:
+        cfg = load_config(args.answers, outside_root=True)
+        if not args.yes:
+            asker.ask("\nReady to harden this server. You then have "
+                      f"{WAY_BACK_MINUTES} minutes to try a new SSH session. Press Enter: ")
+            session = Session(cfg["ssh_ports"])
+            cfg["allow_ssh"] += [a for a in session.addresses if cfg["ssh_ports"]
+                                 and not covered(a, cfg["allow_ssh"])]
+            cfg["never_ban"] = session.addresses or cfg["never_ban"]
+    else:
+        if real(f"{BEFORE}/manifest.json").exists():
+            raise Stop("The last change is not kept yet. Run first: sudo danbyte-harden keep")
+        cfg = questions(args, asker)
+        if args.dry_run:
+            say("\nThis was a dry run. Nothing was changed.")
+            return 0
+        if not args.yes and not asker.yes("\nGo on?", False):
+            say("Nothing was changed.")
+            return 1
+        if args.save:
+            Path(args.save).write_text(json.dumps(cfg))
+            return 0
+    held = lock()  # noqa: F841 - held until the end
+    return harden(cfg, args.yes)
+
+
+def main(argv: list[str]) -> int:
+    args = options(argv)
+    asker = Asker(args.yes)
+    root = os.geteuid() == 0 or bool(R)
+    if args.command == "status" and not root:
+        state = read_json(STATE)
+        if args.json:
+            say(json.dumps(state or {"version": 1, "hardened": False}, indent=2))
+            return 0
+        return show_status(state or {})
+    if not root:
+        raise Stop("Run it as root: sudo danbyte-harden")
+    user = service_user()
+    if not R and user and os.stat(__file__).st_uid == user.pw_uid:
+        raise Stop(f"This file belongs to the account danbyte, so root doesn't run it. Use "
+                   f"{COMMAND}, or install.sh --harden from the release bundle.")
+    if args.command == "run":
+        return start(args, asker)
+    if args.command == "status":
+        state = take_stock(**last_try())
+        if args.json:
+            say(json.dumps(state, indent=2))
+            return 0
+        return show_status(state)
+    held = lock()  # noqa: F841 - held until the end
+    if args.command == "revert":
+        if real(f"{BEFORE}/manifest.json").exists():
+            put_back("nobody ran danbyte-harden keep in time")
+            say("The server is as it was before danbyte-harden.")
+        return 0
+    if args.command == "check":
+        take_stock(**last_try())
+        return 0
+    if args.command == "sync":
+        cfg = load_config()
+        return sync(cfg) if cfg and not real(f"{BEFORE}/manifest.json").exists() else 0
+    if args.command in ("allow", "remove"):
+        return change_list(args, args.command == "allow")
+    return {"keep": lambda: keep(args, asker), "undo": lambda: undo(args, asker),
+            "unban": lambda: unban(args), "update": lambda: update(args, asker)}[args.command]()
+
+
+def last_try() -> dict:
+    """What state.json says about a run that was put back."""
+    old = read_json(STATE) or {}
+    return {k: old[k] for k in ("put_back_at", "put_back_why") if k in old}
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Stop as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(2)
+    except KeyboardInterrupt:
+        print("\nStopped. Nothing was changed.", file=sys.stderr)
+        sys.exit(130)
+    except RuntimeError as exc:
+        print(f"danbyte-harden: {exc}", file=sys.stderr)
+        sys.exit(1)
