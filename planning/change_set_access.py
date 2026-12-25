@@ -157,7 +157,11 @@ def marks(request, tenant, sets) -> dict:
     user = request.user
     qs = (PlannedChange.in_sets.filter(change_set__in=sets)
           .exclude(made__has_key="kept")  # an undo leaves it as it is
-          .exclude(kind__in=PlannedChangeKind.born()).select_related("change_set"))
+          .exclude(kind__in=PlannedChangeKind.born()).select_related("change_set")
+          # Not the whole set: its stored review can be large, and every change of it
+          # would carry a copy.
+          .only("kind", "object_type", "object_id", "object_site_id", "created_by_id",
+                "made", "change_set__name"))
     scope = plan_scope(user, tenant, "view", SLUG)
     if scope is not None:
         qs = qs.filter(Q(object_site_id__in=list(scope)) | Q(created_by=user))
