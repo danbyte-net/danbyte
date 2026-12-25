@@ -122,3 +122,5 @@ A provision also has `virtual_machines` and `represents_device_ids`:
 | `rule_guide`, `rule_check` | For compliance rules and tag rules. `rule_check` tests a rule on your hosts and gives a `draft`, kept for a day |
 | `rule_save` | Saves such a draft. Only when writing is allowed |
 | `create`, `update`, `delete`, `connect`, `terminate` | Only when writing is allowed. `connect` cables two ports, `terminate` puts a circuit's end at a site |
+
+`create`, `update` and `delete` refuse [some types](../../features/agent-access.md#by-hand), whatever the token may do. `explain` says so under `by_hand`.

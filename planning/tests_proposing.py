@@ -426,7 +426,7 @@ class AgentTests(_Base):
         got = self.tool("delete", type="site", id="Aarhus", confirm="Aarhus")
         self.assertEqual(got["proposed"], "delete")
         self.assertTrue(Site.objects.filter(name="Aarhus").exists())
-        self.assertIn("only proposes", self.tool("create", type="script", payload={
+        self.assertIn("by a person", self.tool("create", type="script", payload={
             "name": "x", "source": "print(1)"}))
 
     def test_the_tenant_keeps_agents_to_proposing(self):

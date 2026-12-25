@@ -73,6 +73,10 @@ class Context:
     into: str | None = None
     #: One answer of a chat; empty for a token. See ``agents.rule_tools``.
     turn: str = ""
+    #: In a chat: the person just answered a question of the assistant, and how
+    #: many live changes this answer made (``assistant.asking``).
+    answered: bool = False
+    changed: int = 0
 
     @property
     def writes_enabled(self) -> bool:

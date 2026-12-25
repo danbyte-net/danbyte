@@ -81,6 +81,21 @@ To have a person check every change, choose [**Propose only**](change-sets/propo
 !!! warning "The token is readable in the tool's settings"
     Most tools keep it as plain text. Don't put that file in git. If the token gets out, revoke it: the tool is cut off at once.
 
+## What a person does {#by-hand}
+
+With writes on, a tool can add and change devices, prefixes, tags, rules and the rest of your network. These it can only read, in a change set too:
+
+- users, groups, permissions, sign-in providers and tenants
+- scripts, automation targets, deployments, pipelines, model packs, outpost releases and backups
+- credentials, SSH host keys, SNMP profiles, check templates, and connections to other systems
+- certificate issuers and requests
+- webhooks, notification channels, and who gets an SLA report
+
+The answer says where in Danbyte to do it.
+
+!!! note "New in 0.22"
+    Before, a tool could write these when its token could. If yours did so on purpose, such as adding users, call the [API](../reference/api/access.md) itself with the token instead of MCP.
+
 ## Limits and log {#limits}
 
 On **Integrations → Agent access**:
@@ -97,6 +112,7 @@ A token can make 120 calls a minute.
 |---|---|
 | Not enabled | The first switch is off |
 | This Danbyte allows agents to read only | The second switch is off |
+| … can only be changed by a person | See [What a person does](#by-hand) |
 | This API token is read-only | Make one that can write, if you want that |
 | Nothing is found | The account may not see that type |
 | More than 120 calls a minute | Wait a minute |

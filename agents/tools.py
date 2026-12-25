@@ -20,7 +20,7 @@ from django.utils import timezone
 from auth_api.people_scope import current as people_now
 from auth_api.write_modes import FULL, PROPOSE
 
-from . import dispatch, rule_tools
+from . import dispatch, rule_tools, write_types
 from .dispatch import ToolError
 
 STR = {"type": "string"}
@@ -343,6 +343,9 @@ def _explain(ctx, type: str = "", **_kw) -> dict:
         a for a in ("view", "add", "change", "delete")
         if dispatch.can(ctx.user, ctx.tenant, slug, a)
     ]
+    by_hand = write_types.why_not(slug)
+    if by_hand:
+        actions = [a for a in actions if a == "view"]
     writable = [f["name"] for f in fields if f["writable"]]
     return {
         "type": slug,
@@ -357,6 +360,7 @@ def _explain(ctx, type: str = "", **_kw) -> dict:
             "marked writable are set by Danbyte."
         ),
         **({"instead": _TYPE_TOOLS[slug]} if slug in _TYPE_TOOLS else {}),
+        **({"by_hand": by_hand} if by_hand else {}),
     }
 
 
@@ -505,7 +509,6 @@ def _script_guide(ctx, **_kw) -> dict:
     )
     from scripting.serializers import PARAM_TYPES
 
-    may_write = dispatch.can(ctx.user, ctx.tenant, "script", "add") and ctx.mode == FULL
     return {
         "what": (
             "Danbyte stores and runs Python scripts. A person opens one at "
@@ -513,11 +516,9 @@ def _script_guide(ctx, **_kw) -> dict:
             "exit code and any files the script wrote."
         ),
         "you_may": (
-            "Write the script and save it with `create`. You cannot run it - the "
-            "person runs it from its page, and sees the log there."
-            if may_write else
-            "You can read scripts but not save one. Show the person the code and "
-            "tell them to paste it into a new script at /scripts."
+            "You can read scripts but not save, change or run one. Show the person "
+            "the code and tell them to paste it into a script at /scripts, where "
+            "they run it and see the log."
         ),
         "runtimes": {
             "sandboxed": (
@@ -556,10 +557,9 @@ def _script_guide(ctx, **_kw) -> dict:
             "token_scope": [c[0] for c in TOKEN_SCOPES],
             "timeout_seconds": {"default": DEFAULT_TIMEOUT, "max": MAX_TIMEOUT},
         },
-        "create_with": {
-            "tool": "create",
+        "a_script_has": {
             "type": "script",
-            "payload": {
+            "values": {
                 "name": "Devices without a serial",
                 "description": "One line saying what it reports.",
                 "source": "<the code>",
