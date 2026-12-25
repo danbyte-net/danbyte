@@ -150,6 +150,16 @@ class AdminUpgradeTests(SimpleTestCase):
         with mock.patch.object(ADMIN, "systemctl", return_value=_run(out="active")):
             self.assertIn("is running", ADMIN._upgrade_busy(self.ctx))
 
+    def test_the_lock_a_finished_upgrade_left_does_not_hold_the_next_one(self):
+        lock, status = self.app / ".upgrade.lock", self.app / ".upgrade-status.json"
+        lock.write_text(json.dumps({"launch_confirmed": True, "status_started_at": 100.7}))
+        with mock.patch.object(ADMIN, "systemctl", return_value=_run(out="inactive")):
+            for state, started, held in (("done", 100, False), ("failed", 100, False),
+                                         ("running", 100, True), ("done", 90, True)):
+                status.write_text(json.dumps({"state": state, "started_at": started}))
+                with self.subTest(state=state, started=started):
+                    self.assertEqual(bool(ADMIN._upgrade_busy(self.ctx)), held)
+
     def test_recover_runs_the_stages_recovery_with_retry(self):
         self.assertEqual(ADMIN.cmd_upgrade_recover(self.ctx, None), 0)   # nothing to do
         root = self.tmp / ".danbyte-upgrade"

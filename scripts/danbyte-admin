@@ -651,18 +651,28 @@ def _upgrade_busy(ctx: Ctx) -> str:
     unit = systemctl(ctx, ["is-active", "danbyte-upgrade.service"], timeout=5).out.strip()
     if unit in ("active", "activating", "deactivating"):
         return "danbyte-upgrade.service is running"
-    if (ctx.app / ".upgrade.lock").exists() and not _download_died(ctx, unit):
+    if (ctx.app / ".upgrade.lock").exists() and not _lock_left_over(ctx, unit):
         return "an upgrade lock is held (.upgrade.lock)"
     return ""
 
 
-def _download_died(ctx: Ctx, unit: str) -> bool:
-    """The lock is one of a download that was killed: nothing had changed yet,
-    and start_upgrade takes over its lock."""
+def _lock_left_over(ctx: Ctx, unit: str) -> bool:
+    """The lock is one of an upgrade that is over: its status says how it
+    ended, or it was a download that was killed. An upgrade from the web app
+    leaves its lock behind, and start_upgrade takes over such a lock."""
     if unit not in ("inactive", "failed"):
         return False
     lock = _read_owned(ctx, ctx.app / ".upgrade.lock")
-    return bool(lock.get("download") and lock.get("launch_confirmed"))
+    if not lock.get("launch_confirmed"):
+        return False
+    if lock.get("download"):
+        return True
+    status = _read_owned(ctx, ctx.app / ".upgrade-status.json")
+    try:
+        return status.get("state") in ("done", "failed") \
+            and int(status["started_at"]) == int(lock["status_started_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def _read_owned(ctx: Ctx, path: Path) -> dict:
