@@ -143,7 +143,7 @@ def _clean_part(part: Part, raw):
         return _list(raw, "A speed, such as 10G.", _speed)
     if part.kind == "choices":
         known = {v for v, _l in part.choices}
-        return _list(raw, "Not one of the types.", lambda v: v if v in known else None)
+        return _list(raw, "Not one of the types.", lambda v: v if isinstance(v, str) and v in known else None)
     return _clean(part, raw)
 
 

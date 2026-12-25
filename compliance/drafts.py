@@ -16,7 +16,7 @@ import uuid
 from rest_framework import serializers
 
 from auth_api import rbac
-from core.expressions import LIST_CMPS, leaves
+from core.expressions import LIST_CMPS, MAX_DEPTH, leaves
 
 #: Rows offered when a name fits several, or none.
 OFFERED = 6
@@ -171,6 +171,45 @@ def _ref_parts(key: str) -> list:
     return [p for p in SUBJECTS[key].parts if p.ref] if key in SUBJECTS else []
 
 
+def _misshapen(body: dict) -> list[dict]:
+    """What stands where something of another shape belongs. Everything after this reads
+    the body as if its lists were lists and its names text."""
+    out = []
+
+    def say(path, detail):
+        out.append({"path": path, "detail": detail})
+
+    def walk(node, path, depth=1):
+        if not isinstance(node, dict):
+            say(path, "Not a condition.")
+            return
+        for key in ("kind", "field", "cmp", "op"):
+            if node.get(key) is not None and not isinstance(node[key], str):
+                say(f"{path}.{key}", "Must be text.")
+        if node.get("kind") != "group":
+            return
+        if not isinstance(node.get("terms"), list):
+            say(f"{path}.terms", "Must be a list of conditions.")
+        elif depth >= MAX_DEPTH:
+            say(path, f"Groups nest at most {MAX_DEPTH - 1} deep.")
+        else:
+            for i, term in enumerate(node["terms"]):
+                walk(term, f"{path}.terms.{i}", depth + 1)
+
+    types = body.get("object_types")
+    if types is not None and not (
+            isinstance(types, list) and all(isinstance(t, str) for t in types)):
+        say("object_types", "Must be a list of object types.")
+    steps = body.get("steps")
+    if steps is not None and not (
+            isinstance(steps, list) and all(isinstance(s, dict) for s in steps)):
+        say("steps", "Must be a list of steps.")
+    for tree in ("scope", "condition"):
+        if body.get(tree):
+            walk(body[tree], tree)
+    return out
+
+
 def _as_typed(body: dict) -> dict:
     """What a model gets wrong without meaning anything by it: a number or a yes where
     the API wants text, one value where it wants a list."""
@@ -251,7 +290,10 @@ def read(viewset, kind: str, data: dict, preview) -> dict:
     if not isinstance(raw, dict):
         raise serializers.ValidationError({"rule": ["The rule as an object."]})
     unknown = sorted(set(raw) - set(KEYS[kind]))
-    body = _as_typed(copy.deepcopy({k: v for k, v in raw.items() if k in KEYS[kind]}))
+    body = copy.deepcopy({k: v for k, v in raw.items() if k in KEYS[kind]})
+    if wrong := _misshapen(body):
+        return {"ok": False, "body": body, "refs": {}, "problems": wrong, "preview": None}
+    body = _as_typed(body)
     names = Names(tenant, request.user)
     names.problems += [{"path": k, "detail": "A rule has no such value."} for k in unknown]
     for ref, holder, key, path in list(_slots(kind, body, _field_for(tenant, body))):

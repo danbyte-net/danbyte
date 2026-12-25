@@ -120,6 +120,38 @@ class FormTests(Base):
         self.assertTrue(self.told(4)["ok"])
         self.assertEqual(got["body"]["name"], "Uplink")
 
+    def test_values_of_a_wrong_shape_are_told_too(self):
+        package = {"kind": "has", "field": "package", "negated": False}
+        name = {"kind": "cmp", "field": "name", "cmp": "=", "value": "x"}
+        deep = {"kind": "group", "op": "and", "terms": True}
+        for _ in range(6):
+            deep = {"kind": "group", "op": "and", "terms": [deep]}
+        for at, condition in (
+            ("condition.field", {**name, "field": ["name"]}),
+            ("condition.cmp", {**name, "cmp": ["in"]}),
+            ("condition.kind", {**name, "kind": {"a": 1}}),
+            ("condition.terms", {"kind": "group", "op": "and", "terms": True}),
+            ("condition.terms.0", {"kind": "group", "op": "and", "terms": ["name"]}),
+            ("condition.terms.0.terms.0.terms.0", deep),
+            ("condition", ["name"]),
+            ("condition.match", {**package, "match": {
+                "names": ["x"], "version": {"cmp": ["lt"], "value": "17"}}}),
+            ("condition.match", has(names=["x"], must={"link": ["up"]})),
+            ("condition.match", has(names=["x"], types=[["lag"]])),
+        ):
+            with self.subTest(at=at, condition=condition):
+                got = self.fill(calls("fill_form", rule={**self.rule, "condition": condition}),
+                                calls("fill_form", rule=self.rule), says("Done."))
+                self.assertEqual([p["at"] for p in self.told(1)["problems"]], [at])
+                self.assertEqual(got["body"]["name"], "Uplink")
+        for key, value in (("object_types", "device"), ("object_types", [["device"]]),
+                           ("steps", True), ("steps", ["x"])):
+            with self.subTest(key=key, value=value):
+                self.fill(calls("fill_form", rule={
+                    "name": "T", "object_types": ["device"], "condition": name, key: value}),
+                    says("No."), form="tag-rule")
+                self.assertEqual([p["at"] for p in self.told()["problems"]], [key])
+
     def test_it_goes_on_from_the_form_as_it_is(self):
         values = {**self.rule, "name": "Typed by hand",
                   "condition": has(vlan_refs=[str(self.voice.pk)])}
