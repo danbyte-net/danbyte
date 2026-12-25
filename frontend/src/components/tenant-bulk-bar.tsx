@@ -34,6 +34,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { apiErrorToast } from "@/lib/api-toast"
 
 // The Select primitive disallows an empty SelectItem value, so "leave
@@ -45,11 +50,41 @@ export interface TenantBulkBarProps {
   onCleared: () => void
 }
 
+/** A button that is off while the selection holds tenants it may not touch,
+ * and says which. */
+function ForAll({
+  not,
+  verb,
+  children,
+}: {
+  not: Tenant[]
+  verb: "change" | "delete"
+  children: React.ReactNode
+}) {
+  if (not.length === 0) return children
+  const names = not.slice(0, 5).map((t) => t.name)
+  if (not.length > names.length) names.push(`${not.length - names.length} more`)
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="inline-flex rounded-md">
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        You don't have permission to {verb}: {names.join(", ")}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function TenantBulkBar({ selected, onCleared }: TenantBulkBarProps) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   if (selected.length === 0) return null
   const ids = selected.map((t) => t.id)
+  const notEdit = selected.filter((t) => t.permissions?.change === false)
+  const notDelete = selected.filter((t) => t.permissions?.delete === false)
   return (
     <>
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center">
@@ -58,24 +93,30 @@ export function TenantBulkBar({ selected, onCleared }: TenantBulkBarProps) {
             {selected.length} selected
           </span>
           <span className="h-4 w-px bg-border" />
-          <Button
-            writes="POST /api/tenants/bulk-update/"
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2"
-            onClick={() => setEditOpen(true)}
-          >
-            <Pencil className="mr-1 h-3 w-3" /> Edit
-          </Button>
-          <Button
-            writes="POST /api/tenants/bulk-delete/"
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2 text-destructive hover:text-destructive"
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 className="mr-1 h-3 w-3" /> Delete
-          </Button>
+          <ForAll not={notEdit} verb="change">
+            <Button
+              writes="POST /api/tenants/bulk-update/"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              disabled={notEdit.length > 0}
+              onClick={() => setEditOpen(true)}
+            >
+              <Pencil className="mr-1 h-3 w-3" /> Edit
+            </Button>
+          </ForAll>
+          <ForAll not={notDelete} verb="delete">
+            <Button
+              writes="POST /api/tenants/bulk-delete/"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-destructive hover:text-destructive"
+              disabled={notDelete.length > 0}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="mr-1 h-3 w-3" /> Delete
+            </Button>
+          </ForAll>
           <Button
             size="sm"
             variant="ghost"

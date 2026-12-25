@@ -221,13 +221,14 @@ class RightsTests(_Runs):
         self.untouched(self.other)
 
     def test_an_api_token_that_was_taken_back(self):
-        token, raw = issue(self.root, self.other)
+        token, raw = issue(self.root, self.tenant)
         api = APIClient()
         api.credentials(HTTP_AUTHORIZATION=f"Token {raw}")
         r = api.delete(self.url())
         self.assertEqual(r.status_code, 202, r.content)
         run_id = r.json()["run"]["id"]
-        self.assertEqual(api.get(f"/api/background-runs/{run_id}/").status_code, 200)
+        # Closed for its token too, from now on.
+        self.assertEqual(api.get(f"/api/background-runs/{run_id}/").status_code, 401)
         token.delete()
         self.assertEqual(runs.work(run_id), "stopped")
         self.untouched(self.tenant)

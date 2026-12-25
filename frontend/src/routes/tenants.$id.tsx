@@ -20,7 +20,7 @@ import type { KvRow } from "@/components/kv-card"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
-import { useMe } from "@/lib/use-me"
+import { objCan, useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/tenants/$id")({
   component: TenantDetail,
@@ -67,6 +67,8 @@ function TenantDetailBody({
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
+  const canEdit = objCan(t, "change", canDo("tenant", "change"))
+  const canDelete = objCan(t, "delete", canDo("tenant", "delete"))
 
   const active = useQuery({
     queryKey: ["tenant-active"],
@@ -94,13 +96,11 @@ function TenantDetailBody({
       presence={{ type: "tenant", id: t.id }}
       edit={
         !t.deleting &&
-        canDo("tenant", "change") && (
-          <EditButton to="/tenants/$id/edit" params={{ id: t.id }} />
-        )
+        canEdit && <EditButton to="/tenants/$id/edit" params={{ id: t.id }} />
       }
       actions={
         <>
-          {t.deleting && canDo("tenant", "delete") && (
+          {t.deleting && canDelete && (
             <Button size="sm" variant="outline" onClick={openDelete}>
               Progress
             </Button>
@@ -119,10 +119,7 @@ function TenantDetailBody({
           )}
         </>
       }
-      remove={
-        !t.deleting &&
-        canDo("tenant", "delete") && <DeleteButton onClick={openDelete} />
-      }
+      remove={!t.deleting && canDelete && <DeleteButton onClick={openDelete} />}
       hero={
         <>
           <DetailHero

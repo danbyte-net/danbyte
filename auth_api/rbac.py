@@ -593,6 +593,37 @@ def can_act_on(user, tenant, slug: str, action: str, obj) -> bool:
         return False
 
 
+def writable_tenants(user, tenants, action: str, token=None) -> set:
+    """The ids of those ``tenants`` on which ``user`` may do ``action``
+    (``change``, ``delete``). A tenant is written with the rights the person
+    has in it, not with those of the tenant they work in; constraints count.
+    A request with an API ``token`` writes only the tenant the token is for.
+
+    Which tenants somebody reaches is not asked here
+    (``permissions.user_tenants_listed``)."""
+    tenants = list(tenants)
+    if token is not None:
+        tenants = [t for t in tenants if t.pk == getattr(token, "tenant_id", None)]
+    if _is_super(user):
+        return {t.pk for t in tenants}
+    prime_permissions(user, tenants)
+    out, asked = set(), Q(pk__in=[])
+    for t in tenants:
+        q = row_filter(user, t, "tenant", action)
+        if q is True:
+            out.add(t.pk)
+        elif q is not None:
+            asked |= Q(pk=t.pk) & q
+    if asked != Q(pk__in=[]):
+        from core.models import Tenant
+
+        try:
+            out |= set(Tenant.objects.filter(asked).values_list("pk", flat=True))
+        except FieldError:
+            log.warning("RBAC: bad constraint on tenant/%s", action)
+    return out
+
+
 def can_act_at_site(user, tenant, slug: str, action: str, obj, site_id) -> bool:
     """Whether one grant of ``(slug, action)`` both fits ``obj`` (its row
     constraints) and reaches ``site_id`` (its site limit, or none).

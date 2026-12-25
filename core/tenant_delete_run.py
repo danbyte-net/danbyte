@@ -50,12 +50,11 @@ def run_of(tenant) -> BackgroundRun | None:
         kind=KIND, state__in=BackgroundRun.ACTIVE, params__object_id=str(tenant.pk)).first()
 
 
-def start(request, tenant, asked_in) -> BackgroundRun:
-    """Close ``tenant`` and queue the run that deletes it. ``asked_in`` is the
-    tenant the person was in: their right to delete is asked there. Raises
+def start(request, tenant) -> BackgroundRun:
+    """Close ``tenant`` and queue the run that deletes it. Raises
     :class:`tenant_lock.BeingDeleted`, ``QueueDown`` and ``KeyReused``."""
     total = max(rows_of(tenant), 1)
-    params = {"object_id": str(tenant.pk), "asked_in": str(asked_in.pk) if asked_in else ""}
+    params = {"object_id": str(tenant.pk)}
     tenant_lock.lock(tenant)
     run = None
     try:
@@ -69,13 +68,15 @@ def start(request, tenant, asked_in) -> BackgroundRun:
             tenant_lock.unlock([tenant.pk])
 
 
-def may_delete(user, asked_in, tenant) -> bool:
-    """What ``TenantViewSet`` asks of a request, asked again."""
+def may_delete(user, tenant, token=None) -> bool:
+    """What ``TenantViewSet`` asks of a request, asked again: the right to
+    delete this tenant, in this tenant."""
     from auth_api.permissions import user_tenants_listed
-    from auth_api.rbac import has_action
+    from auth_api.rbac import writable_tenants
 
-    return (user_tenants_listed(user).filter(pk=tenant.pk).exists()
-            and has_action(user, asked_in, "tenant", "delete"))
+    # A superuser also reaches one that was turned off.
+    reached = user.is_superuser or user_tenants_listed(user).filter(pk=tenant.pk).exists()
+    return reached and tenant.pk in writable_tenants(user, [tenant], "delete", token)
 
 
 class TenantDeleteRun(Handler):
@@ -117,12 +118,14 @@ class TenantDeleteRun(Handler):
         return Tenant.objects.filter(pk=run.params["object_id"]).first()
 
     def _check(self, run, tenant) -> None:
-        from auth_api.permissions import user_tenants_listed
+        from auth_api.models import ApiToken
 
-        asked_in, user = run.params["asked_in"], run.user
-        where = user_tenants_listed(user).filter(
-            pk=asked_in).first() if user is not None and asked_in else None
-        if user is None or not user.is_active or not may_delete(user, where, tenant):
+        user, token = run.user, None
+        if run.token_id:
+            token = ApiToken.objects.filter(pk=run.token_id, user=user).first()
+            if token is None:
+                raise Stop("The API token that started this is no longer valid.")
+        if user is None or not user.is_active or not may_delete(user, tenant, token):
             raise Stop("The person who started this may no longer delete this tenant.")
 
     def open(self, run, beat):

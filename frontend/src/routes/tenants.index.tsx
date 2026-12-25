@@ -31,8 +31,6 @@ function TenantsPage() {
   const [selected, setSelected] = useState<Tenant[]>([])
   const { canDo } = useMe()
   const canAdd = canDo("tenant", "add")
-  const canEdit = canDo("tenant", "change")
-  const canDelete = canDo("tenant", "delete")
 
   const query = useQuery({
     queryKey: ["tenants", q],
@@ -69,14 +67,16 @@ function TenantsPage() {
         activeId,
         onDelete: handleDelete,
         onSwitch: handleSwitch,
-        canEdit,
-        canDelete,
         pictures,
       }),
-    [activeId, handleDelete, handleSwitch, canEdit, canDelete, pictures]
+    [activeId, handleDelete, handleSwitch, pictures]
   )
 
   const allRows = query.data?.results ?? []
+  // By the rights in each tenant, whichever one is open now.
+  const canWrite = allRows.some(
+    (t) => t.permissions?.change || t.permissions?.delete
+  )
   const {
     rail,
     filteredRows,
@@ -114,9 +114,9 @@ function TenantsPage() {
         columns={wiredColumns}
         flexColumn="description"
         tableId="tenants"
-        onSelectedRowsChange={canDelete || canEdit ? setSelected : undefined}
+        onSelectedRowsChange={canWrite ? setSelected : undefined}
       />
-      {(canDelete || canEdit) && (
+      {canWrite && (
         <TenantBulkBar selected={selected} onCleared={() => setSelected([])} />
       )}
       <TenantGroupsSection />
@@ -135,8 +135,6 @@ interface ColumnOpts {
   activeId: string | null
   onDelete: (t: Tenant) => void
   onSwitch: (t: Tenant) => void
-  canEdit: boolean
-  canDelete: boolean
   /** One of the tenants has a picture: each gets its tile, in line. */
   pictures?: boolean
 }
@@ -145,8 +143,6 @@ export function buildTenantColumns({
   activeId,
   onDelete,
   onSwitch,
-  canEdit,
-  canDelete,
   pictures = false,
 }: ColumnOpts): ColumnDef<Tenant>[] {
   return [
@@ -305,6 +301,8 @@ export function buildTenantColumns({
       enableHiding: false,
       cell: ({ row }) => {
         const isActive = row.original.id === activeId
+        const canEdit = !!row.original.permissions?.change
+        const canDelete = !!row.original.permissions?.delete
         if (row.original.deleting)
           return canDelete ? (
             <div className="flex justify-end">

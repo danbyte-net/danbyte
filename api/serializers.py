@@ -975,9 +975,29 @@ class TenantSerializer(TenantPictureMixin, DocumentCountSerializerMixin, NumIdMo
     ip_count = serializers.SerializerMethodField()
     #: A background run is deleting it: nobody can work in it.
     deleting = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField(help_text=(
+        "``{change, delete}``: what you may do with this tenant, by your rights in it."))
 
     def get_deleting(self, obj) -> bool:
         return obj.deleting_at is not None
+
+    def get_permissions(self, obj) -> dict[str, bool]:
+        from auth_api import rbac
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not getattr(user, "is_authenticated", False):
+            return {"change": False, "delete": False}
+        if not hasattr(self, "_writable"):
+            self._writable = {}
+        if obj.pk not in self._writable.get("asked", ()):
+            # Asked once for the whole page.
+            page = getattr(self.parent, "instance", None)
+            page = page if isinstance(page, (list, tuple)) and obj in page else [obj]
+            self._writable = {"asked": {t.pk for t in page}, **{
+                action: rbac.writable_tenants(user, page, action, request.auth)
+                for action in ("change", "delete")}}
+        return {action: obj.pk in self._writable[action] for action in ("change", "delete")}
 
     # The list annotates the four counts (``*_n``); a single tenant counts.
     # Either way only the rows the reader may view in that tenant (#448).
@@ -1001,7 +1021,7 @@ class TenantSerializer(TenantPictureMixin, DocumentCountSerializerMixin, NumIdMo
         model = Tenant
         fields = [
             "id", "name", "slug", "color", "picture", "description", "is_active",
-            "deleting",
+            "deleting", "permissions",
             "group", "group_id",
             "site_count", "prefix_count", "vlan_count", "ip_count",
             "created_at", "updated_at", "document_count",

@@ -71,13 +71,61 @@ describe("tenants table", () => {
             activeId: null,
             onDelete: () => {},
             onSwitch: () => {},
-            canEdit: true,
-            canDelete: true,
           })}
           flexColumn="description"
         />
       </QueryClientProvider>
     )
     expect(screen.getByText("Default")).toBeTruthy()
+  })
+
+  it("offers what the rights in each tenant allow", async () => {
+    const { DataTable } = await import("@/components/data-table")
+    const { buildTenantColumns } = await import("@/routes/tenants.index")
+    const row = (name: string, change: boolean, del: boolean): Tenant => ({
+      ...TENANT,
+      id: name,
+      name,
+      permissions: { change, delete: del },
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DataTable
+          data={[row("Alpha", true, true), row("Beta", false, false)]}
+          columns={buildTenantColumns({
+            activeId: null,
+            onDelete: () => {},
+            onSwitch: () => {},
+          })}
+          flexColumn="description"
+        />
+      </QueryClientProvider>
+    )
+    expect(screen.getAllByRole("button", { name: /delete/i })).toHaveLength(1)
+  })
+
+  it("turns the bulk buttons off for a tenant they may not touch", async () => {
+    const { TenantBulkBar } = await import("@/components/tenant-bulk-bar")
+    const { TooltipProvider } = await import("@/components/ui/tooltip")
+    const all = { change: true, delete: true }
+    const bar = (rows: Tenant[]) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <TooltipProvider>
+          <TenantBulkBar selected={rows} onCleared={() => {}} />
+        </TooltipProvider>
+      </QueryClientProvider>
+    )
+    const off = (name: string) =>
+      screen.getByRole<HTMLButtonElement>("button", { name }).disabled
+    const mine = { ...TENANT, id: "a", permissions: all }
+    const view = render(bar([mine]))
+    expect([off("Edit"), off("Delete")]).toEqual([false, false])
+    view.rerender(
+      bar([
+        mine,
+        { ...TENANT, id: "b", permissions: { ...all, delete: false } },
+      ])
+    )
+    expect([off("Edit"), off("Delete")]).toEqual([false, true])
   })
 })
