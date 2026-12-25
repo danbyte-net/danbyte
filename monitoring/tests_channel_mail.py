@@ -54,7 +54,7 @@ class ChannelMailTests(Base):
             self.assertIn("South", part)
             self.assertIn(f"https://d.example/ips/{self.ip.pk}?tab=monitoring", part)
             self.assertIn("on the notification channel NOC", part)
-            self.assertIn("https://d.example/notifications", part)
+            self.assertIn("https://d.example/notifications?tab=subscriptions", part)
         self.assertIn("sw &amp; one", html)
         self.assertNotIn("&amp;amp;", html)
 
@@ -65,7 +65,7 @@ class ChannelMailTests(Base):
         [m] = mail.outbox
         self.assertNotIn("href", m.alternatives[0][0])
         self.assertIn("Device: sw & one", m.body)
-        self.assertIn("under Notifications, For you", m.body)
+        self.assertIn("under Notifications, Subscriptions", m.body)
 
     def test_a_status_change_names_the_device_and_the_time(self):
         row = self._transition()
