@@ -15,7 +15,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest"
 
 import { NotificationBell } from "@/components/notification-bell"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -46,6 +46,13 @@ const row = (id: string, more: object = {}) => ({
 })
 let kept: ReturnType<typeof row>[]
 let failing: boolean
+
+// The page is a chunk of its own: loading it is no part of a test's time.
+beforeAll(async () => {
+  await (
+    Route.options.component as { preload?: () => Promise<unknown> }
+  ).preload?.()
+}, 60_000)
 
 beforeEach(() => {
   window.scrollTo = () => undefined
