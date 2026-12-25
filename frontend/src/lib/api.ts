@@ -10720,6 +10720,13 @@ export interface SystemUpgradeStatus {
   kind?: "git" | "bundle"
   trigger?: "button" | "upload" | "auto" | "admin" | "installer" | "manual"
   attempt?: number
+  /** It runs now. Not in the status of an older release. */
+  active?: boolean
+  /** Bytes, in the step "download". `retrying`: the connection was lost. */
+  download?: { done: number; total: number; retrying?: boolean } | null
+  /** Only a download can be cancelled. */
+  can_cancel?: boolean
+  cancelled?: boolean
   /** Unix seconds. */
   started_at?: number | null
   finished_at?: number | null
@@ -16205,6 +16212,9 @@ export interface SystemJobStatus {
     outcome: UpgradeOutcome | null
     /** Unix seconds. */
     finished_at: number | null
+    download?: SystemUpgradeStatus["download"]
+    can_cancel?: boolean
+    cancelled?: boolean
   }
   auto_update: {
     enabled: boolean

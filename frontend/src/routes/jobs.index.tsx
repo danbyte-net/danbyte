@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
-import { AlertTriangle, Cpu, Clock, RefreshCw } from "lucide-react"
+import { AlertTriangle, Cpu, Clock } from "lucide-react"
 
 import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
@@ -26,8 +26,10 @@ import { workerColumns } from "@/components/columns/worker-columns"
 import { JobBulkBar } from "@/components/job-bulk-bar"
 import { PeriodicJobsTable } from "@/components/jobs/periodic-jobs"
 import { EmptyState } from "@/components/empty-state"
+import { UpgradeBar, showsUpgrade } from "@/components/upgrade-bar"
 import { ListPageShell } from "@/components/list-page-shell"
 import { TimeCell } from "@/components/cells/time-ago"
+import { isUpgrading } from "@/lib/upgrade-status"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import { PERIODIC_JOBS, periodicJobs } from "@/lib/periodic-jobs"
@@ -97,9 +99,16 @@ function fmtCountdown(sec: number): string {
 }
 
 // The self-upgrade can't be an RQ job (it restarts the workers), so it's shown
-// here as a system entry: live progress while upgrading, otherwise the next
-// auto-update countdown. Ticks locally every second for a smooth countdown.
-function SystemUpgradeCard({ system }: { system: SystemJobStatus }) {
+// here as a system entry: the shared upgrade bar while one runs or when it
+// failed, otherwise the next auto-update countdown, which ticks locally.
+function SystemUpgradeCard({
+  system,
+  restarting,
+}: {
+  system: SystemJobStatus
+  /** The page's own requests fail, as they do while Danbyte restarts. */
+  restarting: boolean
+}) {
   const [, tick] = useState(0)
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 1000)
@@ -109,62 +118,27 @@ function SystemUpgradeCard({ system }: { system: SystemJobStatus }) {
   const up = system.upgrade
   const au = system.auto_update
 
-  if (up.active) {
-    const pct = up.pct ?? 0
-    return (
-      <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5">
-        <div className="flex items-center gap-2 text-[13px]">
-          <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-          <span className="font-medium">
-            Upgrading Danbyte{up.version_to ? ` to ${up.version_to}` : ""}
-          </span>
-          <span className="text-muted-foreground">· {up.step ?? "…"}</span>
-          <span className="ml-auto text-muted-foreground tabular-nums">
-            {pct}%
-          </span>
-        </div>
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full bg-primary transition-all"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-      </div>
-    )
-  }
-
-  if (up.state === "failed") {
-    return (
-      <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>
-          Last upgrade failed
-          {up.error ? `: ${up.error}` : ""}. Danbyte was rolled back.
-        </span>
-      </div>
-    )
-  }
-
-  if (au.enabled) {
-    const remaining =
-      au.next_check != null ? au.next_check - Date.now() / 1000 : null
-    return (
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-[13px]">
-        <Clock className="h-4 w-4 text-muted-foreground" />
-        <span className="font-medium">Automatic updates on</span>
-        {remaining != null && (
-          <span className="ml-auto text-muted-foreground">
-            Next check in{" "}
-            <span className="text-foreground tabular-nums">
-              {fmtCountdown(remaining)}
+  const remaining =
+    au.next_check != null ? au.next_check - Date.now() / 1000 : null
+  return (
+    <>
+      <UpgradeBar status={up} restarting={restarting} />
+      {au.enabled && !showsUpgrade(up) && (
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-[13px]">
+          <Clock className="h-4 w-4 text-muted-foreground" />
+          <span className="font-medium">Automatic updates on</span>
+          {remaining != null && (
+            <span className="ml-auto text-muted-foreground">
+              Next check in{" "}
+              <span className="text-foreground tabular-nums">
+                {fmtCountdown(remaining)}
+              </span>
             </span>
-          </span>
-        )}
-      </div>
-    )
-  }
-
-  return null
+          )}
+        </div>
+      )}
+    </>
+  )
 }
 
 const PAGE_SIZE = 50
@@ -362,7 +336,12 @@ function JobsPage() {
               )}
             </>
           }
-          query={q}
+          // While Danbyte restarts for an upgrade the list stays, with the bar.
+          query={
+            q.isError && isUpgrading(q.data?.system?.upgrade)
+              ? { ...q, isError: false }
+              : q
+          }
         >
           <DataTable
             data={workers}
@@ -417,7 +396,9 @@ function JobsPage() {
         >
           <div className="space-y-3">
             {/* Self-upgrade progress / next auto-update countdown. */}
-            {data?.system && <SystemUpgradeCard system={data.system} />}
+            {data?.system && (
+              <SystemUpgradeCard system={data.system} restarting={q.isError} />
+            )}
 
             {/* No-workers diagnostic - the exact failure mode this page exists for. */}
             {stalled && (

@@ -13,7 +13,6 @@ import type {
   SystemUpgradeStatus,
   UpgradeNote,
   UpgradeNotes,
-  UpgradeStep,
 } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { useDateFormat } from "@/lib/datetime"
@@ -30,6 +29,7 @@ import {
   WhatsNewDeploymentCard,
 } from "@/components/settings/whats-new-cards"
 import { WindowInUtc } from "@/components/settings/window-in-utc"
+import { UpgradeBar } from "@/components/upgrade-bar"
 import { SyncEntries } from "@/components/settings/sync-entries"
 import {
   SettingsCard,
@@ -41,6 +41,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import {
+  UPGRADE_STATUS,
+  isUpgrading,
+  outcomeTitle,
+  stepName,
+  useUpgradeStatus,
+} from "@/lib/upgrade-status"
 import { apiErrorToast } from "@/lib/api-toast"
 import { docsUrl } from "@/lib/docs"
 
@@ -52,9 +64,6 @@ function UpdatesSettingsPage() {
   const { canManageDeployment: canManage, isLoading } = useMe()
   const { formatDate } = useDateFormat()
   const qc = useQueryClient()
-  // A container can't upgrade itself; the server refuses and we disable the
-  // buttons so it's clear rather than a failed click.
-
   // Instant, network-free: version + environment. Renders immediately even
   // when the release-repo check below is slow/failing/disabled (airgapped).
   const info = useQuery({
@@ -133,33 +142,15 @@ function UpdatesSettingsPage() {
   })
 
   // ─── upgrade ───────────────────────────────────────────────────────────
-  const [upgrading, setUpgrading] = useState(false)
-  const status = useQuery({
-    queryKey: ["upgrade-status"],
-    queryFn: () => api<SystemUpgradeStatus>("/api/system/upgrade/status/"),
-    enabled: upgrading,
-    // Keep polling through the restart; failed fetches just retry.
-    refetchInterval: 2000,
-    retry: true,
-  })
-  // How the last upgrade ended - read once, so an unattended one is visible.
-  const lastUpgrade = useQuery({
-    queryKey: ["upgrade-status", "last"],
-    queryFn: () => api<SystemUpgradeStatus>("/api/system/upgrade/status/"),
-    enabled: canManage && !upgrading,
-  })
+  // Whoever started it: this page, somebody else, the timer or a terminal.
+  const { status: upgradeStatus, restarting } = useUpgradeStatus(canManage)
+  const running = isUpgrading(upgradeStatus)
   // Steps the *new* version needs from an operator - shown on success, and
   // the badge/card below carry them until an admin marks them done.
   const notes = useQuery({
     queryKey: ["upgrade-notes"],
     queryFn: () => api<UpgradeNotes>("/api/system/upgrade-notes/"),
     enabled: canManage,
-  })
-  const notesAfter = useQuery({
-    queryKey: ["upgrade-notes", "after-upgrade"],
-    queryFn: () => api<UpgradeNotes>("/api/system/upgrade-notes/"),
-    enabled: upgrading && status.data?.state === "done",
-    retry: true,
   })
   const ackNotes = useMutation({
     mutationFn: (ids: string[] | "all") =>
@@ -178,7 +169,8 @@ function UpdatesSettingsPage() {
         method: "POST",
         body: JSON.stringify({ version }),
       }),
-    onSuccess: () => setUpgrading(true),
+    // Pending until the bar shows it, so the buttons stay off in between.
+    onSuccess: () => qc.invalidateQueries({ queryKey: UPGRADE_STATUS }),
     onError: (e: unknown) => apiErrorToast(e, "Could not start the upgrade"),
   })
   const [confirmVersion, setConfirmVersion] = useState<string | null>(null)
@@ -197,7 +189,7 @@ function UpdatesSettingsPage() {
         body: fd,
       })
     },
-    onSuccess: () => setUpgrading(true),
+    onSuccess: () => qc.invalidateQueries({ queryKey: UPGRADE_STATUS }),
     onError: (e: unknown) =>
       apiErrorToast(e, "Could not upload the release bundle"),
   })
@@ -211,8 +203,7 @@ function UpdatesSettingsPage() {
         { method: "POST" }
       ),
     onSuccess: (r) => {
-      setUpgrading(false)
-      void qc.invalidateQueries({ queryKey: ["upgrade-status"] })
+      void qc.invalidateQueries({ queryKey: UPGRADE_STATUS })
       toast.success(
         r.had_lock
           ? "The interrupted upgrade is cleared. You can start again."
@@ -221,7 +212,11 @@ function UpdatesSettingsPage() {
     },
     onError: (e: unknown) => apiErrorToast(e, "Couldn’t clear the upgrade"),
   })
-  const st = status.data
+  const whyNot = running
+    ? "An upgrade is running."
+    : selfUpgradeOff
+      ? "Danbyte runs in Docker. Upgrade it on the server."
+      : undefined
   const halfWindow = auto && !airgapped && !!winStart.trim() !== !!winEnd.trim()
 
   if (isLoading) return null
@@ -263,6 +258,7 @@ function UpdatesSettingsPage() {
         </span>
         .
       </SettingsHeader>
+      <UpgradeBar status={upgradeStatus} restarting={restarting} />
       <div className="grid gap-3">
         {info.data && info.data.migration_drift?.length > 0 && (
           <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-[13px]">
@@ -391,10 +387,10 @@ docker compose -f docker-compose.prod.yml up -d`}
               </div>
             </SettingsCard>
           )}
-          {(lastUpgrade.data?.stage_api || lastUpgrade.data?.legacy) &&
-            (lastUpgrade.data.state === "done" ||
-              lastUpgrade.data.state === "failed") && (
-              <LastUpgradeCard status={lastUpgrade.data} />
+          {(upgradeStatus?.stage_api || upgradeStatus?.legacy) &&
+            (upgradeStatus.state === "done" ||
+              upgradeStatus.state === "failed") && (
+              <LastUpgradeCard status={upgradeStatus} />
             )}
           {/* Release repo config */}
           <SettingsCard
@@ -527,7 +523,7 @@ docker compose -f docker-compose.prod.yml up -d`}
               type="file"
               aria-label="Release bundle"
               accept=".tar.gz,.tgz,application/gzip"
-              disabled={uploadUpgrade.isPending || upgrading || selfUpgradeOff}
+              disabled={uploadUpgrade.isPending || running || selfUpgradeOff}
               onChange={(e) => {
                 const f = e.target.files?.[0]
                 if (f) uploadUpgrade.mutate(f)
@@ -587,17 +583,15 @@ docker compose -f docker-compose.prod.yml up -d`}
                       </span>
                     )}
                     {!r.is_current && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="ml-auto h-7 text-xs"
-                        disabled={
-                          upgrade.isPending || upgrading || selfUpgradeOff
-                        }
-                        onClick={() => doUpgrade(r.tag)}
-                      >
-                        Upgrade to this
-                      </Button>
+                      <span className="ml-auto">
+                        <UpgradeButton
+                          busy={upgrade.isPending}
+                          why={whyNot}
+                          onClick={() => doUpgrade(r.tag)}
+                        >
+                          Upgrade to this
+                        </UpgradeButton>
+                      </span>
                     )}
                   </div>
                   {r.body && (
@@ -727,112 +721,6 @@ docker compose -f docker-compose.prod.yml up -d`}
           </div>
         </DialogContent>
       </Dialog>
-
-      {/* Progress - polls through the restart (failed polls just retry). */}
-      <Dialog
-        open={upgrading}
-        onOpenChange={(o) => {
-          // Only closable once it's finished.
-          if (!o && (st?.state === "done" || st?.state === "failed"))
-            setUpgrading(false)
-        }}
-      >
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>Upgrading to {st?.version_to ?? "…"}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className={
-                  "h-full transition-all " +
-                  (st?.state === "failed" ? "bg-destructive" : "bg-primary")
-                }
-                style={{ width: `${st?.pct ?? 3}%` }}
-              />
-            </div>
-            <div className="text-[13px]">
-              {st?.state === "done" ? (
-                <span className="text-emerald-600 dark:text-emerald-400">
-                  Upgraded to {st.version_to}. Reload the page.
-                </span>
-              ) : st?.state === "failed" ? (
-                <div className="space-y-1">
-                  <p className="font-medium text-destructive">
-                    {outcomeTitle(st)}
-                  </p>
-                  <p className="text-muted-foreground">
-                    Failed at {st.step}: {st.error}
-                  </p>
-                </div>
-              ) : status.isError ? (
-                <span className="text-muted-foreground">Danbyte restarts…</span>
-              ) : (
-                <span className="text-muted-foreground">
-                  {st?.step ? `${st.step}…` : "Starting…"}
-                </span>
-              )}
-            </div>
-            {st?.steps && st.steps.length > 0 && (
-              <UpgradeSteps steps={st.steps} />
-            )}
-            {st?.state === "failed" && st.error_tail && (
-              <details className="text-[12px]">
-                <summary className="cursor-pointer text-muted-foreground">
-                  Output of the failed step
-                </summary>
-                <pre
-                  tabIndex={0}
-                  className="mt-1 max-h-48 overflow-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap"
-                >
-                  {st.error_tail}
-                </pre>
-              </details>
-            )}
-            {st?.state === "done" && (st.warnings?.length ?? 0) > 0 && (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-[13px]">
-                <ul className="list-disc pl-5">
-                  {st.warnings!.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {st?.state === "done" &&
-              (notesAfter.data?.pending.length ?? 0) > 0 && (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-[13px]">
-                  <div className="font-medium">
-                    {notesAfter.data!.pending.length === 1
-                      ? "1 step after the upgrade"
-                      : `${notesAfter.data!.pending.length} steps after the upgrade`}
-                  </div>
-                  <ul className="mt-1 list-disc pl-5">
-                    {notesAfter.data!.pending.map((n) => (
-                      <li key={n.id}>{n.title}</li>
-                    ))}
-                  </ul>
-                  <div className="mt-1 text-muted-foreground">
-                    You find them on this page after you reload.
-                  </div>
-                </div>
-              )}
-            {st?.state === "done" && (
-              <Button size="sm" onClick={() => window.location.reload()}>
-                Reload
-              </Button>
-            )}
-            {st?.state === "failed" && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setUpgrading(false)}
-              >
-                Close
-              </Button>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
@@ -846,50 +734,39 @@ const TRIGGER_LABELS: Record<string, string> = {
   manual: "Command line",
 }
 
-/** One line on how an upgrade ended, from the stage's outcome. */
-function outcomeTitle(st: SystemUpgradeStatus): string {
-  const o = st.outcome
-  if (st.state === "done") return `Now on ${st.version_to}`
-  if (!o) return `Upgrade to ${st.version_to ?? "?"} failed`
-  switch (o.code) {
-    case "unchanged":
-      return "Upgrade failed. Nothing was changed."
-    case "restored":
-      if (o.services === "stopped")
-        return "The old version is back, but it does not run"
-      return o.database === "restored"
-        ? "Upgrade failed. The old version and its database are back."
-        : "Upgrade failed. The old version is back. The database was not changed."
-    case "restore_failed":
-      return "Upgrade failed. Danbyte is stopped."
-    default:
-      return `Upgrade to ${st.version_to ?? "?"} failed`
-  }
-}
-
-const STEP_VARIANT: Record<
-  UpgradeStep["status"],
-  "success" | "destructive" | "secondary" | "outline"
-> = {
-  ok: "success",
-  failed: "destructive",
-  running: "secondary",
-  skipped: "outline",
-}
-
-function UpgradeSteps({ steps }: { steps: UpgradeStep[] }) {
+/** Off while an upgrade runs, and says why. */
+function UpgradeButton({
+  busy,
+  why,
+  onClick,
+  children,
+}: {
+  busy: boolean
+  why?: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  const button = (
+    <Button
+      size="sm"
+      variant="outline"
+      className="h-7 text-xs"
+      disabled={busy || !!why}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  )
+  if (!why) return button
   return (
-    <div className="flex flex-wrap gap-1">
-      {steps.map((s) => (
-        <Badge
-          key={s.name}
-          variant={STEP_VARIANT[s.status]}
-          className="font-mono text-[11px]"
-        >
-          {s.name}
-        </Badge>
-      ))}
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="inline-flex">
+          {button}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{why}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -918,18 +795,21 @@ function LastUpgradeCard({ status }: { status: SystemUpgradeStatus }) {
     <SettingsCard
       title="Last upgrade"
       layout="plain"
-      className={failed ? "border-destructive/40" : undefined}
       badge={
-        <Badge variant={failed ? "destructive" : "success"}>
-          {failed ? "Failed" : "Done"}
+        <Badge
+          variant={
+            status.cancelled ? "secondary" : failed ? "destructive" : "success"
+          }
+        >
+          {status.cancelled ? "Cancelled" : failed ? "Failed" : "Done"}
         </Badge>
       }
     >
       <div className="space-y-2 text-[13px]">
         <p className="font-medium">{outcomeTitle(status)}</p>
-        {failed && status.error && (
+        {failed && !status.cancelled && status.error && (
           <p className="text-muted-foreground">
-            Failed at {status.step}: {status.error}
+            {stepName(status.step)}: {status.error}
           </p>
         )}
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
