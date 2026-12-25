@@ -32,6 +32,8 @@ Or enter your own mirror as **Source URL**. It must use `https://`, and an inter
 2. Pick the **Product**. Likely ones are first, under *Suggested*.
 3. Pick the **Cycle**, such as 22.04. Save.
 
+When the name says it clearly, such as *Ubuntu 22.04*, the card shows it as **Suggested**. Press **Use** and you are done.
+
 You need *change* on the platform. A platform has only one cycle, so make one for each release: *Debian 12* and *Debian
 13*, not only *Debian*. [Discovery](discovery-packages.md#platform-proposals) can propose the right one for each host.
 
