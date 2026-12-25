@@ -49,7 +49,6 @@ export function StatusStrip({
   height = 8,
   className,
   scope,
-  quiet,
 }: {
   segments: StatusSegment[]
   since: string
@@ -57,9 +56,6 @@ export function StatusStrip({
   height?: number
   className?: string
   scope?: StripScope
-  /** In a table of many: time that was fine is drawn in a soft tone, so that
-   * what was not stands out. Never grey: that is time without data. */
-  quiet?: boolean
 }) {
   const labels = useStatusLabels()
   const { formatDateTime } = useDateFormat()
@@ -136,10 +132,7 @@ export function StatusStrip({
                 style={{
                   left: `${b.left * 100}%`,
                   width: `max(1px, ${b.width * 100}%)`,
-                  background:
-                    quiet && b.s.status === "up"
-                      ? `color-mix(in oklab, ${statusColor(b.s.status, labels)} 45%, transparent)`
-                      : statusColor(b.s.status, labels),
+                  background: statusColor(b.s.status, labels),
                   opacity:
                     b.s.status === "unknown" || b.s.status === "skipped"
                       ? 0.45
@@ -165,13 +158,17 @@ export function StatusStrip({
           <TooltipContent
             side="top"
             variant="panel"
-            className="flex items-center gap-2"
+            className="flex max-w-none items-center gap-2 whitespace-nowrap"
           >
             <SegmentBadge segment={seg.s} />
             <span className="num">{fmtSpan(seg.b - seg.a)}</span>
             <span className="text-muted-foreground">
               {formatDateTime(seg.s.start)} → {formatDateTime(seg.s.end)}
-              {seg.s.why && <span className="block">{seg.s.why}</span>}
+              {seg.s.why && (
+                <span className="block max-w-sm whitespace-normal">
+                  {seg.s.why}
+                </span>
+              )}
             </span>
           </TooltipContent>
         )}

@@ -150,7 +150,6 @@ export function monitoredAddressColumns({
               since={strip.since}
               until={strip.until}
               scope={{ ip: r.id }}
-              quiet
             />
           </span>
         ) : null,
