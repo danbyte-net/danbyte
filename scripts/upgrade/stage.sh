@@ -31,6 +31,7 @@
 #   DANBYTE_UPGRADE_TARBALL   bundle: the upload, deleted on success
 #   DANBYTE_UPGRADE_TRIGGER   button|upload|auto|admin|installer|manual
 #   DANBYTE_UPGRADE_ATTEMPT   which try this is (auto-upgrade retries)
+#   DANBYTE_UPGRADE_PCT_BASE  the part of the progress bar a download used
 #   DANBYTE_UPGRADE_BACKUP    backup id the launcher made, or "skipped"
 #   DANBYTE_UPGRADE_BACKUP_T0, _T1   when that backup started and ended (epoch s)
 #   DANBYTE_SKIP_BACKUP=1     no pre-upgrade backup (ignored for auto)

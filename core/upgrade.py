@@ -9,6 +9,11 @@ fetches the target and hands over to the target's own
 ``scripts/upgrade/stage.sh``, which stops the services, swaps, migrates,
 verifies and starts them again - or puts everything back. Progress lands in a
 JSON file the UI polls (tolerating the window where the backend is down).
+
+On a bundle install the unit first downloads the release
+(``core/upgrade_download.py``) and then becomes the launcher, in the same
+process: no web request waits for the download, and a restart of the web
+service does not end it.
 """
 from __future__ import annotations
 
@@ -16,7 +21,9 @@ import fcntl
 import json
 import os
 import secrets
+import signal
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -40,6 +47,9 @@ STATUS_FILE = settings.BASE_DIR / ".upgrade-status.json"
 UPGRADE_SCRIPT = settings.BASE_DIR / "scripts" / "danbyte-upgrade.sh"
 BUNDLE_SCRIPT = settings.BASE_DIR / "scripts" / "danbyte-upgrade-bundle.sh"
 BUNDLE_UPLOAD = settings.BASE_DIR / ".upgrade-bundle.tar.gz"
+#: A download that is not complete yet, and what is needed to continue it.
+BUNDLE_PART = settings.BASE_DIR / ".upgrade-bundle.tar.gz.part"
+BUNDLE_PART_INFO = settings.BASE_DIR / ".upgrade-bundle.tar.gz.part.json"
 LOCK_FILE = settings.BASE_DIR / ".upgrade.lock"
 LOCK_GUARD_FILE = settings.BASE_DIR / ".upgrade.lock.guard"
 #: Where the stage keeps its journal: beside the app on the same filesystem,
@@ -62,6 +72,12 @@ LOCK_LAUNCH_GRACE_SECONDS = 120
 # keep the slot closed long enough for rollback to finish (or for an operator to
 # remove the stale marker deliberately).
 LEGACY_FAILED_GRACE_SECONDS = 6 * 60 * 60
+
+#: The steps before the stage leaves its marker (``UPGRADE_ROOTS``): whatever
+#: dies in one of them has changed nothing.
+EARLY_STEPS = frozenset({"launching", "download", "preflight", "backup"})
+#: How an upgrade that changed nothing ended, as the stage writes it.
+UNCHANGED = {"code": "unchanged", "database": "unchanged", "services": "running", "backup": ""}
 
 
 class UpgradeLaunchUncertain(RuntimeError):
@@ -221,12 +237,16 @@ def _legacy_upgrade_running(acquired_at: float = 0) -> bool:
     active = _systemd_unit_active()
     if active is True:
         return True
+    if state == "running" and st.get("step") == "download":
+        # Only the unit downloads, so it is over when the unit is.
+        return active is None
     if state == "running":
         # This could be a detached legacy process. Only a terminal status or
         # explicit operator cleanup can prove it is no longer mutating files.
         return True
     if state == "failed":
-        if st.get("launch_attempted") is False:
+        if st.get("launch_attempted") is False or st.get("stage_api"):
+            # Nothing was started, or it was written as the last thing done.
             return False
         if active is None:
             return True
@@ -235,6 +255,32 @@ def _legacy_upgrade_running(acquired_at: float = 0) -> bool:
             age = max(0, time.time() - acquired_at)
         return age is None or age < LEGACY_FAILED_GRACE_SECONDS
     return False
+
+
+def _download_alive(lock: dict) -> bool:
+    """Whether the download that holds ``lock`` still runs. Its process is
+    known by PID and start time, so a dead one frees the slot at once."""
+    alive = _pid_matches(lock.get("child_pid"), lock.get("child_pid_start"))
+    if alive is not None:
+        return alive
+    active = _systemd_unit_active()
+    if active is True:
+        return True
+    if active is False and lock.get("launch_confirmed"):
+        return False
+    launched_at = float(lock.get("launched_at") or lock.get("acquired_at") or 0)
+    return time.time() - launched_at < LOCK_LAUNCH_GRACE_SECONDS
+
+
+def _run_ended(lock: dict) -> bool:
+    """The status says that the very run ``lock`` was taken for has ended."""
+    status = _read_status()
+    if status.get("state") not in ("done", "failed"):
+        return False
+    try:
+        return int(status["started_at"]) == int(lock["status_started_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def _lock_is_active(lock: dict) -> bool:
@@ -251,6 +297,9 @@ def _lock_is_active(lock: dict) -> bool:
         if owner_identity is not False:
             return True
         return age < LOCK_PREPARE_GRACE_SECONDS
+
+    if lock.get("download"):
+        return _download_alive(lock)
 
     launched_at = float(lock.get("launched_at") or acquired_at)
     launch_age = max(0, time.time() - launched_at)
@@ -273,6 +322,8 @@ def _lock_is_active(lock: dict) -> bool:
     if active is True:
         return True
     if active is False:
+        if lock.get("launch_confirmed") and _run_ended(lock):
+            return False
         return launch_age < LOCK_LAUNCH_GRACE_SECONDS
     # A structured systemd handoff with an unavailable bus remains active while
     # status says it is running; elapsed time alone cannot prove completion.
@@ -384,6 +435,44 @@ def _upgrade_running() -> bool:
     return _legacy_upgrade_running()
 
 
+def _settled_status() -> dict:
+    """The status document. A run that was killed before it changed anything
+    could not write how it ended: it is marked as failed here, and its lock
+    removed, so that nobody waits for it and a new one can start."""
+    st = _read_status()
+    if st.get("state") != "running" or st.get("step") not in EARLY_STEPS \
+            or _upgrade_unfinished():
+        return st
+    with _upgrade_lock_guard():
+        st = _read_status()
+        if st.get("state") != "running" or st.get("step") not in EARLY_STEPS:
+            return st
+        lock = _read_lock_unlocked()
+        if lock is None:
+            # A stage started by hand runs without a lock and without the unit.
+            if st.get("step") != "download" or _systemd_unit_active() is not False:
+                return st
+        elif _lock_is_active(lock):
+            return st
+        download = st.get("step") == "download"
+        _write_status_fields(
+            state="failed",
+            error="The download stopped." if download else "The upgrade stopped.",
+            finished_at=time.time(), retryable=True, outcome=UNCHANGED,
+        )
+        if lock is not None:
+            LOCK_FILE.unlink(missing_ok=True)
+        return _read_status()
+
+
+def _can_cancel(status: dict) -> bool:
+    if status.get("state") != "running" or status.get("step") != "download":
+        return False
+    with _upgrade_lock_guard():
+        lock = _read_lock_unlocked() or {}
+    return bool(lock.get("download")) and not lock.get("cancel")
+
+
 def _next_auto_check() -> float:
     """Unix timestamp of the next scheduled auto-update check. The timer fires
     every 20 min on the :00/:20/:40 boundary (OnCalendar=*:0/20), so compute that
@@ -405,7 +494,7 @@ def system_status() -> dict:
     this as a system entry instead."""
     from .deployment import DeploymentSettings
 
-    st = _read_status()
+    st = _settled_status()
     dep = DeploymentSettings.load()
     return {
         "upgrade": {
@@ -420,6 +509,10 @@ def system_status() -> dict:
             "trigger": st.get("trigger"),
             "outcome": st.get("outcome"),
             "finished_at": st.get("finished_at"),
+            # Bytes of the release, while it is downloaded.
+            "download": st.get("download"),
+            "can_cancel": _can_cancel(st),
+            "cancelled": bool(st.get("cancelled")),
         },
         "auto_update": {
             "enabled": dep.auto_update_enabled,
@@ -455,63 +548,49 @@ def _valid_target(version: str) -> bool:
     return version in tags
 
 
-def _download_release_bundle(version: str):
-    """Download the offline bundle for ``version`` from the release repo and
-    verify its published SHA-256 before use - for a bundle install (no git) that
-    still wants one-click / automatic upgrades. Returns the local path, or
-    raises RuntimeError with a user-facing reason (missing asset, checksum
-    mismatch, network error)."""
-    import hashlib
-
+def find_release(tag: str = "", *, timeout: float = 15) -> str:
+    """The release a bundle install can upgrade to: ``tag`` when it is one of
+    the configured repository, else the newest of the configured channel, or
+    "" when that one already runs. ``RuntimeError`` says why not."""
     import httpx
 
+    from .auto_upgrade import newest_release
     from .deployment import DeploymentSettings
-    from .github import release_assets
-    from .version import DEFAULT_RELEASE_REPO
+    from .github import list_releases
+    from .version import DEFAULT_RELEASE_REPO, system_version
 
     dep = DeploymentSettings.load()
+    if dep.disable_update_check:
+        raise RuntimeError(
+            "This server is set to have no internet access. Upgrade with a release bundle, or "
+            "change it under Settings, Updates.")
     repo = dep.release_repo_url or DEFAULT_RELEASE_REPO
-    token = (dep.secrets or {}).get("release_repo_token", "")
-    assets = release_assets(repo, version, token)
-    # The build publishes danbyte-<version>-linux-x86_64.tar.gz + a .sha256.
-    bundle_name = next(
-        (n for n in assets if n.endswith(".tar.gz") and not n.endswith(".sha256")),
-        None,
-    )
-    if not bundle_name:
-        raise RuntimeError(
-            f"release {version} has no offline bundle to download - "
-            "upgrade by uploading a bundle instead."
-        )
-    sha_name = f"{bundle_name}.sha256"
-    if sha_name not in assets:
-        raise RuntimeError(
-            f"release {version} bundle has no published checksum - refusing to "
-            "install an unverifiable download."
-        )
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    with httpx.Client(timeout=300, follow_redirects=True) as client:
-        want = client.get(assets[sha_name], headers=headers)
-        want.raise_for_status()
-        expected = want.text.strip().split()[0].lower()
-        h = hashlib.sha256()
-        with client.stream("GET", assets[bundle_name], headers=headers) as resp:
-            resp.raise_for_status()
-            with open(BUNDLE_UPLOAD, "wb") as out:
-                for chunk in resp.iter_bytes(chunk_size=1 << 20):
-                    h.update(chunk)
-                    out.write(chunk)
-    got = h.hexdigest().lower()
-    if got != expected:
-        try:
-            BUNDLE_UPLOAD.unlink()
-        except OSError:
-            pass
-        raise RuntimeError(
-            "downloaded bundle failed checksum verification - aborting "
-            f"(expected {expected[:12]}…, got {got[:12]}…)."
-        )
-    return BUNDLE_UPLOAD
+    try:
+        releases = list_releases(repo, (dep.secrets or {}).get("release_repo_token", ""),
+                                 timeout=timeout)
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        raise RuntimeError(f"The list of releases could not be read: {exc}") from exc
+    if not tag:
+        return newest_release(releases, dep.update_channel, system_version()["version"])
+    tags = {r["tag"] for r in releases}
+    found = next((t for t in (tag, f"v{tag}") if t in tags), "")
+    if not found:
+        raise RuntimeError(f"'{tag}' is not a release in {repo}.")
+    if older := _older_release(found):
+        raise RuntimeError(older)
+    return found
+
+
+def _older_release(version: str) -> str:
+    """Why ``version`` cannot be installed over the running release, or "".
+    The launcher checks it too, but only once the release is downloaded."""
+    from .version import compare_versions, system_version
+
+    running = system_version()["version"]
+    if compare_versions(version, running) >= 0:
+        return ""
+    return (f"{version} is older than the release that runs, {running}. "
+            "Danbyte can't go back to an older release.")
 
 
 def _write_status_fields(**values: object) -> None:
@@ -550,6 +629,8 @@ def _record_launch_failure(exc: Exception) -> str:
             "pct": 0,
             "error": error,
             "launch_attempted": False,
+            "finished_at": time.time(),
+            "outcome": UNCHANGED,
         })
         STATUS_FILE.write_text(json.dumps(status))
     except Exception:  # noqa: BLE001 - lock release must still happen
@@ -608,6 +689,7 @@ def _systemd_run(cmd: list[str], env: dict, extra_env: dict | None, *, on_failur
     argv = ["systemd-run", "--user", "--collect", "--unit", "danbyte-upgrade"]
     for prop in (*UNIT_PROPERTIES, *((ON_FAILURE,) if on_failure else ())):
         argv += ["-p", prop]
+    argv += ["-p", f"WorkingDirectory={settings.BASE_DIR}"]
     argv.append(f"--setenv=DANBYTE_DIR={settings.BASE_DIR}")
     for key, value in (extra_env or {}).items():
         argv.append(f"--setenv={key}={value}")
@@ -722,14 +804,24 @@ def _launch_bundle(path: str, lock_owner: str, version: str | None = None,
     return _launch_command(cmd, lock_owner, extra_env)
 
 
+def _launch_download(version: str, lock_owner: str, extra_env: dict | None = None) -> str:
+    """Start the unit with the download of ``version``. The same process goes
+    on as the bundle launcher, so there is one unit and one lock to watch."""
+    _set_upgrade_lock_phase(lock_owner, "launching", download=True)
+    return _launch_command(
+        [sys.executable, str(settings.BASE_DIR / "manage.py"), "upgrade_download", version],
+        lock_owner, extra_env,
+    )
+
+
 def _write_start_status(version: str, lock_owner: str, *, trigger: str = "button",
-                        attempt: int = 1) -> None:
+                        attempt: int = 1, step: str = "launching") -> None:
     started_at = time.time()
     _set_upgrade_lock_phase(
         lock_owner, "launching", status_started_at=started_at
     )
     STATUS_FILE.write_text(json.dumps({
-        "state": "running", "step": "launching", "pct": 0,
+        "state": "running", "step": step, "pct": 0,
         "version_to": version, "started_at": started_at,
         "launch_attempted": False, "stage_api": STAGE_API,
         "trigger": trigger, "attempt": int(attempt or 1),
@@ -742,27 +834,16 @@ def start_upgrade(version: str, lock_owner: str, *, trigger: str = "button",
     scheduled auto-upgrade and ``manage.py start_upgrade``. Caller must hold
     the lock and have checked the target.
 
-    A git checkout upgrades from the tag. A bundle install has no ``.git``,
-    so we download the release's verified offline bundle and run the bundle
-    launcher - otherwise the git script would just fail on it."""
-    _write_start_status(version, lock_owner, trigger=trigger, attempt=attempt)
+    A git checkout upgrades from the tag. A bundle install has no ``.git``:
+    its unit downloads the release first. Either way this returns as soon as
+    the unit runs."""
+    git = _is_git_install()
+    _write_start_status(version, lock_owner, trigger=trigger, attempt=attempt,
+                        step="launching" if git else "download")
     env = _stage_env(trigger=trigger, skip_backup=skip_backup, attempt=attempt, fault=fault)
-    if _is_git_install():
+    if git:
         return _launch(version, lock_owner, env)
-    # Bundle install: fetch + verify the bundle for this version, then apply it.
-    try:
-        path = _download_release_bundle(version)
-    except Exception as exc:  # noqa: BLE001 - surface a readable reason
-        STATUS_FILE.write_text(json.dumps({
-            "state": "failed", "step": "download", "pct": 0,
-            "version_to": version, "error": _launch_error(exc),
-            "launch_attempted": False, "stage_api": STAGE_API,
-            "trigger": trigger, "attempt": int(attempt or 1),
-            # a network or repo hiccup: the timer may try again later
-            "retryable": True,
-        }))
-        raise
-    return _launch_bundle(str(path), lock_owner, version=version, extra_env=env)
+    return _launch_download(version, lock_owner, env)
 
 
 def _store_uploaded_bundle(upload) -> None:
@@ -839,8 +920,9 @@ def system_upgrade(request):
         )
     if (blocked := _refuse_if_containerized()) is not None:
         return blocked
-    # Atomic single-slot lock - blocks a concurrent request even during the
-    # bundle-download window (before the systemd unit is active).
+    if not _is_git_install() and (older := _older_release(version)):
+        return Response({"detail": older}, status=400)
+    # Atomic single-slot lock: a second press, the timer and a terminal wait.
     lock_owner = _acquire_upgrade_lock()
     if lock_owner is None:
         return Response({"detail": "An upgrade is already running."}, status=409)
@@ -848,7 +930,7 @@ def system_upgrade(request):
         how = start_upgrade(version, lock_owner)
     except UpgradeLaunchUncertain as exc:
         return Response({"detail": str(exc)}, status=502)
-    except Exception as exc:  # noqa: BLE001 - bundle download / verify failure
+    except Exception as exc:  # noqa: BLE001 - nothing was started
         error = _record_launch_failure(exc)
         _release_upgrade_lock(lock_owner)
         return Response({"detail": error}, status=502)
@@ -935,7 +1017,10 @@ def system_upgrade_upload(request):
     responses={
         200: OpenApiResponse(
             response=OpenApiTypes.OBJECT,
-            description="Upgrade status document (state, step, pct, version, error).",
+            description="Upgrade status document (state, step, pct, version, error), with "
+                        "`active` and `can_cancel`. While a release is downloaded, `download` "
+                        "has the bytes `done` and `total`, and `retrying` when the connection "
+                        "was lost.",
         ),
         403: OpenApiResponse(
             response=OpenApiTypes.OBJECT, description="users.manage permission required."
@@ -947,7 +1032,8 @@ def system_upgrade_upload(request):
 def system_upgrade_status(request):
     if not _require_manage(request):
         return Response({"detail": "Only administrators can do this."}, status=403)
-    return Response(_read_status())
+    status = _settled_status()
+    return Response({**status, "active": _upgrade_running(), "can_cancel": _can_cancel(status)})
 
 
 def _upgrade_process_alive() -> bool:
@@ -962,10 +1048,11 @@ def _upgrade_process_alive() -> bool:
     lock = _read_lock_unlocked()
     if lock is None:
         return False
-    for pid_key, start_key in (
-        ("child_pid", "child_pid_start"),
-        ("owner_pid", "owner_pid_start"),
-    ):
+    pids = [("child_pid", "child_pid_start")]
+    if lock.get("phase") in ("preparing", "launching"):
+        # Once launched, the owner is only the web worker that did it.
+        pids.append(("owner_pid", "owner_pid_start"))
+    for pid_key, start_key in pids:
         pid = lock.get(pid_key)
         if pid is not None and _pid_matches(pid, lock.get(start_key)) is True:
             return True
@@ -974,11 +1061,31 @@ def _upgrade_process_alive() -> bool:
     return False
 
 
+def _cancel_download() -> bool:
+    """Ask a running download to stop; False when there is none. The mark and
+    the hand-over to the launcher take the same guard, so a download that was
+    asked to stop never becomes an upgrade, and an upgrade is never asked."""
+    with _upgrade_lock_guard():
+        lock = _read_lock_unlocked()
+        if lock is None or not lock.get("download") or not _download_alive(lock):
+            return False
+        lock["cancel"] = True
+        _write_lock_unlocked(lock)
+        pid = lock.get("child_pid")
+        # Without a PID it is still starting, and reads the mark first.
+        if pid is not None and _pid_matches(pid, lock.get("child_pid_start")) is True:
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+    return True
+
+
 def _force_clear_upgrade_lock() -> None:
     """Remove the lock + transient upgrade files regardless of owner. The
     guarded caller must first confirm no real upgrade process is alive."""
     with _upgrade_lock_guard():
-        for path in (LOCK_FILE, STATUS_FILE, BUNDLE_UPLOAD):
+        for path in (LOCK_FILE, STATUS_FILE, BUNDLE_UPLOAD, BUNDLE_PART, BUNDLE_PART_INFO):
             try:
                 path.unlink()
             except OSError:
@@ -986,7 +1093,8 @@ def _force_clear_upgrade_lock() -> None:
 
 
 @extend_schema(
-    summary="Clear a stuck upgrade lock so a new upgrade can start (users.manage only)",
+    summary="Cancel the download of a release, or clear an upgrade that was cut off "
+            "(users.manage only)",
     tags=["system"],
     request=None,
     responses={
@@ -995,6 +1103,8 @@ def _force_clear_upgrade_lock() -> None:
             fields={
                 "cleared": serializers.BooleanField(),
                 "had_lock": serializers.BooleanField(),
+                "cancelled": serializers.BooleanField(
+                    help_text="A running download was asked to stop."),
             },
         ),
         403: OpenApiResponse(
@@ -1009,7 +1119,10 @@ def _force_clear_upgrade_lock() -> None:
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def system_upgrade_cancel(request):
-    """Clear a STUCK upgrade lock so a new upgrade can start. users.manage only.
+    """Stop a download, or clear a STUCK upgrade lock. users.manage only.
+
+    While the release is downloaded nothing has changed yet, so it can be
+    stopped. Later an upgrade can't.
 
     Refuses (409) if an upgrade process is genuinely still alive - otherwise
     removes the lock + stale status so the next attempt isn't blocked by "An
@@ -1024,12 +1137,14 @@ def system_upgrade_cancel(request):
                        "restore), run `danbyte-admin upgrade recover` on the host."},
             status=409,
         )
+    if _cancel_download():
+        return Response({"cleared": True, "had_lock": True, "cancelled": True})
     if _upgrade_process_alive():
         return Response(
-            {"detail": "An upgrade is genuinely still running - wait for it to "
-                       "finish or fail before cancelling."},
+            {"detail": "The upgrade is running and can't be cancelled any more. "
+                       "Wait until it is done."},
             status=409,
         )
     had_lock = LOCK_FILE.exists()
     _force_clear_upgrade_lock()
-    return Response({"cleared": True, "had_lock": had_lock})
+    return Response({"cleared": True, "had_lock": had_lock, "cancelled": False})

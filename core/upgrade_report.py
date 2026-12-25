@@ -123,6 +123,8 @@ def report_finished(status: dict | None = None) -> dict | None:
         return None
     if status.get("trigger") != "auto" and status.get("state") != "failed":
         return None
+    if status.get("cancelled"):
+        return None  # by an administrator, who knows
     key = f"{status.get('started_at')}:{status.get('version_to')}"
     if ScheduledRun.objects.filter(name=TASK, detail__report_key=key).exists():
         return None

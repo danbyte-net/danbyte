@@ -127,16 +127,23 @@ def stale_work_folders(now: float) -> Item:
 
 
 def stale_bundle(now: float) -> Item:
-    from .upgrade import BUNDLE_UPLOAD, _upgrade_running
+    from .upgrade import BUNDLE_PART, BUNDLE_PART_INFO, BUNDLE_UPLOAD, _upgrade_running
 
     item = Item("Downloaded release bundle")
-    p = Path(BUNDLE_UPLOAD)
-    try:
-        old = now - p.stat().st_mtime > BUNDLE_KEEP_SECONDS
-    except OSError:
-        return item
+    old = []
+    # A download that stopped is kept for a day: the automatic update tries
+    # again after hours and continues it.
+    for path, keep in ((BUNDLE_UPLOAD, BUNDLE_KEEP_SECONDS), (BUNDLE_PART, STALE_WORK_SECONDS),
+                       (BUNDLE_PART_INFO, STALE_WORK_SECONDS)):
+        p = Path(path)
+        try:
+            if now - p.stat().st_mtime > keep:
+                old.append(p)
+        except OSError:
+            continue
     if old and not _upgrade_running():
-        item.add(p)
+        for p in old:
+            item.add(p)
     return item
 
 

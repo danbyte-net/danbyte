@@ -12,6 +12,26 @@ Every way in, the page, a bundle, the automatic update, `danbyte upgrade` and `i
 
 It runs as the unit `danbyte-upgrade.service`, as the service account. It lives on through every restart it causes, and when a terminal closes.
 
+## The download
+
+A server from a bundle has no git. `core/upgrade_download.py` fetches the release's bundle, some 500 MB, before the launcher runs. It is the first part of the same unit:
+
+1. The request takes the lock, writes the status and starts `danbyte-upgrade.service` with `manage.py upgrade_download`. It answers at once. gunicorn ends a request after 60 seconds, and nginx waits no longer than that either.
+2. The process writes its PID and start time into the lock. Whoever reads the status sees at once when it was killed, marks the run as failed and frees the lock.
+3. When the file is complete and its SHA-256 is the published one, the process **becomes** the bundle launcher with `exec`. The unit, the PID and the lock stay the same. The launcher gets the environment the unit started with, not the one that has `.env` in it.
+
+The page, the timer and `danbyte upgrade online` all go this way.
+
+- **Time.** Only silence has a limit, 60 seconds. A lost connection is tried again up to five times, and the count starts over when a try got at least 1 MB further.
+- **Going on.** `Range` with `If-Range`, on the ETag or the date of the file. A weak ETag doesn't count. A server that can't do that, or that has another file now, sends it from the start. The checksum is of the whole file, never of parts.
+- **The part** is `.upgrade-bundle.tar.gz.part`, with a `.json` that says of what. It stays when the connection or the process ended, for a day. It goes when it can't be continued, was wrong, or was cancelled.
+- **Room.** The rest of the file and three times its size to unpack it. It is checked before the download, so that nobody waits for a file that can't be used.
+- **Cancel** is a mark in the lock and a SIGTERM. The hand-over takes the same guard, so a download is either cancelled or an upgrade, never both. A cancelled one isn't tried again by the timer.
+- **The token** of a private repository is read from the database in the process. It is on no command line and in no file. It goes to `api.github.com` only: httpx drops it when that redirects to another host.
+- **The bar.** The download fills the first 30%. `DANBYTE_UPGRADE_PCT_BASE` tells the launcher and the new release's stage, which share the rest. Without it they count as before.
+
+The status document has `download` with `done`, `total` and `retrying` in that step. Older readers skip it.
+
 ## The steps
 
 | Step | What happens | The site |
@@ -113,4 +133,4 @@ Files go to the server as `.part` and are renamed when complete, so that half a 
 
 ## Tests
 
-`core/tests_upgrade_*.py`: the bridge from 0.16, the migration, the notes and the scripts.
+`core/tests_upgrade_*.py`: the bridge from 0.16, the download, the migration, the notes and the scripts. The download is tested against a local HTTP server that is slow, drops and lies, and as the real process.

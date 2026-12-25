@@ -42,6 +42,9 @@ class HousekeepingTests(TestCase):
         self.ctx = [
             mock.patch.dict(os.environ, {"DANBYTE_LOG_DIR": str(self.logs)}),
             mock.patch("core.upgrade.BUNDLE_UPLOAD", self.base / ".upgrade-bundle.tar.gz"),
+            mock.patch("core.upgrade.BUNDLE_PART", self.base / ".upgrade-bundle.tar.gz.part"),
+            mock.patch("core.upgrade.BUNDLE_PART_INFO",
+                       self.base / ".upgrade-bundle.tar.gz.part.json"),
             mock.patch("core.upgrade._upgrade_running", return_value=False),
             mock.patch("core.upgrade.UPGRADE_ROOTS", (root / ".danbyte-upgrade",)),
         ]
@@ -125,6 +128,14 @@ class HousekeepingTests(TestCase):
         self.assertTrue(bundle.exists())
         housekeeping.run()
         self.assertFalse(bundle.exists())
+
+    def test_a_download_that_stopped_is_kept_for_a_day(self):
+        part = _touch(self.base / ".upgrade-bundle.tar.gz.part", 100, age_days=0.5)
+        housekeeping.run()
+        self.assertTrue(part.exists())
+        _touch(part, 100, age_days=2)
+        housekeeping.run()
+        self.assertFalse(part.exists())
 
     def test_wheels_no_installed_package_came_from_are_removed(self):
         from importlib import metadata

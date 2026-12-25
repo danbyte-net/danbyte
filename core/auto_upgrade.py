@@ -38,6 +38,19 @@ def in_update_window(s, now=None) -> bool:
     return True
 
 
+def newest_release(releases: list[dict], channel: str, current: str) -> str:
+    """The newest release of ``channel`` that is newer than ``current``, or "".
+    By version, not by the repo's list order; never a downgrade."""
+    from functools import cmp_to_key
+
+    from .version import compare_versions, is_newer, is_prerelease
+
+    if channel == "stable":
+        releases = [r for r in releases if not r["prerelease"] and not is_prerelease(r["tag"])]
+    newer = [r["tag"] for r in releases if is_newer(r["tag"], current)]
+    return max(newer, key=cmp_to_key(compare_versions)) if newer else ""
+
+
 #: A failure before any service stopped (a download, a resolver, a full
 #: disk, a lock) is tried again this long after the previous attempt ended -
 #: three more times at most. A failure after that point was rolled back and
@@ -82,8 +95,6 @@ def _retry_decision(last: dict, target: str) -> tuple[int, dict | None]:
 def check_and_upgrade(now=None) -> dict:
     """One scheduled tick: report how the last upgrade ended, then upgrade to
     the newest applicable release, or say why not."""
-    from functools import cmp_to_key
-
     from .deployment import DeploymentSettings
     from .github import list_releases
     from .upgrade import (
@@ -92,19 +103,17 @@ def check_and_upgrade(now=None) -> dict:
         _read_status,
         _record_launch_failure,
         _release_upgrade_lock,
+        _settled_status,
         _upgrade_running,
         start_upgrade,
     )
     from .upgrade_report import report_finished
-    from .version import (
-        DEFAULT_RELEASE_REPO,
-        compare_versions,
-        is_newer,
-        is_prerelease,
-        self_upgrade_supported,
-        system_version,
-    )
+    from .version import DEFAULT_RELEASE_REPO, self_upgrade_supported, system_version
 
+    try:
+        _settled_status()  # one that was killed counts as failed from here on
+    except OSError:
+        pass
     # Whoever started the last upgrade, the admins hear how it ended - even
     # with auto-update off.
     try:
@@ -135,13 +144,9 @@ def check_and_upgrade(now=None) -> dict:
         rels = list_releases(repo, token, timeout=15)  # background tick
     except Exception:  # noqa: BLE001 - a repo hiccup shouldn't crash the timer
         return {"skipped": "repo_unreachable"}
-    if s.update_channel == "stable":
-        rels = [r for r in rels if not r["prerelease"] and not is_prerelease(r["tag"])]
-    newer = [r["tag"] for r in rels if is_newer(r["tag"], cur)]
-    if not newer:
+    target = newest_release(rels, s.update_channel, cur)
+    if not target:
         return {"skipped": "up_to_date", "current": cur}
-    # The newest by version, not by the repo's list order; never a downgrade.
-    target = max(newer, key=cmp_to_key(compare_versions))
 
     attempt, skip = _retry_decision(_read_status(), target)
     if skip is not None:
