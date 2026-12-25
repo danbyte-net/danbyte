@@ -13,6 +13,10 @@ from integrations.winrm_client import ps_str
 
 
 class PsQuotingTests(APITestCase):
+    def test_ps_str_doubles_every_quote_powershell_knows(self):
+        for quote in "'\u2018\u2019\u201a\u201b":
+            self.assertEqual(ps_str(f"x{quote}; whoami #"), f"'x{quote * 2}; whoami #'")
+
     def test_ps_str_quotes_and_escapes(self):
         self.assertEqual(ps_str("plain"), "'plain'")
         self.assertEqual(ps_str("O'Brien"), "'O''Brien'")

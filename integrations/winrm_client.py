@@ -18,6 +18,7 @@ Two hard rules:
 from __future__ import annotations
 
 import json
+import re
 from urllib.parse import urlparse
 
 from requests.exceptions import TooManyRedirects
@@ -36,9 +37,13 @@ class WinRMError(RuntimeError):
 NOT_POWERSHELL = "The server's answer isn't from Windows PowerShell. Check the address."
 
 
+#: What PowerShell takes for a single quote: the plain one and four curly ones.
+_QUOTES = re.compile("(['\u2018\u2019\u201a\u201b])")
+
+
 def ps_str(value: str) -> str:
     """Render ``value`` as a PowerShell single-quoted string literal."""
-    return "'" + str(value).replace("'", "''") + "'"
+    return "'" + _QUOTES.sub(r"\1\1", str(value)) + "'"
 
 
 def _session(conn, ip: str):

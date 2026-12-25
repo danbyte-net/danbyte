@@ -2,6 +2,8 @@
 and a live zone-record viewer (fetched from the server on demand, not stored)."""
 from __future__ import annotations
 
+import re
+
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -53,6 +55,10 @@ class DnsZoneWriteSerializer(TenantScopedModelSerializer):
         name = (value or "").strip().rstrip(".").lower()
         if not name:
             raise serializers.ValidationError("Enter a zone name, e.g. lab.example.com.")
+        # A slash is for a reverse zone of part of a /24: 0/25.2.0.192.in-addr.arpa.
+        if not re.fullmatch(r"[\w./-]+", name):
+            raise serializers.ValidationError(
+                "A zone name has letters, digits, dots, dashes and underscores.")
         return name
 
 
