@@ -58,6 +58,10 @@ A step that fails, Ctrl+C, or an SSH session that drops puts all back at once. T
 - **`dbpurgeage` is 8 days,** because fail2ban forgets after a day by default, and a block of a week would be gone after a restart.
 - **OpenSSH 9.8** and later log as `sshd-session`. The jail reads both names from the journal. Debian 12 and 13 have no `auth.log`.
 
+### Room for connections
+
+With a firewall, the kernel remembers each connection, and a ping without an answer for 30 seconds. How many fit depends on the memory: a server with less than 1 GB has room for a few thousand, and a sweep of 8,000 addresses fills that. New connections then fail, and checks go down that are up. So `net.netfilter.nf_conntrack_max` is raised to 262144 where it is lower. `/etc/modules-load.d/danbyte-harden.conf` loads the module early, because otherwise the setting doesn't exist yet when the server starts.
+
 ### What it leaves as it is
 
 - An SSH setting that is stricter already.

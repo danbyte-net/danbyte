@@ -45,7 +45,7 @@ Then it shows the plan and asks **Go on?** `--dry-run` stops there.
 | Firewall (`ufw`) | Closes all ports. Opens 443 and 80 for your list, SSH for its list, and ping. The server itself can still reach everything |
 | fail2ban | Blocks an address after many wrong passwords. See below |
 | SSH | No sign-in as root with a password, 4 tries for each connection, no X11 |
-| Kernel | Refuses redirects and packets that choose their own route |
+| Kernel | Refuses redirects and packets that choose their own route. Makes room for the connections of large sweeps |
 | Security updates | Install by themselves. The server never restarts by itself |
 | Checks | Says if `.env`, PostgreSQL, Redis or the certificate need work. Changes nothing |
 

@@ -279,6 +279,7 @@ class Server(SimpleTestCase):
         for path in ("net/ipv4/tcp_syncookies", *(
                 name.format(link) for name in harden.SYSCTL for link in ("all", "default", "eth0"))):
             self.put(f"/proc/sys/{path}", "1\n" if "rp_filter" not in path else "0\n")
+        self.put(f"/proc/sys/{harden.CONNECTIONS}", "7680\n")
         self.app = self.root / "opt/danbyte/danbyte"
         self.put("/opt/danbyte/danbyte/.env", "REDIS_PASSWORD=x\n")
         self.put("/opt/danbyte/danbyte/deploy/harden/ports.json",
@@ -527,6 +528,32 @@ class HardenTests(Server):
         self.ok(self.run_it("-y", *self.LISTS))
         self.assertEqual(self.get("/proc/sys/net/ipv4/conf/all/rp_filter").strip(), "1")
         self.assertNotIn("rp_filter", self.get("/etc/sysctl.d/98-danbyte-harden.conf"))
+
+    def test_there_is_room_for_the_connections_of_a_sweep(self):
+        path, module = f"/proc/sys/{harden.CONNECTIONS}", "/etc/modules-load.d/danbyte-harden.conf"
+        self.ok(self.run_it("-y", *self.LISTS))
+        self.assertEqual(self.get(path).strip(), "262144")
+        self.assertIn("nf_conntrack", self.get(module))
+        self.assertIn("nf_conntrack_max = 262144", self.get("/etc/sysctl.d/98-danbyte-harden.conf"))
+        self.assertIn("Nothing to change", self.ok(self.run_it("-y", *self.LISTS)))
+        self.ok(self.run_it("undo", "-y"))
+        self.assertEqual(self.get(path).strip(), "7680")
+        self.assertFalse(self.there(module))
+        # A server that has more keeps it.
+        self.put(path, "1048576\n")
+        self.ok(self.run_it("-y", *self.LISTS))
+        self.assertEqual(self.get(path).strip(), "1048576")
+        self.assertFalse(self.there(module))
+
+    def test_a_server_hardened_before_gets_the_room_too(self):
+        path = self.root / "proc/sys" / harden.CONNECTIONS
+        path.unlink()
+        self.ok(self.run_it("-y", *self.LISTS))
+        path.write_text("7680\n")
+        self.ok(self.run_it("sync"))
+        self.assertEqual(path.read_text().strip(), "262144")
+        self.assertIn("Kernel            ok", self.ok(self.run_it("status")))
+        self.assertIn("Nothing to change", self.ok(self.run_it("-y", *self.LISTS)))
 
     def test_behind_a_proxy(self):
         self.ok(self.run_it("-y", *self.LISTS, "--proxy", "10.0.0.9"))

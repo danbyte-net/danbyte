@@ -74,6 +74,7 @@ SITE = "/etc/nginx/sites-available/danbyte.conf"
 WATCH_LOG = "/var/log/nginx/danbyte-watch.log"
 SSHD_CONF = "/etc/ssh/sshd_config.d/10-danbyte.conf"
 SYSCTL_CONF = "/etc/sysctl.d/98-danbyte-harden.conf"
+MODULES_CONF = "/etc/modules-load.d/danbyte-harden.conf"
 APT_CONF = "/etc/apt/apt.conf.d/52danbyte-harden"
 JAIL_CONF = "/etc/fail2ban/jail.d/zz-danbyte.conf"
 F2B_CONF = "/etc/fail2ban/fail2ban.d/danbyte.conf"
@@ -87,7 +88,7 @@ BANNED_DIR = "/etc/nginx/danbyte-banned"
 
 #: What the way back puts back: every file a run may change.
 CHANGED = (
-    CONFIG, PORTS, ORIGIN, SSHD_CONF, SYSCTL_CONF, APT_CONF, JAIL_CONF, F2B_CONF,
+    CONFIG, PORTS, ORIGIN, SSHD_CONF, SYSCTL_CONF, MODULES_CONF, APT_CONF, JAIL_CONF, F2B_CONF,
     LOGIN_FILTER, PROBE_FILTER, NGINX_ACTION, NGINX_WATCH, NGINX_REAL_IP, NGINX_BANNED,
     "/etc/default/ufw", "/etc/ufw/ufw.conf", "/etc/ufw/user.rules", "/etc/ufw/user6.rules",
     f"{UNITS}/{CHECK}.service", f"{UNITS}/{CHECK}.timer",
@@ -754,6 +755,12 @@ SYSCTL = {
     "net/ipv6/conf/{}/accept_source_route": "0",
 }
 
+# With a firewall the kernel remembers each connection, and a ping without an
+# answer for 30 seconds. A small server has room for a few thousand: a sweep of
+# a network fills that, and then checks fail. Its module has to be there first.
+CONNECTIONS = "net/netfilter/nf_conntrack_max"
+CONNECTIONS_MAX = 262144
+
 
 class Kernel:
     id, title = "kernel", "Kernel"
@@ -771,6 +778,9 @@ class Kernel:
             folder = real(f"/proc/sys/{name.split('{')[0]}")
             for link in sorted(folder.iterdir()) if folder.is_dir() else []:
                 out[name.format(link.name)] = value
+        was = (origin.get("sysctl") or {}).get(CONNECTIONS) or Kernel.now(CONNECTIONS)
+        if was.isdigit() and int(was) < CONNECTIONS_MAX or read(MODULES_CONF):
+            out[CONNECTIONS] = str(CONNECTIONS_MAX)
         return {k: v for k, v in out.items() if real(f"/proc/sys/{k}").exists()}
 
     @staticmethod
@@ -784,6 +794,8 @@ class Kernel:
         for name, value in SYSCTL.items():
             if not (name.endswith("rp_filter") and strict):
                 lines += [f"{name.format(link)} = {value}" for link in ("all", "default", "*")]
+        if CONNECTIONS in Kernel.values():
+            lines.append(f"{CONNECTIONS} = {CONNECTIONS_MAX}")
         return "\n".join(lines) + "\n"
 
     @classmethod
@@ -802,6 +814,8 @@ class Kernel:
 
     @classmethod
     def apply(cls, cfg: dict) -> None:
+        if CONNECTIONS in cls.values():
+            write(MODULES_CONF, f"{MARK}\nnf_conntrack\n")
         write(SYSCTL_CONF, cls.text())
         cls.set(cls.values())
 
@@ -1659,6 +1673,8 @@ def check_works(cfg: dict, was_healthy: bool | None) -> None:
 def harden(cfg: dict, unattended: bool) -> int:
     """Do what differs, with the way back running."""
     state = None
+    if Kernel.writable():
+        run("modprobe", "nf_conntrack")  # ufw needs it too; its limit is then known
     if not read_json(ORIGIN):
         # Before the packages: some switch themselves on when installed.
         state = server_state()
@@ -1772,7 +1788,7 @@ def undo(args, asker: Asker) -> int:
             write("/etc/default/ufw", text)
             if origin["ufw_active"]:
                 run("ufw", "reload", ok=True)
-    for path in (SSHD_CONF, SYSCTL_CONF, APT_CONF, JAIL_CONF, F2B_CONF, LOGIN_FILTER, PROBE_FILTER,
+    for path in (SSHD_CONF, SYSCTL_CONF, MODULES_CONF, APT_CONF, JAIL_CONF, F2B_CONF, LOGIN_FILTER, PROBE_FILTER,
                  NGINX_ACTION, NGINX_WATCH, NGINX_REAL_IP, NGINX_BANNED):
         if MARK.lstrip("# ") in (read(path) or ""):
             remove(path)
