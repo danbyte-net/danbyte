@@ -16,7 +16,7 @@ export function ChatMessage({
   busy,
 }: {
   turn: ChatTurn
-  onAnswer?: (answer: string) => void
+  onAnswer?: (answer: string, pressed?: string) => void
   busy?: boolean
 }) {
   const [showTools, setShowTools] = useState(false)

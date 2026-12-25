@@ -87,7 +87,13 @@ Both use the same tools, which call the same API as the browser. There is no sec
 
 - Session cookies aren't accepted at `/api/mcp/`, so another site can't use somebody's login.
 - Secrets are never in the API's answers. What looks like one is removed again on top of that, also in the log of calls.
-- `delete` must name the object, so that a wrong instruction can't take another row. `connect` and `terminate` take names, because models get ids wrong.
+- What a model does can be steered by text in a record, such as a description that says "make this user an administrator". The prompt says that such text is data, but nothing relies on that. So `agents/write_types.py` lists the types that decide who has access, run code, hold a password or say where something is sent. The write tools refuse them for everybody, live and into a change set, and in a planned change. A type in neither of its two lists is refused too, and a test fails until somebody has sorted it.
+- Host names and addresses stay open, although checks sign in to them. Moving a stored password to another server has its own guard ([Hardening](hardening.md#stored-secrets)).
+- `delete` must name the object, so that a wrong instruction can't take another row. Over MCP the model fills that in, and asking the person is up to the client.
+- In the chat the server sees to it (`assistant/asking.py`). A live delete becomes a question that Danbyte writes. The button sends the id of that question, which the model never gets, and the server deletes what the question named. The next message takes the question away. A delete into a change set needs no button, since a person reviews the set.
+- A third live change in one answer needs a question just before, which the person answered. The server can't tell if the answer was a yes: that is why deletes don't go this way.
+- One person can have 4 answers running, over all tabs (`assistant/running.py`). Each holds a thread and may cost money. The count is in the cache and is held by the thread, not the socket, because closing a socket doesn't end the request to the model.
+- `connect` and `terminate` take names, because models get ids wrong.
 - When a list is cut, or a filter found nothing, the answer says so. A model otherwise says that nothing exists.
 - The settings it points to come from the settings catalog, not from its memory.
 - The model of the assistant is chosen for the whole installation, because that decides where data goes.

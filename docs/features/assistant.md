@@ -29,9 +29,13 @@ Press the chat button, or ⌘J or Ctrl+J. Below each answer you see what it look
 |---|---|
 | Look things up | Everything you may see, up to a limit of rows. It says when there was more |
 | Show the way | "Where do I change …?" gives a link to the setting |
-| Change something | Only with **Agent access: allow writes** on, and only what you may change. The change log has your name and *Via: Assistant* |
+| Change something | Only with **Agent access: allow writes** on, and only what you may change. For more than two changes at once it asks you first. The change log has your name and *Via: Assistant* |
+| Delete something | It shows you the names and asks. Nothing goes until you pick **Delete** there: typing *yes* isn't enough |
 | Make a [compliance rule](compliance.md) or a rule for [automatic tags](automatic-tags.md) | It shows the rule and how many hosts it is about, and asks before it saves. **Open in the form** goes on by hand |
-| Write a [script](scripts.md) or a [blueprint](blueprints.md) | It saves it, or shows it to copy. You run or deploy it yourself |
+| Write a [blueprint](blueprints.md) | It saves it, or shows it to copy. You deploy it yourself |
+| Write a [script](scripts.md) | It shows it to copy. You save and run it yourself |
+
+It can't change users, permissions, credentials, connections or [other things that only a person does](agent-access.md#by-hand). It says where you can.
 
 If assistants may only [propose](change-sets/propose.md), its changes go in a change set for you to review. It never sees stored passwords: in what it looked up, they read `•••`.
 
@@ -65,6 +69,7 @@ A model can be wrong. Check what matters on the page itself.
 | Could not reach … | The address is wrong, or the local model isn't running |
 | … is not a public address | An internal address only works with the local model |
 | … answered with a redirect | Use the address it leads to |
+| You have 4 answers running already | Wait until one is done. Other tabs and forms count too |
 | Not connected | `danbyte-ws` isn't running, or your proxy doesn't pass on `/ws/` |
 
 How it works inside: [Automation: how it works](../architecture/automation.md#assistant).
