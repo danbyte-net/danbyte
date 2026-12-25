@@ -25,6 +25,8 @@ from datetime import datetime, timedelta
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 
+from core.tenant_lock import leave_out
+
 log = logging.getLogger("monitoring.gaps")
 
 #: The segment note, and what it reads as on a page: *Not measured*.
@@ -257,7 +259,7 @@ def rewrite(now) -> int:
         at = max(gap.rolled_to or _floor(gap.starts_at, HOUR), kept)
         stop = min(at + HOURS_PER_RUN * HOUR, end)
         tenants = [gap.tenant_id] if gap.tenant_id else list(
-            Tenant.objects.values_list("pk", flat=True))
+            leave_out(Tenant.objects.all(), "pk").values_list("pk", flat=True))
         for tenant_id in tenants if stop > at else ():
             only = None
             if gap.states is not None:

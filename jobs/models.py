@@ -31,8 +31,11 @@ class BackgroundRun(TimestampedModel):
     ACTIVE = (QUEUED, RUNNING)
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    #: Whose work it is. None: the deployment's, such as deleting a tenant,
+    #: which has to outlive the tenant.
     tenant = models.ForeignKey(
-        "core.Tenant", on_delete=models.CASCADE, related_name="background_runs")
+        "core.Tenant", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="background_runs")
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="background_runs")

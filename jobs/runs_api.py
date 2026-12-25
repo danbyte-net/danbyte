@@ -5,6 +5,7 @@ too and may cancel them; nobody else learns they exist.
 """
 from __future__ import annotations
 
+from django.db.models import Q
 from django.http import FileResponse
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -41,12 +42,23 @@ def _is_admin(request, tenant) -> bool:
 
 
 def visible(request):
-    """The runs this person may see, in the active tenant."""
+    """The runs this person may see: those of the active tenant, and of the
+    deployment's own (no tenant) theirs, or all for a deployment admin. An API
+    token sees of the latter only what it started itself."""
+    from auth_api.permissions import can_manage_deployment
+
     tenant = _tenant(request)
+    own = Q(tenant=None)
+    if request.auth is not None:
+        own &= Q(user=request.user, token_id=request.auth.pk)
+    elif not can_manage_deployment(request.user):
+        own &= Q(user=request.user)
     if tenant is None:
-        return BackgroundRun.objects.none()
-    qs = BackgroundRun.objects.filter(tenant=tenant)
-    return qs if _is_admin(request, tenant) else qs.filter(user=request.user)
+        return BackgroundRun.objects.filter(own)
+    here = Q(tenant=tenant)
+    if not _is_admin(request, tenant):
+        here &= Q(user=request.user)
+    return BackgroundRun.objects.filter(here | own)
 
 
 def _get(request, run_id):
@@ -63,7 +75,7 @@ def waiting_for(run) -> str:
         return ""
     running = BackgroundRun.objects.filter(state=BackgroundRun.RUNNING)
     if running.filter(tenant_id=run.tenant_id, kind=run.kind).exists():
-        return f"Waiting for another {run.kind} to finish"
+        return f"Waiting for another {run.kind.replace('_', ' ')} to finish"
     if running.count() >= runs.MAX_RUNNING:
         return "Waiting for other work to finish"
     return "Waiting to start"
@@ -195,6 +207,8 @@ def run_continue(request, run_id):
     except runs.QueueDown:
         return Response({"detail": "The job queue can't be reached. Try again in a minute."},
                         status=503)
+    except runs.Stop as exc:
+        return Response({"detail": str(exc)}, status=409)
     if run is None:
         return Response({"detail": "There is nothing left to continue."}, status=400)
     return Response(run_json(run, request))

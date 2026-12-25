@@ -26,6 +26,8 @@ from django.conf import settings
 from django.db.models import F
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 from .models import CheckResult, MonitoringGap, SnmpInterfaceSample, StateTransition
 
 _BATCH = 5000
@@ -101,7 +103,7 @@ def prune_mac_sightings(now=None) -> dict:
     default_days = MAC_SETTING_DEFAULTS["mac_retention_days"]
     out = {"mac_closed": 0, "mac_deleted": 0, "arp_closed": 0, "arp_deleted": 0,
            "neighbor_closed": 0, "neighbor_deleted": 0}
-    for tenant_id in Tenant.objects.values_list("pk", flat=True):
+    for tenant_id in leave_out(Tenant.objects.all(), "pk").values_list("pk", flat=True):
         days = max(1, int(days_by_tenant.get(tenant_id) or default_days))
         cutoff = now - timedelta(days=days)
         for model, key in ((MacSighting, "mac"), (ArpSighting, "arp"),

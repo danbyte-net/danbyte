@@ -39,6 +39,7 @@ import { UpdatePrompt } from "@/components/update-prompt"
 import { PresenceProvider } from "@/lib/presence-context"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { IntegrationGate } from "@/components/integration-gate"
+import { TenantDeletingGate } from "@/components/tenant-deleting"
 import { IncomingDeliveriesCard } from "@/components/delivery-card"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -48,7 +49,7 @@ import { Fragment, useEffect, useState } from "react"
 import { useMe } from "@/lib/use-me"
 import { useLoadStatusLabels } from "@/components/monitoring/status-palette"
 import { pageTitle, setTitleSuffix } from "@/lib/page-title"
-import { setUnauthorizedHandler } from "@/lib/api"
+import { setTenantDeletingHandler, setUnauthorizedHandler } from "@/lib/api"
 import { PlanDetailsHost } from "@/components/planning/plan-details"
 import { EditConflictHost } from "@/components/edit-conflict-dialog"
 import { ProveDialogHost } from "@/components/prove-dialog"
@@ -81,7 +82,7 @@ const queryClient = new QueryClient({
       // 6+ seconds. Other errors still get the default 3 retries.
       retry: (failureCount, error) => {
         const status = (error as { status?: number } | undefined)?.status
-        if (status === 401 || status === 403 || status === 404) return false
+        if (status && [401, 403, 404, 409].includes(status)) return false
         return failureCount < 3
       },
     },
@@ -92,6 +93,14 @@ const queryClient = new QueryClient({
 // below then redirects to /login. Registered once, module-side.
 setUnauthorizedHandler(() => {
   queryClient.invalidateQueries({ queryKey: ["me"] })
+})
+// Their tenant is being deleted: `me` says so, and the gate below shows it.
+// Every request of a page is refused then; asking once is enough.
+setTenantDeletingHandler(() => {
+  void queryClient.refetchQueries(
+    { queryKey: ["me"] },
+    { cancelRefetch: false }
+  )
 })
 
 // FOUC fix: this script runs SYNCHRONOUSLY in the document <head> before
@@ -297,13 +306,15 @@ function AppLayout() {
               <ErrorBoundary resetKey={pathname}>
                 {/* An integration's pages while it is switched off: an
                     empty state, not the API's 404 (#429). */}
-                <IntegrationGate pathname={pathname}>
-                  <ChangeSetGuard>
-                    <Fragment key={epoch}>
-                      <Outlet />
-                    </Fragment>
-                  </ChangeSetGuard>
-                </IntegrationGate>
+                <TenantDeletingGate pathname={pathname}>
+                  <IntegrationGate pathname={pathname}>
+                    <ChangeSetGuard>
+                      <Fragment key={epoch}>
+                        <Outlet />
+                      </Fragment>
+                    </ChangeSetGuard>
+                  </IntegrationGate>
+                </TenantDeletingGate>
               </ErrorBoundary>
             </div>
             {/* First-time setup wizard - opens by itself on a fresh install

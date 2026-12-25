@@ -327,11 +327,22 @@ def me_json(request):
         # Rack capacity levels (tenant setting): percentages above which
         # space, power and port fill turn amber and red.
         "capacity_thresholds": capacity_thresholds(tenant),
+        # The tenant they are in is being deleted: they are in none, and are
+        # told so (core/tenant_lock.py).
+        "tenant_deleting": _being_deleted(request) if tenant is None else None,
         "active_tenant": (
             {"id": str(tenant.id), "name": tenant.name, "slug": tenant.slug}
             if tenant is not None else None
         ),
     })
+
+
+def _being_deleted(request) -> dict | None:
+    from .permissions import chosen_tenant
+
+    tenant = chosen_tenant(request.user, request.session)
+    return ({"id": str(tenant.id), "name": tenant.name}
+            if tenant is not None and tenant.deleting_at else None)
 
 
 @require_http_methods(["GET", "PUT"])

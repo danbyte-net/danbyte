@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { api, type Tenant, type TenantGroup } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { BackgroundRun, Tenant, TenantGroup } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { refreshTenants } from "@/components/tenant-deleting"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import { Label } from "@/components/ui/label"
@@ -229,16 +231,24 @@ function BulkDeleteConfirm({
   )
   const m = useMutation({
     mutationFn: () =>
-      api<{ deleted: number }>("/api/tenants/bulk-delete/", {
+      api<{
+        deleted: number
+        /** The large ones, each deleted by a run of its own. */
+        runs: BackgroundRun[]
+        failed: { id: string; name: string; detail: string }[]
+      }>("/api/tenants/bulk-delete/", {
         method: "POST",
         body: JSON.stringify({ ids }),
       }),
-    onSuccess: (res) => {
-      toast.success(
-        `Deleted ${res.deleted} tenant${res.deleted === 1 ? "" : "s"}.`
-      )
-      qc.invalidateQueries({ queryKey: ["tenants"] })
-      qc.invalidateQueries({ queryKey: ["tenants-picker"] })
+    onSuccess: ({ deleted, runs, failed }) => {
+      const some = (n: number) => `${n} tenant${n === 1 ? "" : "s"}`
+      if (deleted) toast.success(`Deleted ${some(deleted)}.`)
+      if (runs.length)
+        toast.info(
+          `Deleting ${runs.length === 1 ? runs[0].title : some(runs.length)}. You get a notification.`
+        )
+      for (const f of failed) toast.error(`${f.name}: ${f.detail}`)
+      refreshTenants(qc)
       onOpenChange(false)
       onDone()
     },

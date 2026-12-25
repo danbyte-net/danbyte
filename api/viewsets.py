@@ -6,12 +6,13 @@ the old Django UI used) so a user can never see another tenant's data.
 from __future__ import annotations
 
 import re
+import time
 import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models.functions import Coalesce
-from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Count, Exists, OuterRef, Prefetch, ProtectedError, Q, Subquery
 from django.utils.text import slugify
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -35,7 +36,7 @@ from audit.bulk import apply_and_log_bulk_tags, log_bulk_delete, log_bulk_update
 from auth_api import working_site
 from auth_api.drf import RBACViewSetMixin, restrict_for_view
 from auth_api.people_scope import current as people_now
-from core import numbers
+from core import numbers, tenant_lock
 from core.body_fields import NamesUnknownFieldsMixin
 from core.errors import NETWORK_ERRORS, public_error
 from core.models import Organization, Tag, Tenant, TenantGroup
@@ -3264,6 +3265,12 @@ class TenantGroupViewSet(EditVersionMixin, viewsets.ModelViewSet):
         serializer.save(org=org)
 
 
+NO_QUEUE_TO_DELETE = ("The job queue can't be reached, and this tenant is too large to delete "
+                      "without it. Nothing was deleted. Try again in a minute.")
+#: A bulk delete goes on with runs after this long.
+TENANTS_AT_ONCE_SECONDS = 10
+
+
 class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Tenants. Reads + ``switch``/``active`` stay open to every member (the
     tenant switcher must work for users with no explicit tenant grant), but
@@ -3302,10 +3309,12 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
         user = getattr(self.request, "user", None)
         tenants = ()
         if not (user and user.is_superuser):
-            from auth_api.permissions import user_tenants
+            from auth_api.permissions import user_tenants_listed
 
-            tenants = list(user_tenants(user))
+            tenants = list(user_tenants_listed(user))
             qs = qs.filter(pk__in=[t.pk for t in tenants])
+        if self.get_serializer_class() is TenantPickerSerializer:
+            qs = qs.filter(deleting_at=None)  # not to be chosen
         search = self.request.query_params.get("search", "").strip()
         if search:
             qs = qs.filter(name__icontains=search) | qs.filter(slug__icontains=search) | qs.filter(cf_text_q(qs.model, search))
@@ -3403,31 +3412,99 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
             return Response({"id": None})
         return Response(TenantPickerSerializer(tenant).data)
 
+    def get_object(self):
+        tenant = super().get_object()
+        if tenant.deleting_at and self.action in (
+                "update", "partial_update", "switch", "picture"):
+            raise tenant_lock.BeingDeleted(tenant)
+        return tenant
+
+    @extend_schema(
+        summary="Delete a tenant and everything in it",
+        description="A large one is deleted by a background run: 202 with ``run``, whose "
+                    "``url`` says how far it is. Nobody can work in the tenant meanwhile. "
+                    "All of it goes or nothing does.",
+        responses={
+            204: OpenApiResponse(description="Deleted."),
+            202: OpenApiResponse(OpenApiTypes.OBJECT, description="``run``: it is being deleted."),
+        })
     def destroy(self, request, *args, **kwargs):
         # A tenant's own catalogs (Status/VRF/Site/DeviceRole/…) PROTECT it, so a
         # plain delete always 409s once the tenant has data. This is the
         # deliberate teardown - the UI's type-the-name confirm is the guard.
-        from core.tenant_delete import force_delete_tenant
+        from api.io_views import KEY_REUSED
+        from jobs.runs import KeyReused, QueueDown
+        from jobs.runs_api import run_json
 
         tenant = self.get_object()
-        log_bulk_delete([tenant])
-        force_delete_tenant(tenant)
-        return Response(status=drf_status.HTTP_204_NO_CONTENT)
+        try:
+            run = self._delete(request, tenant)
+        except QueueDown:
+            return Response({"detail": NO_QUEUE_TO_DELETE}, status=503)
+        except KeyReused:
+            return Response({"detail": KEY_REUSED}, status=409)
+        if run is None:
+            return Response(status=drf_status.HTTP_204_NO_CONTENT)
+        return Response({"run": run_json(run, request)}, status=drf_status.HTTP_202_ACCEPTED)
 
+    def _delete(self, request, tenant, now=True):
+        """Delete a small tenant (None), or start the run that does it. Asked
+        again meanwhile: the run that is going on."""
+        from core import tenant_delete_run as big
+        from core.tenant_delete import force_delete_tenant, rows_of
+        from jobs.runs_api import visible
+
+        if not tenant.deleting_at:
+            if now and rows_of(tenant, big.LARGE + 1) <= big.LARGE:
+                with transaction.atomic():
+                    log_bulk_delete([tenant])
+                    force_delete_tenant(tenant)
+                return None
+            return big.start(request, tenant, _get_active_tenant(request))
+        run = big.run_of(tenant)
+        if run is None or not visible(request).filter(pk=run.pk).exists():
+            raise tenant_lock.BeingDeleted(tenant)
+        return run
+
+    @extend_schema(
+        summary="Delete tenants and everything in them",
+        description="``deleted`` counts those that are gone, ``runs`` are the background runs of "
+                    "the large ones, one each, and ``failed`` says what was not deleted and why.",
+        request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["post"], url_path="bulk-delete")
     def bulk_delete(self, request):
-        """POST {ids:[...]} → force-delete each tenant and everything it owns."""
-        from core.tenant_delete import force_delete_tenant
+        """POST {ids:[...]} → delete each tenant and everything it owns. Each
+        on its own: one that can't be deleted does not keep the others."""
+        from jobs.runs import KeyReused, QueueDown
+        from jobs.runs_api import run_json
 
         ids = bulk_ids(request)
         rows = list(self.get_queryset().filter(pk__in=ids))
-        log_bulk_delete(rows)  # log intent before the rows (and their data) vanish
-        deleted = 0
-        with transaction.atomic():
-            for tenant in rows:
-                force_delete_tenant(tenant)
-                deleted += 1
-        return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
+        # The one they are in last: their rights may be from there.
+        here = _get_active_tenant(request)
+        rows.sort(key=lambda t: here is not None and t.pk == here.pk)
+        end = time.monotonic() + TENANTS_AT_ONCE_SECONDS
+        deleted, started, failed = 0, [], []
+        for tenant in rows:
+            try:
+                run = self._delete(request, tenant, now=time.monotonic() < end)
+            except QueueDown:
+                why = NO_QUEUE_TO_DELETE
+            except KeyReused:
+                why = "This Idempotency-Key was already used."
+            except tenant_lock.BeingDeleted:
+                why = "It is already being deleted."
+            except (ProtectedError, DatabaseError) as exc:
+                why = public_error(exc, fallback="It could not be deleted. The details are in "
+                                                 "the server log.")
+            else:
+                if run is None:
+                    deleted += 1
+                else:
+                    started.append(run_json(run, request))
+                continue
+            failed.append({"id": str(tenant.pk), "name": tenant.name, "detail": why})
+        return Response({"deleted": deleted, "runs": started, "failed": failed})
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
     @versioned_bulk
@@ -3457,7 +3534,10 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
         qs = self.get_queryset().filter(pk__in=ids)
         with transaction.atomic():
             rows = list(qs)
-            updated = qs.update(**updates)
+            for tenant in rows:
+                if tenant.deleting_at:
+                    raise tenant_lock.BeingDeleted(tenant)
+            updated = qs.filter(deleting_at=None).update(**updates)
             log_bulk_update(rows, updates)
         return Response({"updated": updated}, status=drf_status.HTTP_200_OK)
 

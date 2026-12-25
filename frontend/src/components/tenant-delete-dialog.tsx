@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { api, type Tenant } from "@/lib/api"
+import { api, backgroundRuns } from "@/lib/api"
+import type { BackgroundRun, Tenant } from "@/lib/api"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +16,10 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  refreshTenants,
+  TenantDeletingDialog,
+} from "@/components/tenant-deleting"
 import { apiErrorToast } from "@/lib/api-toast"
 
 export interface TenantDeleteDialogProps {
@@ -25,7 +30,8 @@ export interface TenantDeleteDialogProps {
 
 // Tenant deletes are catastrophic - every prefix/IP/VLAN under them
 // cascades. Require the user to type the tenant name to confirm, like
-// GitHub does for repo deletion.
+// GitHub does for repo deletion. A large one is deleted by a background run,
+// which is shown here then, also to who opens this again.
 export function TenantDeleteDialog({
   tenant,
   onOpenChange,
@@ -34,18 +40,49 @@ export function TenantDeleteDialog({
   const qc = useQueryClient()
   const [typed, setTyped] = useState("")
 
+  const [started, setStarted] = useState<{ of: string; run: string }>()
+  const going = useQuery({
+    queryKey: ["background-runs", "tenant_delete", tenant?.id],
+    queryFn: () => backgroundRuns("?kind=tenant_delete&active=1"),
+    enabled: !!tenant?.deleting,
+    gcTime: 0,
+  })
+  const found = going.data?.find((r) => r.object_id === tenant?.id)?.id
+  // Kept: once it is through it is no longer among them.
+  if (tenant && found && started?.run !== found)
+    setStarted({ of: tenant.id, run: found })
+
   const m = useMutation({
     mutationFn: () =>
-      api<void>(`/api/tenants/${tenant!.id}/`, { method: "DELETE" }),
-    onSuccess: () => {
+      api<{ run: BackgroundRun } | undefined>(`/api/tenants/${tenant!.id}/`, {
+        method: "DELETE",
+      }),
+    onSuccess: (answer) => {
+      setTyped("")
+      refreshTenants(qc, !answer)
+      if (answer) {
+        setStarted({ of: tenant!.id, run: answer.run.id })
+        return
+      }
       toast.success(`Deleted ${tenant!.name}`)
-      qc.invalidateQueries({ queryKey: ["tenants"] })
-      qc.invalidateQueries({ queryKey: ["tenants-picker"] })
       onOpenChange(false)
       onDeleted?.()
     },
     onError: (err) => apiErrorToast(err),
   })
+
+  if (tenant && started?.of === tenant.id)
+    return (
+      <TenantDeletingDialog
+        runId={started.run}
+        name={tenant.name}
+        onClose={(deleted) => {
+          setStarted(undefined)
+          onOpenChange(false)
+          if (deleted) onDeleted?.()
+        }}
+      />
+    )
 
   const matches = typed === tenant?.name
   const total =

@@ -129,14 +129,16 @@ def can_grant_superuser(user) -> bool:
     return has_action(user, None, "user", "grant_superuser")
 
 
-def active_tenant(user, session=None):
-    """The tenant a signed-in user is working in, the way every HTTP view
-    resolves it: the session's choice if still allowed, else the profile's
-    home tenant, else the first allowed one. Sockets go through here too, so
-    a fresh login with no tenant switch yet is not turned away."""
+def chosen_tenant(user, session=None):
+    """The tenant a signed-in user is working in: the session's choice if still
+    allowed, else the profile's home tenant, else the first allowed one. It may
+    be one that is being deleted (``deleting_at``): nobody is moved to another
+    tenant without a word, they are told (``core.tenant_lock``)."""
     if user is None or not getattr(user, "is_authenticated", False):
         return None
-    allowed = user_tenants(user)
+    from core.tenant_lock import WORKED_IN
+
+    allowed = _tenants_of(user, WORKED_IN)
     tid = session.get("current_tenant_id") if session else None
     if tid:
         t = allowed.filter(pk=tid).first()
@@ -148,6 +150,14 @@ def active_tenant(user, session=None):
         if t is not None:
             return t
     return allowed.first()
+
+
+def active_tenant(user, session=None):
+    """:func:`chosen_tenant`, or None while that one is being deleted. Sockets
+    go through here, every HTTP view through ``api.views._get_active_tenant``,
+    so a fresh login with no tenant switch yet is not turned away."""
+    tenant = chosen_tenant(user, session)
+    return tenant if tenant is None or tenant.deleting_at is None else None
 
 
 def user_tenants(user):
@@ -170,6 +180,21 @@ def user_tenants(user):
     """
     from django.db.models import Q
 
+    return _tenants_of(user, Q(is_active=True))
+
+
+def user_tenants_listed(user):
+    """:func:`user_tenants` and those of them that are being deleted: to look
+    at, never to work in."""
+    from core.tenant_lock import WORKED_IN
+
+    return _tenants_of(user, WORKED_IN)
+
+
+def _tenants_of(user, which):
+    """The tenants that ``user`` reaches, of those the filter ``which`` allows."""
+    from django.db.models import Q
+
     from core.models import Tenant
 
     from .models import UserProfile
@@ -177,16 +202,16 @@ def user_tenants(user):
     if not getattr(user, "is_authenticated", False):
         return Tenant.objects.none()
     if user.is_superuser:
-        return Tenant.objects.filter(is_active=True)
+        return Tenant.objects.filter(which)
     profile = getattr(user, "profile", None)
     if profile is None:
         return Tenant.objects.none()
     if profile.role == "admin":
-        return Tenant.objects.filter(is_active=True)
+        return Tenant.objects.filter(which)
     # Subqueries, not joins: this runs on every request, and a tenant's members
     # and grants would multiply each other (#613).
     own = UserProfile.tenants.through.objects.filter(userprofile_id=profile.pk)
-    return Tenant.objects.filter(is_active=True).filter(
+    return Tenant.objects.filter(which).filter(
         Q(pk__in=own.values("tenant_id")) | Q(pk__in=_granted_tenants(user)))
 
 

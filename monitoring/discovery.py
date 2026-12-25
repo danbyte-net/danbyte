@@ -25,6 +25,8 @@ from django.db import IntegrityError
 from django.db.models import Q
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 from . import sweeps
 
 log = logging.getLogger("monitoring.discovery")
@@ -541,7 +543,7 @@ def run_discovery(now=None) -> dict:
 
     now = now or timezone.now()
     total = {"prefixes": 0, "created": 0}
-    enabled = MonitoringSettings.objects.filter(discovery_enabled=True)
+    enabled = leave_out(MonitoringSettings.objects.filter(discovery_enabled=True))
     for s in enabled.select_related("tenant"):
         for prefix in discovery_candidates(s.tenant, s):
             if not _prefix_due(prefix, s, now):
@@ -574,7 +576,7 @@ def cleanup_stale_ips(now=None) -> dict:
 
     now = now or timezone.now()
     total = {"deleted": 0}
-    enabled = MonitoringSettings.objects.filter(cleanup_enabled=True)
+    enabled = leave_out(MonitoringSettings.objects.filter(cleanup_enabled=True))
     for s in enabled.select_related("tenant"):
         cutoff = now - timedelta(days=s.cleanup_after_days)
         qs = IPAddress.objects.filter(

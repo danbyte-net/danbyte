@@ -34,6 +34,8 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 from . import sla_stale
 from . import sla_time as st
 from .gaps import AWAY
@@ -1214,7 +1216,8 @@ def refresh(now=None) -> dict:
 
     now = now or timezone.now()
     n = failed = 0
-    for agreement in SlaAgreement.objects.filter(status="active").select_related("tenant"):
+    for agreement in leave_out(
+            SlaAgreement.objects.filter(status="active")).select_related("tenant"):
         try:
             refresh_agreement(agreement, now)
             n += 1

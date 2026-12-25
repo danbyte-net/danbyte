@@ -49,12 +49,38 @@ For PostgreSQL, two `NULL` aren't the same. Without `nulls_distinct=False`, the 
 
 ## Finding the tenant of a request {#resolution}
 
-`_get_active_tenant(request)` takes the one in the session if it is active and the user may use it, else the first they have. In a job, give the tenant along and check it again: it can have been turned off since.
+`_get_active_tenant(request)` takes the one in the session if it is active and the user may use it, else the first they have. If that one is being deleted, the answer is a 409, [see below](#deleting-in-the-background). In a job, give the tenant along and check it again: it can have been turned off since.
 
 ## Deleting a tenant {#deleting}
 
 Objects have `on_delete=CASCADE` for the tenant, but catalogs such as statuses, roles, VRFs and sites have `PROTECT`, so that no single line can take a customer away. The delete goes through these in order, in one transaction. Where a row protects its parent of the same model, such as a device profile, the lowest level goes first.
 
+Tables with more than 2,000 rows of the tenant are emptied in chunks before that (`CHUNK` in `core/tenant_delete.py`), because Django holds what it deletes in memory. It is still one transaction.
+
 The files that the deleted rows name go after the commit (`core/stored_files.py`), so a delete that fails keeps them. A file that a row of any tenant still names stays, and nothing outside `MEDIA_ROOT` is touched. A file that can't be deleted is written to the log. A model with a new `FileField` is covered without more code. A file that is only named somewhere else, such as in a JSON field, is not.
+
+### In the background {#deleting-in-the-background}
+
+A request is cut off after 60 seconds. Above 10,000 rows (`LARGE` in `core/tenant_delete_run.py`, about four seconds), `DELETE /api/tenants/<id>/` therefore starts a [background run](import-export.md#limits-and-runs) and answers `202` with `run`. Asked again meanwhile, it answers with the same run. `bulk-delete` answers with `deleted`, `runs` and `failed`, with a run for each large tenant.
+
+The run belongs to no tenant (`BackgroundRun.tenant` is empty), because its own goes. Who started it sees it, and administrators of the installation. An API token sees those that it started.
+
+**The lock** is `core/tenant_lock.py`. Starting sets `deleting_at` and turns `is_active` off, which closes the tenant for all that leaves out inactive ones: the switcher, API tokens, Outposts, syncs. Added to that:
+
+- `_get_active_tenant` answers `409` with the code `tenant_deleting`. It doesn't take the next tenant, because what somebody is typing would be saved there. Only what is in `_OPEN` works without a tenant.
+- `jobs/gate.py` is the job class of all queues. It doesn't run a job that has the tenant's id among its arguments.
+- Periodic jobs that go over all tenants use `leave_out()`. They would wait for the rows that the run holds, and the checks of all others with them. Use it in a new one too.
+
+**Rights** are checked again when the job begins: the person, their API token, *delete* on tenants in the tenant they were in, and that they still reach the target.
+
+**All or nothing.** If the run fails, is cancelled or loses its worker, PostgreSQL undoes everything. `ended()` opens the tenant again in the transaction that closes the run. An error stops the run at once, and the worker's log has the reason. A run whose worker died starts over by itself, at most three times. Every minute, a tenant that is closed without a run is opened again.
+
+**What comes in meanwhile** is deleted with the rest. The row of the tenant is only locked at the end, for about a second, after PostgreSQL has checked all references. A row that points at something already gone makes the run start over, at most three times.
+
+Measured with 12,500 devices, 300,000 interfaces and 485,000 packages: 81 seconds, 46 of them for checking the references, and 414 MB of memory, of which 206 MB is Danbyte itself.
+
+Tests: `core/tests_tenant_delete_run.py`, and `tests_tenant_delete*` in `api/`.
+
+### Tenant groups
 
 `TenantGroup` belongs to the organization and not to a tenant. It can't be its own parent. A name without Latin letters gets the slug `group`, `group-2` and so on.

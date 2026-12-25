@@ -1,12 +1,12 @@
 import { useSwitchTenant } from "@/lib/use-switch-tenant"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import type {ColumnDef} from "@tanstack/react-table";
+import type { ColumnDef } from "@tanstack/react-table"
 import { ArrowRightLeft } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
 
-import { api   } from "@/lib/api"
-import type {Tenant, TenantPicker} from "@/lib/api";
+import { api } from "@/lib/api"
+import type { Tenant, TenantPicker } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -40,6 +40,8 @@ function TenantsPage() {
       apiAll<Tenant>(
         `/api/tenants/?${new URLSearchParams({ search: q }).toString()}`
       ),
+    refetchInterval: (now) =>
+      now.state.data?.results.some((t) => t.deleting) ? 5000 : false,
   })
   const active = useQuery({
     queryKey: ["tenant-active"],
@@ -126,6 +128,9 @@ function TenantsPage() {
   )
 }
 
+const tenantStatus = (t: Tenant) =>
+  t.deleting ? "deleting" : t.is_active ? "active" : "inactive"
+
 interface ColumnOpts {
   activeId: string | null
   onDelete: (t: Tenant) => void
@@ -170,7 +175,7 @@ export function buildTenantColumns({
                 active
               </Badge>
             )}
-            {!row.original.is_active && (
+            {!row.original.is_active && !row.original.deleting && (
               <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
                 inactive
               </Badge>
@@ -209,10 +214,12 @@ export function buildTenantColumns({
     },
     {
       id: "status",
-      accessorFn: (t) => (t.is_active ? "active" : "inactive"),
+      accessorFn: tenantStatus,
       header: ({ column }) => <SortHeader column={column} label="Status" />,
       cell: ({ row }) =>
-        row.original.is_active ? (
+        row.original.deleting ? (
+          <Badge variant="warning">Being deleted</Badge>
+        ) : row.original.is_active ? (
           <Badge variant="secondary">Active</Badge>
         ) : (
           <Badge variant="outline">Inactive</Badge>
@@ -221,9 +228,14 @@ export function buildTenantColumns({
         facet: {
           kind: "enum",
           label: "Status",
-          get: (r: Tenant) => (r.is_active ? "active" : "inactive"),
+          get: tenantStatus,
           formatValue: (v) => ({
-            label: v === "active" ? "Active" : "Inactive",
+            label:
+              v === "deleting"
+                ? "Being deleted"
+                : v === "active"
+                  ? "Active"
+                  : "Inactive",
           }),
         },
       },
@@ -293,6 +305,19 @@ export function buildTenantColumns({
       enableHiding: false,
       cell: ({ row }) => {
         const isActive = row.original.id === activeId
+        if (row.original.deleting)
+          return canDelete ? (
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                onClick={() => onDelete(row.original)}
+              >
+                Progress
+              </Button>
+            </div>
+          ) : null
         return (
           <RowActions
             editTo={canEdit ? "/tenants/$id/edit" : undefined}

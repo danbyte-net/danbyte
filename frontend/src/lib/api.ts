@@ -72,6 +72,12 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
 }
 
+let onTenantDeleting: (() => void) | null = null
+/** The tenant the person is in is being deleted (core/tenant_lock.py). */
+export function setTenantDeletingHandler(fn: (() => void) | null) {
+  onTenantDeleting = fn
+}
+
 export class ApiError extends Error {
   status: number
   body: unknown
@@ -182,6 +188,11 @@ export async function apiStatus<T>(
       await onProof((err as ApiError).body as ProofReason)
       return apiStatus<T>(path, init, true)
     }
+    if (
+      res.status === 409 &&
+      (err.body as { code?: unknown } | null)?.code === "tenant_deleting"
+    )
+      onTenantDeleting?.()
     noteAnswer(res.status, err.body)
     throw err
   }
@@ -679,6 +690,9 @@ export interface Me {
   /** First-time setup: true once a deployment admin completed or skipped it. */
   setup_completed?: boolean
   active_tenant?: { id: string; name: string; slug: string } | null
+  /** The tenant they are in, while it is being deleted; `active_tenant` is
+   * null then. */
+  tenant_deleting?: { id: string; name: string } | null
   /** Site-editor delegation: global toggle + sites this user may invite
    * viewers to ("all" for admins/global editors, else a list of site ids). */
   site_delegation_enabled?: boolean
@@ -9720,6 +9734,8 @@ export interface Tenant {
   picture?: TenantPicture | null
   description: string
   is_active: boolean
+  /** A background run is deleting it: nobody can work in it. */
+  deleting?: boolean
   group: { id: string; name: string; slug: string } | null
   site_count: number
   prefix_count: number

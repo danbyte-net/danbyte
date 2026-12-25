@@ -17,6 +17,8 @@ import logging
 from django.conf import settings
 from django.core.cache import cache
 
+from core.tenant_lock import leave_out
+
 from .notify import About, notify_event
 
 log = logging.getLogger("monitoring.utilization")
@@ -47,7 +49,7 @@ def evaluate_utilization(tenant=None) -> dict:
     threshold = int(getattr(settings, "MONITORING_UTIL_ALERT_THRESHOLD", 90))
     clear = int(getattr(settings, "MONITORING_UTIL_ALERT_CLEAR", 80))
 
-    qs = Prefix.objects.all()
+    qs = leave_out(Prefix.objects.all())
     if tenant is not None:
         qs = qs.filter(tenant=tenant)
 

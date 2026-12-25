@@ -26,6 +26,8 @@ from django.db.models import Avg, Count, Max, Min, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 from .charts import Percentile
 from .charts import _agg_num as _agg
 from .models import (
@@ -317,7 +319,8 @@ def refresh(now: datetime | None = None) -> dict:
     A bucket a missed run left open is caught up, within ``CATCH_UP``.
     """
     now = now or timezone.now()
-    tenants = set(CheckState.objects.values_list("tenant_id", flat=True).distinct())
+    tenants = set(leave_out(CheckState.objects.all())
+                  .values_list("tenant_id", flat=True).distinct())
     out = {"tenants": len(tenants), "hourly": 0, "daily": 0}
     this_hour, today = _floor(now, HOUR), _floor(now, DAY)
     for t in tenants:

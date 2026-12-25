@@ -28,6 +28,8 @@ from datetime import timedelta
 from django.db.models import Max, Q
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 from .state import goes_on
 
 log = logging.getLogger("danbyte.monitoring.flapping")
@@ -77,7 +79,8 @@ def sweep_flapping(now=None) -> dict:
 
     now = now or timezone.now()
     flagged = cleared = flapping = 0
-    for ms in MonitoringSettings.objects.filter(flap_threshold__gt=0).select_related("tenant"):
+    for ms in leave_out(
+            MonitoringSettings.objects.filter(flap_threshold__gt=0)).select_related("tenant"):
         since = now - timedelta(minutes=max(ms.flap_window_minutes, 1))
         settle = timedelta(minutes=max(ms.auto_clear_flapping_after_minutes, 1))
         bad = _bad_transitions(ms.tenant_id, since)
