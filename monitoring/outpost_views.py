@@ -12,7 +12,9 @@ ever sees and reports its own tenant's checks.
 from __future__ import annotations
 
 import hmac
+from pathlib import Path
 
+from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -718,7 +720,47 @@ OUTPOST_UNIT_HARDENING = (
 )
 
 
-def _render_install_script(base: str, release: OutpostRelease) -> str:
+#: The script that hardens this server also hardens an Outpost's machine.
+HARDEN_SCRIPT = Path(settings.BASE_DIR) / "scripts" / "danbyte-harden"
+
+
+def _harden_source() -> str | None:
+    try:
+        return HARDEN_SCRIPT.read_text()
+    except OSError:
+        return None
+
+
+def _harden_files(source: str) -> str:
+    """Shell lines that write danbyte-harden into a new directory that only root
+    can open, ``$HARDEN_DIR``. It travels inside the generated script: the same
+    answer over the same TLS connection that root already trusts, so there is no
+    second download to check and nothing in a directory of the service account.
+    The commands that run it come after it, so half a download runs nothing."""
+    return f"""command -v python3 >/dev/null 2>&1 || {{
+  echo "install: hardening needs Python 3: apt install python3. Nothing was changed." >&2
+  exit 1
+}}
+HARDEN_DIR="$(umask 077; mktemp -d /run/danbyte-harden.XXXXXX)"
+trap 'rm -rf "$HARDEN_DIR"' EXIT
+cat >"$HARDEN_DIR/danbyte-harden" <<'DANBYTE_HARDEN_END'
+{source.rstrip()}
+DANBYTE_HARDEN_END
+"""
+
+
+def _render_harden_script(source: str) -> str:
+    """Hardens a machine that has its Outpost already. Its options are those of
+    danbyte-harden."""
+    return f"""#!/bin/sh
+# Danbyte Outpost: harden this machine
+set -eu
+[ "$(id -u)" -eq 0 ] || {{ echo "Run it as root (sudo)." >&2; exit 1; }}
+{_harden_files(source)}python3 -I "$HARDEN_DIR/danbyte-harden" --outpost "$@" </dev/null
+"""
+
+
+def _render_install_script(base: str, release: OutpostRelease, harden: str | None = None) -> str:
     """A POSIX-sh installer: install the Outpost (single binary, a Python
     package, or a git ref), drop a systemd unit wired to this instance + the
     token, and start it. Run as
@@ -731,7 +773,37 @@ def _render_install_script(base: str, release: OutpostRelease) -> str:
     installs, stages the download in a private directory inside it and renames
     it into place, so nothing the account left there is followed. Re-running
     it on an install that ran as root is the migration; when the service does
-    not then stay up as the account, the old unit and ownership come back."""
+    not then stay up as the account, the old unit and ownership come back.
+
+    ``harden`` is the text of danbyte-harden, to lock down the machine too. It
+    asks before anything is installed. Without it the script is the same as
+    ever, to the byte."""
+    h_args = h_ask = h_end = ""
+    h_trap = "trap - EXIT"
+    h_stage = 'rm -rf "$STAGE"'
+    if harden is not None:
+        # Collected in the positional parameters: no answer is read by a shell.
+        h_args = """set -- "$@" --end-of-options--
+while [ "$1" != --end-of-options-- ]; do
+  a="$1"
+  shift
+  case "$a" in
+    --token=*|--url=*|--insecure|--harden) ;;
+    --allow-ssh=*|--keep-open=*|--ssh-keys-only|--no-ssh-keys-only|-y|--yes) set -- "$@" "$a" ;;
+    *) echo "install: unknown option: $a" >&2; exit 1 ;;
+  esac
+done
+shift
+"""
+        h_ask = (_harden_files(harden)
+                 + 'python3 -I "$HARDEN_DIR/danbyte-harden" --outpost --danbyte=no '
+                   '--save "$HARDEN_DIR/answers" "$@" </dev/null\n'
+                   'HARDEN_YES=""\n'
+                   'for a in "$@"; do case "$a" in -y|--yes) HARDEN_YES=-y ;; esac; done\n')
+        h_trap = "trap 'rm -rf \"$HARDEN_DIR\"' EXIT"
+        h_stage = 'rm -rf "$STAGE" "$HARDEN_DIR"'
+        h_end = ('python3 -I "$HARDEN_DIR/danbyte-harden" --outpost '
+                 '--answers "$HARDEN_DIR/answers" $HARDEN_YES </dev/null\n')
     # $CURLK / $RUNARGS are set at runtime from --insecure (self-signed TLS).
     download = (
         f'curl -fsSL $CURLK "$OUTPOST_URL/api/outpost/download/{release.version}/" '
@@ -791,7 +863,7 @@ done
 if [ -z "$TOKEN" ] && [ -f "$ENVF" ]; then
   TOKEN="$(sed -n 's/^OUTPOST_TOKEN=//p' "$ENVF" | head -n 1)"
 fi
-[ -n "$TOKEN" ] || {{ echo "install: --token=<TOKEN> is required" >&2; exit 1; }}
+{h_args}[ -n "$TOKEN" ] || {{ echo "install: --token=<TOKEN> is required" >&2; exit 1; }}
 [ "$(id -u)" -eq 0 ] || {{ echo "install: run it as root (sudo)" >&2; exit 1; }}
 PREFIX="${{OUTPOST_PREFIX:-/opt/danbyte-outpost}}"
 case "$PREFIX" in
@@ -802,7 +874,7 @@ if [ -L "$PREFIX" ]; then
   echo "install: $PREFIX is a symlink; point OUTPOST_PREFIX at a real directory" >&2
   exit 1
 fi
-
+{h_ask}
 CURLK=""
 RUNARGS=""
 if [ -n "$INSECURE" ]; then CURLK="-k"; RUNARGS="--insecure"; fi
@@ -833,13 +905,13 @@ mkdir -p "$PREFIX"
 chown root:root "$PREFIX"
 chmod 0755 "$PREFIX"
 STAGE="$(mktemp -d "$PREFIX/.install.XXXXXX")"
-trap 'rm -rf "$STAGE"' EXIT
+trap '{h_stage}' EXIT
 SELFUPDATE=0
 
 echo "Installing Danbyte Outpost {release.version} into $PREFIX"
 {install}
 rm -rf "$STAGE"
-trap - EXIT
+{h_trap}
 
 # Self-update: the binary's own directory goes to the service account. Only a
 # directory of its own; anything else stays root's and self-update stays off.
@@ -953,7 +1025,7 @@ echo "Danbyte Outpost {release.version} installed and running as $SVC_USER."
 if [ "$SELFUPDATE" = 1 ]; then
   echo "$PREFIX belongs to $SVC_USER: never run the binary in it with sudo."
 fi
-"""
+{h_end}"""
 
 
 @extend_schema(
@@ -966,6 +1038,12 @@ fi
             type=OpenApiTypes.STR,
             location=OpenApiParameter.QUERY,
             description="Release version to install; defaults to the default release.",
+        ),
+        OpenApiParameter(
+            name="harden",
+            type=OpenApiTypes.STR,
+            location=OpenApiParameter.QUERY,
+            description="`1` for a script that also hardens the machine.",
         ),
     ],
     responses=OpenApiResponse(
@@ -992,11 +1070,39 @@ def outpost_install_script_view(request):
             content_type="text/plain",
             status=404,
         )
+    harden = None
+    if request.GET.get("harden") == "1":
+        harden = _harden_source()
+        if harden is None:
+            return HttpResponse(NO_HARDEN, content_type="text/plain", status=404)
     base = request.build_absolute_uri("/").rstrip("/")
     return HttpResponse(
-        _render_install_script(base, release),
+        _render_install_script(base, release, harden),
         content_type="text/x-shellscript",
     )
+
+
+NO_HARDEN = "# This Danbyte has no scripts/danbyte-harden.\n"
+
+
+@extend_schema(
+    summary="Script that hardens the machine of an Outpost",
+    tags=["outpost"],
+    request=None,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.STR,
+        description="Shell script (text/x-shellscript). It holds no secret.",
+    ),
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def outpost_harden_script_view(request):
+    """`GET /outpost/harden.sh`: for an Outpost that is installed already, and
+    for one that Danbyte reaches over SSH."""
+    source = _harden_source()
+    if source is None:
+        return HttpResponse(NO_HARDEN, content_type="text/plain", status=404)
+    return HttpResponse(_render_harden_script(source), content_type="text/x-shellscript")
 
 
 @extend_schema(

@@ -68,6 +68,8 @@ sudo danbyte-harden update                # open ports that a new release needs
 sudo danbyte-harden undo                  # take it all away
 ```
 
+An [Outpost](../monitoring/outposts.md#harden) can be hardened too, without the parts for the web.
+
 [**Settings → Network → Server protection**](../reference/app-settings.md#network-protection) shows the same as `status`. `danbyte harden` does what the commands above do, and has a screen for it in the [`danbyte` program](../reference/danbyte-admin.md#harden).
 
 - **Rules you already have in `ufw` stay.** The plan says when one of them opens more than your list.

@@ -77,6 +77,9 @@ if name == "systemctl":
         done("", 0 if units[0] in s["active"] else 3)
     if verb == "is-enabled":
         done("enabled" if units[0] in s["enabled"] else "disabled")
+    if verb == "show" and "User" in args:
+        unit = open(root + "/etc/systemd/system/" + args[-1]).read()
+        done("User=" + "".join(re.findall(r"^User=(.*)$", unit, re.M)))
     if verb == "show":
         done("Listen=0.0.0.0:22 (Stream)\nListen=[::]:22 (Stream)")
     for u in units:
@@ -100,6 +103,7 @@ if name == "ufw":
             open(base + "/hanging", "w").close()
             fcntl.flock(lock, fcntl.LOCK_UN)
             time.sleep(60)
+        if s.get("stops_with") in s["active"]: s["active"].remove(s["stops_with"])
         open(conf, "w").write("ENABLED=yes\n"); done()
     if args == ["--force", "disable"]:
         open(conf, "w").write("ENABLED=no\n"); done()
@@ -376,6 +380,99 @@ class Server(SimpleTestCase):
     def ok(self, done: subprocess.CompletedProcess) -> str:
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
+
+
+class OutpostTests(Server):
+    """The same script on the machine of an Outpost."""
+
+    UNIT = "/etc/systemd/system/danbyte-outpost.service"
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.root / "opt")
+        shutil.rmtree(self.root / "etc/nginx")
+        self.put(self.UNIT, "[Service]\nUser=danbyte-outpost\n")
+        self.state["active"] = ["ssh.service", "danbyte-outpost.service"]
+        self.save_state()
+
+    def ssh(self, *addresses: str) -> list[str]:
+        return sorted(f"allow from {a} to any port {self.ssh_port} proto tcp comment 'danbyte'"
+                      for a in addresses)
+
+    def test_only_ssh_is_open(self):
+        out = self.ok(self.run_it("--outpost", "-y", "--allow-ssh", "10.0.0.0/24"))
+        self.assertEqual(sorted(self.rules()), self.ssh("10.0.0.0/24"))
+        jails = self.get("/etc/fail2ban/jail.d/zz-danbyte.conf")
+        self.assertIn("[sshd]", jails)
+        self.assertNotIn("[danbyte-", jails)
+        self.assertFalse(self.there("/etc/nginx"))
+        self.assertFalse(self.there("/usr/local/libexec/danbyte/harden-ports.json"))
+        self.assertNotIn("nginx", out)
+        status = json.loads(self.ok(self.run_it("status", "--json")))
+        self.assertEqual({p["state"] for p in status["parts"]}, {"on"}, status["parts"])
+        self.assertEqual([p["name"] for p in status["ports"]], ["SSH"])
+        # Later, without the option: it knows what it is.
+        self.assertIn("Nothing to change", self.ok(self.run_it("-y")))
+        self.ok(self.run_it("sync"))
+        self.ok(self.run_it("allow", "192.0.2.7"))
+        self.assertEqual(sorted(self.rules()), self.ssh("10.0.0.0/24", "192.0.2.7"))
+        done = self.run_it("update")
+        self.assertIn("run the command from Danbyte again", done.stderr)
+        self.ok(self.run_it("undo", "-y"))
+        self.assertEqual(self.rules(), [])
+
+    def test_the_range_for_ping_is_left_alone(self):
+        self.put("/proc/sys/net/ipv4/ping_group_range", "0\t2147483647\n")
+        self.ok(self.run_it("--outpost", "-y", "--allow-ssh", "10.0.0.0/24"))
+        self.assertEqual(self.get("/proc/sys/net/ipv4/ping_group_range"), "0\t2147483647\n")
+        self.assertNotIn("ping_group_range", self.get("/etc/sysctl.d/98-danbyte-harden.conf"))
+
+    def test_danbyte_that_connects_over_ssh_stays_in_the_list(self):
+        (self.root / self.UNIT.lstrip("/")).unlink()
+        before = self.tree()
+        done = self.run_it("--outpost", "-y", "--allow-ssh", "192.0.2.0/24")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("--danbyte is missing", done.stderr)
+        self.assertEqual(self.tree(), before)
+        out = self.ok(self.run_it("--outpost", "-y", "--allow-ssh", "192.0.2.0/24",
+                                  "--danbyte", "10.9.0.1"))
+        self.assertIn("Danbyte may use that", out)
+        # 10.0.0.5 is the session that runs it.
+        self.assertEqual(sorted(self.rules()), self.ssh("192.0.2.0/24", "10.0.0.5", "10.9.0.1"))
+        self.assertIn(" 10.9.0.1", re.search("ignoreip = (.*)",
+                      self.get("/etc/fail2ban/jail.d/zz-danbyte.conf"))[1])
+        self.assertNotIn("PermitRootLogin", self.get("/etc/ssh/sshd_config.d/10-danbyte.conf"))
+        done = self.run_it("remove", "10.9.0.1")
+        self.assertIn("could not reach this Outpost any more", done.stderr)
+        self.ok(self.run_it("-y", "--allow-ssh", "192.0.2.0/24"))
+        self.assertIn(self.ssh("10.9.0.1")[0], self.rules())
+
+    def test_an_outpost_that_stops_puts_all_back(self):
+        self.state["stops_with"] = "danbyte-outpost.service"
+        self.save_state()
+        before = self.rules()
+        done = self.run_it("--outpost", "-y", "--allow-ssh", "10.0.0.0/24")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("The Outpost does not run any more", done.stdout)
+        self.assertEqual(self.rules(), before)
+
+    def test_not_on_the_server_of_danbyte(self):
+        self.put("/etc/nginx/sites-available/danbyte.conf", "server {}\n")
+        done = self.run_it("--outpost", "-y", "--allow-ssh", "10.0.0.0/24")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("Danbyte itself runs on this server", done.stderr)
+
+    def test_the_questions(self):
+        code, out = self.talk("--outpost", "--dry-run", answers=["10.0.0.0/24"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("Who may use SSH to this Outpost?", out)
+        for other in ("Who may open Danbyte?", "proxy", "Let's Encrypt"):
+            self.assertNotIn(other, out)
+        (self.root / self.UNIT.lstrip("/")).unlink()
+        code, out = self.talk("--outpost", "--dry-run", answers=["10.9.0.1", "10.0.0.0/24"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("Which address does Danbyte have?", out)
+        self.assertIn("Danbyte (10.9.0.1) is always added.", out)
 
 
 class NoChangeTests(Server):

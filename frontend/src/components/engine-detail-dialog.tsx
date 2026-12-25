@@ -382,6 +382,9 @@ export function EngineDetailDialog({
                     className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
                   />
                 </label>
+                {engine.ssh_host && (
+                  <HardenSshOutpost key={engine.id} engineId={engine.id} />
+                )}
               </div>
             )}
 
@@ -400,6 +403,67 @@ export function EngineDetailDialog({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The command that hardens an Outpost which Danbyte reaches over SSH. Danbyte's
+ * own address goes into it: without that the Outpost would be cut off. */
+function HardenSshOutpost({ engineId }: { engineId: string }) {
+  const [on, setOn] = useState(false)
+  const [typed, setTyped] = useState<string | null>(null)
+  const found = useQuery({
+    queryKey: ["engine-own-address", engineId],
+    queryFn: () =>
+      api<{ address: string }>(
+        `/api/monitoring/engines/${engineId}/own-address/`
+      ),
+    enabled: on,
+  })
+  const address = (typed ?? found.data?.address ?? "").trim()
+  const valid = /^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(address)
+  const url = window.location.origin
+  const k = /^https?:\/\/(\d{1,3}\.){3}\d{1,3}(:|\/|$)/.test(url) ? "k" : ""
+  const command = `curl -${k}fsSL ${url}/api/outpost/harden.sh | sudo sh -s -- --danbyte=${address}`
+  return (
+    <div className="space-y-2 border-t border-border pt-2">
+      <FormCheckbox
+        label="Harden this machine"
+        hint="Closes all ports but SSH. It asks who may use SSH."
+        checked={on}
+        onChange={setOn}
+        className="text-[13px]"
+      />
+      {on && (
+        <>
+          <FormText
+            label="Address of Danbyte"
+            info="The address that the Outpost sees when Danbyte connects. Change it if there is NAT between them."
+            value={typed ?? found.data?.address ?? ""}
+            onChange={setTyped}
+            placeholder={found.isPending ? "Loading…" : "10.0.0.5"}
+            required
+          />
+          {valid && (
+            <div className="flex items-start gap-2">
+              <code className="flex-1 rounded-md border border-border bg-background p-2 font-mono text-[11px] break-all">
+                {command}
+              </code>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 shrink-0 text-xs"
+                onClick={() => {
+                  void navigator.clipboard.writeText(command)
+                  toast.success("Copied")
+                }}
+              >
+                Copy
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 

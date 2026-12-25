@@ -80,6 +80,22 @@ There is no auditd, no AppArmor profile, no CIS profile and no rule for outgoing
 | Installer, or `--host-only` | The new rules go in by themselves, with the lists that are there. What you turned off by hand stays off |
 | From the application | It has no root. The port stays closed, and an after-upgrade step gives the command `sudo danbyte-harden update` |
 
+### On an Outpost {#outpost}
+
+It is the same script, with `--outpost`. The web parts drop out: no list for Danbyte, no proxy, no nginx, no jails for sign-in. `harden.json` has `"kind": "outpost"`, so later commands know it without the option. It refuses on a server where Danbyte itself runs.
+
+| Address | Gives |
+|---|---|
+| `/api/outpost/install.sh?harden=1` | The installer, with the script inside |
+| `/api/outpost/harden.sh` | Only the hardening, for an Outpost that is there already or that Danbyte reaches over SSH |
+
+- **How it gets there.** The script is inside the one that root runs already, so it comes in the same answer over the same TLS connection. There is no second download that needs a check. Root writes it to a new directory in `/run` that only root can open, and never to `/opt/danbyte-outpost`, which belongs to the service account. The lines that run it come last, so half a download runs nothing.
+- **Without the tick** the installer is the same as before, to the byte. It ignores options that it doesn't know, so `--harden` without `?harden=1` does nothing. The page always writes both.
+- **It asks first,** before anything is installed, and hardens after the Outpost runs. With `-y`, a missing answer stops it before any change.
+- **Over SSH** the address of Danbyte comes from the route to the host (`outpost_ssh.own_address`). fail2ban never blocks it. Sign-in as root with a password stays, because Danbyte may use it. Without a service and without `--danbyte`, it asks for the address.
+- **`net.ipv4.ping_group_range`** isn't touched. `status` has a check that the Outpost runs, and not as root.
+- **A port for an Outpost** goes in `OUTPOST_PORTS` in the script. There is none today.
+
 ## Limits on signing in
 
 Django counts failures for each account and client. But every try costs a web worker a password hash, and a flood that changes the name each time never reaches the limit of an account. So nginx also limits by address.

@@ -3,6 +3,7 @@ the local singleton, the site/location → engine resolver, the admin-gated API
 (list/create/enroll/delete), the site/location binding endpoint, and that
 ``materialise`` stamps ``CheckState.engine``.
 """
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
@@ -751,6 +752,62 @@ class PackageStoreTests(_Base):
         self.assertIn("ping_group_range", script)
         # A fetched package no longer lands at a fixed name in /tmp.
         self.assertNotIn("/tmp/danbyte-outpost.pkg", script)
+
+    def test_the_install_script_can_harden_the_machine(self):
+        import shutil
+        import subprocess
+
+        self._git_release()
+        plain = self.client.get("/api/outpost/install.sh?v=1.0.0").content.decode()
+        self.assertNotIn("HARDEN", plain)
+        self.assertEqual(
+            plain, self.client.get("/api/outpost/install.sh?v=1.0.0&harden=0").content.decode())
+        script = self.client.get("/api/outpost/install.sh?v=1.0.0&harden=1").content.decode()
+        source = (settings.BASE_DIR / "scripts/danbyte-harden").read_text()
+        marker = "DANBYTE_HARDEN_END"
+        self.assertNotIn(marker, source)
+        sent = script.split(f"<<'{marker}'\n")[1].split(f"{marker}\n")[0]
+        self.assertEqual(sent, source)
+        # It asks before anything is installed, hardens at the end, and never
+        # keeps the file where the service account can write.
+        asks, hardens = script.index("--save "), script.index("--answers ")
+        self.assertLess(asks, script.index("useradd --system"))
+        self.assertGreater(hardens, script.index("installed and running as"))
+        self.assertIn("mktemp -d /run/danbyte-harden.XXXXXX", script)
+        # The rest is the usual script.
+        after = script.split(f"\n{marker}\n")[1]
+        for line in plain[plain.index('CURLK=""'):].splitlines():
+            if "trap" not in line:
+                self.assertIn(line, after)
+        for text in (script, self.client.get("/api/outpost/harden.sh").content.decode()):
+            done = subprocess.run([shutil.which("sh"), "-n"], input=text, text=True,
+                                  capture_output=True, check=False)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+    def test_a_danbyte_without_the_harden_script(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        self._git_release()
+        with patch("monitoring.outpost_views.HARDEN_SCRIPT", Path("/nonexistent")):
+            for url in ("install.sh?harden=1", "harden.sh"):
+                self.assertEqual(self.client.get(f"/api/outpost/{url}").status_code, 404)
+            self.assertEqual(self.client.get("/api/outpost/install.sh").status_code, 200)
+
+    def test_own_address_for_an_outpost_over_ssh(self):
+        from unittest.mock import patch
+
+        eng = MonitoringEngine.objects.create(
+            tenant=self.tenant, name="in", slug="in", kind="remote", transport="ssh",
+            ssh_host="127.0.0.1")
+        url = f"/api/monitoring/engines/{eng.pk}/own-address/"
+        self.assertEqual(self.client.get(url).json(), {"address": "127.0.0.1"})
+        with patch("core.version.deployment_method", return_value="docker"):
+            self.assertEqual(self.client.get(url).json(), {"address": ""})
+        MonitoringEngine.objects.filter(pk=eng.pk).update(ssh_host="")
+        self.assertEqual(self.client.get(url).json(), {"address": ""})
+        self._login(User.objects.create_user("reader", "r@b.c", "pw"))
+        self.assertIn(self.client.get(url).status_code, (403, 404))
 
     def test_download_requires_auth(self):
         self._file_release()

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import socket
 
 from django.utils import timezone
 
@@ -59,6 +60,24 @@ def _connect_kwargs(engine) -> dict:
     elif cred.get("password"):
         kwargs["password"] = cred["password"]
     return kwargs
+
+
+def own_address(host: str, port: int = 22) -> str:
+    """The address this server uses to reach ``host``, or "" when it can't be
+    known: in a container it isn't the one the Outpost sees. A UDP socket only
+    looks up the route, nothing is sent."""
+    from core.version import deployment_method
+
+    if not host or deployment_method() == "docker":
+        return ""
+    try:
+        family, kind, proto, _, target = socket.getaddrinfo(
+            host, port or 22, type=socket.SOCK_DGRAM)[0]
+        with socket.socket(family, kind, proto) as s:
+            s.connect(target)
+            return s.getsockname()[0]
+    except OSError:
+        return ""
 
 
 async def _ssh_run(engine, checks: list[dict]) -> dict:
