@@ -1115,8 +1115,9 @@ def take_stock(cfg: dict | None = None, **extra) -> dict:
                 row.update(state="skipped", details=["this server does not let it be changed"])
             if part is Ssh and not cfg["ssh_ports"]:
                 row.update(state="skipped", details=["SSH is not running"])
-            if part is Fail2ban and not differs and cfg["allow"] and Fail2ban.web(cfg):
-                row.update(state="differs",
+            if part is Fail2ban and not differs and Fail2ban.web(cfg):
+                # Without Danbyte's own nginx there is nothing to repair.
+                row.update(state="differs" if read(SITE) is not None else "on",
                            details=[f"sign-ins to Danbyte are not watched: {Fail2ban.web(cfg)}"])
             state["parts"].append(row)
         found = looks(cfg)

@@ -502,6 +502,15 @@ class HardenTests(Server):
         self.ok(self.run_it("-y", *self.LISTS, "--keep-open", "445"))
         self.assertIn("allow 445/tcp comment 'danbyte'", self.rules())
 
+    def test_without_the_nginx_site_of_danbyte(self):
+        (self.root / "etc/nginx/sites-available/danbyte.conf").unlink()
+        self.ok(self.run_it("-y", *self.LISTS))
+        jail = self.get("/etc/fail2ban/jail.d/zz-danbyte.conf")
+        self.assertEqual(re.findall(r"^\[(\S+)\]", jail, re.M), ["sshd", "recidive"])
+        self.assertFalse(self.there("/etc/nginx/conf.d/danbyte-watch.conf"))
+        out = self.ok(self.run_it("status"))            # says so, and is no fault to repair
+        self.assertIn("sign-ins to Danbyte are not watched", out)
+
     def test_lets_encrypt_opens_only_port_80(self):
         self.ok(self.run_it("-y", *self.LISTS, "--allow-acme"))
         self.assertIn("allow 80/tcp comment 'danbyte'", self.rules())
