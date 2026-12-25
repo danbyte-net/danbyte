@@ -57,7 +57,7 @@ what you want to keep.
 - **The tag** goes from the hosts, unless the rule says to keep it.
 - **The check** is no longer counted under **Compliance**.
 
-To delete several rules, tick them and press **Delete**.
+For several rules at once, tick them. **Turn on**, **Turn off** and **Delete** are at the bottom.
 
 ## Who sees what
 

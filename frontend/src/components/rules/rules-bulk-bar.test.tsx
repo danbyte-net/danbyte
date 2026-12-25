@@ -42,7 +42,12 @@ vi.mock("@/lib/api", async (orig) => ({
   },
 }))
 
-const ALL = ["tag.change", "compliancerule.add", "compliancerule.delete"]
+const ALL = [
+  "tag.change",
+  "compliancerule.change",
+  "compliancerule.add",
+  "compliancerule.delete",
+]
 const tag = {
   id: "t1",
   name: "Old Windows",
@@ -59,7 +64,7 @@ const tag = {
     hosts: 3,
     not_allowed: { severity: "critical" },
   },
-  check: { id: "c0", name: "Old Windows not allowed" },
+  check: { id: "c0", name: "Old Windows not allowed", enabled: true },
 } as unknown as RuleRow
 const check = {
   id: "c1",
@@ -169,4 +174,31 @@ it("offers only what the person may do", () => {
   may = []
   show([check])
   expect(screen.queryByText("Delete")).toBeNull()
+})
+
+it("turns on what is off, and asks before it turns off the rest", async () => {
+  const still = {
+    ...check,
+    id: "c2",
+    check: { ...check.check!, id: "c2", enabled: false },
+  }
+  show([tag, check, still])
+  press("Turn on")
+  await waitFor(() => expect(cleared).toHaveBeenCalled())
+  expect(sent).toEqual([
+    { what: "PATCH /api/compliance-rules/c2/", body: { enabled: true } },
+  ])
+  sent.length = 0
+  press("Turn off")
+  expect(sent).toEqual([])
+  expect(screen.getByText("Turn off 2 rules?")).toBeTruthy()
+  press("Turn off")
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent).toEqual([
+    {
+      what: "PATCH /api/tag-rules/t1/",
+      body: { enabled: false, with_not_allowed: true },
+    },
+    { what: "PATCH /api/compliance-rules/c1/", body: { enabled: false } },
+  ])
 })

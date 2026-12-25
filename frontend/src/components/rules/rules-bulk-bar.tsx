@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Copy, Trash2, X } from "lucide-react"
+import { Copy, Power, PowerOff, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { apiErrorMessage } from "@/lib/api"
@@ -19,8 +19,9 @@ import {
 import { Button } from "@/components/ui/button"
 
 import { copyName, copyRule } from "./copy-rule"
-import { hosts, run } from "./rule-dialog"
-import { invalidateRules } from "./rules"
+import { hosts, run, turnOn } from "./rule-dialog"
+import type { What } from "./rule-dialog"
+import { invalidateRules, isOn } from "./rules"
 import type { RuleRow } from "./rules"
 
 const count = (n: number) => `${n} ${n === 1 ? "rule" : "rules"}`
@@ -67,8 +68,9 @@ export function RulesBulkBar({
   const qc = useQueryClient()
   const nav = useNavigate()
   const { canDo } = useMe()
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<What | null>(null)
   const mayTag = canDo("tag", "change")
+  const mayCheck = canDo("compliancerule", "change")
   const mayAdd = canDo("compliancerule", "add")
   const mayDelete = canDo("compliancerule", "delete")
 
@@ -76,6 +78,26 @@ export function RulesBulkBar({
   const goes = selected.filter(
     (r) => (r.tag && mayTag) || (r.check && mayDelete)
   )
+
+  const mine = selected.filter(
+    (r) => (r.tag && mayTag) || (r.check && mayCheck)
+  )
+  const off = mine.filter((r) => !isOn(r))
+  // Of a line only the half this person may change counts.
+  const on = mine.filter(
+    (r) => (r.tag?.enabled && mayTag) || (r.check?.enabled && mayCheck)
+  )
+
+  const start = useMutation({
+    mutationFn: () => each(off, (r) => turnOn(r, mayTag)),
+    onSuccess: (refused) => {
+      const done = off.length - refused.length
+      if (done) toast.success(`Turned on ${count(done)}`)
+      sayRefused("turned on", refused)
+      invalidateRules(qc)
+      onCleared()
+    },
+  })
 
   const copy = useMutation({
     mutationFn: async () => {
@@ -136,17 +158,37 @@ export function RulesBulkBar({
               {copy.isPending ? "Copying…" : "Duplicate"}
             </Button>
           )}
+          {off.length > 0 && (
+            <Button
+              writes={writeOf("PATCH", off[0])}
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              disabled={start.isPending}
+              onClick={() => start.mutate()}
+            >
+              <Power className="mr-1 h-3 w-3" />
+              {start.isPending ? "Turning on…" : "Turn on"}
+            </Button>
+          )}
+          {on.length > 0 && (
+            <Button
+              writes={writeOf("PATCH", on[0])}
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              onClick={() => setAsking("off")}
+            >
+              <PowerOff className="mr-1 h-3 w-3" /> Turn off
+            </Button>
+          )}
           {goes.length > 0 && (
             <Button
-              writes={
-                goes[0].tag
-                  ? "DELETE /api/tag-rules/{}/"
-                  : "DELETE /api/compliance-rules/{}/"
-              }
+              writes={writeOf("DELETE", goes[0])}
               size="sm"
               variant="ghost"
               className="h-7 px-2 text-destructive hover:text-destructive"
-              onClick={() => setAsking(true)}
+              onClick={() => setAsking("delete")}
             >
               <Trash2 className="mr-1 h-3 w-3" /> Delete
             </Button>
@@ -163,11 +205,15 @@ export function RulesBulkBar({
         </div>
       </div>
       {asking && (
-        <DeleteRules
-          rows={goes}
-          stay={selected.length - goes.length}
-          may={{ tag: mayTag, check: mayDelete }}
-          onClose={() => setAsking(false)}
+        <AskRules
+          what={asking}
+          rows={asking === "delete" ? goes : on}
+          stay={asking === "delete" ? selected.length - goes.length : 0}
+          may={{
+            tag: mayTag,
+            check: asking === "delete" ? mayDelete : mayCheck,
+          }}
+          onClose={() => setAsking(null)}
           onDone={onCleared}
         />
       )}
@@ -175,14 +221,29 @@ export function RulesBulkBar({
   )
 }
 
+const writeOf = (method: string, r: RuleRow) =>
+  `${method} /api/${r.tag ? "tag-rules" : "compliance-rules"}/{}/`
+
+/** The halves of a line that are deleted or turned off: only what is on can be. */
+const halves = (
+  what: What,
+  r: RuleRow,
+  may: { tag: boolean; check: boolean }
+) => ({
+  tag: !!r.tag && may.tag && (what === "delete" || r.tag.enabled),
+  check: !!r.check && may.check && (what === "delete" || r.check.enabled),
+})
+
 /** Names the rules, and what happens to the tags they have set. */
-function DeleteRules({
+function AskRules({
+  what,
   rows,
   stay,
   may,
   onClose,
   onDone,
 }: {
+  what: What
   rows: RuleRow[]
   /** Ticked rules this person may not delete. */
   stay: number
@@ -191,15 +252,18 @@ function DeleteRules({
   onDone: () => void
 }) {
   const qc = useQueryClient()
+  const verb = what === "delete" ? "Delete" : "Turn off"
+  const done = what === "delete" ? "Deleted" : "Turned off"
   const m = useMutation({
     mutationFn: () =>
-      each(rows, (r) =>
-        run("delete", r, !!r.tag && may.tag, !!r.check && may.check)
-      ),
+      each(rows, (r) => {
+        const { tag, check } = halves(what, r, may)
+        return run(what, r, tag, check)
+      }),
     onSuccess: (refused) => {
       const gone = rows.length - refused.length
-      if (gone) toast.success(`Deleted ${count(gone)}`)
-      sayRefused("deleted", refused)
+      if (gone) toast.success(`${done} ${count(gone)}`)
+      sayRefused(done.toLowerCase(), refused)
       invalidateRules(qc)
       onClose()
       onDone()
@@ -209,9 +273,13 @@ function DeleteRules({
     <AlertDialog open onOpenChange={(o) => !o && !m.isPending && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {count(rows.length)}?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {verb} {count(rows.length)}?
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            This can't be undone.
+            {what === "delete"
+              ? "This can't be undone."
+              : "You can turn them on again."}
             {stay > 0 &&
               ` ${count(stay)} ${stay === 1 ? "stays" : "stay"}. You don't have the right to delete ${stay === 1 ? "it" : "them"}.`}
           </AlertDialogDescription>
@@ -221,7 +289,7 @@ function DeleteRules({
             <li key={r.id} className="px-3 py-2">
               <span className="block text-[13px] font-medium">{r.name}</span>
               <span className="block text-[12px] text-muted-foreground">
-                {goesWith(r, may)}
+                {goesWith(what, r, may)}
               </span>
             </li>
           ))}
@@ -229,14 +297,18 @@ function DeleteRules({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={what === "delete" ? "destructive" : "default"}
             disabled={m.isPending}
             onClick={(e) => {
               e.preventDefault()
               m.mutate()
             }}
           >
-            {m.isPending ? "Deleting…" : "Delete"}
+            {!m.isPending
+              ? verb
+              : what === "delete"
+                ? "Deleting…"
+                : "Turning off…"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -244,9 +316,14 @@ function DeleteRules({
   )
 }
 
-function goesWith(r: RuleRow, may: { tag: boolean; check: boolean }): string {
+function goesWith(
+  what: What,
+  r: RuleRow,
+  may: { tag: boolean; check: boolean }
+): string {
   const out: string[] = []
-  if (r.tag && may.tag)
+  const { tag, check } = halves(what, r, may)
+  if (r.tag && tag)
     out.push(
       !r.tag.hosts
         ? "No host has a tag of this rule."
@@ -254,18 +331,26 @@ function goesWith(r: RuleRow, may: { tag: boolean; check: boolean }): string {
           ? `Its tags stay on ${hosts(r.tag.hosts)}, as if set by hand.`
           : `Its tags are removed from ${hosts(r.tag.hosts)}.`
     )
-  if (r.check && may.check) {
+  if (r.check && check) {
     const own = (r.check.fail_tagged ?? 0) + (r.check.pass_tagged ?? 0)
     if (own) out.push(`Its tags are removed from ${hosts(own)}.`)
     out.push(
-      r.tag ? "Its check goes too." : "Nothing is checked against it any more."
+      r.tag && tag
+        ? what === "delete"
+          ? "Its check goes too."
+          : "Its check is turned off too."
+        : what === "delete"
+          ? "Nothing is checked against it any more."
+          : "Nothing is checked against it until you turn it on again."
     )
   }
-  if (r.tag && !may.tag)
+  const left = (half?: { enabled: boolean }) =>
+    !!half && (what === "delete" || half.enabled)
+  if (left(r.tag) && !may.tag)
     out.push("Its tags stay. You don't have the right to change tags.")
-  if (r.tag && r.check && !may.check)
+  if (r.tag && left(r.check) && !may.check)
     out.push(
-      "Its check stays. You don't have the right to delete compliance rules."
+      `Its check stays. You don't have the right to ${what === "delete" ? "delete" : "change"} compliance rules.`
     )
   return out.join(" ")
 }

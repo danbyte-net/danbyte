@@ -4,7 +4,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ChevronDown } from "lucide-react"
 import { toast } from "sonner"
 
-import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useListSearch, useSearchWriter, useUrlSearch } from "@/lib/url-filters"
 import { useMe } from "@/lib/use-me"
@@ -33,7 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 import { AddRule } from "./add-rule"
-import { RuleDialog } from "./rule-dialog"
+import { RuleDialog, turnOn } from "./rule-dialog"
 import { RulesBulkBar } from "./rules-bulk-bar"
 import {
   findRules,
@@ -93,7 +92,7 @@ export function RulesList({ only }: { only?: "tags" }) {
   const count = (k: RuleKind) =>
     ready ? rows.filter((r) => isKind(r, k)).length : null
 
-  const turnOn = useTurnOn()
+  const switchOn = useTurnOn()
   const columns = useMemo(
     () => [
       selectionColumn<RuleRow>(),
@@ -102,11 +101,11 @@ export function RulesList({ only }: { only?: "tags" }) {
         mayTag,
         mayCheck,
         mayDeleteCheck,
-        onSwitch: (r, on) => (on ? turnOn(r) : setTurningOff(r)),
+        onSwitch: (r, on) => (on ? switchOn(r) : setTurningOff(r)),
         onDelete: setDeleting,
       }),
     ],
-    [results, mayTag, mayCheck, mayDeleteCheck, turnOn]
+    [results, mayTag, mayCheck, mayDeleteCheck, switchOn]
   )
 
   return (
@@ -298,13 +297,7 @@ function useTurnOn() {
   const qc = useQueryClient()
   const { canDo } = useMe()
   const m = useMutation({
-    mutationFn: (r: RuleRow) =>
-      api(
-        r.tag && canDo("tag", "change")
-          ? `/api/tag-rules/${r.tag.id}/`
-          : `/api/compliance-rules/${r.check!.id}/`,
-        { method: "PATCH", body: JSON.stringify({ enabled: true }) }
-      ),
+    mutationFn: (r: RuleRow) => turnOn(r, canDo("tag", "change")),
     onSuccess: (_d, r) => {
       const stays =
         !r.tag || !r.check

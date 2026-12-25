@@ -27,7 +27,7 @@ export interface RuleTarget {
   check?: Pick<ComplianceRule, "id" | "name" | "enabled"> &
     Partial<Pick<ComplianceRule, "fail_tagged" | "pass_tagged" | "made_from">>
 }
-type What = "delete" | "off"
+export type What = "delete" | "off"
 
 export const hosts = (n: number) =>
   `${n.toLocaleString()} ${n === 1 ? "host" : "hosts"}`
@@ -69,6 +69,15 @@ export async function run(
         }))
   }
 }
+
+/** Turns a rule on again, with the check that was made from it. */
+export const turnOn = (t: RuleTarget, mayTag: boolean) =>
+  api(
+    t.tag && mayTag
+      ? `/api/tag-rules/${t.tag.id}/`
+      : `/api/compliance-rules/${t.check!.id}/`,
+    { method: "PATCH", body: JSON.stringify({ enabled: true }) }
+  )
 
 /** Asks before a rule is deleted or turned off, and names what goes. A tag rule that has
  * a check with it: both, or one of them. */
