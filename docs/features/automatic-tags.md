@@ -66,7 +66,7 @@ Use this to mark what is too old: PostgreSQL 14 or older gets OBSOLETE, 15 and 1
 3. In the second row, choose **Between** and enter `15` and `16`. Choose the tag "Upgrade needed".
 4. Press **Version** to add a row, or **Create rule**.
 
-The first row that fits is used. A host with version 15 fits no row and gets no tag. How versions are compared is in
+The first row that fits is used. A host with version 17 fits no row and gets no tag. How versions are compared is in
 [Rules on software](compliance/software.md#versions).
 
 ## Leave a host out
