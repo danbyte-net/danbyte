@@ -61,7 +61,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     # Who switched it is on the entry itself.
     "core.scheduledjob": ("by",),
     # Read out of the picture, which is logged.
-    "core.tenant": ("picture_ground",),
+    # Set while a run deletes it; the delete itself is logged.
+    "core.tenant": ("deleting_at", "picture_ground"),
     "core.tenantsettings": ("digest_last_run", "cert_digest_last_run"),
     "discovery.inventoryprofile": ("last_run_at",),
     "discovery.inventoryrun": ("counts",),

@@ -216,6 +216,8 @@ class DeleteTenantTests(_Fleet):
         mac = MACAddress.objects.create(tenant=other, mac_address="02:00:00:00:00:02",
                                         assigned_interface=theirs[0])
         field = MACAddress._meta.get_field("assigned_interface")
+        going = tenant_delete._going.set({"tenant": self.tenant.pk, "files": set(), "empty": {}})
+        self.addCleanup(tenant_delete._going.reset, going)
         collector = tenant_delete._Collector(self.tenant, using="default")
         with mock.patch.object(tenant_delete, "MANY", 1):
             found = collector.related_objects(MACAddress, [field], list(theirs))
