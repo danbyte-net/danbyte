@@ -80,7 +80,7 @@ yourself is kept, and what you have deleted doesn't come back.
 
 ## Add a rule {#create-a-rule}
 
-1. Open **Governance → [Rules](rules.md)**, press **Add rule** and choose **Check that something is right**.
+1. Press **Add rule** on **Governance → Compliance**. Or open **Governance → [Rules](rules.md)**, press **Add rule** and choose **Check that something is right**.
 2. Give it a **Name** and a **Severity**. The severity only sorts, it stops nothing.
 3. Under **Applies to**, tick the **Object types**.
 4. Under **Only objects where**, say which of them it is about. Leave it empty for all.

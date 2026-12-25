@@ -1,10 +1,16 @@
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
+import {
+  Link,
+  createFileRoute,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { RefreshCw, ShieldCheck } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { ComplianceEvaluation, ComplianceSummary } from "@/lib/api"
 import { usePageTitle } from "@/lib/page-title"
+import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -44,6 +50,7 @@ export const Route = createFileRoute("/compliance")({
 function CompliancePage() {
   usePageTitle("Compliance")
   const { tab } = Route.useSearch()
+  const { canDo } = useMe()
   const nav = useNavigate()
   // Filters stay in the URL when hopping between tabs.
   const go = (t: ComplianceTab) =>
@@ -114,6 +121,16 @@ function CompliancePage() {
             <RefreshCw className="h-3.5 w-3.5" />
             {active.isFetching || busy ? "Evaluating…" : "Evaluate now"}
           </Button>
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/rules" search={{ kind: "checks" } as never}>
+              All rules
+            </Link>
+          </Button>
+          {canDo("compliancerule", "add") && (
+            <Button size="sm" asChild>
+              <Link to="/compliance-rules/new">Add rule</Link>
+            </Button>
+          )}
         </div>
       </header>
 
