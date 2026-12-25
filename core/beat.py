@@ -11,6 +11,9 @@ The rules each run keeps:
 - One run of a task at a time. A task still running when its next slot comes
   round skips that slot, as a systemd oneshot does; a Redis lock extends that
   to a second scheduler and to ``run_scheduler --run`` by hand.
+- A task may have short rounds between its runs (``ScheduledTask.between``). A
+  round is left out while the task or another round runs, and never holds up
+  the run itself.
 - A slow or failing run holds up no other task: each is its own process, and
   the beat only starts and reaps them.
 - Every line says which task it belongs to: the beat logs start and finish with
@@ -87,6 +90,8 @@ class Beat:
     read_off: Callable[[], frozenset[str]] | None = None
     #: Connects to Redis again after it was away.
     connect: Callable[[], object | None] | None = None
+    #: Whether it does the short rounds between two runs.
+    between: bool = True
     #: What it says of itself while it runs (core.job_switch.scheduler).
     about: dict = field(default_factory=dict)
     #: Starts a run and returns its pid; tests swap it.
@@ -96,6 +101,8 @@ class Beat:
     _memory: dict[str, str] = field(default_factory=dict)
     _waiting: dict[str, float] = field(default_factory=dict)
     _refreshed: float = 0.0
+    #: Rounds that failed: not tried again before the next run of their task.
+    _failed: set[str] = field(default_factory=set)
     _switched_off: frozenset[str] = frozenset()
     _off_read: float = -math.inf
     _said_alive: float = -math.inf
@@ -117,6 +124,8 @@ class Beat:
         self._say_alive()
         for task in self.tasks:
             self._consider(task, now)
+            if self.between and task.round:
+                self._consider_round(task, now)
         self._requests()
 
     def _consider(self, task: ScheduledTask, now: datetime) -> None:
@@ -152,6 +161,28 @@ class Beat:
             log.info("scheduler: %s next runs at %s", task.name, ", ".join(task.at))
             return
         self.start(task, "schedule")
+        late = self.running.get(task.round.unit) if task.round else None
+        if late and time.monotonic() - late.started >= task.every:
+            log.warning("scheduler: %s is still running (pid %d, %.0fs)",
+                        late.task.name, late.pid, time.monotonic() - late.started)
+
+    def _consider_round(self, task: ScheduledTask, now: datetime) -> None:
+        """A short round, when nothing of this task runs. Without Redis there is
+        none: it could not hand its work to the workers."""
+        rnd = task.round
+        slot = rnd.slot(now)
+        if self._seen.get(rnd.unit) == slot:
+            return
+        self._seen[rnd.unit] = slot
+        if int(slot) % (task.every // rnd.every) == 0:
+            self._failed.discard(rnd.unit)  # the run itself is due now
+            return
+        if (task.name in self.off or rnd.unit in self._failed or self.redis is None
+                or task.unit in self.running or rnd.unit in self.running
+                or self._is_switched_off(task) or self._runs_elsewhere(task)):
+            return
+        if self._claim(rnd, slot) is not False and self.redis is not None:
+            self.start(rnd, "schedule")
 
     def _is_switched_off(self, task: ScheduledTask) -> bool:
         """Whether somebody switched it off on the Jobs page. Read again when it
@@ -170,18 +201,21 @@ class Beat:
     def start(self, task: ScheduledTask, reason: str) -> bool:
         lock = self._lock(task)
         if lock is False:
-            log.warning("scheduler: %s is already running elsewhere; this run is skipped",
-                        task.name)
+            log.log(logging.DEBUG if task.quiet else logging.WARNING,
+                    "scheduler: %s is already running elsewhere; this run is skipped", task.name)
             return False
         try:
             pid = self.spawn(task)
         except Exception:  # noqa: BLE001 - out of processes, say; the next slot tries again
             log.exception("scheduler: %s could not start", task.name)
             self._unlock(lock)
+            if task.quiet:
+                self._failed.add(task.unit)
             return False
         self.running[task.unit] = Run(task, pid, time.monotonic(), reason, lock)
-        log.info("scheduler: %s started (pid %d%s)", task.name, pid,
-                 "" if reason == "schedule" else f", {reason}")
+        log.log(logging.DEBUG if task.quiet else logging.INFO,
+                "scheduler: %s started (pid %d%s)", task.name, pid,
+                "" if reason == "schedule" else f", {reason}")
         return True
 
     def reap(self) -> None:
@@ -196,13 +230,16 @@ class Beat:
             took = time.monotonic() - run.started
             cpu = f", cpu {usage.ru_utime + usage.ru_stime:.2f}s" if usage else ""
             if code == 0:
-                log.info("scheduler: %s finished in %.1fs%s", run.task.name, took, cpu)
+                log.log(logging.DEBUG if run.task.quiet else logging.INFO,
+                        "scheduler: %s finished in %.1fs%s", run.task.name, took, cpu)
             elif code < 0:
                 log.error("scheduler: %s was killed by signal %d after %.1fs%s",
                           run.task.name, -code, took, cpu)
             else:
                 log.error("scheduler: %s failed (exit %d) after %.1fs%s",
                           run.task.name, code, took, cpu)
+            if code and run.task.quiet:
+                self._failed.add(unit)
             self._unlock(run.lock)
             del self.running[unit]
 
@@ -271,6 +308,13 @@ class Beat:
         except Exception:  # noqa: BLE001
             self._lost_redis()
             return None
+
+    def _runs_elsewhere(self, task: ScheduledTask) -> bool:
+        try:
+            return bool(self.redis.exists(LOCK_KEY.format(name=task.name)))
+        except Exception:  # noqa: BLE001
+            self._lost_redis()
+            return True
 
     def _unlock(self, lock) -> None:
         if lock is None:
@@ -428,7 +472,7 @@ def run_commands(task: ScheduledTask, *, tag: bool = True) -> int:
     failed = False
     for command in task.commands:
         try:
-            call_command(command, stdout=out, stderr=err)
+            call_command(*command.split(), stdout=out, stderr=err)
         except (Exception, SystemExit):  # noqa: BLE001
             log.exception("scheduler: %s: %s failed", task.name, command)
             failed = True

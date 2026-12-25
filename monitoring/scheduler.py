@@ -473,22 +473,26 @@ CATCH_UP = 1000
 CATCH_UP_SECONDS = 300
 
 
+def _last_minute_run():
+    """When the last minute run that has ended began, or None."""
+    from core.models import ScheduledRun
+
+    return (ScheduledRun.objects.filter(name="dispatch", finished_at__isnull=False)
+            .order_by("-started_at").values_list("started_at", flat=True).first())
+
+
 def _spread_after_a_stop(due: list, now) -> list:
     """After the dispatcher stood still everything is due at the same moment. Of
     a large number the late ones get a turn in the next five minutes, or within
     their interval when that is shorter; what became due just now (*Check now*,
     a new check) runs. A server that is merely busy is not one that stood still:
     putting its checks off would make it later still."""
-    from core.models import ScheduledRun
-
     if len(due) <= CATCH_UP:
         return due
-    before = ScheduledRun.objects.filter(
-        name="dispatch", finished_at__isnull=False).order_by("-started_at").first()
-    still = timedelta(minutes=3)
-    if before is None or before.started_at > now - still:
+    before = _last_minute_run()
+    if before is None or before > now - gaps.STOPPED:
         return due
-    late = [s for s in due if s.next_run < now - still]
+    late = [s for s in due if s.next_run < now - gaps.STOPPED]
     configs = _load_settings({s.tenant_id for s in late})
     for s in late:
         span = min(effective_interval(s, _cfg(configs, s.tenant_id)) or CATCH_UP_SECONDS,
@@ -554,9 +558,32 @@ def dispatch(now=None, sync: bool = False) -> dict:
     # answers for checks Danbyte does not run, so it materialises and claims
     # them itself rather than being handed a shard of work.
     claimed = dispatch_drivers(now)
+    due = _spread_after_a_stop(_due(now), now)
+    return {**_hand_out(due, now, sync), "reaped": reaped, "claimed": claimed}
+
+
+def dispatch_between(now=None, sync: bool = False) -> dict:
+    """A short round between two minute runs: hands out what is due, so that
+    checks start near their own second and not all at second 0. The rest of
+    :func:`dispatch` is for the minute run.
+
+    After a stop the minute run comes first: it writes down the gap and spreads
+    what waited."""
+    now = now or timezone.now()
+    # Nearly free when nothing is due, which is most rounds of a small server.
+    if not CheckState.objects.filter(next_run__lte=now, in_flight=False).exists():
+        return {"due": 0, "jobs": 0}
+    last = _last_minute_run()
+    if last is None or last <= now - gaps.STOPPED:
+        return {"due": 0, "jobs": 0}
+    return _hand_out(_due(now), now, sync)
+
+
+def _due(now) -> list:
+    """The due states that the core's own workers run."""
     # Only LOCAL-engine work runs on the core's RQ workers. Remote (Outpost)
     # states are left unclaimed for their Outpost to pull via /api/outpost/work,
-    # and driver states were just handled above.
+    # and driver states are claimed by their driver (dispatch_drivers).
     due = (
         leave_out(CheckState.objects.filter(next_run__lte=now, in_flight=False))
         .filter(
@@ -571,16 +598,15 @@ def dispatch(now=None, sync: bool = False) -> dict:
 
     if lane_alive(now):
         due = due.filter(models.Q(interval_ms__isnull=True) | models.Q(fast_owned=False))
-    due = list(due)
     # Plus the orphans: a target bound to a driver engine still has its other
     # checks, and a driver only answers its own kind. Nobody was claiming an
     # ICMP ping on a Zabbix-bound device, so it simply never ran - which reads
     # as a monitoring system quietly going blind. The core runs them.
-    due += _unclaimed_driver_states(now)
-    due = _spread_after_a_stop(due, now)
-    if not due:
-        return {"due": 0, "jobs": 0, "reaped": reaped, "claimed": claimed}
+    return list(due) + _unclaimed_driver_states(now)
 
+
+def _hand_out(due: list, now, sync: bool) -> dict:
+    """Claim these and make jobs of them."""
     # Claim the due states up front so a second dispatcher can't run them
     # too; stamp the claim time (the reaper, and the worker's write guard,
     # use it) and push next_run forward tentatively. The worker resets
@@ -588,7 +614,7 @@ def dispatch(now=None, sync: bool = False) -> dict:
     # the in-flight deadline passes.
     due = claim_states(due, now)
     if not due:
-        return {"due": 0, "jobs": 0, "reaped": reaped, "claimed": claimed}
+        return {"due": 0, "jobs": 0}
 
     queue = None if sync else django_rq.get_queue("default")
     jobs = 0
@@ -616,7 +642,4 @@ def dispatch(now=None, sync: bool = False) -> dict:
             queue.enqueue(run_generic, shard)
         jobs += 1
 
-    # `claimed` on both exits, not just the empty one: a caller reading the
-    # tick's numbers should not have to know that a driver-only tick reports a
-    # different shape from a busy one.
-    return {"due": len(due), "jobs": jobs, "reaped": reaped, "claimed": claimed}
+    return {"due": len(due), "jobs": jobs}

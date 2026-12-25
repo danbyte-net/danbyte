@@ -87,7 +87,8 @@ it for all devices of a type, add the service on the device type with **Monitor*
 
 Checks run every five minutes unless you change it.
 
-Each check has its own place in its interval, so thousands of checks don't start in the same minute. After the scheduler has been
+Each check has its own place in its interval, so thousands of checks don't start at the same time. Checks that are due start in
+groups, every 10 seconds, so a check can run up to 10 seconds late. After the scheduler has been
 stopped, up to 1,000 waiting checks run at once. More than that are spread over at most five minutes. **Check now** always runs at once.
 
 | To change it for | Where |

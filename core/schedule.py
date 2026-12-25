@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from functools import cached_property
 
 MINUTE = 60
 #: How long after its time a daily job counts as late.
@@ -30,7 +31,8 @@ class ScheduledTask:
 
     #: systemd unit basename, minus the .service/.timer suffix.
     unit: str
-    #: Management commands, run in order (a couple of units run two).
+    #: Management commands, run in order (a couple of units run two). A command
+    #: may have arguments after it.
     commands: tuple[str, ...]
     #: Fixed interval in seconds, mirroring ``OnCalendar=*:0/N``.
     every: int | None = None
@@ -57,11 +59,26 @@ class ScheduledTask:
     #: Unit of a task that, when both fall due together, should finish first
     #: (briefly waited for - see ``core.beat.AFTER_WAIT``).
     after: str | None = None
+    #: A command for short rounds between two runs, and every how many seconds.
+    #: Only the scheduler does these: a timer or cron runs ``commands`` alone.
+    between: str = ""
+    between_every: int = 0
+    #: Its start and end are logged at debug level.
+    quiet: bool = False
 
     @property
     def name(self) -> str:
         """The short name logs, ``--run`` and ``DANBYTE_SCHEDULER_OFF`` use."""
         return self.unit.removeprefix("danbyte-")
+
+    @cached_property
+    def round(self) -> ScheduledTask | None:
+        """The short round in between, with a slot and a lock of its own: the
+        run itself never has to wait for one."""
+        if not self.between:
+            return None
+        return ScheduledTask(unit=f"{self.unit}-between", commands=(self.between,),
+                             every=self.between_every, quiet=True)
 
     def slot(self, now: datetime) -> str | None:
         """A key that changes exactly when this task next becomes due, or None
@@ -165,6 +182,10 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         commands=("dispatch_checks",),
         every=MINUTE,
         after="danbyte-materialise",
+        # Each check has its own second (monitoring.worker.next_turn). Without
+        # these, all that are due in a minute start at second 0.
+        between="dispatch_checks --between",
+        between_every=10,
         title="Run checks",
         does="Starts every check that is due.",
         stops="Checks stop. Statuses stay as they are, and no new alerts come.",

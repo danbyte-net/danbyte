@@ -82,7 +82,8 @@ class Command(BaseCommand):
             log.warning("scheduler: no Redis - slots kept in memory, so a restart may "
                         "repeat a daily task")
         beat = Beat(tasks, redis=redis, off=off, read_off=_switched_off,
-                    connect=_redis_or_none, about={"bare_metal": opts["bare_metal"]})
+                    connect=_redis_or_none, about={"bare_metal": opts["bare_metal"]},
+                    between=not opts["once"])
         _preload(tasks)
 
         if opts["once"]:

@@ -291,6 +291,150 @@ class NoOverlapTests(SimpleTestCase):
         self.assertFalse(redis.locks)
 
 
+class ShortRoundTests(SimpleTestCase):
+    """The rounds between two runs of a task (``ScheduledTask.between``)."""
+
+    def setUp(self):
+        reap = mock.patch.object(Beat, "reap")  # fake pids: nothing to reap
+        reap.start()
+        self.addCleanup(reap.stop)
+        self.task = _task("dispatch", between="cmd --between", between_every=10)
+
+    def beat(self, redis=None, **kw):
+        spawn = RecordingSpawn()
+        return Beat((self.task,), redis=FakeRedis() if redis is None else redis,
+                    spawn=spawn, **kw), spawn
+
+    def at(self, beat, *seconds, finish=True):
+        for s in seconds:
+            beat.tick(T0 + timedelta(seconds=s))
+            if finish:
+                _finish(beat)
+
+    def test_five_rounds_between_two_runs(self):
+        b, spawn = self.beat()
+        self.at(b, *range(121))
+        minute = ["dispatch"] + ["dispatch-between"] * 5
+        self.assertEqual(spawn.started, [*minute, *minute, "dispatch"])
+
+    def test_no_round_while_the_run_or_a_round_goes(self):
+        b, spawn = self.beat()
+        self.at(b, 0, 10, 20, finish=False)
+        self.assertEqual(spawn.started, ["dispatch"])
+        _finish(b)
+        self.at(b, 30, 40, 50, finish=False)
+        self.assertEqual(spawn.started, ["dispatch", "dispatch-between"])
+
+    def test_a_round_that_still_goes_does_not_hold_up_the_run(self):
+        b, spawn = self.beat()
+        self.at(b, 0)
+        self.at(b, 50, 60, 61, finish=False)
+        self.assertEqual(spawn.started, ["dispatch", "dispatch-between", "dispatch"])
+        self.assertEqual(set(b.running), {self.task.unit, self.task.round.unit})
+
+    def test_a_round_that_hangs_is_reported_once_a_minute(self):
+        b, _ = self.beat()
+        clock = [0.0]
+        with mock.patch.object(beat_mod.time, "monotonic", side_effect=lambda: clock[0]), \
+                self.assertLogs("danbyte.scheduler", "WARNING") as logs:
+            self.at(b, 0)
+            for s in range(10, 125):
+                clock[0] = float(s)
+                b.tick(T0 + timedelta(seconds=s))
+                if b.running.get(self.task.unit):
+                    b._unlock(b.running.pop(self.task.unit).lock)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("dispatch-between is still running", logs.output[0])
+
+    def test_two_schedulers_do_a_round_once(self):
+        redis = FakeRedis()
+        (a, spawn_a), (b, spawn_b) = self.beat(redis), self.beat(redis)
+        for s in range(60):
+            self.at(a, s)
+            self.at(b, s)
+        self.assertEqual(sorted(spawn_a.started + spawn_b.started),
+                         ["dispatch"] + ["dispatch-between"] * 5)
+
+    def test_no_round_while_the_job_runs_elsewhere(self):
+        redis = FakeRedis()
+        b, spawn = self.beat(redis)
+        self.at(b, 0)
+        redis.locks[beat_mod.LOCK_KEY.format(name="dispatch")] = "held"
+        self.at(b, 10)
+        self.assertEqual(spawn.started, ["dispatch"])
+
+    def test_a_job_that_is_off_has_no_rounds(self):
+        b, spawn = self.beat(off=frozenset({"dispatch"}))
+        self.at(b, *range(60))
+        self.assertEqual(spawn.started, [])
+        off = [frozenset()]
+        b, spawn = self.beat(read_off=lambda: off[0])
+        with mock.patch.object(beat_mod, "OFF_REFRESH", 0):
+            self.at(b, 0, 10)
+            off[0] = frozenset({"dispatch"})
+            self.at(b, *range(20, 60))
+        self.assertEqual(spawn.started, ["dispatch", "dispatch-between"])
+
+    def test_no_rounds_without_redis(self):
+        spawn = RecordingSpawn()
+        self.at(Beat((self.task,), spawn=spawn), *range(61))
+        self.assertEqual(spawn.started, ["dispatch", "dispatch"])
+
+    def test_no_rounds_when_cron_drives_it(self):
+        b, spawn = self.beat(between=False)
+        self.at(b, *range(61))
+        self.assertEqual(spawn.started, ["dispatch", "dispatch"])
+
+    def test_a_failed_round_waits_for_the_next_run(self):
+        b, spawn = self.beat()
+        self.at(b, 0)
+        b._failed.add(self.task.round.unit)
+        self.at(b, *range(10, 71))
+        self.assertEqual(spawn.started, ["dispatch", "dispatch", "dispatch-between"])
+
+    def test_a_round_does_not_stop_a_run_by_hand(self):
+        redis = FakeRedis()
+        b, _ = self.beat(redis)
+        self.at(b, 0)
+        self.at(b, 10, finish=False)
+        self.assertIn(self.task.round.unit, b.running)
+        with mock.patch("core.management.commands.run_scheduler._redis_or_none",
+                        return_value=redis), \
+                mock.patch("core.beat.call_command") as called:
+            call_command("run_scheduler", run="dispatch")
+        self.assertEqual(called.call_args.args, ("dispatch_checks",))
+
+
+class ShortRoundLogTests(SimpleTestCase):
+    """Forks for real."""
+
+    def run_one(self, **command):
+        task = _task("dispatch", between="cmd --between", between_every=10)
+        b = Beat((task,), redis=FakeRedis())
+        b._seen[task.unit] = task.slot(T0)
+        with mock.patch("core.beat.call_command", **command), \
+                self.assertLogs("danbyte.scheduler", "DEBUG") as logs:
+            b.tick(T0 + timedelta(seconds=10))
+            self.assertIn(task.round.unit, b.running)
+            _wait_idle(b)
+        return b, task, logs.records
+
+    def test_a_good_round_is_not_in_the_journal(self):
+        b, _, records = self.run_one()
+        self.assertEqual({r.levelname for r in records}, {"DEBUG"})
+        self.assertFalse(b._failed)
+
+    def test_a_failed_round_is(self):
+        b, task, records = self.run_one(side_effect=RuntimeError("nope"))
+        self.assertIn("ERROR", {r.levelname for r in records})
+        self.assertEqual(b._failed, {task.round.unit})
+
+    def test_the_arguments_reach_the_command(self):
+        with mock.patch("core.beat.call_command") as called:
+            run_commands(_task(commands=("cmd --between",)), tag=False)
+        self.assertEqual(called.call_args.args, ("cmd", "--between"))
+
+
 class FailureIsolationTests(SimpleTestCase):
     """One run failing, crashing or hanging leaves the beat and the others be."""
 
