@@ -20,9 +20,14 @@ Read [Notes for some releases](upgrade-notes.md) first when you come from an old
 You need to be an administrator of the installation.
 
 1. Open [**Settings → Updates**](../reference/app-settings.md#updates). A blue **Update available** badge at the top leads there.
-2. Under **Releases**, read what is new, and press **Upgrade to this**.
-3. Wait. The page shows each step and says when it is done. Closing it stops nothing.
-4. Do the [steps after the upgrade](#after-an-upgrade), if there are any.
+2. Read what is new under **Releases**, and press **Upgrade to** at the top.
+3. Wait. The bar at the top shows the download and then each step, also on **Jobs** and to other administrators. Closing the page stops nothing.
+4. When it is done, press **Reload** and do the [steps after the upgrade](#after-an-upgrade), if there are any.
+
+The download has no time limit. If the connection drops, it goes on where it stopped. Until it is done nothing has changed, and you can use Danbyte and press **Cancel**. The rest can't be cancelled.
+
+!!! warning "From 0.21.1 or older, with a line slower than about 100 Mbit/s"
+    There the button stops after a minute and nothing happens. Run the [install command](installation.md) on the server again instead. It finds your installation and upgrades it.
 
 ### Take a test release {#test-releases}
 
@@ -35,9 +40,9 @@ To have them in the list, set **Versions** on that page to **Also pre-releases**
 | Installed | Command |
 |---|---|
 | As a git checkout | `danbyte upgrade online`, or `danbyte upgrade online --tag v0.22.0-dev5` for a certain release |
-| With the installer | `danbyte upgrade bundle danbyte-<version>-linux-x86_64.tar.gz`, with the [bundle](#with-a-bundle) you downloaded |
+| With the installer | The same, from 0.22.0 on. Or `danbyte upgrade bundle danbyte-<version>-linux-x86_64.tar.gz`, with the [bundle](#with-a-bundle) you downloaded |
 
-Without `--tag` it takes the newest finished release, never a test release.
+Without `--tag` a git checkout takes the newest finished release. With the installer it is the newest of what you chose at **Versions** on the page.
 
 ### Automatic updates
 
@@ -108,6 +113,8 @@ sudo make -C /root/danbyte-vX.Y.Z host-sync APP=/opt/danbyte/danbyte
 |---|---|
 | *nothing was changed*, *rolled back* | Danbyte runs as before. Read the reason, fix it and try again |
 | *Danbyte is stopped* | `sudo danbyte upgrade recover` {: #when-the-restore-fails } |
+| *The download stopped*, *The connection was lost* | Nothing has changed. Start the upgrade again: it goes on where the download stopped |
+| *Not enough free disk space* | See [Room for upgrades](run-the-server.md#disk-space-for-upgrades) |
 | *An upgrade is already running* | Wait five minutes: one that was cut off is finished or rolled back by itself. If not, press **Clear interrupted upgrade** |
 | *running code is behind the database* | Restart every service |
 | *the database is behind the running code* | `manage.py migrate`, then restart |
@@ -141,7 +148,7 @@ If every new upgrade says *already running*, and the button doesn't help, see fi
 
 ```bash
 ps -eo pid,cmd | grep -E "danbyte-upgrade|upgrade-bundle|upgrade/stage" | grep -v grep
-rm -f ~/danbyte/.upgrade.lock ~/danbyte/.upgrade.lock.guard ~/danbyte/.upgrade-status.json ~/danbyte/.upgrade-bundle.tar.gz
+rm -f ~/danbyte/.upgrade.lock ~/danbyte/.upgrade.lock.guard ~/danbyte/.upgrade-status.json ~/danbyte/.upgrade-bundle.tar.gz*
 ```
 
 !!! warning "Don't check out an older release by hand"

@@ -222,6 +222,12 @@ steps_json() {
   printf ']'
 }
 
+# A download counts for the first part of the bar (core/upgrade_download.py):
+# the steps after it share the rest, so the bar never goes back.
+PCT_BASE=$(printf '%s' "${DANBYTE_UPGRADE_PCT_BASE:-0}" | tr -cd 0-9)
+[ "${PCT_BASE:-0}" -le 90 ] || PCT_BASE=0
+pct() { echo $(( ${PCT_BASE:-0} + $1 * (100 - ${PCT_BASE:-0}) / 100 )); }
+
 # status <running|done|failed> <step> <pct>. `state` stays one of those
 # three for every UI that ever polled it; the rest is new in stage API 1.
 status() {
@@ -234,7 +240,7 @@ status() {
   _att=$(printf '%s' "${ATTEMPT:-1}" | tr -cd '0-9')
   _t0=$(printf '%s' "${STARTED_AT:-}" | tr -cd '0-9.')
   {
-    printf '{"state":"%s","step":"%s","pct":%s' "$1" "$(json_s "$2")" "$3"
+    printf '{"state":"%s","step":"%s","pct":%s' "$1" "$(json_s "$2")" "$(pct "$3")"
     printf ',"version_to":"%s","version_from":"%s"' "$(json_s "${VERSION:-}")" "$(json_s "${FROM:-}")"
     printf ',"error":"%s","error_tail":"%s"' "$(json_s "${ERROR:-}")" "$(json_s "${ERROR_TAIL:-}")"
     printf ',"stage_api":%s,"kind":"%s","trigger":"%s","attempt":%s' \

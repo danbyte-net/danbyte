@@ -1,6 +1,8 @@
 """Deployment Email & Delivery settings - endpoint + secret handling."""
 from __future__ import annotations
 
+import time
+
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APITestCase
@@ -405,6 +407,24 @@ class SystemUpdatesApiTests(APITestCase):
         self.assertFalse(tags["v0.2.0"]["is_current"])
         self.assertIn("New", tags["v0.2.0"]["body"])  # changelog surfaced
 
+    def test_names_the_newest_release_and_the_ones_there_is_no_way_back_to(self):
+        from unittest.mock import patch
+
+        from core.update_check import refresh
+
+        self.client.force_login(self.admin)
+        fake = [{"tag": t, "name": t, "body": "", "published_at": None,
+                 "prerelease": False, "has_binary": False}
+                for t in ("v0.2.1", "v0.3.0", "v0.2.0", "v0.1.0")]
+        with patch("core.github.list_releases", return_value=fake):
+            refresh()
+        for running, newest, older in (("0.2.0", "v0.3.0", ["v0.1.0"]),
+                                       ("0.3.0", "", ["v0.2.1", "v0.2.0", "v0.1.0"])):
+            with patch("core.version.system_version", return_value={"version": running}):
+                d = self.client.get("/api/system/updates/").json()
+            self.assertEqual((d["newest"], d["update_available"]), (newest, bool(newest)))
+            self.assertEqual([r["tag"] for r in d["releases"] if r["is_older"]], older)
+
     def test_stable_channel_hides_prereleases(self):
         from unittest.mock import patch
 
@@ -628,6 +648,44 @@ class UpgradeLockTests(SimpleTestCase):
              patch.object(self.upgrade, "LOCK_LAUNCH_GRACE_SECONDS", 0):
             self.assertFalse(self.upgrade._upgrade_running())
             self.assertIsNotNone(self.upgrade._acquire_upgrade_lock())
+
+    def test_a_run_that_ended_frees_the_slot_without_a_pause(self):
+        import json
+        from unittest.mock import patch
+
+        owner = self.upgrade._acquire_upgrade_lock()
+        self.upgrade._write_start_status("v1.0.0", owner)
+        self.upgrade._set_upgrade_lock_phase(
+            owner, "launched", via="systemd-run", launch_confirmed=True, launched_at=time.time())
+        with patch("core.upgrade._systemd_unit_active", return_value=False):
+            self.assertTrue(self.upgrade._upgrade_running())
+            status = json.loads(self.upgrade.STATUS_FILE.read_text())
+            # the launcher writes whole seconds
+            status |= {"state": "failed", "step": "preflight",
+                       "started_at": int(status["started_at"])}
+            self.upgrade.STATUS_FILE.write_text(json.dumps(status))
+            self.assertFalse(self.upgrade._upgrade_running())
+            # another run's end says nothing about this one
+            status["started_at"] -= 60
+            self.upgrade.STATUS_FILE.write_text(json.dumps(status))
+            self.assertTrue(self.upgrade._upgrade_running())
+
+    def test_an_upgrade_killed_before_it_changed_anything_reads_as_failed(self):
+        import json
+        from unittest.mock import patch
+
+        owner = self.upgrade._acquire_upgrade_lock()
+        self.upgrade._write_start_status("v1.0.0", owner)
+        self.upgrade._set_upgrade_lock_phase(
+            owner, "launched", via="systemd-run", launch_confirmed=True, launched_at=1)
+        with patch("core.upgrade._systemd_unit_active", return_value=False):
+            status = self.upgrade._settled_status()
+            self.assertEqual((status["state"], status["error"]), ("failed", "The upgrade stopped."))
+            self.assertFalse(self.upgrade.LOCK_FILE.exists())
+            # past that point only the recovery may say how it ended
+            self.upgrade.STATUS_FILE.write_text(json.dumps(
+                {"state": "running", "step": "migrate", "stage_api": 1}))
+            self.assertEqual(self.upgrade._settled_status()["state"], "running")
 
     def test_systemd_probe_is_tri_state(self):
         from types import SimpleNamespace
@@ -957,60 +1015,47 @@ class SystemUpgradeApiTests(APITestCase):
         lr.assert_not_called()
         launch.assert_not_called()
 
-    def test_bundle_install_downloads_verified_bundle(self):
-        # No .git → the git updater would fail; start_upgrade must fetch the
-        # verified bundle and run the bundle upgrader instead.
+    def _bundle_install(self, **launch):
+        """A POST on a bundle install, with only the launch replaced."""
         from unittest.mock import patch
-        rel = [{"tag": "v0.1.0", "name": "0.1.0", "body": "", "published_at": None,
+        rel = [{"tag": "v99.0.0", "name": "99.0.0", "body": "", "published_at": None,
                 "prerelease": False, "has_binary": False}]
         with patch("core.github.list_releases", return_value=rel), \
              patch("core.upgrade._is_git_install", return_value=False), \
-             patch("core.upgrade._download_release_bundle",
-                   return_value="/tmp/b.tar.gz") as dl, \
-             patch("core.upgrade._launch_bundle",
-                   return_value="systemd-run") as lb, \
+             patch("core.upgrade._launch_command", **launch) as lc, \
              patch("core.upgrade._launch") as git_launch:
             r = self.client.post("/api/system/upgrade/",
-                                  {"version": "v0.1.0"}, format="json")
-        self.assertEqual(r.status_code, 200, r.content)
-        dl.assert_called_once_with("v0.1.0")
-        lb.assert_called_once()
-        self.assertEqual(lb.call_args.args[0], "/tmp/b.tar.gz")
-        self.assertTrue(lb.call_args.args[1])
-        # the launcher checks the bundle is the release it was asked for
-        self.assertEqual(lb.call_args.kwargs["version"], "v0.1.0")
-        self.assertEqual(lb.call_args.kwargs["extra_env"]["DANBYTE_UPGRADE_TRIGGER"], "button")
+                                  {"version": "v99.0.0"}, format="json")
         git_launch.assert_not_called()  # never use the git path on a bundle install
+        return r, lc
 
-    def test_bundle_download_failure_surfaces_502(self):
-        from unittest.mock import patch
-        rel = [{"tag": "v0.1.0", "name": "0.1.0", "body": "", "published_at": None,
-                "prerelease": False, "has_binary": False}]
-        with patch("core.github.list_releases", return_value=rel), \
-             patch("core.upgrade._is_git_install", return_value=False), \
-             patch("core.upgrade._download_release_bundle",
-                   side_effect=RuntimeError("no bundle asset")):
-            r = self.client.post("/api/system/upgrade/",
-                                  {"version": "v0.1.0"}, format="json")
-        self.assertEqual(r.status_code, 502, r.content)
-        self.assertIn("no bundle asset", r.json()["detail"])
+    def test_bundle_install_leaves_the_download_to_the_unit(self):
+        # No .git: the unit downloads the bundle (core/tests_upgrade_download.py).
+        import json
+
         from core import upgrade
+        r, lc = self._bundle_install(return_value="systemd-run")
+        self.assertEqual(r.status_code, 200, r.content)
+        cmd, owner, env = lc.call_args.args
+        self.assertEqual(cmd[2:], ["upgrade_download", "v99.0.0"])
+        self.assertEqual(env["DANBYTE_UPGRADE_TRIGGER"], "button")
+        lock = json.loads(upgrade.LOCK_FILE.read_text())
+        self.assertEqual((lock["owner"], lock["download"]), (owner, True))
+        self.assertEqual(json.loads(upgrade.STATUS_FILE.read_text())["step"], "download")
+
+    def test_a_launch_that_fails_surfaces_502(self):
+        from core import upgrade
+        r, _ = self._bundle_install(side_effect=RuntimeError("no systemd"))
+        self.assertEqual(r.status_code, 502, r.content)
+        self.assertIn("no systemd", r.json()["detail"])
         self.assertFalse(upgrade.LOCK_FILE.exists())
 
     def test_unexpected_launch_failure_is_not_echoed(self):
         import json
-        from unittest.mock import patch
 
         from core import upgrade
-        rel = [{"tag": "v0.1.0", "name": "0.1.0", "body": "", "published_at": None,
-                "prerelease": False, "has_binary": False}]
-        with patch("core.github.list_releases", return_value=rel), \
-             patch("core.upgrade._is_git_install", return_value=False), \
-             patch("core.upgrade._download_release_bundle",
-                   side_effect=KeyError("release_repo_token")), \
-             self.assertLogs("danbyte.errors", "ERROR"):
-            r = self.client.post("/api/system/upgrade/",
-                                  {"version": "v0.1.0"}, format="json")
+        with self.assertLogs("danbyte.errors", "ERROR"):
+            r, _ = self._bundle_install(side_effect=KeyError("release_repo_token"))
         self.assertEqual(r.status_code, 502, r.content)
         self.assertNotIn("release_repo_token", r.json()["detail"])
         self.assertIn("server log", r.json()["detail"])

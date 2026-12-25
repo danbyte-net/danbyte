@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Cpu } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -51,31 +50,28 @@ export function ServicesSection() {
   return (
     <SettingsCard
       title="Services"
-      description="Restart Danbyte or one of its services. The database keeps running."
-    >
-      <div className="mb-3">
+      layout="flush"
+      footer={
         <ConfirmButton
           label="Restart Danbyte"
           pendingLabel="Restarting…"
           title="Restart Danbyte?"
-          body="The web server, workers and WebSocket service restart. Danbyte is not available for a short time."
+          body="The web server, workers and WebSocket service restart. Danbyte is not available for a short time. The database keeps running."
           onConfirm={() => restart.mutate("/api/system/services/restart-all/")}
           disabled={restart.isPending}
-          destructive
-          icon
         />
-      </div>
-
-      {services.data?.workers && (
-        <WorkersControl workers={services.data.workers} />
-      )}
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No services found on this server.
-        </p>
-      ) : (
-        <div className="divide-y rounded-lg border border-border">
-          {rows.map((s) => (
+      }
+    >
+      <div className="divide-y divide-border">
+        {services.data?.workers && (
+          <WorkersControl workers={services.data.workers} />
+        )}
+        {rows.length === 0 ? (
+          <p className="p-4 text-sm text-muted-foreground">
+            No services found on this server.
+          </p>
+        ) : (
+          rows.map((s) => (
             <ServiceRow
               key={s.key}
               service={s}
@@ -84,9 +80,9 @@ export function ServicesSection() {
               }
               disabled={restart.isPending}
             />
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
     </SettingsCard>
   )
 }
@@ -117,38 +113,34 @@ function WorkersControl({ workers }: { workers: WorkerConfig }) {
   const valid = Number.isInteger(n) && n >= workers.min && n <= workers.max
 
   return (
-    <div className="mb-3 rounded-lg border border-border bg-card p-3">
-      <div className="flex items-center gap-2 text-[13px] font-medium">
-        <Cpu className="size-4 text-muted-foreground" />
-        Background workers
+    <div className="flex items-center gap-3 px-4 py-3 text-[13px]">
+      <div className="min-w-0 flex-1">
+        <label htmlFor="rq-workers" className="block font-medium">
+          Background workers
+        </label>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          How many jobs run at the same time, {workers.min} to {workers.max}.
+          More use more memory and CPU. Saving restarts them.
+          {!workers.managed && " Not managed on this server."}
+        </p>
       </div>
-      <p className="mt-0.5 text-[12px] text-muted-foreground">
-        How many jobs run at the same time. More workers use more memory and
-        CPU. Saving restarts the workers.
-      </p>
-      <div className="mt-2 flex items-center gap-2">
-        <Input
-          type="number"
-          min={workers.min}
-          max={workers.max}
-          value={count}
-          onChange={(e) => setCount(e.target.value)}
-          aria-label="Background workers"
-          className="w-24"
-        />
-        <Button
-          writes="POST /api/system/services/workers/"
-          size="sm"
-          onClick={() => apply.mutate()}
-          disabled={!dirty || !valid || apply.isPending}
-        >
-          {apply.isPending ? "Saving…" : "Save"}
-        </Button>
-        <span className="text-[11px] text-muted-foreground">
-          {workers.min}–{workers.max}
-          {!workers.managed && " Not managed on this server"}
-        </span>
-      </div>
+      <Input
+        id="rq-workers"
+        type="number"
+        min={workers.min}
+        max={workers.max}
+        value={count}
+        onChange={(e) => setCount(e.target.value)}
+        className="w-20"
+      />
+      <Button
+        writes="POST /api/system/services/workers/"
+        size="sm"
+        onClick={() => apply.mutate()}
+        disabled={!dirty || !valid || apply.isPending}
+      >
+        {apply.isPending ? "Saving…" : "Save"}
+      </Button>
     </div>
   )
 }
@@ -168,7 +160,7 @@ function ServiceRow({
   // fault, and nothing to restart.
   const unused = !service.in_use
   return (
-    <div className="flex items-center gap-3 px-3 py-2.5 text-sm">
+    <div className="flex items-center gap-3 px-4 py-2 text-[13px]">
       <div className="min-w-0 flex-1">
         <div
           className={
@@ -181,7 +173,7 @@ function ServiceRow({
       </div>
       {unused ? (
         <Badge variant="outline" className="text-muted-foreground">
-          not used here
+          Not used
         </Badge>
       ) : (
         <Badge

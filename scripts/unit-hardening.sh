@@ -108,7 +108,7 @@ EXTRA=$(env_value DANBYTE_UNIT_WRITABLE_PATHS | tr ':,' '  ')
 FONTS="$HOME/.cache/fontconfig"
 # What the web unit writes in the app directory itself (core/upgrade.py,
 # core/site_tls.py, core/housekeeping.py); everything else there is code.
-TREE_WRITES=".upgrade-status.json .upgrade.lock .upgrade.lock.guard .upgrade-bundle.tar.gz media plugins_local .danbyte-upgrade"
+TREE_WRITES=".upgrade-status.json .upgrade.lock .upgrade.lock.guard .upgrade-bundle.tar.gz .upgrade-bundle.tar.gz.part .upgrade-bundle.tar.gz.part.json media plugins_local .danbyte-upgrade"
 
 # Entries with a leading "-": a path that does not exist is skipped, not an error.
 rw() { for _p in "$@"; do [ -n "$_p" ] && printf 'ReadWritePaths="-%s"\n' "$(esc "$_p")"; done; }

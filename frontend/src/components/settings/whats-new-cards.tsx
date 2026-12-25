@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { FirstRows, FoldRow } from "@/components/settings/fold-row"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { useWhatsNew } from "@/components/whats-new/whats-new-dialog"
 
@@ -89,31 +90,37 @@ export function PastHighlightsCard() {
       ) : !state.data.history.length ? (
         <p className="p-4 text-sm text-muted-foreground">No highlights yet.</p>
       ) : (
-        <div className="divide-y divide-border">
-          {state.data.history.map((r) => (
-            <div key={r.version} className="px-4 py-3">
-              <div className="flex items-baseline gap-2 text-[13px]">
-                <span className="font-mono font-medium">{r.version}</span>
-                {r.title && (
-                  <span className="truncate text-muted-foreground">
-                    {r.title}
-                  </span>
-                )}
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+        <FirstRows rows={state.data.history}>
+          {(r) => (
+            <FoldRow
+              key={r.version}
+              label={
+                <>
+                  <span className="font-mono font-medium">{r.version}</span>
+                  {r.title && (
+                    <span className="truncate text-muted-foreground">
+                      {r.title}
+                    </span>
+                  )}
+                </>
+              }
+              trailing={
+                <span className="num shrink-0 text-xs text-muted-foreground">
                   {formatDate(r.date)}
                 </span>
-              </div>
-              <ul className="mt-1.5 space-y-0.5 text-xs">
+              }
+            >
+              <ul className="list-disc space-y-1 pl-4 text-[13px] marker:text-muted-foreground">
                 {r.items.map((i) => (
-                  <li key={i.title} className="truncate">
+                  <li key={i.title}>
                     <span className="font-medium">{i.title}</span>
-                    <span className="text-muted-foreground"> - {i.body}</span>
+                    <span className="text-muted-foreground">: {i.body}</span>
                   </li>
                 ))}
               </ul>
-            </div>
-          ))}
-        </div>
+            </FoldRow>
+          )}
+        </FirstRows>
       )}
     </SettingsCard>
   )

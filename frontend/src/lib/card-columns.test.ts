@@ -38,7 +38,10 @@ describe("card columns", () => {
 
   it("keeps a card between a form's width and about 1000 px", () => {
     // The page beside the menu and the settings list, at 1440, 1920 and 2560.
-    expect([600, 872, 1352, 1992].map(columnsFor)).toEqual([1, 2, 2, 3])
+    expect([600, 872, 1352, 1992].map((w) => columnsFor(w))).toEqual([
+      1, 2, 2, 3,
+    ])
+    expect(columnsFor(1352, 1200)).toBe(3)
   })
 
   it("leaves the third column out when little would stand in it", () => {

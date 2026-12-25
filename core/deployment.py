@@ -1555,7 +1555,8 @@ def system_updates(request):
         return Response({"detail": "Only administrators can do this."}, status=403)
 
     from . import update_check
-    from .version import DEFAULT_RELEASE_REPO, compare_versions, is_newer, system_version
+    from .auto_upgrade import newest_release
+    from .version import DEFAULT_RELEASE_REPO, compare_versions, system_version
 
     cur = system_version()
     dep = DeploymentSettings.load()
@@ -1581,13 +1582,17 @@ def system_updates(request):
         releases = [r for r in releases if not r["prerelease"]]
     for r in releases:
         # Same release, pre-release suffix included: 0.17.0-dev1 is not 0.17.0.
-        r["is_current"] = compare_versions(r["tag"], cur["version"]) == 0
-    update_available = any(is_newer(r["tag"], cur["version"]) for r in releases)
+        order = compare_versions(r["tag"], cur["version"])
+        r["is_current"] = order == 0
+        r["is_older"] = order < 0
+    # What the page offers, the timer installs and ``--newest`` takes.
+    newest = newest_release(releases, dep.update_channel, cur["version"])
     out = {
         "current": cur,
         "repo_url": repo,
         "releases": releases,
-        "update_available": update_available,
+        "update_available": bool(newest),
+        "newest": newest,
         "badge_hidden": dep.hide_update_badge,
         "checked_at": entry.get("checked_at"),
     }
