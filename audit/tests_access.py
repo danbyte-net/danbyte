@@ -729,6 +729,8 @@ class EveryWriteTests(Base):
 
 class MigrationTests(TestCase):
     def test_a_new_installation_is_no_upgrade(self):
+        # A kept test database can hold what other tests left.
+        ChangeLogEntry.objects.all().delete()
         with mock.patch.object(upgrades, "_read", return_value=None):
             upgrades.before(None)
         upgrades.after(None)
