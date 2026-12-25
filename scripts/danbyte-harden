@@ -1948,7 +1948,8 @@ def options(argv: list[str]) -> argparse.Namespace:
     # install.sh asks before it installs anything and hardens at the end.
     p.add_argument("--save", metavar="FILE", help=argparse.SUPPRESS)
     p.add_argument("--answers", metavar="FILE", help=argparse.SUPPRESS)
-    return p.parse_args(argv)
+    # Python before 3.13 refuses "allow --ssh 10.0.0.7" with parse_args.
+    return p.parse_intermixed_args(argv)
 
 
 def lock() -> object:
