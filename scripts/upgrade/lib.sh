@@ -291,7 +291,9 @@ run() {
 }
 
 tail_out() {
-  tail -c 600 "$OUT" 2>/dev/null | tr -c '[:print:]' ' ' | tr -s ' '
+  # A cut one starts at a whole word.
+  if [ "$(wc -c <"$OUT" 2>/dev/null || echo 0)" -gt 600 ]; then _cut='s/^[^ ]* //'; else _cut=''; fi
+  tail -c 600 "$OUT" 2>/dev/null | tr -c '[:print:]' ' ' | tr -s ' ' | sed "$_cut"
 }
 
 # Fault injection for the upgrade tests: honoured only with both variables.
