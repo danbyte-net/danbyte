@@ -53,6 +53,21 @@ name and the version of a program, or that a port is closed. See [Rules on softw
 A device or VM also has **Interface**. A rule can then ask for a port by name, with its link, cable, VLAN or address.
 See [Rules on interfaces](interfaces.md).
 
+### Support of the operating system {#os-support}
+
+A device or VM also has these two. They use the dates of its platform: the ones you entered, or else the
+[end-of-life data](../end-of-life-data.md).
+
+| Field | Means |
+|---|---|
+| **OS support** | *Supported*, *Ending soon*, *Ended*, or *Unknown* when there is no platform or no date |
+| **Extended support available** | Whether the maker still sells extended support for this release today. It doesn't say that you have bought it |
+
+For example, *OS support is any of Ended* and *Extended support available is No* finds what nobody can get fixes for.
+To find what you did buy extended support for, use a tag or a [custom field](../tags-and-custom-fields.md) of your own.
+
+A host is [not checked](#not-checked) when its platform or date is missing, unless you choose *Unknown*.
+
 ### Rules for several types {#several-object-types}
 
 A field that only one type has is marked, such as **Devices only**. For the other types it counts as empty. Use the
@@ -113,6 +128,7 @@ the Compliance page, or **Check now** on the rule. The page says when they ran l
 | **Known vulnerabilities** | Vulnerability data is off, or nothing was fetched yet |
 | **Support coverage** on *Expired* | No device has a contract or a warranty |
 | **Conditions** on software, services or ports | [The host was not read](software.md#not-checked) lately |
+| **Conditions** on the support of the operating system | End-of-life data is off, or the platform has no date |
 | **Conditions** on a link or the state of an address | [Nobody looked](interfaces.md#not-checked) lately |
 
 ## Rules from old versions {#rules-from-before-conditions}

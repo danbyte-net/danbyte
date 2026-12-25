@@ -6,7 +6,7 @@ from functools import cached_property
 from types import SimpleNamespace
 
 from auth_api.people_scope import current as people_now
-from core.expressions import compile_both, compile_q, leaves, may_be_unknown
+from core.expressions import compile_both, compile_q, is_unsure, leaves, may_be_unknown
 from core.tags import TAGS, tags_of
 from danbyte_checks import patterns
 
@@ -413,11 +413,11 @@ class Plan:
     def condition_q(self, rule, object_type):
         return self.q(rule.condition, rule, object_type)
 
-    def both(self, ast, object_type):
+    def both(self, ast, object_type, settle=None):
         """``ast`` as ``(true, false)`` conditions; a row in neither is unknown."""
         return compile_both(
             ast, self.registry.field_on(object_type), object_type,
-            _models()[object_type].objects.filter(tenant=self.tenant), self.expand)
+            _models()[object_type].objects.filter(tenant=self.tenant), self.expand, settle)
 
     def split(self, rule, object_type, base):
         """``(failing, unknown)`` rows of ``base`` under a condition rule. ``unknown``
@@ -441,7 +441,7 @@ def asks_hosts(rule) -> bool:
 
 
 def _has_nodes(rule) -> list[dict]:
-    return [node for _path, node in leaves(rule.condition) if node.get("kind") == "has"]
+    return [node for _path, node in leaves(rule.condition) if is_unsure(node)]
 
 
 def why_not_read(tenant, object_type: str, rule, hosts, may_view) -> dict:
@@ -449,7 +449,7 @@ def why_not_read(tenant, object_type: str, rule, hosts, may_view) -> dict:
     from .subjects import may_ask, why_not
 
     nodes = [node for ast in (rule.scope, rule.condition) for _path, node in leaves(ast)
-             if node.get("kind") == "has" and may_ask(node, may_view, [object_type])]
+             if is_unsure(node) and may_ask(node, may_view, [object_type])]
     return why_not(tenant, object_type, nodes, hosts)
 
 

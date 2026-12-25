@@ -26,6 +26,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .eol_sources import CUSTOM, SOURCES, EolSourceError, get_source
+from .os_support import dates_changed
 
 log = logging.getLogger("danbyte.eol")
 
@@ -405,6 +406,7 @@ def apply_custom(product) -> dict:
         if fill_mapping(m, product):
             m.save()
             changed += 1
+    dates_changed(product.tenant_id)
     return {"applications": n_apps, "changed": changed}
 
 
@@ -444,6 +446,7 @@ def refresh() -> dict:
             errors.append(f"{key}: {exc}")
     _set_status("failed" if errors else "ok", error="; ".join(errors),
                 at=timezone.now())
+    dates_changed()
     return {"sources": results, "errors": errors}
 
 
@@ -458,6 +461,7 @@ def import_payload(source_key: str, raw: bytes) -> dict:
     result = store_catalog(source_key, products)
     result.update(apply_mappings(source_key))
     _set_status("ok", via="import", at=timezone.now())
+    dates_changed()
     return result
 
 

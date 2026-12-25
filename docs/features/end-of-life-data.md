@@ -76,3 +76,6 @@ in the [Lifecycle list](lifecycle-overview.md).
 The check **End-of-life status** in a [compliance](compliance.md) rule fails devices and VMs whose platform is *End of
 life*, *Support ending* or *Unknown*, as you choose. **Include installed software** also looks at the applications on
 them.
+
+Conditions of any rule can also ask for the [support of the operating
+system](compliance/checks.md#os-support), together with other things.

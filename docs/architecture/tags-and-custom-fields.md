@@ -20,7 +20,8 @@ A tag belongs to a tenant, and with site separation it can belong to a site (`ow
 
 The list of [ready-made rules](../features/automatic-tags.md#turn-on-a-ready-made-rule) is data in `compliance/ready_made.py`, not rows
 in the database. Turning one on makes a normal `TagRule` with the key in `ready_made`. "Operating system out of support" makes a
-compliance rule with a tag for failing, because end-of-life is a check and not a condition.
+compliance rule with a tag for failing. It uses the check **End-of-life status**, which is older than the condition
+[OS support](compliance.md#os-support).
 
 - **Names must be proven.** Each program says where its name was seen in the Windows list of programs or in a Linux package. A name
   that nobody has seen there stays out, because a rule that never matches looks like a clean network.

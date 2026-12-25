@@ -760,17 +760,10 @@ def asks(rule) -> bool:
 def asking(**which) -> set:
     """The tenants with a rule that sets tags and asks for interfaces: only then does a
     change of one matter before the nightly run."""
-    from core.expressions import leaves
+    from .auto_tags import tenants_asking
 
-    from .auto_tags import SETS_TAGS
-    from .models import ComplianceRule, TagRule
-
-    rows = [*TagRule.objects.filter(enabled=True, **which).values_list("tenant", "condition"),
-            *ComplianceRule.objects.filter(SETS_TAGS, enabled=True, **which).values_list(
-                "tenant", "scope", "condition")]
-    return {tenant for tenant, *asts in rows
-            if any(node.get("kind") == "has" and node.get("field") == FIELD
-                   for ast in asts for _p, node in leaves(ast))}
+    return tenants_asking(
+        lambda node: node.get("kind") == "has" and node.get("field") == FIELD, **which)
 
 
 def asked_in(tenant_id) -> bool:

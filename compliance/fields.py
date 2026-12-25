@@ -19,6 +19,8 @@ from django.db.models import CharField, Exists, IntegerField, OuterRef, Q, Trans
 from core.expressions import FieldDef
 
 from .models import OBJECT_TYPES
+from .os_support import Platforms
+from .os_support import fields as os_support
 
 
 @dataclass(frozen=True)
@@ -393,6 +395,7 @@ class Registry:
         self.tenant = tenant
         self._by_type: dict[str, dict[str, FieldDef]] = {}
         self._cf_rows = None
+        self._platforms = Platforms(tenant)
 
     def _cfs(self):
         if self._cf_rows is None:
@@ -408,7 +411,8 @@ class Registry:
     def of(self, object_type: str) -> dict[str, FieldDef]:
         if object_type not in self._by_type:
             fields = (
-                _static_fields(object_type) + _installed(self.tenant, object_type)
+                _static_fields(object_type) + os_support(self._platforms, object_type)
+                + _installed(self.tenant, object_type)
                 + _cf_fields(self.tenant, object_type, self._cfs())
             )
             self._by_type[object_type] = {f.key: f for f in fields}
@@ -489,6 +493,7 @@ def payload(registry: Registry, types: list[str]) -> list[dict]:
             "ops": list(f.allowed_ops),
             "ref": None,
             "choices": [{"value": v, "label": label} for v, label in f.choices],
+            "help": f.help,
         }
         if f.kind == "has":
             row |= _has_payload(key, types)

@@ -19,7 +19,7 @@ from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
-from core.expressions import ExpressionError, leaves
+from core.expressions import ExpressionError, is_unsure, leaves
 from core.expressions import validate as validate_expression
 from core.models import Tag
 
@@ -62,7 +62,8 @@ class TagRuleStepSerializer(serializers.ModelSerializer):
         return clean
 
     def validate_tag_ids(self, value):
-        if not value:
+        # A draft may have one that is not made yet (compliance.drafts).
+        if not value and not self.context.get("tags_to_come"):
             raise serializers.ValidationError("Choose a tag.")
         return value
 
@@ -327,7 +328,7 @@ def _viewed(request, tenant, object_type: str):
 
 def _has_nodes(condition, version=None) -> list[dict]:
     return [n for _p, n in leaves(auto_tags.with_version(condition, version))
-            if n.get("kind") == "has"]
+            if is_unsure(n)]
 
 
 class TagRuleViewSet(TenantScopedViewSet):
@@ -424,8 +425,9 @@ class TagRuleViewSet(TenantScopedViewSet):
         summary="Read a draft of a tag rule that has names in it, and try it", tags=["tags"],
         request=OpenApiTypes.OBJECT,
         responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
-            "ok, body (the rule with ids), refs, problems: [{path, detail, options}] and "
-            "preview.")))
+            "ok, body (the rule with ids), refs, problems: [{path, detail, options}], "
+            "preview, new_tags: [{name, field, step}] that are not made yet, may_add_tags, "
+            "used_tags: [{asked, tag}] and open: what the rule still needs.")))
     @action(detail=False, methods=["post"], url_path="draft")
     def draft(self, request):
         """``{rule, id?}``: as for a compliance rule (:mod:`compliance.drafts`)."""

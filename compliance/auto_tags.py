@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from core.expressions import leaves
 
+from . import os_support
 from .models import AutomaticTag, ComplianceRule, TagCheckDue, TagRule, TagRuleException
 
 log = logging.getLogger("danbyte.compliance")
@@ -58,6 +59,9 @@ class Found:
     unknown: set = field(default_factory=set)
     #: Tags that say a host was checked: they go when that is no longer known.
     claims: frozenset = frozenset()
+    #: Of the unknown hosts those where that is only for want of an end of support: the
+    #: rule's tags go there. An OS nobody knows the dates of is not an old one.
+    undated: set = field(default_factory=set)
     error: str = ""
 
 
@@ -68,6 +72,10 @@ def version_leaf(condition) -> dict | None:
             if node.get("kind") == "has" and node["field"] in ("package", "software", "dotnet")
             and not node["negated"]]
     return hits[0] if len(hits) == 1 else None
+
+
+def asks_support(ast) -> bool:
+    return any(node.get("field") in os_support.KEYS for _path, node in leaves(ast))
 
 
 def with_version(condition, version):
@@ -182,6 +190,13 @@ def judge(rule: TagRule, object_type: str, steps, hosts=None, user=None, among=N
         return Found(error=_query_error(exc))
     out.without |= left
     out.unknown = all_hosts - set(out.wanted) - out.without
+    if out.unknown and asks_support(rule.condition):
+        left = out.unknown
+        for version, _tags in steps:
+            left = left & set(rows.filter(plan.both(
+                with_version(rule.condition, version), object_type, settle=False)[1]
+            ).values_list("pk", flat=True))
+        out.undated = left
     return out
 
 
@@ -209,6 +224,13 @@ def judge_compliance(rule: ComplianceRule, object_type: str, hosts=None) -> Foun
     if short is not None:
         unsure |= every - set(short) - failing
     out = Found(unknown=unsure, claims=passed)
+    if unsure and rule.check_type == "expression" and (
+            asks_support(rule.scope) or asks_support(rule.condition)):
+        rows = _model(object_type).objects.filter(tenant=rule.tenant, pk__in=unsure)
+        out.undated = set(rows.filter(
+            plan.both(rule.scope, object_type, settle=False)[1]
+            | plan.both(rule.condition, object_type, settle=True)[0]
+        ).values_list("pk", flat=True))
     if fail:
         out.wanted = dict.fromkeys(failing, fail)
     rest = every - unsure - failing
@@ -372,6 +394,7 @@ def _apply(rule, object_type: str, found: Found, tags: set, changes: _Changes, n
     own = {"tag_rule": rule} if isinstance(rule, TagRule) else {"compliance_rule": rule}
     keep, take_over = getattr(rule, "keep", False), getattr(rule, "take_over", False)
     hosts = set(found.wanted) | found.without
+    hosts |= found.undated
     if found.claims and found.unknown:
         hosts |= set(AutomaticTag.objects.filter(
             **own, tag__in=found.claims, **{f"{column}__in": found.unknown}).values_list(
@@ -392,7 +415,7 @@ def _apply(rule, object_type: str, found: Found, tags: set, changes: _Changes, n
                                         **own, **{column: host}))
                 touched.add((host, tag))
         for tag, pk in have[host].items():
-            if host in found.unknown and tag not in found.claims:
+            if host in found.unknown and tag not in found.claims and host not in found.undated:
                 continue
             if tag not in wanted and (not keep or host in stays_out):
                 gone.append(pk)
@@ -401,6 +424,7 @@ def _apply(rule, object_type: str, found: Found, tags: set, changes: _Changes, n
     AutomaticTag.objects.filter(pk__in=gone).delete()
     if take_over:
         over = [(h, t) for h, t in by_hand if t not in found.wanted.get(h, ())
+                and h not in found.unknown
                 and h not in exceptions(rule, object_type)]
         _untag(object_type, over)
         for host, tag in over:
@@ -638,6 +662,16 @@ def at_commit(name: str, items: set, done) -> None:
         setattr(conn, name, held)
         transaction.on_commit(hook, robust=True)
     held[0].update(items)
+
+
+def tenants_asking(what, **which) -> set:
+    """The tenants with a rule that sets tags and has a condition ``what(node)`` is true
+    for."""
+    rows = [*TagRule.objects.filter(enabled=True, **which).values_list("tenant", "condition"),
+            *ComplianceRule.objects.filter(SETS_TAGS, enabled=True, **which).values_list(
+                "tenant", "scope", "condition")]
+    return {tenant for tenant, *asts in rows
+            if any(what(node) for ast in asts for _p, node in leaves(ast))}
 
 
 def touch_hosts(tenant_id, object_type: str, pks) -> None:
