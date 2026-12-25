@@ -2504,6 +2504,8 @@ class Journal(threading.Thread):
     read is checked against the units' own start times and the follower
     runs through ``sudo -n`` when that is what it takes."""
 
+    POLL = 3.0      # seconds between two reads when it can't follow
+
     def __init__(self, ctx: Ctx):
         super().__init__(daemon=True, name="journal")
         self.ctx = ctx
@@ -2556,39 +2558,84 @@ class Journal(threading.Thread):
                 ["+", f"_UID={uid}"] + [f"USER_UNIT={u}" for u in units]
         self.mode = "user"
         if stale:
-            when = time.strftime("%Y-%m-%d", time.localtime(last)) if last else "ever"
-            self.note = f"stale since {when}, needs sudo"
+            when = f"stale since {time.strftime('%Y-%m-%d', time.localtime(last))}, " if last else ""
+            self.note = f"{when}needs sudo, ! asks for the password"
         return plain
 
     def run(self) -> None:
         newest = None
         while True:
             self.restart.clear()
+            argv = self._argv(newest)
+            if argv[0] == "sudo" and not self._sudo_alone():
+                self._poll(argv)
+                self.restart.wait()
+                if self.stopping:
+                    return
+                newest = time.time()
+                continue
             try:
                 self.proc = subprocess.Popen(
-                    self._argv(newest), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     start_new_session=True)
             except OSError as exc:
                 self.note = str(exc)[:60]
                 return
             assert self.proc.stdout is not None
             for raw in self.proc.stdout:
-                entry = self._parse(raw)
-                if entry:
-                    with self.lock:
-                        self._insert(entry)
-                    self.dirty.set()
+                self._take(raw)
                 if self.restart.is_set():
                     break
             self.stop_proc()
             if self.stopping:
                 return
+            if not self.restart.is_set() and not self.note:
+                self.note = "stopped, ! starts it again"
+                self.dirty.set()
             # The follower ended on its own (sudo revoked, journald restarted):
             # wait for a reopen rather than leaving the console blind for good.
             self.restart.wait()
             if self.stopping:
                 return
             newest = time.time()
+
+    @staticmethod
+    def _sudo_alone() -> bool:
+        """Whether sudo also works in a session of its own, as the follower
+        needs. A password typed in this terminal counts only here; a NOPASSWD
+        rule counts everywhere."""
+        try:
+            return subprocess.run(
+                ["sudo", "-n", "true"], stdin=subprocess.DEVNULL, capture_output=True,
+                timeout=5, start_new_session=True).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def _poll(self, argv: list[str]) -> None:
+        """Read what is new every few seconds, from this session, where the
+        typed password counts. Until a reopen, or until sudo asks again."""
+        argv = [a for a in argv if a != "-f"]
+        at = argv.index("-n", argv.index("journalctl"))
+        cursor = ""
+        while not self.restart.is_set():
+            since = ["--after-cursor", cursor] if cursor else argv[at:at + 2]
+            r = sh([*argv[:at], *since, *argv[at + 2:]], timeout=20)
+            if not r.ok and not sh(["sudo", "-n", "true"], timeout=5).ok:
+                self.note = "needs sudo, ! asks for the password"
+                self.dirty.set()
+                return
+            for line in r.out.splitlines():
+                with contextlib.suppress(ValueError, AttributeError):
+                    cursor = json.loads(line).get("__CURSOR") or cursor
+                self._take(line.encode())
+            self.restart.wait(self.POLL)
+
+    def _take(self, raw: bytes) -> None:
+        entry = self._parse(raw)
+        if entry:
+            with self.lock:
+                self._insert(entry)
+            self.dirty.set()
 
     def _insert(self, entry) -> None:
         """Append, or slot a late line in behind its neighbours - a follower
@@ -3209,6 +3256,8 @@ class Console:
 
     def sudo_validate(self) -> None:
         if self.sudo == "sudo ok":
+            if self.journal.note:
+                self.journal.reopen()
             self.say("sudo already runs without a prompt", self.A[DIMA])
             return
 
@@ -3885,6 +3934,9 @@ class Logs(Screen):
         height = y1 - y0 - 1
         con.log_rows(y0 + 1, y1, rows[max(0, end - height * (3 if self.wrap else 1)):end],
                      wide=True, wrap=self.wrap)
+        if not rows and y0 + 2 < y1:
+            con.put(y0 + 2, 1, f"No log lines: {j.note}." if j.note else
+                    "No log lines match." if j.snapshot() else "No log lines yet.", A[DIMA])
 
     def key(self, ch) -> bool:
         con, c = self.con, self.con.curses
