@@ -648,11 +648,36 @@ def _upgrade_busy(ctx: Ctx) -> str:
     fires every 20 minutes. Starting one here regardless is how two upgrades
     race.
     """
-    if (ctx.app / ".upgrade.lock").exists():
-        return "an upgrade lock is held (.upgrade.lock)"
-    if systemctl(ctx, ["is-active", "danbyte-upgrade.service"], timeout=5).out.strip() == "active":
+    unit = systemctl(ctx, ["is-active", "danbyte-upgrade.service"], timeout=5).out.strip()
+    if unit in ("active", "activating", "deactivating"):
         return "danbyte-upgrade.service is running"
+    if (ctx.app / ".upgrade.lock").exists() and not _download_died(ctx, unit):
+        return "an upgrade lock is held (.upgrade.lock)"
     return ""
+
+
+def _download_died(ctx: Ctx, unit: str) -> bool:
+    """The lock is one of a download that was killed: nothing had changed yet,
+    and start_upgrade takes over its lock."""
+    if unit not in ("inactive", "failed"):
+        return False
+    lock = _read_owned(ctx, ctx.app / ".upgrade.lock")
+    return bool(lock.get("download") and lock.get("launch_confirmed"))
+
+
+def _read_owned(ctx: Ctx, path: Path) -> dict:
+    """A JSON file of the app, also one only the service account can read."""
+    try:
+        text = path.read_text()
+    except PermissionError:
+        text = sh(_as_owner(ctx, ["cat", str(path)]), timeout=5).out
+    except OSError:
+        return {}
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def git(ctx: Ctx, *args: str, timeout: float = 5) -> str:
@@ -688,6 +713,15 @@ def newest_tag(ctx: Ctx, *, fetch: bool = False) -> str:
     return (finals or tags or [""])[0]
 
 
+def newest_release(ctx: Ctx) -> str:
+    """The newest release a bundle install can take, of the channel in
+    Settings, Updates. Asks the release source."""
+    r = manage(ctx, ["start_upgrade", "--newest", "--dry-run"])
+    if not r.ok:
+        die((r.err or r.out).strip()[-600:] or "the newest release could not be found")
+    return r.out.strip().splitlines()[-1]
+
+
 def stage_bundle(ctx: Ctx, bundle: Path) -> Path:
     """A copy of the tarball for the upgrader, which deletes the file it is
     given on success - never the operator's only copy. Written as the
@@ -720,21 +754,52 @@ def _upgrade_roots(ctx: Ctx) -> list[Path]:
     return [ctx.app.parent / ".danbyte-upgrade", ctx.app / ".danbyte-upgrade"]
 
 
+class _DownloadLine:
+    """The download's progress: one line that counts on a terminal, a line
+    for every tenth part in a file."""
+
+    def __init__(self):
+        self.open = False
+        self.tenth = -1
+
+    def show(self, d: dict) -> None:
+        done, total = d.get("done") or 0, d.get("total") or 0
+        if not total:
+            return
+        text = f"  Downloading {done / 1e6:.0f} of {total / 1e6:.0f} MB"
+        if d.get("retrying"):
+            text += ". The connection was lost, trying again"
+        if sys.stdout.isatty():
+            sys.stdout.write(f"\r{text}\x1b[K")
+            sys.stdout.flush()
+            self.open = True
+        elif done * 10 // total != self.tenth:
+            self.tenth = done * 10 // total
+            out(text)
+
+    def close(self) -> None:
+        if self.open:
+            sys.stdout.write("\n")
+            self.open = False
+
+
 def _follow_upgrade(ctx: Ctx) -> int:
     """Print each step the running upgrade reaches until it ends: 0 when it
     is done. Ctrl-C stops following, not the upgrade."""
     status_file = ctx.app / ".upgrade-status.json"
     last = ""
+    gone = 0
     st: dict = {}
+    line = _DownloadLine()
     try:
         while True:
             time.sleep(2)
-            try:
-                st = json.loads(status_file.read_text())
-            except (OSError, ValueError):
-                st = {}
+            st = _read_owned(ctx, status_file)
             step, state = st.get("step") or "", st.get("state") or ""
-            if step and step != last:
+            if step == "download" and state == "running":
+                line.show(st.get("download") or {})
+            elif step and step != last:
+                line.close()
                 out(f"  {step}")
                 last = step
             unit = systemctl(ctx, ["is-active", "danbyte-upgrade.service"], timeout=5,
@@ -747,14 +812,29 @@ def _follow_upgrade(ctx: Ctx) -> int:
                 warn("the upgrade stopped part-way; its recovery finishes or rolls it back within"
                      " five minutes (or now: danbyte-admin upgrade recover)")
                 return 1
+            # The last status can be written just before the unit ends.
+            gone += unit in ("inactive", "failed")
+            if gone > 2 and state == "running":
+                line.close()
+                bad("the download stopped. Nothing was changed. Start the upgrade again."
+                    if step == "download" else f"the upgrade stopped in {step}")
+                return 1
     except KeyboardInterrupt:
+        line.close()
         out(f"\n{DIM}still running as danbyte-upgrade.service{OFF}")
         return 0
+    line.close()
     if st.get("state") == "done":
         ok(f"now on {st.get('version_to', '?')}")
         for w in st.get("warnings") or []:
             warn(w)
         return 0
+    if st.get("cancelled"):
+        warn("the download was cancelled. Nothing was changed.")
+        return 1
+    if st.get("step") == "download":
+        bad(f"the download failed: {st.get('error', '')} Nothing was changed.")
+        return 1
     bad(f"upgrade failed in {st.get('step', '?')}: {st.get('error', '')}")
     out(f"{DIM}log: {st.get('log') or ctx.app / '.upgrade.log'}{OFF}")
     return 1
@@ -803,9 +883,13 @@ def cmd_upgrade(ctx: Ctx, args) -> int:
         sh(rm)
 
     argv = ["start_upgrade"]
-    if args.action == "online":
-        if not (ctx.app / ".git").exists():
-            die("this is a bundle install (no .git) - use: danbyte-admin upgrade bundle <file>")
+    if args.action == "online" and not (ctx.app / ".git").exists():
+        # The app downloads the bundle itself, as its Updates page does.
+        tag = args.tag or newest_release(ctx)
+        if not args.tag:
+            out(f"{DIM}newest release is {tag}{OFF}")
+        argv += ["--tag", tag]
+    elif args.action == "online":
         tag = args.tag or newest_tag(ctx, fetch=True)
         if not tag:
             die("no release tag to upgrade to - pass --tag")
@@ -1925,7 +2009,7 @@ def _menu_upgrade(ctx: Ctx) -> int:
         return cmd_upgrade_recover(ctx, None)
     tag = bundle = ""
     if action == "online":
-        newest = newest_tag(ctx)
+        newest = newest_tag(ctx) if (ctx.app / ".git").exists() else newest_release(ctx)
         tag = _ask("Release tag", newest)
         if not tag:
             return 0
@@ -3990,7 +4074,7 @@ class Backups(Screen):
 # -- upgrade -------------------------------------------------------------------
 
 #: The upgrade stage's phases (scripts/upgrade/stage.sh), git and bundle alike.
-STAGE_STEPS = ["preflight", "backup", "prepare", "quiesce", "swap", "deps", "check", "snapshot",
+STAGE_STEPS = ["download", "preflight", "backup", "prepare", "quiesce", "swap", "deps", "check", "snapshot",
                "migrate", "static", "verify", "start", "resume", "done"]
 #: What an upgrader from before the stage reported.
 ONLINE_STEPS = ["preflight", "backup", "checkout", "deps", "migrate", "frontend", "restart",
@@ -4010,6 +4094,7 @@ class Upgrade(Screen):
         self.log_lines: list[str] = []
         self.log_at = 0.0
         self.fetched = ""
+        self.newest = ""
         self.kind = "online"
 
     def enter(self) -> None:
@@ -4127,7 +4212,8 @@ class Upgrade(Screen):
         cur = (st or {}).get("step", "")
         bundle_run = (not git_install) or self.kind == "bundle" or cur in {"deploy", "static"} \
             or (st or {}).get("version_to", "").endswith(".tar.gz")
-        steps = STAGE_STEPS if (st or {}).get("stage_api") or not st \
+        steps = (STAGE_STEPS if bundle_run else STAGE_STEPS[1:]) \
+            if (st or {}).get("stage_api") or not st \
             else BUNDLE_STEPS if bundle_run else ONLINE_STEPS
         state = (st or {}).get("state", "")
         x = 2
@@ -4147,6 +4233,10 @@ class Upgrade(Screen):
         fill = pct * width // 100
         con.put(y, 2, "[" + "#" * fill + " " * (width - fill) + "]", 0)
         con.put(y, 4 + width, f"{pct:3d}%")
+        got = (st or {}).get("download") or {}
+        if cur == "download" and got.get("total"):
+            y += 1
+            con.put(y, 2, f"downloading {got['done'] / 1e6:.0f} of {got['total'] / 1e6:.0f} MB")
         y += 2
         self._tail()
         y = con.panel(y, 0, con.cols, "output  upgrade log")
@@ -4163,16 +4253,26 @@ class Upgrade(Screen):
             self.skip_backup = not self.skip_backup
         elif ch == "f":
             def go():
-                newest_tag(ctx, fetch=True)
+                if (ctx.app / ".git").exists():
+                    newest_tag(ctx, fetch=True)
+                else:
+                    try:
+                        self.newest = newest_release(ctx)
+                    except SystemExit:
+                        return
+                    self.note("ok", f"newest release is {self.newest} - o installs it")
                 self.fetched = time.strftime("%H:%M")
                 con.facts.kick("slow")
             con.run("fetching", go)
         elif ch == "o":
             g = (con.facts.get("slow") or {}).get("git") or {}
-            if not g:
-                con.say("not a git install - use b for a bundle", con.A[WARN])
+            if (ctx.app / ".git").exists():
+                tags = g.get("tags") or []
+            elif self.newest:
+                tags = [self.newest]
+            else:
+                con.say("press f first to look for the newest release", con.A[WARN])
                 return True
-            tags = g.get("tags") or []
 
             def picked(tag):
                 if not tag:
@@ -5194,7 +5294,7 @@ def build_parser() -> argparse.ArgumentParser:
     u = sub.add_parser("upgrade", help="online, from an uploaded bundle, or recover one")
     u.add_argument("action", choices=["online", "bundle", "recover"])
     u.add_argument("bundle", nargs="?", help="path to a .tar.gz bundle")
-    u.add_argument("--tag", help="release tag for an online upgrade")
+    u.add_argument("--tag", help="release tag for an online upgrade (without it: the newest)")
     u.add_argument("--skip-backup", action="store_true",
                    help="skip the pre-upgrade backup (there is then no net)")
     u.add_argument("--force", action="store_true", help="ignore a held upgrade lock")

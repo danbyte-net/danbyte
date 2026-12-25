@@ -48,6 +48,8 @@ danbyte upgrade bundle ~/danbyte-0.21.1-linux-x86_64.tar.gz
 danbyte upgrade recover                        # finish one that was cut off, or take it back
 ```
 
+`online` also works on a server that was installed with the installer. It downloads the release and shows how far it is. Without `--tag` it takes the newest release: a finished one on a git checkout, else of the **Versions** chosen under **Settings → Updates**.
+
 It goes on when your connection drops. Start `danbyte` again to follow it. `--skip-backup` makes no backup first. See [Upgrading](../getting-started/upgrading.md).
 
 ### Rebuild {#rebuild}
