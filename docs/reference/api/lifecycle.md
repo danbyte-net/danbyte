@@ -46,7 +46,7 @@ All but the settings and the custom products answer 404 while it is off.
 | Call | What it does |
 |---|---|
 | `/api/eol/settings/`, `POST /api/eol/refresh/`, `POST /api/eol/import/` | For administrators of all tenants. Everybody can read `enabled` and `warning_days` |
-| `GET /api/eol/products/`, `GET /api/eol/products/<source>/<name>/` | The products and their cycles. With `platform` or `application`, also suggestions |
+| `GET /api/eol/products/`, `GET /api/eol/products/<source>/<name>/` | The products and their cycles. With `platform` or `application`, also `suggestions`, the best first. `clear` is true for the one that is certain, at most one |
 | `/api/eol/platforms/<id>/` | `PUT` with `product` and `cycle`, or `DELETE` |
 | `/api/applications/<id>/eol/` | `PUT` with `product`, or `DELETE` |
 | `/api/eol/custom-products/` | Your own. `releases` is the whole list of cycles. 409 when you delete one in use |

@@ -451,7 +451,7 @@ def _slug(row) -> str:
 
 def accept_application(request, tenant, row) -> dict:
     from api.models import Application
-    from compliance.eol import find_product, load_config
+    from compliance.eol import clear_product
 
     user = request.user
     p = row["proposal"]
@@ -462,14 +462,10 @@ def accept_application(request, tenant, row) -> dict:
         Q(name__iexact=k.name) | Q(slug=slugify(k.name))).first()
     if existing is not None:
         raise Refused(f"{existing.name} exists already; link its packages instead.")
-    eol_product = ""
-    if load_config().enabled:
-        eol_product = next((n for n in k.eol
-                            if find_product(os_platform.EOL_SOURCE, n, tenant.pk)), "")
+    eol = clear_product(tenant.pk, k.name, slugify(k.name))
     app = Application(tenant=tenant, name=k.name, slug=_unique_slug(Application, tenant, k.name),
                       package_names=list(k.packages),
-                      eol_source=os_platform.EOL_SOURCE if eol_product else "",
-                      eol_product=eol_product)
+                      eol_source=eol.source if eol else "", eol_product=eol.name if eol else "")
     app.save()
     return {"kind": "application", "id": str(app.pk), "name": app.name, "made": [app]}
 

@@ -19,6 +19,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import lru_cache
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
@@ -491,9 +492,92 @@ def suggest_cycle(product, platform_name: str) -> str:
     return ""
 
 
-def suggest_products(platform, products, limit: int = 5) -> list[dict]:
+#: "Ubuntu 22.04 LTS": the name, then one version and nothing else.
+_RELEASE = re.compile(r"^(.+?)[\s-]+v?(\d+(?:\.\d+)*)(?:\s+lts)?$", re.IGNORECASE)
+
+
+class ClearProducts:
+    """The one product a name stands for, good enough to propose or set
+    without somebody picking it. :func:`suggest_products` ranks loosely and is
+    only for a list somebody reads.
+
+    Clear is a name in ``discovery.known_software``, else one that equals a
+    product's name, label or alias. Two products that fit, a tenant's own one
+    beside the catalog's included, are not clear. Reads the products once, for
+    any number of names."""
+
+    def __init__(self, tenant_id=None, products=None):
+        if products is None:
+            products = products_for(tenant_id).only("source", "name", "label", "aliases")
+        self._names: dict[str, dict] = {}
+        self._by_key: dict[tuple, object] = {}
+        for p in products:
+            self._by_key[(p.source, p.name)] = p
+            for text in (p.name, p.label, *(p.aliases or [])):
+                if text and text.strip():
+                    self._names.setdefault(text.strip().lower(), {})[(p.source, p.name)] = p
+
+    def _exact(self, names) -> dict:
+        out: dict = {}
+        for n in names:
+            out.update(self._names.get(n, {}))
+        return out
+
+    def application(self, name: str, slug: str = ""):
+        """The product of an application, or None."""
+        names = {n for n in ((name or "").strip().lower(), (slug or "").strip().lower()) if n}
+        hits = self._exact(names)
+        known = {}
+        for k in {k.key: k for n in names for k in _known_by_name().get(n, ())}.values():
+            key = next((key for e in k.eol if (key := (KNOWN_SOURCE, e)) in self._by_key), None)
+            if key is not None:
+                known[key] = self._by_key[key]
+        if known:
+            hits = {**known, **{key: p for key, p in hits.items() if key[0] == CUSTOM}}
+        return next(iter(hits.values())) if len(hits) == 1 else None
+
+    def platform(self, name: str) -> tuple:
+        """``(product, cycle)`` of a platform named after one release, or
+        ``(None, "")``: it has one cycle, so that must be clear too."""
+        from django.utils.text import slugify
+
+        m = _RELEASE.match((name or "").strip())
+        if m is None:
+            return None, ""
+        base = m.group(1).strip().lower()
+        hits = list(self._exact({base, slugify(base)}).values())
+        cycle = suggest_cycle(hits[0], m.group(2)) if len(hits) == 1 else ""
+        return (hits[0], cycle) if cycle else (None, "")
+
+
+#: The source whose products ``discovery.known_software`` names.
+KNOWN_SOURCE = "endoflife_date"
+
+
+@lru_cache(maxsize=1)
+def _known_by_name() -> dict[str, tuple]:
+    from discovery.known_software import KNOWN, names_of
+
+    out: dict = {}
+    for k in KNOWN:
+        for n in names_of(k):
+            out[n] = (*out.get(n, ()), k)
+    return out
+
+
+def clear_product(tenant_id, name: str, slug: str = ""):
+    """The clear product of one application; None while end-of-life data is
+    off."""
+    if not load_config().enabled:
+        return None
+    return ClearProducts(tenant_id).application(name, slug)
+
+
+def suggest_products(platform, products, limit: int = 5, clear=None) -> list[dict]:
     """Rank cached products against a platform's name, slug and manufacturer.
-    A suggestion only - the caller still picks."""
+    A suggestion only - the caller still picks. ``clear`` is the ``(product,
+    cycle)`` of :class:`ClearProducts`, if any: it goes first and is marked."""
+    sure, sure_cycle = clear or (None, "")
     words = _tokens(platform.name, platform.slug.replace("-", " "),
                     getattr(platform.manufacturer, "name", ""))
     slug = (platform.slug or "").lower()
@@ -507,12 +591,13 @@ def suggest_products(platform, products, limit: int = 5) -> list[dict]:
             score += 6
         overlap = words & _tokens(p.label, p.name.replace("-", " "))
         score += 2 * len(overlap)
-        if score:
+        if score or p is sure:
             scored.append((score, p))
-    scored.sort(key=lambda sp: (-sp[0], sp[1].name))
+    scored.sort(key=lambda sp: (sp[1] is not sure, -sp[0], sp[1].name))
     return [
         {"source": p.source, "name": p.name, "label": p.label, "score": s,
-         "cycle": suggest_cycle(p, platform.name)}
+         "cycle": sure_cycle if p is sure and sure_cycle else suggest_cycle(p, platform.name),
+         "clear": p is sure}
         for s, p in scored[:limit]
     ]
 
@@ -523,8 +608,8 @@ def known_sources() -> list[dict]:
 
 
 __all__ = [
-    "ENTERED", "Effective", "EolSourceError", "STATUSES", "apply_mappings",
-    "apply_status_filter", "config_for", "date_status", "effective_dates",
+    "ENTERED", "ClearProducts", "Effective", "EolSourceError", "STATUSES", "apply_mappings",
+    "apply_status_filter", "clear_product", "config_for", "date_status", "effective_dates",
     "effective_of", "effective_payload", "import_payload", "load_config",
     "payload", "refresh", "status_of", "status_q", "store_catalog",
     "suggest_products",
