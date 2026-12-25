@@ -11870,6 +11870,8 @@ export interface ComplianceField {
     noun: string
   } | null
   choices: { value: string; label: string }[]
+  /** What the (i) beside the field says. */
+  help?: string
 }
 
 /** Response of POST /api/compliance-rules/preview/. */

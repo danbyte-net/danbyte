@@ -127,7 +127,12 @@ export const isHasOp = (op: string) =>
 export const asksHosts = (e: Expr | null | undefined): boolean =>
   !!e &&
   (e.kind === "has" ||
-    (e.kind === "group" && e.terms.some((t) => asksHosts(t))))
+    (e.kind === "group"
+      ? e.terms.some((t) => asksHosts(t))
+      : isOsField(e.field)))
+/** The support of a host's OS (compliance/os_support.py): unknown without a date. */
+export const isOsField = (key: string) =>
+  key === "os_support" || key === "extended_support"
 /** Whether an expression says that a program is not installed. */
 export const saysNotInstalled = (e: Expr | null | undefined): boolean =>
   !!e &&
