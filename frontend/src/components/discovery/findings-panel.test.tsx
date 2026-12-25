@@ -173,6 +173,43 @@ describe("accepting what is ticked", () => {
   })
 })
 
+describe("an application without an end-of-life product", () => {
+  it("says which product, for what and on how many hosts", async () => {
+    const eol = (id: string, name: string, label: string, over = {}) =>
+      finding({
+        id,
+        kind: "eol",
+        host: null,
+        proposal: {
+          application: { id: "a", name },
+          product: { source: "endoflife_date", name: "x", label },
+          hosts: 1200,
+        },
+        ...over,
+      })
+    rows.list = [
+      eol("eol:1", "nginx", "nginx"),
+      eol("eol:2", "httpd", "Apache HTTP Server", {
+        packages: [
+          {
+            kind: "device",
+            id: "d1",
+            name: "web1",
+            package: "httpd",
+            version: "2.4",
+          },
+        ],
+      }),
+    ]
+    show()
+    await screen.findByText("nginx")
+    screen.getByText("httpd: Apache HTTP Server")
+    expect(screen.getAllByText("Set end-of-life product")).toHaveLength(2)
+    expect(screen.getAllByText(/1,?200 hosts/)).toHaveLength(2)
+    expect(screen.getAllByText("Installed software")).toHaveLength(2)
+  })
+})
+
 describe("a profile's own findings", () => {
   it("say how many more there are elsewhere", async () => {
     answer.all = 13

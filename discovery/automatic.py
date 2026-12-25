@@ -23,6 +23,8 @@ from rest_framework.exceptions import PermissionDenied
 
 from audit.context import by_the_system
 
+from .findings import Refused
+
 log = logging.getLogger(__name__)
 
 LEVELS = ("off", "high", "medium", "all")
@@ -47,8 +49,9 @@ AUTOMATIC = {
     "version": False,
     "serial": False,
     "dns_name": False,
-    # Has a setting of its own (``auto_map``).
+    # Have a setting of their own (``auto_map``).
     "cpe": False,
+    "eol": False,
 }
 CHUNK = 50
 OBSERVATIONS = 500
@@ -184,6 +187,7 @@ def accept_run(run_id) -> dict:
                 _accept(request, tenant, run, ids[i:i + CHUNK], why, out)
     if map_level(profile) != "off":
         out["mapped"] = _map(request, tenant, run, by_name=map_level(profile) == "name")
+        out["eol_mapped"] = _map_eol(request, tenant, run, why)
     from .accepting import WHAT
 
     out["not_accepted"] += sum(missing.values())
@@ -333,18 +337,45 @@ def _map(request, tenant, run, *, by_name: bool) -> int:
     return n
 
 
-def _mappable(tenant, run) -> set:
-    """The applications on the hosts of ``run`` nobody has decided about."""
-    from api.models import Application, InstalledSoftware
-    from vulnerabilities.models import ProductMapping
+def _map_eol(request, tenant, run, why) -> int:
+    """Set the clear end-of-life product of the applications on the hosts of
+    ``run``. Never over one somebody set, nor after somebody removed, took back
+    or ignored one."""
+    from . import eol_findings
+    from .accepting import _write_down
 
-    from .models import AcceptedFinding, FindingDecision, InventoryHostResult
+    n = 0
+    for row in eol_findings.undecided(tenant, _apps_on(tenant, run)):
+        try:
+            with transaction.atomic(), by_the_system(why):
+                _write_down(request, tenant, row, eol_findings.accept(request, tenant, row), run)
+        except Refused:  # no right to change it, or somebody was faster
+            continue
+        n += 1
+    return n
+
+
+def _apps_on(tenant, run) -> set:
+    """The applications on the hosts of ``run``."""
+    from api.models import InstalledSoftware
+
+    from .models import InventoryHostResult
 
     read = InventoryHostResult.objects.filter(run=run, status="ok")
-    apps = set(InstalledSoftware.objects.filter(tenant=tenant).filter(
+    return set(InstalledSoftware.objects.filter(tenant=tenant).filter(
         Q(device__in=read.filter(device__isnull=False).values("device_id"))
         | Q(virtual_machine__in=read.filter(virtual_machine__isnull=False).values(
             "virtual_machine_id"))).values_list("application_id", flat=True))
+
+
+def _mappable(tenant, run) -> set:
+    """The applications on the hosts of ``run`` nobody has decided about."""
+    from api.models import Application
+    from vulnerabilities.models import ProductMapping
+
+    from .models import AcceptedFinding, FindingDecision
+
+    apps = _apps_on(tenant, run)
     # Any mapping at all, one that is switched off included.
     apps -= set(ProductMapping.objects.filter(tenant=tenant, application__in=apps).values_list(
         "application_id", flat=True))

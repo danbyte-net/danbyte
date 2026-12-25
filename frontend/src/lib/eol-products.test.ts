@@ -44,6 +44,7 @@ describe("end-of-life product picker", () => {
           label: "Our Java",
           score: 10,
           cycle: "",
+          clear: true,
         },
       ]
     )

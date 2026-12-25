@@ -830,6 +830,10 @@ class ApplicationViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
             raise NotFound("End-of-life data is off.")
         app = self.get_object()
         if request.method == "DELETE":
+            if app.eol_product:
+                from discovery.eol_findings import removed
+
+                removed(request.user, app, app.eol_source, app.eol_product)
             set_product(app, "", "")
             return Response(status=drf_status.HTTP_204_NO_CONTENT)
         if request.method == "PUT":

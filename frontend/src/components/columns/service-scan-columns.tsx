@@ -58,6 +58,7 @@ export const FINDING_KIND_LABELS: Record<FindingKind, string> = {
   version: "Set software version",
   serial: "Set serial number",
   dns_name: "Set DNS name",
+  eol: "Set end-of-life product",
 }
 
 /** From the package inventory, not a service scan (#451). */
@@ -69,6 +70,11 @@ const INVENTORY_KINDS = new Set<FindingKind>([
   "serial",
   "dns_name",
 ])
+
+/** Shown with packages instead of an open port. */
+function fromInventory(f: DiscoveryFinding): boolean {
+  return INVENTORY_KINDS.has(f.kind) || (f.kind === "eol" && !f.evidence.length)
+}
 
 const HOST_KIND_LABELS = {
   device: "Device",
@@ -295,6 +301,14 @@ function proposalText(f: DiscoveryFinding): string {
   const p = f.proposal
   if (p.value !== undefined) return p.value
   if (f.kind === "service") return p.name ?? ""
+  if (f.kind === "eol") {
+    const app = p.application?.name ?? ""
+    const label = p.product?.label ?? ""
+    // nginx for nginx says nothing more.
+    return app.toLowerCase() === label.toLowerCase()
+      ? label
+      : `${app}: ${label}`
+  }
   if (f.kind === "platform")
     return [
       p.platform?.name ?? p.platform_name,
@@ -486,7 +500,7 @@ export function buildFindingColumns(
                   vm={f.host.kind === "virtual_machine" ? f.host : null}
                 />
               </TruncatedText>
-            ) : INVENTORY_KINDS.has(f.kind) ? (
+            ) : f.proposal.hosts !== undefined ? (
               <span className="num">
                 {f.proposal.hosts ?? 0}{" "}
                 {f.proposal.hosts === 1 ? "host" : "hosts"}
@@ -562,7 +576,7 @@ export function buildFindingColumns(
                 {labelOf(FINDING_KIND_LABELS, f.kind) +
                   (f.kind === "software" && !p.application
                     ? " · new application"
-                    : INVENTORY_KINDS.has(f.kind)
+                    : fromInventory(f)
                       ? inventoryNote(f)
                       : "")}
               </TruncatedText>
@@ -625,13 +639,11 @@ export function buildFindingColumns(
     {
       id: "source",
       accessorFn: (f) =>
-        INVENTORY_KINDS.has(f.kind)
-          ? "inventory"
-          : (f.evidence.at(0)?.source ?? ""),
+        fromInventory(f) ? "inventory" : (f.evidence.at(0)?.source ?? ""),
       header: "Source",
       enableSorting: false,
       cell: ({ row }) => {
-        if (INVENTORY_KINDS.has(row.original.kind))
+        if (fromInventory(row.original))
           return (
             <span className="text-xs whitespace-nowrap">
               Installed software
@@ -652,9 +664,7 @@ export function buildFindingColumns(
           kind: "enum",
           label: "Source",
           get: (f: DiscoveryFinding) =>
-            INVENTORY_KINDS.has(f.kind)
-              ? "inventory"
-              : (f.evidence.at(0)?.source ?? ""),
+            fromInventory(f) ? "inventory" : (f.evidence.at(0)?.source ?? ""),
           formatValue: (v) => ({
             label:
               v === "inventory"
@@ -667,7 +677,7 @@ export function buildFindingColumns(
     {
       id: "evidence",
       accessorFn: (f) => {
-        if (INVENTORY_KINDS.has(f.kind)) return inventoryEvidence(f)[0]
+        if (fromInventory(f)) return inventoryEvidence(f)[0]
         const first = f.evidence.at(0)
         return first ? evidenceText(first) : ""
       },
@@ -675,7 +685,7 @@ export function buildFindingColumns(
       enableSorting: false,
       cell: ({ row }) => {
         const ev = row.original.evidence
-        if (INVENTORY_KINDS.has(row.original.kind)) {
+        if (fromInventory(row.original)) {
           const [text, full] = inventoryEvidence(row.original)
           if (!text) return dash
           return (

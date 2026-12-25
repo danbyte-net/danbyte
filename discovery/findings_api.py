@@ -33,7 +33,15 @@ from api.models import IPAddress
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
 
-from . import accepting, address_host, findings, findings_runs, gate, inventory_findings
+from . import (
+    accepting,
+    address_host,
+    eol_findings,
+    findings,
+    findings_runs,
+    gate,
+    inventory_findings,
+)
 from .api import _paginate, _ref, _visible_hosts_q, _visible_profiles
 from .models import (
     AcceptedFinding,
@@ -201,7 +209,19 @@ def _all_rows(request, tenant, *, include_ignored=False):
     rows = _rows(request, tenant, include_ignored=include_ignored) if services else []
     if inventory:
         rows += _inventory_rows(request, tenant, include_ignored=include_ignored)
-    return rows
+    return rows + _eol_rows(request, tenant, services, inventory,
+                            include_ignored=include_ignored)
+
+
+def _eol_rows(request, tenant, services, inventory, *, include_ignored=False):
+    """The end-of-life products of applications (``discovery.eol_findings``)."""
+    # The inventory reads hosts, not addresses.
+    if _uuid_param(request, "ip_address") is not None:
+        inventory = False
+    return eol_findings.build(
+        tenant, observations(request, tenant) if services else None,
+        _inventory_hosts_q(request, tenant) if inventory else None,
+        include_ignored=include_ignored)
 
 
 def _platform_rows(request, tenant, platform, *, include_ignored=False):
@@ -233,6 +253,8 @@ def discovery_findings(request):
     hosts themselves: ``platform``, ``version``, ``serial``, ``dns_name``,
     ``application`` and ``link``
     (``discovery.inventory_findings``, with ``installedsoftware`` view).
+    ``eol``, an application without an end-of-life product, comes from either
+    (``discovery.eol_findings``).
     Filters as observed services, plus ``kind``, ``ignored`` (``true``:
     ignored ones too) and ``acceptable`` (``true``: only those the caller may
     accept). Each row says whether they may (``can_accept``). ``totals`` counts
@@ -336,8 +358,8 @@ def discovery_findings_accept(request):
     package names; ``service:`` creates the Service; ``software:`` the install
     (and its application when the tenant has none of that name), linked to the
     service of the same port; ``join:`` links an install and a service that are
-    both there; ``cpe:`` creates the product mapping. Each a normal
-    change-logged object. Needs *add* on what is created and *change* on what
+    both there; ``cpe:`` creates the product mapping; ``eol:`` sets the
+    end-of-life product of an application. Each a normal change-logged object. Needs *add* on what is created and *change* on what
     is changed, site scope included; a row the caller may not create is refused
     and nothing of it stays.
 
@@ -359,7 +381,7 @@ def accepted_rows(request, tenant):
     about no single host."""
     services, inventory = _may(request, tenant)
     kinds = [*(findings.KINDS if services else ()),
-             *(inventory_findings.KINDS if inventory else ())]
+             *(inventory_findings.KINDS if inventory else ()), eol_findings.KIND]
     qs = AcceptedFinding.objects.filter(tenant=tenant, kind__in=kinds)
     hosts = _visible_hosts_q(request, tenant)
     if hosts:  # empty: every host
@@ -439,7 +461,7 @@ def discovery_findings_ignore(request):
     """``{ids: [...], ignore: true|false}``: hide findings until their
     evidence changes, or show them again. Needs what accepting would need:
     *add* on services or installed software, *change* on applications for
-    ``cpe:`` and ``link:``, *add* on applications for ``application:``,
+    ``cpe:``, ``eol:`` and ``link:``, *add* on applications for ``application:``,
     *change* on the host for ``platform:``, ``version:`` and ``serial:``, and
     on its address for ``dns_name:``."""
     tenant = gate.require(request)
@@ -453,6 +475,9 @@ def discovery_findings_ignore(request):
     if inventory and any(i.partition(":")[0] in inventory_findings.KINDS for i in ids):
         rows.update({r["id"]: r for r in _inventory_rows(request, tenant,
                                                          include_ignored=True)})
+    if any(eol_findings.app_of(i) for i in ids):
+        rows.update({r["id"]: r for r in _eol_rows(request, tenant, services, inventory,
+                                                   include_ignored=True)})
     wanted = {e["observed_id"] for fid in ids if fid in rows for e in rows[fid]["evidence"]}
     obs = {str(o.pk): o for o in findings.visible_observations(request, tenant).filter(
         pk__in=list(wanted))} if wanted else {}
@@ -479,7 +504,7 @@ def discovery_findings_ignore(request):
                 refused.append({"id": fid, "reason": "You need permission to "
                                                      f"{accepting.WHAT[row['kind']]}."})
                 continue
-        if row["kind"] in inventory_findings.KINDS:
+        if row["kind"] in accepting.BY_ID:
             if ignore:
                 InventoryFindingDecision.objects.update_or_create(
                     tenant=tenant, key=fid,

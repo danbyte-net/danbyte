@@ -21,22 +21,26 @@ from django.utils import timezone
 from audit.context import cause
 from auth_api import rbac
 
-from . import findings, inventory_findings
+from . import eol_findings, findings, inventory_findings
 from .findings import Already, Refused, row_host
 
-ALL_KINDS = (*findings.KINDS, *inventory_findings.KINDS)
+ALL_KINDS = (*findings.KINDS, *inventory_findings.KINDS, eol_findings.KIND)
+#: Kinds whose Ignore is kept by the id of the finding, not by port.
+BY_ID = (*inventory_findings.KINDS, eol_findings.KIND)
 ORDER = {k: i for i, k in enumerate(
     ("platform", "version", "serial", "dns_name", "application", "link", "service", "software",
-     "join", "cpe"))}
+     "join", "cpe", "eol"))}
 #: What accepting needs, by kind: ``(type, action)``. :data:`ON_HOST` need
 #: *change* on their host, and a DNS name on its address.
 NEEDS = {"service": ("service", "add"), "software": ("installedsoftware", "add"),
          "join": ("installedsoftware", "change"), "cpe": ("application", "change"),
-         "application": ("application", "add"), "link": ("application", "change")}
+         "application": ("application", "add"), "link": ("application", "change"),
+         "eol": ("application", "change")}
 #: The same in words.
 WHAT = {"service": "add services", "software": "add installed software",
         "join": "change installed software", "cpe": "change applications",
-        "application": "add applications", "link": "change applications"}
+        "application": "add applications", "link": "change applications",
+        "eol": "change applications"}
 #: Where on the host's page the result would stand: the page shows a finding
 #: there while it waits. A new kind names its place and is shown.
 PLACE = {"service": "services", "platform": "platform", "version": "software_version",
@@ -108,6 +112,17 @@ def inventory_rows(request, tenant, ids, hosts_q) -> dict:
     if of_packages:
         rows += inventory_findings.build(request, tenant, hosts_q, include_ignored=True,
                                          only=of_packages)
+    return {r["id"]: r for r in rows}
+
+
+def eol_rows(request, tenant, ids, hosts_q, *, services=True) -> dict:
+    """The end-of-life findings among ``ids``, by id."""
+    apps = {a for i in ids if (a := eol_findings.app_of(i))}
+    if not apps:
+        return {}
+    rows = eol_findings.build(
+        tenant, findings.visible_observations(request, tenant) if services else None, hosts_q,
+        include_ignored=True, app_ids=apps)
     return {r["id"]: r for r in rows}
 
 
@@ -250,6 +265,8 @@ def _accept_one(request, tenant, row, obs) -> dict:
         return inventory_findings.accept_link(request, tenant, row)
     if kind == "cpe":
         return accept_cpe(request, tenant, row)
+    if kind == "eol":
+        return eol_findings.accept(request, tenant, row)
     o = obs[row["evidence"][0]["observed_id"]]
     return ACCEPT[kind](request, tenant, o)
 
@@ -272,6 +289,7 @@ def accept(request, tenant, ids, *, services=True, inventory_q=None, why="Accept
     rows, obs = service_rows(request, tenant, ids) if services else ({}, {})
     if inventory_q is not None:
         rows.update(inventory_rows(request, tenant, ids, inventory_q))
+    rows.update(eol_rows(request, tenant, ids, inventory_q, services=services))
     out: dict = {"created": [], "already": [], "refused": []}
     for fid in sorted(ids, key=lambda i: ORDER.get(i.partition(":")[0], 9)):
         row = rows.get(fid)
@@ -315,13 +333,15 @@ def _write_down(request, tenant, row, made, run=None):
             "profile_name": run.profile.name} if run is not None else {}))
 
 
-def restamp(tenant, obj) -> None:
+def restamp(tenant, obj, before=None) -> None:
     """``obj`` was just changed by another accept: what made it still knows it
-    as untouched."""
+    as untouched. ``before``: its ``updated_at`` until then, to leave alone what
+    somebody else had changed by then."""
     from .models import AcceptedFinding
 
     for rec in AcceptedFinding.objects.filter(tenant=tenant, made__contains=[{"id": str(obj.pk)}]):
-        rec.made = [_stamp(obj) if m["id"] == str(obj.pk) else m for m in rec.made]
+        rec.made = [_stamp(obj) if m["id"] == str(obj.pk) and (
+            before is None or m["at"] == before.isoformat()) else m for m in rec.made]
         rec.save(update_fields=["made"])
 
 
@@ -466,7 +486,8 @@ def _undo_added(user, tenant, rec) -> None:
 
 
 UNDO = {"platform": _undo_platform, **dict.fromkeys(inventory_findings.TEXT_KINDS, _undo_text),
-        "link": _undo_link, "cpe": _undo_cpe, "join": _undo_join}
+        "link": _undo_link, "cpe": _undo_cpe, "join": _undo_join,
+        "eol": eol_findings.undo}
 
 
 def take_back(user, tenant, records, *, ignore: bool) -> dict:
@@ -480,6 +501,8 @@ def take_back(user, tenant, records, *, ignore: bool) -> dict:
     for rec in sorted(records, key=lambda r: -ORDER.get(r.kind, 9)):
         try:
             with transaction.atomic():
+                # One undone before this may have changed the same object.
+                rec.refresh_from_db(fields=["made"])
                 UNDO.get(rec.kind, _undo_added)(user, tenant, rec)
                 AcceptedFinding.objects.filter(pk=rec.pk).update(
                     undone_at=timezone.now(), undone_by_name=user.get_username()[:150])
@@ -503,7 +526,7 @@ def _ignore(user, tenant, rec) -> None:
     by = {"decided_by": user, "decided_by_name": user.get_username()[:150],
           "decided_at": timezone.now()}
     kind, _sep, rest = rec.finding.partition(":")
-    if kind in inventory_findings.KINDS:
+    if kind in BY_ID:
         evidence = ""
         if kind == "platform":
             host = rec.device or rec.virtual_machine

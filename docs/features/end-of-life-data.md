@@ -42,6 +42,10 @@ If a product or cycle disappears from endoflife.date, the last dates stay, marke
 Do the same on an [application](applications.md), but pick only the product. The cycle comes from the version of each
 install: `16.4` is cycle 16.
 
+An application that [Discovery](discovery-findings.md) adds gets its product by itself when the name fits one product.
+One that you already have gets the finding **Set end-of-life product**. If you remove a product, Discovery doesn't
+propose it again.
+
 ## Add a product of your own {#custom-products}
 
 For software that endoflife.date doesn't have, such as your own.
