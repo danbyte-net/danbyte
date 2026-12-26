@@ -69,7 +69,8 @@ ASKS = {
                                 "ldap_ignore_cert": True}),
         ("vault_token", {"vault_addr": _PLACE, "vault_verify_tls": False}),
         ("azure_client_secret", {"azure_vault_url": _PLACE, "azure_authority": _PLACE}),
-        ("ai_api_key", {"ai_base_url": _PLACE, "ai_verify_tls": False})],
+        ("ai_api_key", {"ai_base_url": _PLACE, "ai_verify_tls": False}),
+        ("ai_client_secret", {"ai_base_url": _PLACE, "ai_authority": _PLACE})],
     "core.tenantsettings": [
         ("smtp_password", {"smtp_host": "evil", "smtp_port": 1, "smtp_security": "none"}),
         ("ldap_bind_password", {"ldap_server_uri": "ldap://evil", "ldap_start_tls": False,
@@ -166,7 +167,8 @@ class ConnectionMoveTests(_Shared):
                     SiteSettings.for_site(self.site)):
             row.smtp_host, row.smtp_username, row.smtp_security = "mail", "bot", "starttls"
             row.secrets = {k: SECRET for k in ("password", "ldap_bind_password", "vault_token",
-                                               "azure_client_secret", "ai_api_key")}
+                                               "azure_client_secret", "ai_api_key",
+                                               "ai_client_secret")}
             if hasattr(row, "ldap_server_uri"):
                 row.ldap_server_uri, row.ldap_bind_dn = "ldap://dc1", "cn=bot"
                 row.ldap_start_tls = True
@@ -210,8 +212,12 @@ class ConnectionMoveTests(_Shared):
                 if secret == "ldap_bind_password":
                     url = "/api/deployment/ldap/" if label == "core.deploymentsettings" \
                         else "/api/tenant-settings/ldap/"
-                elif secret == "ai_api_key":
+                elif secret in ("ai_api_key", "ai_client_secret"):
                     url = "/api/assistant/connection/"
+                    if secret == "ai_client_secret":
+                        DeploymentSettings.objects.update(
+                            ai_provider="azure", ai_base_url="https://a.openai.azure.com",
+                            ai_model="m", ai_directory_id="d", ai_client_id="c")
                 for field, value in fields.items():
                     if (label, field) in drops:
                         continue  # core.tests_stored_secret

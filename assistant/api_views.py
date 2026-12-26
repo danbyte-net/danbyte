@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from agents.views import agent_mode
 from auth_api.permissions import can_manage_deployment
+from core.entra import PUBLIC_AUTHORITY
 from core.models import DeploymentSettings
 from core.stored_secret import MOVED, origin, require_again
 from integrations.toggles import integration_enabled
@@ -135,6 +136,12 @@ def conversation(request, pk):
     return Response(data)
 
 
+#: A GUID; for the directory one of its domain names works too.
+AZURE_ID = r"^[A-Za-z0-9]+([.-][A-Za-z0-9]+)*$"
+SECRET_MOVED = "Enter it again: an address or an ID changed."
+NOT_AN_ID = {"invalid": "This isn't an ID. Copy it from the application in Azure."}
+
+
 class ConnectionSerializer(serializers.Serializer):
     ai_provider = serializers.CharField(required=False, allow_blank=True)
     ai_model = serializers.CharField(required=False, allow_blank=True)
@@ -143,6 +150,22 @@ class ConnectionSerializer(serializers.Serializer):
     ai_api_key = serializers.CharField(
         required=False, allow_blank=True, write_only=True, trim_whitespace=False
     )
+    ai_auth = serializers.ChoiceField(
+        choices=DeploymentSettings.AI_AUTH_CHOICES, required=False)
+    ai_directory_id = serializers.RegexField(
+        AZURE_ID, required=False, allow_blank=True, max_length=64, error_messages=NOT_AN_ID)
+    ai_client_id = serializers.RegexField(
+        AZURE_ID, required=False, allow_blank=True, max_length=64, error_messages=NOT_AN_ID)
+    ai_authority = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    ai_client_secret = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
+    def validate_ai_authority(self, value):
+        if not value:
+            return ""
+        try:
+            return providers.azure_address(value, PUBLIC_AUTHORITY)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_ai_provider(self, value):
         value = (value or "").strip()
@@ -166,14 +189,71 @@ def assistant_connection(request):
         ser.is_valid(raise_exception=True)
         data = dict(ser.validated_data)
         key = data.pop("ai_api_key", None)
-        _require_key_again(dep, data, key)
-        if key:  # blank leaves the stored key alone
-            dep.secrets = {**(dep.secrets or {}), "ai_api_key": key}
+        secret = data.pop("ai_client_secret", None)
+        entra = _signs_in(dep, data)
+        _check_azure_fields(dep, data)
+        if entra:
+            key = None
+            _forget(dep, "ai_api_key")
+            _require_secret_again(dep, data, secret)
+        else:
+            secret = None
+            _forget(dep, "ai_client_secret")
+            _require_key_again(dep, data, key)
+        for name, given in (("ai_api_key", key), ("ai_client_secret", secret)):
+            if given:  # blank leaves the stored one alone
+                dep.secrets = {**(dep.secrets or {}), name: given}
         for field, value in data.items():
             setattr(dep, field, value)
         dep.save()
         dep = DeploymentSettings.load()
     return Response(_connection_payload(dep))
+
+
+def _forget(dep, name) -> None:
+    dep.secrets = {k: v for k, v in (dep.secrets or {}).items() if k != name}
+
+
+def _signs_in(dep, data) -> bool:
+    """Whether the connection signs in at Entra ID once ``data`` is saved."""
+    return (data.get("ai_provider", dep.ai_provider) == "azure"
+            and data.get("ai_auth", dep.ai_auth) == "entra")
+
+
+def _check_azure_fields(dep, data) -> None:
+    """Azure has no defaults to fall back on, so what is missing is said here
+    and not in the chat. Keeps only the host of the address."""
+    if data.get("ai_provider", dep.ai_provider) != "azure":
+        return
+    errors = {}
+    try:
+        data["ai_base_url"] = providers.azure_address(data.get("ai_base_url", dep.ai_base_url))
+    except ValueError as exc:
+        errors["ai_base_url"] = str(exc)
+    needed = {"ai_model": "Enter the name of the deployment."}
+    if _signs_in(dep, data):
+        needed |= {"ai_directory_id": "Enter the directory ID.",
+                   "ai_client_id": "Enter the application ID."}
+    for name, message in needed.items():
+        if not (data.get(name, getattr(dep, name)) or "").strip():
+            errors[name] = message
+    if errors:
+        raise serializers.ValidationError(errors)
+
+
+def _require_secret_again(dep, data, secret) -> None:
+    """The client secret is for the application, the directory and the two
+    addresses it was typed for. Whoever changes one brings it again."""
+    def place(get):
+        return (origin(get("ai_base_url")), origin(get("ai_authority") or PUBLIC_AUTHORITY),
+                get("ai_directory_id").lower(), get("ai_client_id").lower())
+
+    if secret:
+        return
+    if not (dep.secrets or {}).get("ai_client_secret"):
+        raise serializers.ValidationError({"ai_client_secret": "Enter the client secret."})
+    if place(lambda f: data.get(f, getattr(dep, f))) != place(lambda f: getattr(dep, f)):
+        raise serializers.ValidationError({"ai_client_secret": SECRET_MOVED})
 
 
 def _require_key_again(dep, data, key) -> None:
@@ -183,14 +263,16 @@ def _require_key_again(dep, data, key) -> None:
         return provider, origin((base or "").strip() or providers.DEFAULT_BASE_URLS.get(provider, ""))
 
     stored = (dep.secrets or {}).get("ai_api_key")
+    provider = data.get("ai_provider", dep.ai_provider)
+    if provider == "azure" and not (key or stored):
+        raise serializers.ValidationError({"ai_api_key": "Enter the API key."})
     if key or not stored:
         return
-    provider = data.get("ai_provider", dep.ai_provider)
     now = address(provider, data.get("ai_base_url", dep.ai_base_url))
     if now != address(dep.ai_provider, dep.ai_base_url):
         if provider in ("", "local"):
             # A local model needs no key: forget it instead of asking.
-            dep.secrets = {k: v for k, v in dep.secrets.items() if k != "ai_api_key"}
+            _forget(dep, "ai_api_key")
             return
         raise serializers.ValidationError({"ai_api_key": MOVED})
     require_again("ai_api_key", dep, data, given=key, stored=stored, checks=("ai_verify_tls",))
@@ -203,6 +285,11 @@ def _connection_payload(dep) -> dict:
         "ai_base_url": dep.ai_base_url,
         "ai_verify_tls": dep.ai_verify_tls,
         "ai_api_key_set": bool((dep.secrets or {}).get("ai_api_key")),
+        "ai_auth": dep.ai_auth,
+        "ai_directory_id": dep.ai_directory_id,
+        "ai_client_id": dep.ai_client_id,
+        "ai_authority": dep.ai_authority,
+        "ai_client_secret_set": bool((dep.secrets or {}).get("ai_client_secret")),
         "providers": [
             {"kind": "anthropic", "label": "Anthropic",
              "default_model": providers.DEFAULT_MODELS["anthropic"],
@@ -213,7 +300,12 @@ def _connection_payload(dep) -> dict:
              "default_model": providers.DEFAULT_MODELS["openai"],
              "default_base_url": providers.DEFAULT_BASE_URLS["openai"],
              "needs_key": True,
-             "hint": "For OpenAI, Azure OpenAI, Groq, OpenRouter and similar services."},
+             "hint": "For OpenAI, Groq, OpenRouter and similar services."},
+            {"kind": "azure", "label": "Azure OpenAI",
+             "default_model": providers.DEFAULT_MODELS["azure"],
+             "default_base_url": providers.DEFAULT_BASE_URLS["azure"],
+             "needs_key": True,
+             "hint": "Your questions and the data the chat reads go to your Azure subscription."},
             {"kind": "local", "label": "Local model",
              "default_model": providers.DEFAULT_MODELS["local"],
              "default_base_url": providers.DEFAULT_BASE_URLS["local"],
