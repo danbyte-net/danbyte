@@ -15,7 +15,7 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 
 1. Open **Monitoring → Alerts → Channels** and press **New channel**.
 2. Pick the type and fill in the address or key.
-3. Set **Minimum severity**, and **Only these statuses** if you want fewer.
+3. Set **Minimum severity**, and **Only these statuses** if you want fewer. **Only for** [limits it](#only-for) to sites, device roles or tags.
 4. Press **Send test**. An error shows what the receiver answered.
 
 | Type | You need |
@@ -25,11 +25,24 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 | PagerDuty | A routing key |
 | Telegram | A bot token and a chat ID |
 | Webhook | A URL. The alert is sent as JSON. `ip` is null for a [watched endpoint](certificates.md#watched-endpoints), and `target` names it |
-| Email | Addresses. Needs a [mail server](../features/email.md) |
+| Email | Addresses or [on-call teams](#on-call). Needs a [mail server](../features/email.md) |
 
 URLs, keys and tokens are stored encrypted and are never shown again. Leave the field empty to keep the one that is stored.
 
 Messages have links to Danbyte when the [address of Danbyte](../features/email.md#address-of-danbyte) is set.
+
+### Only some alerts {#only-for}
+
+Under **Only for**, choose **Sites**, **Device roles** or **Tags**. It counts for every message of the channel.
+
+- Several of one kind: one of them is enough. Two sites: alerts from either.
+- Different kinds: all must match. A site and a role: that role at that site.
+- A [watched endpoint](certificates.md#watched-endpoints) that is a host name has no site, role or tag. A channel with **Only for** doesn't get its alerts.
+
+### The person on call {#on-call}
+
+Add teams under **On-call teams** on an email channel. The person on call in each team gets the alert, besides the other recipients.
+See [On-call](on-call.md#mail).
 
 ### Microsoft Teams
 
