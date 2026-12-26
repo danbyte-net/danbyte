@@ -116,6 +116,34 @@ BUNDLE="$(cd "$(dirname "$0")" && pwd)"
 step() { printf '\n\033[1;36m▶ %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m! %s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+# working <text> <command...> - runs a command that prints nothing for a while.
+# On a terminal a line with a turning sign and the time shows that it runs.
+working() {
+  local text="$1" pid="" rc=0
+  shift
+  if [ -t 1 ]; then
+    (
+      s=0
+      while kill -0 "$$" 2>/dev/null; do
+        for c in '|' '/' '-' '\'; do
+          printf '\r  %s %s … %d:%02d ' "$c" "$text" $((s / 60)) $((s % 60))
+          sleep 0.25
+        done
+        s=$((s + 1))
+      done
+    ) &
+    pid=$!
+  else
+    echo "  $text …"
+  fi
+  "$@" || rc=$?
+  if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    printf '\r\033[K'
+  fi
+  return "$rc"
+}
 tree_version() { sed -n 's/^__version__ *= *"\([^"]*\)".*/\1/p' "$1/danbyte/__init__.py" 2>/dev/null; }
 # Where the upgrade stage keeps its journal and recovery marker.
 upgrade_root() {
@@ -226,7 +254,8 @@ if [ "$need_pkg" -eq 1 ]; then
     # without a refresh the install fails on 404s for packages that moved.
     # A host that just booted is often still installing its own updates and
     # holds the dpkg lock: wait for it rather than fail.
-    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=900 update -qq >/dev/null 2>&1 || true
+    apt_lists() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=900 update -qq >/dev/null 2>&1; }
+    working "Reading the package lists" apt_lists || true
     DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=900 install -y $PKGS \
       || die "apt could not install $PKGS - install them, then re-run."
   else
@@ -547,7 +576,8 @@ step "Deploying app → $APP"
 chown -R "$SERVICE_USER:$SERVICE_USER" "$SERVICE_HOME"
 as_user mkdir -p "$APP"
 # Everything except the outer installer copy; keep vendor/ (python+wheels+node).
-tar -C "$BUNDLE" --exclude=./install.sh -cf - . | as_user tar -C "$APP" -xpf -
+unpack_app() { tar -C "$BUNDLE" --exclude=./install.sh -cf - . | as_user tar -C "$APP" -xpf -; }
+working "Copying the files" unpack_app
 chmod o+x "$SERVICE_HOME"
 as_user chmod o+x "$APP"   # let nginx traverse to staticfiles
 # …and to the frontend's build files, which it serves at /assets/ (#485).
@@ -555,7 +585,7 @@ as_user chmod o+x "$APP/frontend" "$APP/frontend/dist" 2>/dev/null || true
 
 # ── 5. Python venv from the bundled wheelhouse ───────────────────────────────
 step "Python venv (offline wheelhouse)"
-as_user bash -lc "cd '$APP' && vendor/python/bin/python3 -m venv .venv \
+working "Installing the Python packages" as_user bash -lc "cd '$APP' && vendor/python/bin/python3 -m venv .venv \
   && .venv/bin/pip install --no-index --find-links vendor/wheels -r requirements.txt >/dev/null"
 
 # ── 5b. DWG converter (bundled) ──────────────────────────────────────────────
@@ -659,7 +689,8 @@ sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='danbyte'" |
 # ── 8. Migrate + bootstrap + static (offline; reads .env) ────────────────────
 step "Migrate + bootstrap"
 as_user bash -lc "cd '$APP' && .venv/bin/python manage.py migrate --noinput \
-  && .venv/bin/python manage.py bootstrap \
+  && .venv/bin/python manage.py bootstrap"
+working "Collecting the static files" as_user bash -lc "cd '$APP' \
   && .venv/bin/python manage.py collectstatic --noinput >/dev/null \
   && chmod -R u=rwX,go=rX staticfiles"   # nginx reads them from disk
 
@@ -684,7 +715,7 @@ DANBYTE_UNITS="danbyte-web danbyte-ws danbyte-frontend-prod danbyte-workers danb
 # `enable --now` is a no-op on already-running units, so a re-install/upgrade
 # would keep serving the OLD code - restart is what makes the update take).
 as_user systemctl --user enable $DANBYTE_UNITS >/dev/null 2>&1 || true
-as_user systemctl --user restart $DANBYTE_UNITS
+working "Starting the services" as_user systemctl --user restart $DANBYTE_UNITS
 # What this bundle installed, so the first upgrade can remove the files the
 # next release no longer ships.
 as_user sh -c 'cd "$1" && find . \( -path ./vendor -o -path ./frontend/dist -o -path ./frontend/node_modules -o -path ./staticfiles -o -path ./.git -o -path ./.venv -o -path ./media -o -path ./plugins_local -o -name __pycache__ \) -prune -o \( -type f -o -type l \) -print | grep -v "^\./install\.sh$\|^\./\.env$\|^\./\.release-files" | LC_ALL=C sort >.release-files.tmp && mv -f .release-files.tmp .release-files' _ "$APP" || true
