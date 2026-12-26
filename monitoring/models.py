@@ -1610,6 +1610,25 @@ class NotificationChannel(TimestampedModel):
         related_name="notification_channels",
         help_text="Only notify for IPs assigned to this device; blank = all.",
     )
+    # On-call (#245). Different kinds must all match, of one kind any; empty = no
+    # limit. They count for every message of the channel.
+    match_sites = models.ManyToManyField(
+        "api.Site", blank=True, related_name="+",
+        help_text="Only what is at one of these sites; empty = all.",
+    )
+    match_roles = models.ManyToManyField(
+        "api.DeviceRole", blank=True, related_name="+",
+        help_text="Only devices and virtual machines with one of these roles; empty = all.",
+    )
+    match_tags = models.ManyToManyField(
+        "core.Tag", blank=True, related_name="+",
+        help_text="Only addresses, devices and virtual machines with one of these tags; "
+        "empty = all.",
+    )
+    oncall_teams = models.ManyToManyField(
+        "oncall.OnCallTeam", blank=True, related_name="channels",
+        help_text="Alerts also go to the person on call in these teams. Email channels only.",
+    )
     # Auto-created by the per-prefix/IP "Notify me" shortcut - one shared channel
     # per scope, hidden from the manual channel list and cleaned up when its last
     # subscriber leaves. Distinguishes managed watches from admin-built channels.
@@ -1963,6 +1982,10 @@ class Alert(TimestampedModel):
         null=True,
         blank=True,
         related_name="acknowledged_alerts",
+    )
+    #: Set instead when it was done from an on-call mail (:mod:`oncall.links`).
+    acknowledged_by_contact = models.ForeignKey(
+        "api.Contact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
     )
     ack_note = models.CharField(max_length=255, blank=True, default="")
 
