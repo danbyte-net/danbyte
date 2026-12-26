@@ -143,11 +143,13 @@ class OutpostAuthentication(BaseAuthentication):
         return self.keyword
 
 
-def _client_ip(request) -> str:
-    xff = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "") or ""
+def _source_ip(request) -> str:
+    """The address the Outpost calls from, as our own proxy saw it. Not what
+    the agent says it is, nor the part of X-Forwarded-For it can write."""
+    from auth_api.login_api import _client_ip
+
+    ip = _client_ip(request)
+    return "" if ip == "unknown" else ip
 
 
 @extend_schema(
@@ -158,7 +160,6 @@ def _client_ip(request) -> str:
         fields={
             "version": serializers.CharField(required=False),
             "hostname": serializers.CharField(required=False),
-            "ip": serializers.CharField(required=False),
             "capabilities": serializers.JSONField(required=False),
         },
     ),
@@ -183,7 +184,7 @@ def outpost_hello_view(request):
     eng.last_seen_at = now
     eng.agent_version = str(request.data.get("version", ""))[:40]
     eng.agent_hostname = str(request.data.get("hostname", ""))[:255]
-    eng.agent_ip = str(request.data.get("ip", "") or _client_ip(request))[:45]
+    eng.agent_ip = _source_ip(request)[:45]
     # An agent that runs a fast lane says so; until it does, its sub-minute
     # checks are handed out on the beat like everything else.
     eng.agent_fast = bool(request.data.get("fast", False))
@@ -198,6 +199,9 @@ def outpost_hello_view(request):
             "agent_fast", "agent_capabilities", "updated_at",
         ]
     )
+    from discovery.outpost_findings import heartbeat
+
+    heartbeat(eng)
     return Response(
         {
             "engine": {"id": str(eng.id), "name": eng.name},

@@ -855,8 +855,9 @@ INVENTORY_FINDING_KINDS = [
 
 class InventoryFindingDecision(models.Model):
     """An Ignore of a finding the package inventory raised (``platform``,
-    ``application``, ``link``; ``discovery.inventory_findings``), or of an
-    end-of-life product (``discovery.eol_findings``). ``key`` is
+    ``application``, ``link``; ``discovery.inventory_findings``), of an
+    end-of-life product (``discovery.eol_findings``) or of an Outpost
+    (``software``; ``discovery.outpost_findings``). ``key`` is
     the finding id; the finding stays hidden while its ``evidence`` (the OS
     and release read, the host's platform) is the same. Queue state, not
     change-logged."""
@@ -864,7 +865,8 @@ class InventoryFindingDecision(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
     key = models.CharField(max_length=200)
-    kind = models.CharField(max_length=12, choices=INVENTORY_FINDING_KINDS)
+    kind = models.CharField(max_length=12, choices=[
+        *INVENTORY_FINDING_KINDS, ("software", "Add installed software")])
     evidence = models.CharField(max_length=400, blank=True, default="", db_default="")
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                    null=True, blank=True, related_name="+")

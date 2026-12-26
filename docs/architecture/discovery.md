@@ -13,7 +13,7 @@ Danbyte. The modules are in `discovery/`, and what touches a host is in `danbyte
 | `runner.py`, `outposts.py`, `outpost_api.py` | Runs, here and on Outposts |
 | `danbyte_checks/inventory.py`, `inventory_windows.py`, `discovery/winrm.py` | Reading packages |
 | `danbyte_checks/service_scan.py`, `discovery/nmap.py` | Scanning ports |
-| `findings.py`, `inventory_findings.py`, `eol_findings.py`, `accepting.py`, `automatic.py`, `seen.py` | Findings |
+| `findings.py`, `inventory_findings.py`, `eol_findings.py`, `outpost_findings.py`, `accepting.py`, `automatic.py`, `seen.py` | Findings |
 | `software.py`, `os_platform.py`, `os_windows.py`, `advisories.py`, `banner_builds.py` | What a reading feeds |
 | `readings.py`, `host_updates.py`, `windows_updates.py` | What each source read about a host, and its updates |
 
@@ -271,6 +271,18 @@ it, so it needs *view* on IP addresses or on installed software, and an ignore i
 `InventoryFindingDecision`. The clear names are worked out first, then who has them: a fixed number of queries. Removing
 the product on the page of the application is kept as an ignore too, so that no run sets it again. What counts as clear
 is in [Lifecycle](lifecycle.md#clear-products).
+
+The host of an Outpost (`outpost_findings.py`) is a finding of kind `software` with an id of its own,
+`software:outpost:<device or virtual_machine>:<id>`. An Outpost has no port to scan, so the address of its heartbeat is
+compared with IPAM. `agent_ip` is therefore the source of the connection as our own proxy saw it
+(`DANBYTE_TRUSTED_PROXY_DEPTH`), never what the agent sends. One address with two Outposts or two hosts gives nothing.
+The name the agent gives only sets the confidence, because behind NAT the address is the router's. No run finds it, so it is
+never accepted automatically.
+
+Its install has `version_source` `outpost`. `heartbeat()` keeps the version: when the version or the address changed, else
+once a day, remembered in the cache. A version that somebody enters clears `version_source`, and the install is then left
+alone. `observed_version` stays blank: a read of packages clears that field, and deletes a discovery install that has it
+when no package brings it any more.
 
 A service whose port is closed later isn't deleted. The scan may have been blocked.
 

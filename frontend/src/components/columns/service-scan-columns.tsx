@@ -76,6 +76,26 @@ function fromInventory(f: DiscoveryFinding): boolean {
   return INVENTORY_KINDS.has(f.kind) || (f.kind === "eol" && !f.evidence.length)
 }
 
+/** Where a finding comes from, for the Source column and its filter. */
+function findingSource(f: DiscoveryFinding): string {
+  if (f.outpost) return "outpost"
+  return fromInventory(f) ? "inventory" : (f.evidence.at(0)?.source ?? "")
+}
+
+function sourceLabel(source: string): string {
+  if (source === "outpost") return "Outpost"
+  if (source === "inventory") return "Installed software"
+  return labelOf(SOURCE_LABELS, source)
+}
+
+function findingLastSeen(f: DiscoveryFinding): string {
+  return (
+    f.outpost?.last_seen ??
+    f.os?.collected_at ??
+    f.evidence.reduce((m, e) => (e.last_seen > m ? e.last_seen : m), "")
+  )
+}
+
 const HOST_KIND_LABELS = {
   device: "Device",
   virtual_machine: "VM",
@@ -334,6 +354,11 @@ function evidenceText(e: FindingEvidence): string {
 /** An inventory finding's evidence: the OS the read found, or the
  * packages; the hosts with them in the hover text. */
 function inventoryEvidence(f: DiscoveryFinding): [string, string] {
+  if (f.outpost) {
+    const { address, hostname } = f.outpost
+    const from = `Calls from ${address}`
+    return [from, hostname ? `${from}, its own name is ${hostname}` : from]
+  }
   if (f.kind === "platform") {
     const os = f.os
     const text = os ? os.pretty_name || `${os.os_id} ${os.version_id}` : ""
@@ -638,22 +663,13 @@ export function buildFindingColumns(
     },
     {
       id: "source",
-      accessorFn: (f) =>
-        fromInventory(f) ? "inventory" : (f.evidence.at(0)?.source ?? ""),
+      accessorFn: findingSource,
       header: "Source",
       enableSorting: false,
       cell: ({ row }) => {
-        if (fromInventory(row.original))
-          return (
-            <span className="text-xs whitespace-nowrap">
-              Installed software
-            </span>
-          )
-        const src = row.original.evidence.at(0)?.source
+        const src = findingSource(row.original)
         return src ? (
-          <span className="text-xs whitespace-nowrap">
-            {labelOf(SOURCE_LABELS, src)}
-          </span>
+          <span className="text-xs whitespace-nowrap">{sourceLabel(src)}</span>
         ) : (
           dash
         )
@@ -663,21 +679,15 @@ export function buildFindingColumns(
         facet: {
           kind: "enum",
           label: "Source",
-          get: (f: DiscoveryFinding) =>
-            fromInventory(f) ? "inventory" : (f.evidence.at(0)?.source ?? ""),
-          formatValue: (v) => ({
-            label:
-              v === "inventory"
-                ? "Installed software"
-                : labelOf(SOURCE_LABELS, v),
-          }),
+          get: findingSource,
+          formatValue: (v) => ({ label: sourceLabel(v) }),
         },
       },
     },
     {
       id: "evidence",
       accessorFn: (f) => {
-        if (fromInventory(f)) return inventoryEvidence(f)[0]
+        if (f.outpost || fromInventory(f)) return inventoryEvidence(f)[0]
         const first = f.evidence.at(0)
         return first ? evidenceText(first) : ""
       },
@@ -685,7 +695,7 @@ export function buildFindingColumns(
       enableSorting: false,
       cell: ({ row }) => {
         const ev = row.original.evidence
-        if (fromInventory(row.original)) {
+        if (row.original.outpost || fromInventory(row.original)) {
           const [text, full] = inventoryEvidence(row.original)
           if (!text) return dash
           return (
@@ -727,17 +737,10 @@ export function buildFindingColumns(
     },
     {
       id: "last_seen",
-      accessorFn: (f) =>
-        f.os?.collected_at ??
-        f.evidence.reduce((m, e) => (e.last_seen > m ? e.last_seen : m), ""),
+      accessorFn: findingLastSeen,
       header: ({ column }) => <SortHeader column={column} label="Last seen" />,
       cell: ({ row }) => {
-        const last =
-          row.original.os?.collected_at ??
-          row.original.evidence.reduce(
-            (m, e) => (e.last_seen > m ? e.last_seen : m),
-            ""
-          )
+        const last = findingLastSeen(row.original)
         return last ? <TimeCell iso={last} /> : dash
       },
       meta: { label: "Last seen" },

@@ -36,6 +36,7 @@ also says on how many more hosts it was found. **Review** opens those.
 Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds) too.
 
 - Nothing that you recorded is changed. A version you entered stays.
+- A device or VM that runs an [Outpost](../monitoring/outposts.md#installed-software) is found too, without a scan.
 - **Set end-of-life product** is one finding for the application, on however many hosts it is. It only comes when the
   name fits one product.
 - An ignored finding comes back when the port shows something else. **Show ignored** lists them.
