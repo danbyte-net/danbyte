@@ -1,5 +1,5 @@
-"""On-call schedules (#245): teams, their rotations and shifts, time away, and
-what really happened.
+"""On-call schedules (#245): teams, their rotations and shifts, time away, what
+really happened, and who was asked about which alert.
 
 Who is on call is never stored: :mod:`oncall.schedule` works it out from these
 rows. Only the past is kept, as :class:`OnCallTurn`, so a later change to a
@@ -90,6 +90,10 @@ class OnCallTeam(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         "api.Contact", on_delete=models.PROTECT, null=True, blank=True,
         related_name="oncall_second_of",
         help_text="Who is asked second. Empty = the next in the rotation.",
+    )
+    handover_mail = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Mail the person whose turn begins.",
     )
 
     class Meta:
@@ -249,3 +253,110 @@ class OnCallTurn(models.Model):
 
     def __str__(self) -> str:
         return f"{self.state} from {self.start:%Y-%m-%d %H:%M}"
+
+
+class OnCallAlert(models.Model):
+    """How far one team is with one alert (:mod:`oncall.steps`)."""
+
+    WAITING, STOPPED, DONE, OVER = "waiting", "stopped", "done", "over"
+    STATES = [
+        (WAITING, "Waiting"), (STOPPED, "Stopped"), (DONE, "Done"), (OVER, "Over"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    alert = models.ForeignKey(
+        "monitoring.Alert", on_delete=models.CASCADE, related_name="oncall_rows")
+    team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="alert_rows")
+    #: ``done``: everybody was asked. ``over``: the alert is resolved.
+    state = models.CharField(max_length=8, choices=STATES, default=WAITING)
+    #: The last step taken: 1 the person on call, 2 the second, 3 the fallback.
+    step = models.PositiveSmallIntegerField(default=0)
+    #: Goes up each time the steps start again.
+    round = models.PositiveSmallIntegerField(default=1)
+    round_at = models.DateTimeField(null=True, blank=True)
+    next_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "on-call alert"
+        constraints = [
+            models.UniqueConstraint(fields=["alert", "team"], name="uniq_oncallalert_alert_team"),
+        ]
+        indexes = [
+            models.Index(fields=["tenant"], name="oncallalert_open",
+                         condition=~models.Q(state="over")),
+        ]
+
+    def __str__(self) -> str:
+        return f"Step {self.step}, {self.state}"
+
+
+class AlertDelivery(models.Model):
+    """A message to one person: what it is about, and what became of it. Those of
+    one mail share its ``link_hash``. Written before the mail is sent, so a stop
+    in between loses nothing (:mod:`oncall.steps`)."""
+
+    ON_CALL, SECOND, FALLBACK, GAP = "on_call", "second", "fallback", "gap"
+    RESOLVED, ROOT_CAUSE, HANDOVER, TEST = "resolved", "root_cause", "handover", "test"
+    REASONS = [
+        (ON_CALL, "On call"), (SECOND, "Second"), (FALLBACK, "Fallback"),
+        (GAP, "Nobody on call"), (RESOLVED, "Resolved"), (ROOT_CAUSE, "Root cause"),
+        (HANDOVER, "Handover"), (TEST, "Test"),
+    ]
+    QUEUED, SENDING, SENT, FAILED, SKIPPED = "queued", "sending", "sent", "failed", "skipped"
+    STATUSES = [
+        (QUEUED, "Not sent yet"), (SENDING, "Sending"), (SENT, "Sent"), (FAILED, "Failed"),
+        (SKIPPED, "Skipped"),
+    ]
+    #: On its way or there.
+    LIVE = (QUEUED, SENDING, SENT)
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="deliveries")
+    alert = models.ForeignKey(
+        "monitoring.Alert", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="oncall_deliveries")
+    incident = models.ForeignKey(
+        "monitoring.RootCauseIncident", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="+")
+    contact = models.ForeignKey(
+        "api.Contact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    #: Name and address at the time.
+    contact_name = models.CharField(max_length=128, blank=True, default="")
+    address = models.CharField(max_length=254, blank=True, default="")
+    reason = models.CharField(max_length=12, choices=REASONS)
+    #: With ``round`` that of the :class:`OnCallAlert`. Empty: not one of the steps.
+    step = models.PositiveSmallIntegerField(null=True, blank=True)
+    round = models.PositiveSmallIntegerField(default=1)
+    status = models.CharField(max_length=8, choices=STATUSES, default=QUEUED)
+    error = models.CharField(max_length=300, blank=True, default="")
+    tries = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    #: SHA-256 of the token in the acknowledge link of the mail.
+    link_hash = models.CharField(max_length=64, blank=True, default="", editable=False)
+
+    class Meta:
+        verbose_name = "on-call delivery"
+        verbose_name_plural = "on-call deliveries"
+        ordering = ["-created_at"]
+        constraints = [
+            # Whatever the code does: one step of an alert goes out once.
+            models.UniqueConstraint(
+                fields=["alert", "team", "round", "step"], name="uniq_alertdelivery_step",
+                condition=models.Q(step__isnull=False, status__in=["queued", "sending", "sent"])),
+        ]
+        indexes = [
+            models.Index(fields=["team", "-created_at"]),
+            models.Index(fields=["tenant", "contact", "claimed_at"]),
+            models.Index(fields=["link_hash"], name="alertdelivery_link",
+                         condition=~models.Q(link_hash="")),
+            models.Index(fields=["tenant"], name="alertdelivery_open",
+                         condition=models.Q(status__in=["queued", "sending"])),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_reason_display()}, {self.status}"

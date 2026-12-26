@@ -2365,7 +2365,8 @@ class MonitoringDenySubnetViewSet(TenantScopedViewSet):
 
 
 class NotificationChannelViewSet(TenantScopedViewSet):
-    queryset = NotificationChannel.objects.all().order_by("name")
+    queryset = NotificationChannel.objects.order_by("name").prefetch_related(
+        "match_sites", "match_roles", "match_tags", "oncall_teams")
     serializer_class = NotificationChannelSerializer
 
     def get_queryset(self):

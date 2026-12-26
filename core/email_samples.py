@@ -585,6 +585,55 @@ def _channel_test():
                                               target_ip_id=None, opened_at=None)))
 
 
+def _oncall(*rows, minutes=None):
+    """An on-call mail to Anna. ``rows``: ``(reason, step, alert, incident)``."""
+    from oncall.mail import compose
+    from oncall.steps import Mail
+
+    team = SimpleNamespace(name="Network", tenant=None)
+    then = timezone.now() + timedelta(days=7)
+    turn = {"end": then, "next": {"contact": {"name": "Carla Rossi"}, "start": then}}
+    return compose(Mail(
+        contact=SimpleNamespace(user=None, name="Anna Berg", email="anna@example.com"),
+        rows=[SimpleNamespace(
+            reason=reason, step=step, alert=alert, alert_id=n if alert else None,
+            incident=incident, incident_id=EXAMPLE_ID if incident else None, team=team,
+            team_id=EXAMPLE_ID) for n, (reason, step, alert, incident) in enumerate(rows, 1)],
+        token="example", link_hash="", next_minutes=minutes, turns={EXAMPLE_ID: (turn, 0)}))
+
+
+def _oncall_ask(reason, step):
+    return lambda: _oncall(
+        (reason, step, _alert(kind="http"), None), minutes=15 if step < 3 else None)
+
+
+def _oncall_many():
+    return _oncall(("on_call", 1, _alert(kind="http"), None),
+                   ("on_call", 1, _alert(target_ip=_ip("203.0.113.22", device="kbh-sw2"),
+                                         kind="icmp", severity="warning"), None),
+                   ("resolved", None, _alert(target_ip=_ip("203.0.113.31", device="kbh-ap7"),
+                                             kind="icmp", resolved_at=timezone.now()), None),
+                   minutes=15)
+
+
+def _oncall_over():
+    return _oncall(("resolved", None, _alert(kind="http", resolved_at=timezone.now()), None))
+
+
+def _oncall_cause():
+    incident = SimpleNamespace(
+        pk=EXAMPLE_ID, device=_device("kbh-core1"), explained_count=3, already_alerted_count=0,
+        reduced_count=1, detail={}, opened_at=timezone.now() - timedelta(minutes=2),
+        resolved_at=None, recovering_since=None)
+    return _oncall(("root_cause", None, None, incident))
+
+
+def _oncall_test():
+    from oncall.mail import compose_test
+
+    return compose_test(SimpleNamespace(name="Network"), SimpleNamespace(name="Anna Berg"))
+
+
 _IN, _PL, _CS, _DE = "Sign-in", "Planning", "Change sets", "Deliveries"
 _MO, _SL, _EQ, _SY = "Monitoring", "SLA", "Equipment", "Installation"
 
@@ -649,6 +698,15 @@ SAMPLES = [
            _alert_mail("resolved", kind="http", check_status="up")),
     Sample("alert_group", "Grouped alerts", _MO, _alert_group),
     Sample("root_cause", "Root cause", _MO, _root_cause),
+    Sample("oncall_alert", "On call: alert", _MO, _oncall_ask("on_call", 1)),
+    Sample("oncall_second", "On call: alert to the second", _MO, _oncall_ask("second", 2)),
+    Sample("oncall_gap", "On call: alert to the fallback", _MO, _oncall_ask("gap", 3)),
+    Sample("oncall_many", "On call: several alerts", _MO, _oncall_many),
+    Sample("oncall_resolved", "On call: alert resolved", _MO, _oncall_over),
+    Sample("oncall_root_cause", "On call: root cause", _MO, _oncall_cause),
+    Sample("oncall_handover", "On call: your turn begins", _MO,
+           lambda: _oncall(("handover", None, None, None))),
+    Sample("oncall_test", "On call: test", _MO, _oncall_test),
     Sample("status_change", "Status changes", _MO, _status_change),
     Sample("status_digest", "Status changes, collected", _MO, _status_digest),
     Sample("flapping", "Flapping", _MO, _flapping),

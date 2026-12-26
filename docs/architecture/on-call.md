@@ -11,7 +11,10 @@ How Danbyte decides who is on call, and why. For developers of Danbyte. The endp
 | `schedule.py` | The rules. No database, and no "now" of its own |
 | `roster.py` | Reads teams from the database, in a constant number of queries, and gives them to the rules |
 | `turns.py` | Writes down who was on call, every minute |
-| `api.py` | The API |
+| `steps.py` | Who is asked about an alert, when, and the sending |
+| `mail.py` | What the mails say |
+| `links.py` | The acknowledge link: two public endpoints |
+| `api.py`, `alerts_api.py` | The API |
 
 The schedule, the badge, the gaps and the job all ask the same function, so they can't disagree.
 
@@ -62,6 +65,71 @@ Somebody who is away is passed over, because that is planned. Somebody without a
 A fallback, a second, a member of a rotation, or somebody with a shift or cover that isn't over can't be deleted. The answer names the team. Somebody who covers an absence that isn't over can't be deleted either. Without this the delete would leave a hole that nobody sees.
 
 Shifts that are over don't hold a contact. Neither does a rotation, two days after a newer one took over: two days, because the old one can go on into the first day of the new one, in any time zone.
+
+## Alerts {#alerts}
+
+A mail channel with on-call teams sends its alerts to the person on call. The alert engine calls `steps.begin()` for alerts that open, get worse or escalate. Each alert that passes the filters of the channel gets one `OnCallAlert` row per team.
+
+| Step | Who | When |
+|---|---|---|
+| 1 | The person on call | At once |
+| 2 | The person on call now, when that is somebody new. Else the second: the chosen one, or the next in the rotation who isn't away | `step_minutes` after the mail of step 1 was sent |
+| 3 | The fallback | `step_minutes` after step 2. Then it is done |
+
+- A gap starts at step 3. So does a team outside its hours that uses its fallback. A team that waits starts at step 1 when its hours start.
+- Nobody left for step 2: step 3 comes at that moment.
+- Somebody without an address, or with an account that is off, is skipped, and the row says why. The next step follows at once.
+- A step to a person who already got that alert at the same step from another team is skipped.
+- Nobody gets reminders through on-call. The other recipients of the channel keep theirs.
+
+Every minute, `alert_maintenance` looks at all open rows. They stop when the alert is acknowledged, silenced, in maintenance, flapping or explained by a root cause, when monitoring of the address is paused, or when the team is on no mail channel any more. When that is over and the alert is still open, they start again at step 1, in a new `round`. A resolved alert is closed, and those who got a mail about it hear that it is over.
+
+While mail is off, the rows wait where they are. In a tenant that is turned off or being deleted, nothing is planned and nothing is sent.
+
+## Sending {#sending}
+
+Planning and sending are apart, so nothing is locked while a mail server answers.
+
+1. **Plan.** Under one advisory lock per tenant, each message is written as an `AlertDelivery` with the status `queued`. The number of queries is the same for 4 alerts and for 200.
+2. **Claim.** A short transaction under the same lock takes everything queued for one person and marks it `sending`. It is saved before the mail goes out.
+3. **Send**, outside any transaction: one mail with all of it.
+4. **Write down** the result. The time until the next step starts here.
+
+A person gets one mail a minute. What comes in between waits for the next one. A test mail doesn't count.
+
+Two workers can't send a step twice: the lock is held while a step is planned and while it is claimed, and a unique constraint on alert, team, round and step refuses a second one.
+
+| When | Then |
+|---|---|
+| The process dies between claim and result | After 5 minutes the message is sent again. **If it died after the mail server took the mail, the person gets it twice.** That is on purpose: the other choice is an alert that nobody gets. After 3 times it has failed |
+| The mail server refuses the address or the mail for good (5xx) | `failed`. The next person is asked at once |
+| It refuses it for now (4xx), or something unknown goes wrong | Again the next minute, 3 times. Then `failed` |
+| The server can't be reached, or refuses the login | Again every minute, as long as the alert is open. The steps go on in time, so once it answers, several people can get the alert at once |
+
+The ordinary recipients of the channel get their mail as before. An address that just got the same alert as the person on call is left out of it.
+
+`AlertDelivery` and `OnCallAlert` are not in the change log: they are a log themselves, one row per message. Changes to a team and to a channel are in it, also the teams, sites, roles and tags of a channel.
+
+## Handover mail {#handover}
+
+The job compares the newest turn of each team with the one before (`OnCallTurn`). A mail goes out when it is another person, the turn began in the last hour and that person is still on call. Time outside the hours in between doesn't count: somebody who goes on in the morning gets none. Only teams with `handover_mail`, on a mail channel that is turned on, are looked at.
+
+## The acknowledge link {#link}
+
+The link in a mail works without signing in, on a phone at night. So the link itself is the key, and these rules protect it:
+
+- 32 random bytes per mail. Only their SHA-256 is stored.
+- The token is after the `#` of the address. Browsers don't send that part, so it is in no log and no referrer. The page sends it in the body of a POST.
+- `look/` changes nothing, because mail scanners open links. Only `POST acknowledge/` does.
+- It ends after 7 days, when all its alerts are resolved, when the contact isn't part of one of those teams any more, when its address changed, when its account is off, and when the tenant is off or being deleted.
+- A token that is wrong, ended or somebody else's gets the same 404. An answer never says which.
+- At most 60 requests a minute from one address, right or wrong.
+- No session, cookie or tenant of the visitor is read. So there is nothing for a CSRF attack to use.
+- The answer has the check, the target, the severity, the times and who acknowledged. No notes, ids or email addresses.
+
+An acknowledgement goes through `alerts.set_acknowledged` like any other, with the contact in `acknowledged_by_contact`. The change log of the address names the contact.
+
+Whoever forwards the mail forwards the right to acknowledge its alerts, and nothing else.
 
 ## Rights {#rights}
 

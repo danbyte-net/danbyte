@@ -213,8 +213,10 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         commands=("alert_maintenance",),
         every=MINUTE,
         title="Alert follow-up",
-        does="Sends reminders, escalates alerts and closes finished ones.",
-        stops="Alerts are late: no reminders and no escalation.",
+        does="Sends reminders, escalates alerts, closes finished ones, and mails the next person "
+             "on call.",
+        stops="Alerts are late: no reminders, no escalation, and nobody after the first person "
+              "on call gets a mail.",
     ),
     ScheduledTask(
         unit="danbyte-oncall",

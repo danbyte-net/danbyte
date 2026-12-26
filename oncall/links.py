@@ -1,0 +1,186 @@
+"""The acknowledge link of an on-call mail. It works without signing in, so it
+is all the security there is (docs/architecture/on-call.md#link):
+
+* 32 random bytes. Only their SHA-256 is stored, with the messages of one mail.
+* It stands after the ``#`` of the address, and comes here in the body of a POST:
+  never in a log, never as a referrer.
+* Looking changes nothing: mail scanners open links.
+* Whatever is wrong with it, the answer is the same.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import re
+import secrets
+
+from django.db import transaction
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from . import roster
+from .models import AlertDelivery as Delivery
+
+LIVES = dt.timedelta(days=7)
+#: Requests per address and minute, right or wrong. A team behind one address
+#: stays far below it.
+PER_MINUTE = 60
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+ENDED = {"detail": "This link has ended."}
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def make_token() -> tuple[str, str]:
+    """``(token, what is stored of it)``."""
+    token = secrets.token_urlsafe(32)
+    return token, _hash(token)
+
+
+def _messages(token, now) -> list:
+    """The alerts' messages of the mail this link is from. Empty when it is
+    none, or has ended."""
+    if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+        return []
+    rows = list(Delivery.objects.filter(
+        link_hash=_hash(token), step__isnull=False, claimed_at__gt=now - LIVES,
+        contact__isnull=False, tenant__is_active=True, tenant__deleting_at__isnull=True,
+    ).select_related(
+        "contact__user", "team__tenant", "alert__target_ip__assigned_device", "alert__template",
+        "alert__watched_endpoint", "alert__acknowledged_by", "alert__acknowledged_by_contact",
+    ).order_by("alert__opened_at", "alert"))
+    if not rows or all(d.alert.status != "firing" for d in rows):
+        return []
+    contact = rows[0].contact
+    if (roster.unreachable(contact) is not None
+            or contact.email.lower() != rows[0].address.lower()
+            or not still_in(contact.pk, {d.team_id: d.team for d in rows}.values(),
+                            rows[0].claimed_at, now)):
+        return []
+    return rows
+
+
+def still_in(contact_id, teams, since, now) -> bool:
+    """Whether this person is still part of one of ``teams``: its fallback or
+    second, in the rotation that counts now or a later one, or planned at some
+    time after ``since`` by a shift or as somebody's cover."""
+    teams = list(teams)
+    if any(contact_id in (t.fallback_id, t.second_id) for t in teams):
+        return True
+    rules = roster.load(teams, since, max(now, since) + dt.timedelta(minutes=1)).rules
+    return any(contact_id in rules[t.pk].part_of(now) for t in teams)
+
+
+def _who(alert) -> str:
+    """Who acknowledged, by name. A user name that is an address loses the rest
+    of it: no addresses of others here."""
+    if alert.acknowledged_by_contact_id:
+        return alert.acknowledged_by_contact.name
+    if alert.acknowledged_by_id:
+        from auth_api.people_scope import full_name
+
+        return full_name(alert.acknowledged_by).split("@")[0]
+    return ""
+
+
+def _said(rows) -> dict:
+    from .mail import alert_target, alert_title
+
+    alerts = {d.alert_id: d.alert for d in rows}.values()
+    return {
+        "contact_name": rows[0].contact.name,
+        "team_names": sorted({d.team.name for d in rows}),
+        "alerts": [{
+            "title": alert_title(a), "target": alert_target(a), "severity": a.severity,
+            "opened_at": a.opened_at,
+            "state": "resolved" if a.status != "firing" else
+                     "acknowledged" if a.acknowledged_at else "open",
+            "acknowledged_by": _who(a), "acknowledged_at": a.acknowledged_at,
+        } for a in alerts],
+    }
+
+
+class _Person:
+    """The contact, as the change log names who did something."""
+
+    def __init__(self, contact):
+        self.contact = contact
+
+    def get_username(self) -> str:
+        return self.contact.name
+
+
+def _acknowledge(rows) -> None:
+    """Acknowledge what is still open, once however often this is asked."""
+    from audit.events import record
+    from audit.models import ChangeAction
+    from monitoring.alerts import set_acknowledged
+    from monitoring.models import Alert
+
+    from .mail import alert_title
+
+    contact = rows[0].contact
+    with transaction.atomic():
+        mine = Alert.objects.select_for_update(of=("self",), no_key=True).filter(
+            pk__in={d.alert_id for d in rows}, status="firing", acknowledged_at__isnull=True,
+        ).select_related("target_ip", "template", "watched_endpoint").order_by("pk")
+        for alert in mine:
+            set_acknowledged(alert, True, contact=contact)
+            record(alert.target_ip or alert.watched_endpoint, ChangeAction.UPDATE, {
+                "alert": alert_title(alert),
+                "acknowledged": {"old": False, "new": True},
+            }, user=_Person(contact), cause="From an on-call mail")
+
+
+_ANSWER = inline_serializer("OnCallLinkAnswer", {
+    "contact_name": serializers.CharField(),
+    "team_names": serializers.ListField(child=serializers.CharField()),
+    "alerts": serializers.ListField(child=serializers.DictField()),
+})
+_ASK = inline_serializer("OnCallLinkAsk", {"token": serializers.CharField()})
+
+
+def _answer(request, *, acknowledge: bool) -> Response:
+    from auth_api.login_api import _client_ip, _count_attempt
+
+    if _count_attempt(f"oncall-link:{_client_ip(request)}", 60) > PER_MINUTE:
+        out = Response({"detail": "Too many tries. Try again in a minute."}, status=429)
+        out["Retry-After"] = "60"
+        return out
+    now = timezone.now()
+    token = request.data.get("token") if hasattr(request.data, "get") else None
+    rows = _messages(token, now)
+    if rows and acknowledge:
+        _acknowledge(rows)
+        rows = _messages(token, now)
+    out = Response(_said(rows)) if rows else Response(ENDED, status=404)
+    out["Cache-Control"] = "no-store"
+    return out
+
+
+@extend_schema(summary="The alerts of an on-call mail", tags=["oncall"], request=_ASK, auth=[],
+               responses={200: _ANSWER, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT})
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def look(request):
+    """What the link of an on-call mail is about. Changes nothing."""
+    return _answer(request, acknowledge=False)
+
+
+@extend_schema(summary="Acknowledge the alerts of an on-call mail", tags=["oncall"], auth=[],
+               request=_ASK,
+               responses={200: _ANSWER, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT})
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def acknowledge(request):
+    """Acknowledges all alerts of the mail that are still open, as its person."""
+    return _answer(request, acknowledge=True)

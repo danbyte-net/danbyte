@@ -37,6 +37,62 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - `uses_fallback` says that an alert would go to the fallback now.
 - A deleted contact still has its name in the past. Its `id` is empty.
 
+- `mail_ready` says that alerts reach the people on call by mail. When not, `mail_problem` is `no_server` (mail is off) or `no_channel` (none of your teams is on a mail channel that is turned on).
+
+## Alerts
+
+A mail channel with `oncall_team_ids` sends its alerts to the person on call, see [Channels](#channels).
+
+| Call | What it answers |
+|---|---|
+| `GET /api/oncall/alerts/` | Alerts that went to people on call, newest first. Filters `team` and `state`: `open`, `acknowledged`, `resolved` |
+| `GET /api/oncall/deliveries/` | The mails, newest first. Filters `alert` and `team` |
+| `POST /api/oncall/teams/<id>/test/` | Sends a test mail to whoever gets an alert now. Takes *change* on the team. Once a minute, then 429 |
+
+Both lists take *view* on the teams. Alerts that you may not view are left out.
+
+| `status` of a mail | |
+|---|---|
+| `sending` | On its way, or tried again. `error` says why |
+| `sent` | The mail server took it, at `sent_at` |
+| `failed` | It can't be sent. The next person was asked |
+| `skipped` | Not sent, for example because there is no address. `error` says why |
+
+- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `handover` or `test`. `step` is 1, 2 or 3, and empty for the last four.
+- `alert` is empty for a handover, a test and a root cause. `root_cause` then has the `id` and `name` of it.
+- `steps` of an alert is the number of mails the steps sent. `minutes_to_ack` counts from `opened_at`.
+
+`GET /api/monitoring/alerts/` has two fields for this:
+
+| Field | |
+|---|---|
+| `oncall` | `state` is `waiting`, `acknowledged`, `stopped` (for example silenced) or `done` (everybody was asked). `next_at` and `next_contact` say who is next. Empty when no team is asked, or none that you may view |
+| `acknowledged_by_contact` | `id` and `name`, when it was done from an on-call mail |
+
+## Channels {#channels}
+
+`/api/monitoring/channels/` takes these lists of ids. They read as `oncall_teams`, `sites`, `roles` and `tags`.
+
+| Field | |
+|---|---|
+| `oncall_team_ids` | Only for `kind` `email`. Such a channel can go without `recipients` |
+| `site_ids` | The site of the device or virtual machine, else of the address, else of its prefix |
+| `role_ids` | The role of the device or virtual machine |
+| `tag_ids` | A tag on the address, its device or its virtual machine |
+
+The last three are filters. Different ones must all match. Of one, any value is enough. Empty is no limit. They count for every message of the channel. A message about something without a place, such as a watched host name, doesn't match a channel with a filter.
+
+## The acknowledge link {#link}
+
+The button in an on-call mail opens `/acknowledge#<token>`. That page uses two calls. They need no login, only the token:
+
+| Call | |
+|---|---|
+| `POST /api/oncall/acknowledge/look/` | `{"token"}` answers `contact_name`, `team_names` and `alerts`. Changes nothing |
+| `POST /api/oncall/acknowledge/` | The same, after acknowledging the alerts that are still open |
+
+A token that is wrong or has ended answers 404 `This link has ended.` A link ends after 7 days, when all its alerts are resolved, or when the person left the team. More than 60 calls a minute from one address answer 429. All rules are in [how it works](../../architecture/on-call.md#link).
+
 ## Plan it
 
 | Call | What it does |
@@ -50,6 +106,8 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - To change a rotation from a later day, add a new one with that `starts_on`. The old one ends there, and the days before stay as they were.
 - `hours` has the form of the business hours of a contact: `{"0": [["08:00", "16:00"]]}` is Monday from 8 to 16. Empty is always.
 - An empty `timezone` is the time zone of the tenant. `effective_timezone` is the one that counts.
+- `step_minutes` is the time until the next person gets the alert. `second_id` is who that is; empty is the next in the rotation.
+- `handover_mail` sends a mail to the person whose turn begins. It is on unless you turn it off.
 - Rotations and shifts are in the change log of their team.
 - A contact that a team needs can't be deleted. The answer is 409 and names the team. The same goes for somebody who covers an absence that isn't over.
 
