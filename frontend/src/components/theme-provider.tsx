@@ -1,9 +1,17 @@
-import { createContext, useContext, useEffect, useState } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react"
 
 // Theme provider: `theme` is what is showing (light or dark); `mode` is what
 // the user chose - light, dark, or system (follow the OS). The top-bar toggle
 // only flips light ⇌ dark (no "system" there, by request); the setup wizard
-// and Preferences may pick system. A first visit follows prefers-color-scheme.
+// and Preferences may pick system. Until something is picked in this browser it
+// has the theme an administrator set for everybody (Settings → General →
+// Default look), which `/api/me/` brings and is kept for the next visit.
 //
 // FOUC fix: an inline script in <head> (see __root.tsx) runs BEFORE
 // React paints, reads localStorage, and writes `class="dark"` on <html>
@@ -18,14 +26,17 @@ const ThemeProviderContext = createContext<{
   mode: ThemeMode
   toggleTheme: () => void
   setMode: (mode: ThemeMode) => void
+  setDefaultMode: (mode: ThemeMode) => void
 }>({
   theme: "light",
   mode: "light",
   toggleTheme: () => null,
   setMode: () => null,
+  setDefaultMode: () => null,
 })
 
 const STORAGE_KEY = "danbyte-theme"
+const DEFAULT_KEY = "danbyte-theme-default"
 const QUERY = "(prefers-color-scheme: dark)"
 
 function readInitialTheme(): Theme {
@@ -35,16 +46,25 @@ function readInitialTheme(): Theme {
   return document.documentElement.classList.contains("dark") ? "dark" : "light"
 }
 
-function readInitialMode(): ThemeMode {
-  if (typeof window === "undefined") return "light"
+export const isThemeMode = (v: unknown): v is ThemeMode =>
+  v === "light" || v === "dark" || v === "system"
+
+function read(key: string): ThemeMode | null {
+  if (typeof window === "undefined") return null
   try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored === "light" || stored === "dark" || stored === "system")
-      return stored
+    const stored = localStorage.getItem(key)
+    return isThemeMode(stored) ? stored : null
+  } catch {
+    return null
+  }
+}
+
+function write(key: string, mode: ThemeMode) {
+  try {
+    localStorage.setItem(key, mode)
   } catch {
     /* storage blocked */
   }
-  return readInitialTheme()
 }
 
 function systemTheme(): Theme {
@@ -54,7 +74,17 @@ function systemTheme(): Theme {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setMode] = useState<ThemeMode>(readInitialMode)
+  const [picked, setPicked] = useState(() => read(STORAGE_KEY))
+  const [fallback, setFallback] = useState(() => read(DEFAULT_KEY))
+  const mode = picked ?? fallback ?? "system"
+  const setMode = useCallback((next: ThemeMode) => {
+    setPicked(next)
+    write(STORAGE_KEY, next)
+  }, [])
+  const setDefaultMode = useCallback((next: ThemeMode) => {
+    setFallback(next)
+    write(DEFAULT_KEY, next)
+  }, [])
   const [theme, setTheme] = useState<Theme>(readInitialTheme)
 
   // Follow the OS while the mode is system.
@@ -76,14 +106,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     else root.classList.remove("dark")
   }, [theme])
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, mode)
-    } catch {
-      /* storage blocked */
-    }
-  }, [mode])
-
   return (
     <ThemeProviderContext.Provider
       value={{
@@ -91,6 +113,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         mode,
         toggleTheme: () => setMode(theme === "dark" ? "light" : "dark"),
         setMode,
+        setDefaultMode,
       }}
     >
       {children}

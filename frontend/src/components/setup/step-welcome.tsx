@@ -9,6 +9,7 @@ import { useUserPrefs } from "@/lib/use-user-prefs"
 import { ChoiceCards } from "./choice-card"
 import type { Choice } from "./choice-card"
 import { MenuPicture } from "./menu-picture"
+import type { SetupController } from "./use-setup"
 
 const THEMES: Choice<ThemeMode>[] = [
   { value: "light", label: "Light", icon: Sun },
@@ -33,9 +34,11 @@ const MENUS: Choice<MenuStyle>[] = [
   },
 ]
 
-/** Welcome: how Danbyte looks for the person who sets it up. The theme is of
- * this browser, the menu is saved with their preferences as it is picked. */
-export function WelcomeStep() {
+/** Welcome: how Danbyte looks. For the person it changes as they pick: the theme
+ * is of this browser, the menu is saved with their preferences. From an
+ * administrator of all tenants, Continue makes it the look of new users too. */
+export function WelcomeStep({ c }: { c: SetupController }) {
+  const forAll = !!c.state.data?.deployment
   const { mode, setMode } = useTheme()
   const { style } = useMenuLook()
   const { setPref } = useUserPrefs()
@@ -47,7 +50,10 @@ export function WelcomeStep() {
           label="Theme"
           choices={THEMES}
           value={mode}
-          onChange={setMode}
+          onChange={(v) => {
+            setMode(v)
+            c.update({ look: { ...c.draft.look, theme: v } })
+          }}
           className="sm:grid-cols-3"
         />
       </div>
@@ -57,11 +63,16 @@ export function WelcomeStep() {
           label="Menu"
           choices={MENUS}
           value={style}
-          onChange={(v) => setPref("menu_style", v)}
+          onChange={(v) => {
+            setPref("menu_style", v)
+            c.update({ look: { ...c.draft.look, menu: v } })
+          }}
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        This is only for you. You can change it later in Preferences.
+        {forAll
+          ? "New users start with this too. Everyone can change it in Preferences."
+          : "This is only for you. You can change it later in Preferences."}
       </p>
     </div>
   )

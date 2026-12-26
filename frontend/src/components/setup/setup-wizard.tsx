@@ -160,7 +160,7 @@ function WizardDialog({
 
 function StepBody({ c }: { c: SetupController }) {
   const bodies: Record<SetupStep, React.ReactNode> = {
-    welcome: <WelcomeStep />,
+    welcome: <WelcomeStep c={c} />,
     connectivity: <ConnectivityStep c={c} />,
     use: <UseStep c={c} />,
     site: <SiteStep c={c} />,

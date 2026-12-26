@@ -188,6 +188,7 @@ def me_json(request):
             # loses a non-443 port behind nginx (#557).
             "favicon_url": ds.favicon.url if ds.favicon else None,
             "login_logo_url": ds.login_logo.url if ds.login_logo else None,
+            "default_theme": ds.default_theme,
             # The login page needs this before anyone signs in; it reveals
             # only "this install prefers SSO", which the provider list at
             # /api/auth/sso/providers/ says anyway.
@@ -275,6 +276,7 @@ def me_json(request):
         "favicon_url": ds.favicon.url if ds.favicon else None,
         # Custom login-page logo; null = the bundled Danbyte logo.
         "login_logo_url": ds.login_logo.url if ds.login_logo else None,
+        "default_theme": ds.default_theme,
         # Whether the SPA should surface per-tenant human-readable numbers (numid).
         "human_ids_enabled": human_ids_enabled(tenant),
         # Faceplates light up ports that are only marked connected.
@@ -433,7 +435,7 @@ def me_prefs(request):
     user_blob = getattr(request.user.profile, "prefs", {}) or {}
     return JsonResponse({
         "values": values,
-        "defaults": user_prefs.DEFAULTS,
+        "defaults": user_prefs.defaults(),
         "user_set": list(user_blob.keys()),
     })
 

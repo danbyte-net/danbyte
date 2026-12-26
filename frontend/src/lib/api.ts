@@ -659,6 +659,8 @@ export interface Me {
   /** Custom browser-tab icon URL (Admin → Identity); null/absent = default. */
   favicon_url?: string | null
   login_logo_url?: string | null
+  /** The theme of a browser where none was picked. */
+  default_theme?: string
   /** Hide the local username/password form when SSO providers exist (#119).
    * Cosmetic de-emphasis - the API keeps accepting local credentials. */
   hide_local_login?: boolean
@@ -13071,6 +13073,9 @@ export interface DeploymentSettings {
   map_vector_url: string
   map_vector_attribution: string
   map_label_language: MapLabelLanguage
+  default_theme: "system" | "light" | "dark"
+  default_menu_style: "standard" | "side"
+  default_menu_spacing: "comfortable" | "compact"
   enhanced_site_separation: boolean
   allow_site_settings: boolean
   people_visibility: PeopleVisibility
@@ -23931,6 +23936,8 @@ export interface SetupState {
     completed_at: string | null
     online: boolean
     auto_update_enabled: boolean
+    default_theme: "system" | "light" | "dark"
+    default_menu_style: "standard" | "side"
   } | null
   tenant: {
     dismissed: boolean

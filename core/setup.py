@@ -4,7 +4,8 @@
 ``/api/setup/`` reads and saves the wizard's choices. Two scopes, each with
 the right its settings page takes:
 
-- **Deployment** (``online``, ``auto_update_enabled``): deployment admins
+- **Deployment** (``online``, ``auto_update_enabled``, and the look of users
+  who picked none: ``default_theme``, ``default_menu_style``): deployment admins
   (``can_manage_deployment``, as Settings → Updates). Written through
   :class:`core.deployment.DeploymentSettingsSerializer`, so the same
   validation and the same change-log entry as that page.
@@ -32,7 +33,8 @@ from auth_api.permissions import can_manage_admin, can_manage_deployment
 from .models import DeploymentSettings, TenantSettings
 from .setup_checklist import INTEREST_IDS, INTERESTS, checklist, dismissed_by
 
-DEPLOYMENT_FIELDS = ("online", "auto_update_enabled")
+LOOK_FIELDS = ("default_theme", "default_menu_style")
+DEPLOYMENT_FIELDS = ("online", "auto_update_enabled", *LOOK_FIELDS)
 TENANT_FIELDS = ("interests", "netbox_import")
 
 
@@ -111,6 +113,7 @@ def setup_payload(request) -> dict:
             else None,
             "online": not dep.disable_update_check,
             "auto_update_enabled": bool(dep.auto_update_enabled),
+            **{f: getattr(dep, f) for f in LOOK_FIELDS},
         }
     if ten_admin:
         out["tenant"] = {
@@ -131,12 +134,12 @@ def _bool(errors, data, key):
 
 
 def _deployment_changes(data: dict):
-    """The Connectivity step as a validated Settings → Updates serializer
+    """The Welcome and Connectivity steps as a validated Settings → Updates serializer
     (unsaved), or its field errors."""
     from .deployment import DeploymentSettingsSerializer
 
     errors: dict = {}
-    changes: dict = {}
+    changes: dict = {f: data[f] for f in LOOK_FIELDS if f in data}
     obj = DeploymentSettings.load()
     if "online" in data:
         online = _bool(errors, data, "online")
@@ -236,8 +239,8 @@ def setup_state(request):
     ten_part = {k: data[k] for k in TENANT_FIELDS if k in data}
     tenant = _tenant(request)
     if dep_part and not can_manage_deployment(request.user):
-        return Response({"detail": "Only administrators can change how this "
-                                   "installation reaches the internet."}, status=403)
+        return Response({"detail": "Only administrators of all tenants can change "
+                                   "this."}, status=403)
     if ten_part:
         if tenant is None:
             return Response({"detail": "No active tenant."}, status=400)

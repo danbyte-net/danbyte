@@ -333,6 +333,27 @@
       "was": ["/settings/admin#identity"]
     },
     {
+      "key": "general.look",
+      "label": "Default look",
+      "description": "Theme and menu for users who have not picked their own",
+      "page": "general",
+      "keywords": [
+        "theme",
+        "dark",
+        "light",
+        "menu",
+        "sidebar",
+        "side panel",
+        "compact",
+        "new users",
+        "design",
+        "appearance"
+      ],
+      "fields": ["Theme", "Menu style", "Menu spacing"],
+      "scopes": ["deployment"],
+      "docs": "features/preferences/#default-look"
+    },
+    {
       "key": "general.datetime",
       "label": "Date & time",
       "description": "Date format, clock and time zone for everyone",

@@ -15,7 +15,11 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query"
-import { ThemeProvider } from "@/components/theme-provider"
+import {
+  ThemeProvider,
+  isThemeMode,
+  useTheme,
+} from "@/components/theme-provider"
 import { LinkPrefsProvider } from "@/components/link-prefs-provider"
 import { AppSidebar } from "@/components/app-sidebar"
 import { SidePanelMenu } from "@/components/side-panel-menu"
@@ -110,7 +114,7 @@ setTenantDeletingHandler(() => {
 // flash → React mounts → adds .dark → repaint. With this, the html tag
 // already has the right class server-side and client-side.
 const THEME_BOOT_SCRIPT = `(function(){try{
-  var t = localStorage.getItem("danbyte-theme");
+  var t = localStorage.getItem("danbyte-theme") || localStorage.getItem("danbyte-theme-default");
   if (t !== "dark" && t !== "light") {
     t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
@@ -199,6 +203,11 @@ function AppLayout() {
     setTitleSuffix(me.deployment_name?.trim() || "Danbyte")
     document.title = pageTitle(null)
   }, [me.deployment_name])
+
+  const { setDefaultMode } = useTheme()
+  useEffect(() => {
+    if (isThemeMode(me.default_theme)) setDefaultMode(me.default_theme)
+  }, [me.default_theme, setDefaultMode])
 
   // "Reload" on an edit conflict: forget the object, mount the page anew.
   const [epoch, setEpoch] = useState(0)

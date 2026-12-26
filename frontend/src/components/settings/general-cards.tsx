@@ -4,7 +4,7 @@ import { toast } from "sonner"
 
 import { api, type OuiImportRun, type OuiStatus } from "@/lib/api"
 import { timeAgo } from "@/components/cells/time-ago"
-import type { PortLabelSource } from "@/lib/api"
+import type { DeploymentSettings, PortLabelSource } from "@/lib/api"
 import { FormColor } from "@/components/forms/color"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -63,6 +63,72 @@ export function IdentityCard() {
       </Field>
       <FaviconField faviconUrl={data.favicon_url} />
       <LogoField logoUrl={data.login_logo_url} />
+    </SettingsCard>
+  )
+}
+
+const LOOK_KEYS = [
+  "default_theme",
+  "default_menu_style",
+  "default_menu_spacing",
+] as const
+type Look = Pick<DeploymentSettings, (typeof LOOK_KEYS)[number]>
+
+/** How Danbyte looks to a user who picked nothing in Preferences. */
+export function DefaultLookCard() {
+  const qc = useQueryClient()
+  const { data, save, savingKey } = useDeploymentSettings()
+  const [draft, setDraft] = useState<Partial<Look>>({})
+  if (!data) return null
+  const value: Look = { ...data, ...draft }
+  const set = (key: keyof Look) => (v: string | null) =>
+    v && setDraft((d) => ({ ...d, [key]: v }))
+  return (
+    <SettingsCard
+      title="Default look"
+      description="For users who have not picked their own in Preferences."
+      onSave={() =>
+        save.mutate(
+          { key: "look", patch: draft },
+          {
+            onSuccess: () => {
+              setDraft({})
+              void qc.invalidateQueries({ queryKey: ["user-prefs"] })
+            },
+          }
+        )
+      }
+      dirty={LOOK_KEYS.some((k) => value[k] !== data[k])}
+      saving={savingKey === "look"}
+    >
+      <FormSelect
+        label="Theme"
+        value={value.default_theme}
+        onChange={set("default_theme")}
+        options={[
+          { value: "system", label: "System" },
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
+        ]}
+      />
+      <FormSelect
+        label="Menu style"
+        value={value.default_menu_style}
+        onChange={set("default_menu_style")}
+        options={[
+          { value: "standard", label: "Standard" },
+          { value: "side", label: "Side panel" },
+        ]}
+      />
+      <FormSelect
+        label="Menu spacing"
+        value={value.default_menu_spacing}
+        onChange={set("default_menu_spacing")}
+        options={[
+          { value: "comfortable", label: "Normal" },
+          { value: "compact", label: "Compact" },
+        ]}
+      />
     </SettingsCard>
   )
 }

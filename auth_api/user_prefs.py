@@ -3,7 +3,8 @@
 Every settable preference goes through here so the same lookup rule applies
 everywhere:
 
-    user.profile.prefs[key]  →  tenant.prefs[key]  →  DEFAULTS[key]
+    user.profile.prefs[key]  →  tenant.prefs[key]  →  the install's (three keys,
+    :data:`INSTALL`)  →  DEFAULTS[key]
 
 The first non-missing wins. Booleans are honored when explicitly set (so
 turning a default off doesn't fall through to the tenant default). Keys
@@ -116,6 +117,15 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+#: The keys an administrator of all tenants sets for everybody, and where
+#: ``DeploymentSettings`` keeps them.
+INSTALL = {
+    "theme": "default_theme",
+    "menu_style": "default_menu_style",
+    "menu_spacing": "default_menu_spacing",
+}
+
+
 #: Page-size options the user picker offers. Centralised so the admin
 #: page can show the same list (and so we never accept a smuggled value
 #: outside this set).
@@ -137,10 +147,18 @@ def _tenant_blob(tenant) -> dict:
     return getattr(tenant, "prefs", {}) or {}
 
 
+def defaults() -> dict[str, Any]:
+    """:data:`DEFAULTS` with what this install sets for everybody."""
+    from core.models import DeploymentSettings
+
+    ds = DeploymentSettings.load()
+    return {**DEFAULTS, **{key: getattr(ds, field) for key, field in INSTALL.items()}}
+
+
 def get(user, key: str, *, tenant=None) -> Any:
     """Return the effective value for ``key`` for this user + tenant.
 
-    Lookup order: user blob → tenant blob → :data:`DEFAULTS`. The user
+    Lookup order: user blob → tenant blob → the install's → :data:`DEFAULTS`. The user
     overrides the tenant default for them specifically; the tenant default
     overrides the global baseline for users who haven't customised.
     """
@@ -152,7 +170,7 @@ def get(user, key: str, *, tenant=None) -> Any:
     tb = _tenant_blob(tenant)
     if key in tb:
         return tb[key]
-    return DEFAULTS[key]
+    return defaults()[key] if key in INSTALL else DEFAULTS[key]
 
 
 def get_page_size(user, tenant=None) -> int:

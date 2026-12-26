@@ -32,7 +32,13 @@ const STATE: SetupState = {
     "integrations",
     "done",
   ],
-  deployment: { completed_at: null, online: true, auto_update_enabled: false },
+  deployment: {
+    completed_at: null,
+    online: true,
+    auto_update_enabled: false,
+    default_theme: "system",
+    default_menu_style: "standard",
+  },
   tenant: {
     dismissed: false,
     has_sites: false,
@@ -76,6 +82,33 @@ describe("initialDraft", () => {
 })
 
 describe("setupPatch", () => {
+  const shown = { theme: "dark", menu: "standard" } as const
+  const welcome = (completed_at: string | null, look = {}) =>
+    setupPatch(
+      "welcome",
+      { ...initialDraft(STATE), look },
+      { ...STATE, deployment: { ...STATE.deployment!, completed_at } },
+      shown
+    )
+  it("the first run sets the look of new users as it is shown", () => {
+    expect(welcome(null)).toEqual({ default_theme: "dark" })
+    expect(welcome(null, { menu: "side" })).toEqual({
+      default_theme: "dark",
+      default_menu_style: "side",
+    })
+  })
+  it("a later run only sets what is picked in it", () => {
+    expect(welcome("2026-12-01")).toBeNull()
+    expect(welcome("2026-12-01", { menu: "side" })).toEqual({
+      default_menu_style: "side",
+    })
+  })
+  it("the look of somebody else's is their own", () => {
+    const d = { ...initialDraft(STATE), look: { menu: "side" as const } }
+    expect(
+      setupPatch("welcome", d, { ...STATE, deployment: null }, shown)
+    ).toBeNull()
+  })
   it("saves nothing when the step is unchanged", () => {
     const d = initialDraft(STATE)
     expect(setupPatch("connectivity", d, STATE)).toBeNull()

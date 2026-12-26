@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import type { ModelPackDetail, SetupState, SetupStep } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useMenuLook } from "@/lib/menu-look"
 import { invalidateSiteViews } from "@/lib/site-cache"
+import { useTheme } from "@/components/theme-provider"
 import {
   afterSiteAccess,
   applySiteAccess,
@@ -42,6 +44,8 @@ export function fetchSetup() {
  */
 export function useSetup(open: boolean) {
   const qc = useQueryClient()
+  const { mode: theme } = useTheme()
+  const { style: menu } = useMenuLook()
   const state = useQuery({
     queryKey: SETUP_KEY,
     queryFn: fetchSetup,
@@ -99,7 +103,7 @@ export function useSetup(open: boolean) {
   /** Save the current step; true when it may move on. */
   const save = async (): Promise<boolean> => {
     setErrors({})
-    const patch = setupPatch(step, draft, state.data)
+    const patch = setupPatch(step, draft, state.data, { theme, menu })
     try {
       if (patch) {
         const next = await api<SetupState>("/api/setup/", {
@@ -108,6 +112,10 @@ export function useSetup(open: boolean) {
         })
         qc.setQueryData(SETUP_KEY, next)
         void qc.invalidateQueries({ queryKey: ["me"] })
+        if (step === "welcome") {
+          void qc.invalidateQueries({ queryKey: ["user-prefs"] })
+          void qc.invalidateQueries({ queryKey: ["deployment-email"] })
+        }
       }
       if (step === "site") await saveSite()
       if (step === "access" && accessRequest) {
@@ -139,10 +147,7 @@ export function useSetup(open: boolean) {
     const name = draft.siteName.trim()
     const code = draft.siteCode.trim()
     let site = draft.createdSite
-    if (
-      name &&
-      (!site || site.name !== name || (site.code ?? "") !== code)
-    ) {
+    if (name && (!site || site.name !== name || (site.code ?? "") !== code)) {
       type Saved = { id: string; name: string; code: string }
       site = site
         ? await api<Saved>(`/api/sites/${site.id}/`, {

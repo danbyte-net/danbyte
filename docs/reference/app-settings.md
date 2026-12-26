@@ -37,6 +37,19 @@ How this installation is called and looks.
 | **Browser tab icon** | A small square PNG or ICO, at most 1 MB. | The Danbyte icon |
 | **Logo on the sign-in page** | A wide PNG, at most 2 MB. Reports use it too. | The Danbyte logo |
 
+### Default look {#general-look}
+
+**Settings → General → Default look**  
+Level: all tenants. Who: administrators of all tenants.
+
+How Danbyte looks to users who have not picked their own in [Preferences](../features/preferences.md#default-look). The first-time setup asks for the theme and the menu style.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Theme** | Light, dark, or the same as the user's computer (**System**). Also for the sign-in page. | System |
+| **Menu style** | Standard or [side panel](../features/preferences.md#side-panel). | Standard |
+| **Menu spacing** | Normal or compact. | Normal |
+
 ### Date & time {#general-datetime}
 
 **Settings → General → Date & time**  

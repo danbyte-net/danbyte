@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { api } from "@/lib/api"
 
 import { WelcomeStep } from "./step-welcome"
+import type { SetupController } from "./use-setup"
 
 vi.mock("@/lib/api", () => ({ api: vi.fn() }))
 vi.mock("@/components/theme-provider", () => ({
@@ -26,9 +27,15 @@ it("offers both menus with a drawing, and saves the one picked", async () => {
       user_set: [],
     })
   })
+  const update = vi.fn()
+  const c = {
+    state: { data: { deployment: {} } },
+    draft: { look: { theme: "dark" } },
+    update,
+  } as unknown as SetupController
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <WelcomeStep />
+      <WelcomeStep c={c} />
     </QueryClientProvider>
   )
   const side = screen.getByRole("radio", { name: /Side panel/ })
@@ -38,4 +45,6 @@ it("offers both menus with a drawing, and saves the one picked", async () => {
   fireEvent.click(side)
   await vi.waitFor(() => expect(side.getAttribute("aria-checked")).toBe("true"))
   expect(saved).toBe("side")
+  expect(update).toHaveBeenCalledWith({ look: { theme: "dark", menu: "side" } })
+  expect(screen.getByText(/New users start with this too/)).toBeTruthy()
 })

@@ -71,7 +71,9 @@ class SetupStateTests(_Base):
         self.assertEqual(body["steps"], ["welcome", "connectivity", "use", "site", "access",
                                          "library", "integrations", "done"])
         self.assertEqual(body["deployment"], {"completed_at": None, "online": True,
-                                              "auto_update_enabled": False})
+                                              "auto_update_enabled": False,
+                                              "default_theme": "system",
+                                              "default_menu_style": "standard"})
         self.assertEqual(body["tenant"]["interests"], [])
 
     def test_tenant_admin_sees_tenant_steps_only(self):
@@ -125,6 +127,34 @@ class SetupStateTests(_Base):
         self.login(self.oadmin, self.tenant)
         self.post({"interests": ["racks"]})
         self.assertEqual(TenantSettings.for_tenant(self.tenant).onboarding_state, {})
+
+    def look(self, user):
+        self.login(user)
+        r = self.client.get("/api/me/prefs/").json()
+        return r["values"]["menu_style"], r["defaults"]["menu_style"], \
+            self.client.get("/api/me/").json()["default_theme"]
+
+    def test_the_look_picked_here_is_for_users_who_picked_none(self):
+        self.login(self.plain)
+        self.client.put("/api/me/prefs/", {"menu_style": "standard"},
+                        content_type="application/json")
+        self.login(self.root)
+        r = self.post({"default_theme": "dark", "default_menu_style": "side"})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.look(self.tadmin), ("side", "side", "dark"))
+        self.assertEqual(self.look(self.plain), ("standard", "side", "dark"))
+        self.client.logout()
+        # The sign-in page has it too.
+        self.assertEqual(self.client.get("/api/me/").json()["default_theme"], "dark")
+
+    def test_only_a_deployment_admin_sets_the_look_and_only_to_a_choice(self):
+        self.login(self.tadmin)
+        self.assertEqual(self.post({"default_theme": "dark"}).status_code, 403)
+        self.login(self.root)
+        for bad in ({"default_theme": "pink"}, {"default_menu_style": None},
+                    {"default_menu_style": ["side"]}):
+            self.assertEqual(self.post(bad).status_code, 400, bad)
+        self.assertEqual(DeploymentSettings.load().default_theme, "system")
 
     def test_strict_validation(self):
         self.login(self.root)

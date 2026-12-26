@@ -72,6 +72,12 @@ The star at the top saves the page you are on. It is then under **Favorites** in
 | One device, prefix or other object | Only in its tenant |
 | A list with filters | Only in the tenant where you saved it |
 
+### The look of new users {#default-look}
+
+An administrator of all tenants sets the theme, the menu style and the menu spacing under **Settings → General → Default look**. Users have them until they pick their own here.
+
+A browser that was used with Danbyte 0.21 or older keeps the theme it had.
+
 ### The menu in two columns {#side-panel}
 
 As **Menu style**, choose **Side panel**. The sections are then in one column and the pages of a section in the next.

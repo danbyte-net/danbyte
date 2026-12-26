@@ -749,6 +749,17 @@ class DeploymentSettings(SettingsRow):
         "can override it in their preferences.",
     )
 
+    # ─── the look of a user who picked none (auth_api.user_prefs) ────────
+    default_theme = models.CharField(
+        max_length=8, default="system", db_default="system",
+        choices=[("system", "System"), ("light", "Light"), ("dark", "Dark")])
+    default_menu_style = models.CharField(
+        max_length=8, default="standard", db_default="standard",
+        choices=[("standard", "Standard"), ("side", "Side panel")])
+    default_menu_spacing = models.CharField(
+        max_length=12, default="comfortable", db_default="comfortable",
+        choices=[("comfortable", "Normal"), ("compact", "Compact")])
+
     # ─── site separation (opt-in, off by default) ────────────────────────
     # Its own override group on TenantSettings (like the floor-plan popover):
     # flipping separation must not force a tenant to fork its sharing policy.

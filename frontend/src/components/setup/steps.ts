@@ -24,6 +24,7 @@ import {
   directoryRequest,
 } from "@/components/site-access/site-access"
 import type { DirectoryDraft } from "@/components/site-access/site-access"
+import type { MenuStyle } from "@/lib/menu-look"
 
 /** The rail label, the pane title and its one line, per step. */
 export const STEP_META: Record<
@@ -91,6 +92,8 @@ export interface SetupDraft {
   autoUpdate: boolean
   interests: string[]
   netboxImport: boolean
+  /** What the Welcome step was told to look like, in this run. */
+  look: { theme?: Theme; menu?: MenuStyle }
   siteName: string
   siteCode: string
   locationName: string
@@ -117,6 +120,7 @@ export function initialDraft(state: SetupState | undefined): SetupDraft {
     autoUpdate: state?.deployment?.auto_update_enabled ?? false,
     interests: state?.tenant?.interests ?? [],
     netboxImport: state?.tenant?.netbox_import ?? false,
+    look: {},
     siteName: "",
     siteCode: "",
     locationName: "",
@@ -138,8 +142,22 @@ export function initialDraft(state: SetupState | undefined): SetupDraft {
 export function setupPatch(
   step: SetupStep,
   draft: SetupDraft,
-  state: SetupState | undefined
+  state: SetupState | undefined,
+  /** How it looks to the person now. */
+  shown?: { theme: Theme; menu: MenuStyle }
 ): Record<string, unknown> | null {
+  if (step === "welcome" && state?.deployment) {
+    // The first run sets the look of every new user, as the cards show it. A
+    // later run only what was picked in it.
+    const d = state.deployment
+    const look = d.completed_at ? draft.look : { ...shown, ...draft.look }
+    const patch: Record<string, unknown> = {}
+    if (look.theme && look.theme !== d.default_theme)
+      patch.default_theme = look.theme
+    if (look.menu && look.menu !== d.default_menu_style)
+      patch.default_menu_style = look.menu
+    return Object.keys(patch).length ? patch : null
+  }
   if (step === "connectivity" && state?.deployment) {
     const d = state.deployment
     const patch: Record<string, unknown> = {}
