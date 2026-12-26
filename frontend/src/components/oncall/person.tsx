@@ -5,33 +5,97 @@ import { reachNow, reasonText } from "@/lib/oncall"
 import type {
   BadgeState,
   OnCallContact,
+  OnCallMember,
   OnCallNowTeam,
   OnCallState,
 } from "@/lib/oncall"
+import type { UserAvatarInfo } from "@/lib/api"
 import { telHref } from "@/lib/phone"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { UserAvatar } from "@/components/user-avatar"
+import type { UserAvatarSize } from "@/components/user-avatar"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
-/** Somebody's name, to their contact page for who may open it. */
+interface Named {
+  id: string | null
+  name: string
+  avatar?: UserAvatarInfo | null
+}
+
+/** Their picture, or their initials: also for somebody without an account. */
+export function OnCallAvatar({
+  contact,
+  size = "xs",
+}: {
+  contact: Named
+  size?: UserAvatarSize
+}) {
+  return (
+    <UserAvatar
+      name={contact.name}
+      avatar={contact.avatar}
+      id={contact.id}
+      size={size}
+    />
+  )
+}
+
+/** Somebody with their avatar, the name to their contact page for who may
+ * open it. */
 export function OnCallPerson({
   contact,
+  link = true,
 }: {
-  contact: { id: string | null; name: string }
+  contact: Named
+  /** Off inside anything that is itself clicked. */
+  link?: boolean
 }) {
   const { canDo } = useMe()
-  // A past turn keeps the name of a contact that is gone.
-  if (!contact.id || !canDo("contact", "view"))
-    return <span>{contact.name}</span>
   return (
-    <Link to="/contacts/$id" params={{ id: contact.id }} className="link">
-      {contact.name}
-    </Link>
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 align-middle">
+      <OnCallAvatar contact={contact} />
+      {/* A past turn keeps the name of a contact that is gone. */}
+      {link && contact.id && canDo("contact", "view") ? (
+        <Link
+          to="/contacts/$id"
+          params={{ id: contact.id }}
+          className="link truncate"
+        >
+          {contact.name}
+        </Link>
+      ) : (
+        <span className="truncate">{contact.name}</span>
+      )}
+    </span>
+  )
+}
+
+/** The people of a rotation in their order, each with a standby. */
+export function OnCallMembers({
+  members,
+}: {
+  members: readonly OnCallMember[]
+}) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
+      {members.map((m) => (
+        <span key={m.id} className="inline-flex items-center gap-1.5">
+          <OnCallPerson contact={m} />
+          {m.standby && (
+            <>
+              <span className="text-muted-foreground">standby</span>
+              <OnCallPerson contact={m.standby} />
+            </>
+          )}
+        </span>
+      ))}
+    </span>
   )
 }
 

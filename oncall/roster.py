@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from api.models import Contact
+from auth_api.avatars import avatar_for
 from core.effective_settings import effective_datetime_values
 
 from . import schedule as sc
@@ -21,7 +22,7 @@ def person(contact) -> dict | None:
         return None
     return {"id": str(contact.pk), "name": contact.name, "phone": contact.phone,
             "email": contact.email, "user_id": contact.user_id,
-            "account_off": contact.account_off}
+            "account_off": contact.account_off, "avatar": avatar_for(contact.user)}
 
 
 def unreachable(contact) -> str | None:
@@ -76,7 +77,7 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
     named |= {s.contact for rows in shifts.values() for s in rows}
     named |= {a.contact for a in absences} | {a.cover for a in absences}
     named |= {t.fallback_id for t in teams} | {t.second_id for t in teams}
-    contacts = Contact.objects.filter(tenant=tenant).select_related("user").in_bulk(
+    contacts = Contact.objects.filter(tenant=tenant).select_related("user__profile").in_bulk(
         [pk for pk in named if pk is not None])
     off = {pk: why for pk, c in contacts.items() if (why := unreachable(c))}
     tenant_zone = effective_datetime_values(tenant)["timezone"]
@@ -147,7 +148,8 @@ def spans(teams, start: dt.datetime, end: dt.datetime, now: dt.datetime) -> tupl
     if start < split:
         for row in OnCallTurn.objects.filter(
                 team__in=[t.pk for t in roster.teams], start__lt=split, end__gt=start,
-        ).order_by("start").select_related("contact", "instead_of"):
+        ).order_by("start").select_related(
+            "contact__user__profile", "instead_of__user__profile"):
             turns[row.team_id].append(row)
             for c in (row.contact, row.instead_of):
                 if c is not None:
@@ -164,5 +166,5 @@ def named(roster, who) -> dict | None:
     """A span's contact; one that is gone has only the name it had."""
     if isinstance(who, str):
         return {"id": None, "name": who, "phone": "", "email": "", "user_id": None,
-                "account_off": False}
+                "account_off": False, "avatar": None}
     return roster.person(who)

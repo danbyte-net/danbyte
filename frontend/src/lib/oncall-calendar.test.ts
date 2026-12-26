@@ -75,3 +75,17 @@ it("steps through weeks and months", () => {
   expect(shiftMonth("2026-12-31", 1)).toBe("2027-01-01")
   expect(shiftMonth("2027-01-31", -1)).toBe("2026-12-01")
 })
+
+it("lays one day out over its whole width", () => {
+  const [bar] = layOutSpans(
+    "2026-12-21",
+    [span({ end: "2026-12-21T20:00:00Z" })],
+    ["a"],
+    "UTC",
+    NOW,
+    1
+  )
+  expect(bar.left).toBeCloseTo(8 / 24)
+  expect(bar.width).toBeCloseTo(12 / 24)
+  expect(bar.continuesAfter).toBe(false)
+})

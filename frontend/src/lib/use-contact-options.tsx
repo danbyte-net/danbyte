@@ -39,7 +39,8 @@ export function unreachable(c: {
   return c.email ? undefined : "No email"
 }
 
-/** `reach`: mark who can't be reached, with the reason. */
+/** `reach`: for people who are called. Marks who can't be reached, with the
+ * reason, and gives everybody an avatar, also without an account. */
 export function useContactOptions({ reach = false }: { reach?: boolean } = {}) {
   const contacts = useQuery({
     queryKey: ["contacts-picker"],
@@ -73,6 +74,8 @@ export function useContactOptions({ reach = false }: { reach?: boolean } = {}) {
               id={c.user.id}
               size="sm"
             />
+          ) : reach ? (
+            <UserAvatar name={c.name} id={c.id} size="sm" />
           ) : undefined,
         })),
       ...persons.map((p) => {

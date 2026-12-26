@@ -1,17 +1,27 @@
-import { useMemo } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { createElement, useEffect, useMemo, useState } from "react"
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
-import { useDateFormat } from "@/lib/datetime"
+import { addDays, useDateFormat } from "@/lib/datetime"
 import { refreshIn } from "@/lib/oncall"
-import type { OnCallContact, OnCallNow, OnCallTeam } from "@/lib/oncall"
+import type {
+  OnCallContact,
+  OnCallNow,
+  OnCallSchedule,
+  OnCallTeam,
+} from "@/lib/oncall"
 import {
   pickedPerson,
   unreachable,
   useContactOptions,
 } from "@/lib/use-contact-options"
 import type { ComboboxOption } from "@/components/ui/combobox"
+import { UserAvatar } from "@/components/user-avatar"
 import { useMe } from "@/lib/use-me"
 
 /** Every on-call query starts with this, so one write refreshes them all. */
@@ -44,6 +54,40 @@ export function useOnCallTeams() {
 
 export const onCallKey = (...rest: string[]) => [KEY, ...rest]
 
+/** Days read around the ones drawn, so that a turn which runs on has its real
+ * start and end. With a month's six weeks it stays under the 100 the server
+ * gives at once. */
+const AROUND = 28
+
+/** Who has which turn on the days `first` to `last`. */
+export function useOnCallSchedule(
+  first: string,
+  last: string,
+  { team = "", enabled = true }: { team?: string; enabled?: boolean } = {}
+) {
+  const from = addDays(first, -AROUND)
+  const to = addDays(last, AROUND)
+  return useQuery({
+    queryKey: onCallKey("schedule", from, to, team),
+    queryFn: () =>
+      api<OnCallSchedule>(
+        `/api/oncall/schedule/?from=${from}&to=${to}${team ? `&team=${team}` : ""}`
+      ),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** The time, moving on each minute. */
+export function useMinute(): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(t)
+  }, [])
+  return now
+}
+
 /** A moment with its day of the week: "Mon 2026-12-28 08:00". */
 export function useWhen() {
   const f = useDateFormat()
@@ -67,6 +111,12 @@ export function useOnCallPeople(
           label: c.name,
           tab: "contacts",
           note: unreachable(c),
+          leading: createElement(UserAvatar, {
+            name: c.name,
+            avatar: c.avatar,
+            id: c.id,
+            size: "sm",
+          }),
         })
     return [...picker.options, ...more.values()]
   }, [picker.options, known])

@@ -11,7 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { OnCallStateBadge, ReachButtons } from "./person"
+import { OnCallPerson, OnCallStateBadge, ReachButtons } from "./person"
 import { useOnCallNow, useWhen } from "./use-oncall"
 
 /** Teams the pop-up lists; the page has them all. */
@@ -77,9 +77,11 @@ function TeamRow({ team }: { team: OnCallNowTeam }) {
         <div className="flex min-w-0 items-center gap-2">
           <ColorBadge name={team.name} color={team.color} />
           {on ? (
-            <span className="truncate text-[13px] font-medium">
-              {team.contact?.name}
-            </span>
+            team.contact && (
+              <span className="min-w-0 text-[13px] font-medium">
+                <OnCallPerson contact={team.contact} link={false} />
+              </span>
+            )
           ) : (
             <OnCallStateBadge state={team.state} />
           )}

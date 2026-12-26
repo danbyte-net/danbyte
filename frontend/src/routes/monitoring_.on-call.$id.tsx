@@ -23,10 +23,7 @@ import { DeleteButton, EditButton } from "@/components/action-ribbon"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { TagList } from "@/components/cells/tag-list"
-import {
-  membersText,
-  secondText,
-} from "@/components/columns/oncall-team-columns"
+import { secondText } from "@/components/columns/oncall-team-columns"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
@@ -35,6 +32,7 @@ import { Loading } from "@/components/loading"
 import { TeamMails } from "@/components/oncall/alert-mails"
 import {
   OnCallNowPerson,
+  OnCallMembers,
   OnCallPerson,
   OnCallStateBadge,
 } from "@/components/oncall/person"
@@ -167,9 +165,11 @@ function Body({ team: t }: { team: OnCallTeam }) {
                 {
                   label: "Next handover",
                   value: t.now?.next ? (
-                    <span className="num">
+                    <span className="num inline-flex items-center gap-2">
                       {when(t.now.next.start)}
-                      {t.now.next.contact && ` · ${t.now.next.contact.name}`}
+                      {t.now.next.contact && (
+                        <OnCallPerson contact={t.now.next.contact} />
+                      )}
                     </span>
                   ) : (
                     dash
@@ -241,7 +241,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
                   id: "members",
                   header: "People",
                   flex: true,
-                  cell: (r) => membersText(r.members),
+                  cell: (r) => <OnCallMembers members={r.members} />,
                 },
                 {
                   id: "turn",

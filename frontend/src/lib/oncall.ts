@@ -3,6 +3,7 @@ import type {
   AlertSeverity,
   BusinessHours,
   Tag,
+  UserAvatarInfo,
 } from "@/lib/api"
 import { momentsOf } from "@/lib/date-input"
 import { addDays, dayIn, daysBetween } from "@/lib/datetime"
@@ -21,6 +22,8 @@ export interface OnCallContact {
   user_id: number | null
   /** Its account is turned off. */
   account_off?: boolean
+  /** Of the account. Null: initials. */
+  avatar?: UserAvatarInfo | null
 }
 
 export type OnCallState = "on" | "gap" | "off_hours"
@@ -167,7 +170,7 @@ export interface OnCallDelivery {
   alert: OnCallAlert | null
   root_cause?: { id: string; name: string } | null
   team: OnCallTeamMini | null
-  contact: { id: string | null; name: string }
+  contact: { id: string | null; name: string; avatar?: UserAvatarInfo | null }
   address: string
   /** Null when it isn't one of the steps. */
   step: number | null

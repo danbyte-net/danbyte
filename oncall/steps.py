@@ -33,6 +33,7 @@ from django.db import connection, transaction
 from django.db.models import Exists, F, OuterRef, Q, prefetch_related_objects
 from django.utils import timezone
 
+from auth_api.avatars import avatar_for
 from core.models import Tenant
 from core.tags import TAGS
 from core.tenant_lock import leave_out
@@ -762,6 +763,7 @@ def outlook(alerts, teams, now=None) -> dict:
             moment = min(max(r.next_at, now), now + AHEAD)
             who = book.contacts.get(book.next(r.team, r.step, *past.of(r), moment).contact)
             said |= {"next_at": r.next_at,
-                     "next_contact": who and {"id": str(who.pk), "name": who.name}}
+                     "next_contact": who and {
+                         "id": str(who.pk), "name": who.name, "avatar": avatar_for(who.user)}}
         out[pk] = said
     return out

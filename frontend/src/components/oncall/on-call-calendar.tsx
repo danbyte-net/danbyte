@@ -1,5 +1,3 @@
-import { useMemo } from "react"
-
 import type { OnCallSchedule, OnCallSpan } from "@/lib/oncall"
 import { sourceText } from "@/lib/oncall"
 import { layOutSpans, placeIn } from "@/lib/oncall-calendar"
@@ -13,12 +11,65 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { OnCallAvatar } from "./person"
 import { useWhen } from "./use-oncall"
 
 const BAR = 22
 
-/** A bar shorter than a day has room for the person only. */
-const DAY = 0.99 / 7
+/** The bars of some days, a row for each team, over whatever draws the days.
+ * The planning calendar shows them too. */
+export function OnCallLanes({
+  from,
+  days = 7,
+  schedule,
+  now,
+  laneHeight = BAR,
+  times = false,
+  named,
+  onOpen,
+}: {
+  /** The first day. */
+  from: string
+  days?: number
+  schedule: OnCallSchedule
+  now: number
+  laneHeight?: number
+  /** The hours in the bars. */
+  times?: boolean
+  /** The team's name in the bars, where nothing beside them says it. */
+  named: boolean
+  onOpen: (span: OnCallSpan) => void
+}) {
+  const { settings } = useDateFormat()
+  const teams = schedule.teams
+  return (
+    <div
+      className="pointer-events-none relative"
+      style={{ height: teams.length * laneHeight }}
+    >
+      {layOutSpans(
+        from,
+        schedule.spans,
+        teams.map((t) => t.id),
+        settings.timezone,
+        now,
+        days
+      ).map((bar) => (
+        <TurnBar
+          key={`${bar.span.team_id}|${bar.span.start}`}
+          bar={bar}
+          team={teams[bar.lane]}
+          laneHeight={laneHeight}
+          times={times}
+          named={named}
+          // A bar shorter than a day has room for the person only.
+          wide={bar.width >= 0.99 / days}
+          onOpen={() => onOpen(bar.span)}
+        />
+      ))}
+    </div>
+  )
+}
 
 /**
  * Who is on call, a row for each team in every week. The month and the week
@@ -46,7 +97,6 @@ export function OnCallCalendar({
   const { settings } = useDateFormat()
   const week = month === null
   const teams = schedule.teams
-  const ids = useMemo(() => teams.map((t) => t.id), [teams])
   const weeks = Array.from({ length: days.length / 7 }, (_, i) =>
     days.slice(i * 7, i * 7 + 7)
   )
@@ -127,24 +177,16 @@ export function OnCallCalendar({
                     </div>
                   ))}
                 </div>
-                <div className="absolute inset-x-0 top-7" style={{ height }}>
-                  {layOutSpans(
-                    monday,
-                    schedule.spans,
-                    ids,
-                    settings.timezone,
-                    now
-                  ).map((bar) => (
-                    <TurnBar
-                      key={`${bar.span.team_id}|${bar.span.start}`}
-                      bar={bar}
-                      team={teams[bar.lane]}
-                      laneHeight={lane}
-                      week={week}
-                      named={!week && teams.length > 1}
-                      onOpen={() => onOpen(bar.span)}
-                    />
-                  ))}
+                <div className="absolute inset-x-0 top-7">
+                  <OnCallLanes
+                    from={monday}
+                    schedule={schedule}
+                    now={now}
+                    laneHeight={lane}
+                    times={week}
+                    named={!week && teams.length > 1}
+                    onOpen={onOpen}
+                  />
                 </div>
                 {at > 0 && at < 1 && (
                   <div
@@ -167,16 +209,17 @@ function TurnBar({
   bar,
   team,
   laneHeight,
-  week,
+  times,
   named,
+  wide,
   onOpen,
 }: {
   bar: SpanBar
   team: { name: string; color: string }
   laneHeight: number
-  week: boolean
-  /** The team's name in the bar, where nothing beside it says it. */
+  times: boolean
   named: boolean
+  wide: boolean
   onOpen: () => void
 }) {
   const { formatTime } = useDateFormat()
@@ -184,21 +227,20 @@ function TurnBar({
   const { span } = bar
   const gap = span.state === "gap"
   const who = gap ? "Nobody" : (span.contact?.name ?? "")
-  const wide = bar.width >= DAY
   const color = cssColor(team.color) ?? "var(--muted-foreground)"
-  const times = `${when(span.start)} to ${when(span.end)}`
+  const period = `${when(span.start)} to ${when(span.end)}`
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button
           type="button"
           onClick={onOpen}
-          aria-label={`${team.name}: ${who}, ${times}`}
+          aria-label={`${team.name}: ${who}, ${period}`}
           data-turn={gap ? "gap" : "on"}
           className={cn(
             // The left edge is the team's color; the gap between two turns is
             // the pixel each leaves free at its end.
-            "absolute flex items-center gap-1 overflow-hidden rounded-[4px] border-l-3 px-1 text-left text-[11px] whitespace-nowrap hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:brightness-125",
+            "pointer-events-auto absolute flex items-center gap-1 overflow-hidden rounded-[4px] border-l-3 px-1 text-left text-[11px] whitespace-nowrap hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:brightness-125",
             bar.continuesBefore && "rounded-l-none",
             bar.continuesAfter && "rounded-r-none",
             gap && "font-medium text-destructive"
@@ -206,8 +248,8 @@ function TurnBar({
           style={{
             left: `${bar.left * 100}%`,
             width: `calc(${bar.width * 100}% - ${bar.continuesAfter ? 0 : 2}px)`,
-            top: bar.lane * laneHeight + (week ? 3 : 0),
-            height: laneHeight - (week ? 6 : 3),
+            top: bar.lane * laneHeight + (times ? 3 : 0),
+            height: laneHeight - (times ? 6 : 3),
             borderLeftColor: color,
             backgroundColor: gap
               ? "color-mix(in srgb, var(--destructive) 12%, var(--background))"
@@ -215,8 +257,11 @@ function TurnBar({
           }}
         >
           {named && wide && <span className="font-medium">{team.name}</span>}
+          {wide && span.contact && !gap && (
+            <OnCallAvatar contact={span.contact} />
+          )}
           <span className="truncate">{who}</span>
-          {week && wide && (
+          {times && wide && (
             <span className="num truncate opacity-70">
               {formatTime(span.start)}-{formatTime(span.end)}
             </span>
@@ -231,7 +276,7 @@ function TurnBar({
         <p className="font-medium">
           {team.name}: {who}
         </p>
-        <p className="num text-muted-foreground">{times}</p>
+        <p className="num text-muted-foreground">{period}</p>
         {span.source && (
           <p className="text-muted-foreground">{sourceText(span)}</p>
         )}

@@ -10,14 +10,19 @@ export function mondayOf(day: string): string {
   return addDays(day, -weekdayOf(day))
 }
 
-/** A moment's place in the week that starts on `monday`, 0 to 1, by the clock
+/** A moment's place in the `days` that start on `monday`, 0 to 1, by the clock
  * of the zone the page's times are in. */
-export function placeIn(monday: string, iso: string, zone: string): number {
+export function placeIn(
+  monday: string,
+  iso: string,
+  zone: string,
+  days = 7
+): number {
   const wall = wallOf(iso, zone)
   if (!wall) return 0
   const minutes =
     Number(wall.time.slice(0, 2)) * 60 + Number(wall.time.slice(3, 5))
-  const at = (daysBetween(monday, wall.date) + minutes / 1440) / 7
+  const at = (daysBetween(monday, wall.date) + minutes / 1440) / days
   return Math.min(1, Math.max(0, at))
 }
 
@@ -38,14 +43,15 @@ export function layOutSpans(
   spans: readonly OnCallSpan[],
   teams: readonly string[],
   zone: string,
-  now: number
+  now: number,
+  days = 7
 ): SpanBar[] {
   return spans.flatMap((span) => {
     const lane = teams.indexOf(span.team_id)
     if (lane < 0 || span.state === "off_hours") return []
     if (span.state === "gap" && Date.parse(span.end) <= now) return []
-    const left = placeIn(monday, span.start, zone)
-    const right = placeIn(monday, span.end, zone)
+    const left = placeIn(monday, span.start, zone, days)
+    const right = placeIn(monday, span.end, zone, days)
     if (right <= left) return []
     return [
       {
@@ -55,7 +61,7 @@ export function layOutSpans(
         width: right - left,
         continuesBefore: wallStamp(span.start, zone) < `${monday}T00:00`,
         continuesAfter:
-          wallStamp(span.end, zone) > `${addDays(monday, 7)}T00:00`,
+          wallStamp(span.end, zone) > `${addDays(monday, days)}T00:00`,
       },
     ]
   })

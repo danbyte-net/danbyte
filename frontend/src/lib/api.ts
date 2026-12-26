@@ -11667,7 +11667,11 @@ export interface MonitoringAlert {
 export interface OnCallProgress {
   state: "waiting" | "acknowledged" | "stopped" | "done"
   next_at: string | null
-  next_contact: { id: string | null; name: string } | null
+  next_contact: {
+    id: string | null
+    name: string
+    avatar?: UserAvatarInfo | null
+  } | null
 }
 
 export type AlertNotifyState = "sent" | "held" | "explained" | "withheld"

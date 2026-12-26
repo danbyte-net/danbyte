@@ -37,11 +37,16 @@ export const AVATAR_CLASSES: Record<AvatarColor, string> = {
 
 /** Coprime with the palette length: twelve consecutive ids, twelve colours. */
 const STRIDE = 7
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/i
 
 export function defaultAvatarColor(
   id: number | string | null | undefined
 ): AvatarColor {
-  const n = Math.abs(Math.trunc(Number(id) || 0))
+  // Somebody without an account has the id of a contact, a UUID.
+  const n =
+    typeof id === "string" && UUID.test(id)
+      ? parseInt(id.slice(0, 8), 16)
+      : Math.abs(Math.trunc(Number(id) || 0))
   return AVATAR_PALETTE[(n * STRIDE) % AVATAR_PALETTE.length]
 }
 

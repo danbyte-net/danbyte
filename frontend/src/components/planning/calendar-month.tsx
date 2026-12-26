@@ -19,6 +19,8 @@ import type {
   PlanningCalendarMilestone,
   PlanningCalendarTask,
 } from "@/lib/api"
+import { OnCallLanes } from "@/components/oncall/on-call-calendar"
+import type { OnCallSchedule, OnCallSpan } from "@/lib/oncall"
 import { changeLink } from "@/components/planning/change-panel"
 import { ColorBadge } from "@/components/cells/color-badge"
 import {
@@ -73,6 +75,12 @@ export function monthCells(year: number, month: number): Date[] {
     { length: 42 },
     (_, i) => new Date(year, month, 1 - lead + i)
   )
+}
+
+export interface CalendarOnCall {
+  schedule: OnCallSchedule
+  now: number
+  onOpen: (span: OnCallSpan) => void
 }
 
 export interface Bar {
@@ -131,6 +139,7 @@ export function CalendarMonth({
   tall = false,
   onMoveTask,
   onMoveMilestone,
+  onCall,
 }: {
   year: number
   month: number
@@ -147,6 +156,8 @@ export function CalendarMonth({
   onMoveTask?: (task: PlanningCalendarTask, day: string) => void
   /** Milestones are a single day - dropping one re-dates it. */
   onMoveMilestone?: (m: PlanningCalendarMilestone, day: string) => void
+  /** Who is on call, above the tasks of each week. */
+  onCall?: CalendarOnCall
 }) {
   const cells = useMemo(
     () => days ?? monthCells(year, month),
@@ -231,6 +242,7 @@ export function CalendarMonth({
         {weeks.map((week, wi) => {
           const bars = layOutWeek(week, data?.tasks ?? [])
           const lanes = bars.reduce((n, b) => Math.max(n, b.lane + 1), 0)
+          const turns = (onCall?.schedule.teams.length ?? 0) * 22
           return (
             <div
               key={wi}
@@ -279,7 +291,10 @@ export function CalendarMonth({
                       )}
                       {/* Reserve the rows the bars are drawn on, so a day's own
                         entries start below them instead of underneath. */}
-                      <span aria-hidden style={{ height: lanes * 22 }} />
+                      <span
+                        aria-hidden
+                        style={{ height: turns + lanes * 22 }}
+                      />
                       <span className="mt-0.5 w-full space-y-0.5">
                         {(byDay.events.get(key) ?? []).map((e) => (
                           <Tooltip key={e.key}>
@@ -399,9 +414,18 @@ export function CalendarMonth({
                 })}
               </div>
 
+              {onCall && (
+                <div className="pointer-events-none absolute inset-x-0 top-7">
+                  <OnCallLanes from={iso(week[0])} named {...onCall} />
+                </div>
+              )}
+
               {/* Bars live in their own grid layered over the week: a span has to
                 cross day boundaries, which a single cell's content cannot. */}
-              <div className="pointer-events-none absolute inset-x-0 top-7 grid auto-rows-[22px] grid-cols-7">
+              <div
+                className="pointer-events-none absolute inset-x-0 grid auto-rows-[22px] grid-cols-7"
+                style={{ top: 28 + turns }}
+              >
                 {bars.map((bar) => (
                   <Tooltip key={`${bar.task.id}|${wi}`}>
                     <TooltipTrigger asChild>

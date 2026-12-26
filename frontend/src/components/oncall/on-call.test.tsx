@@ -171,7 +171,7 @@ describe("the badge", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Active/ }))
     const rows = await screen.findAllByRole("listitem")
     expect(rows[0].textContent).toContain("ServersNobodyFallback: Eve Madsen")
-    expect(rows[1].textContent).toContain("NetworkAnn Holm")
+    expect(rows[1].textContent).toContain("NetworkAHAnn Holm")
     expect(
       screen.getByRole("link", { name: "Call Eve Madsen" }).getAttribute("href")
     ).toBe("tel:+4570101010")
@@ -220,7 +220,7 @@ it("fills a gap with a shift for its team and time", async () => {
   show(<ShiftDialog draft={draft} teams={[gap.team]} onClose={onClose} />)
   fireEvent.click(await screen.findByRole("combobox", { name: /Person/ }))
   // Somebody who can't be reached says why.
-  await screen.findByRole("option", { name: /^Dea Friis.*No email$/ })
+  await screen.findByRole("option", { name: /Dea Friis.*No email$/ })
   fireEvent.click(screen.getByText("Ben Keller"))
   fireEvent.click(screen.getByRole("button", { name: "Add" }))
   await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -368,7 +368,9 @@ describe("the team form", () => {
       [/Fallback/, "Eve Madsen"],
     ] as const) {
       fireEvent.click(screen.getByRole("combobox", { name: field }))
-      fireEvent.click(await screen.findByRole("option", { name: who }))
+      fireEvent.click(
+        await screen.findByRole("option", { name: new RegExp(`${who}$`) })
+      )
     }
     const save = screen.getByRole("button", { name: "Create team" })
     fireEvent.click(save)

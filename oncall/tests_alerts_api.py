@@ -36,7 +36,8 @@ class ReadTests(Alerts):
         second, first = got["results"]
         self.assertEqual((first["step"], first["reason"], first["status"], first["address"]),
                          (1, "on_call", "sent", "anna@example.com"))
-        self.assertEqual(second["contact"], {"id": str(self.bo.pk), "name": "Bo"})
+        self.assertEqual(second["contact"],
+                         {"id": str(self.bo.pk), "name": "Bo", "avatar": None})
         self.assertEqual(first["alert"], {
             "id": str(a.pk), "title": "HTTPS is down", "severity": "critical",
             "status": "firing", "target": a.target_ip.ip_address})

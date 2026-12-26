@@ -16,6 +16,7 @@ from rest_framework.response import Response
 
 from api.pagination import StandardResultsSetPagination
 from api.views import _get_active_tenant
+from auth_api.avatars import avatar_for
 from auth_api.people_scope import ANOTHER, current
 
 from . import roster, steps
@@ -59,8 +60,9 @@ def _team(team) -> dict:
 
 def _contact(delivery) -> dict | None:
     if delivery.contact_id is None:
-        return {"id": None, "name": delivery.contact_name} if delivery.contact_name else None
-    return {"id": str(delivery.contact_id), "name": delivery.contact.name}
+        return {"id": None, "name": delivery.contact_name, "avatar": None} if delivery.contact_name else None
+    return {"id": str(delivery.contact_id), "name": delivery.contact.name,
+            "avatar": avatar_for(delivery.contact.user)}
 
 
 def _paged(request, rows, said) -> Response:
@@ -107,8 +109,9 @@ def deliveries(request):
         Q(incident__isnull=True)
         | Q(incident__in=_incidents(request, _get_active_tenant(request)).values("pk"))
     ).select_related(
-        "team", "contact", "incident__device", "alert__target_ip__assigned_device",
-        "alert__template", "alert__watched_endpoint").order_by("-created_at", "pk")
+        "team", "contact__user__profile", "incident__device",
+        "alert__target_ip__assigned_device", "alert__template",
+        "alert__watched_endpoint").order_by("-created_at", "pk")
     for name in ("alert", "team"):
         if wanted := _uuids(request.query_params, name):
             rows = rows.filter(**{f"{name}__in": wanted})
@@ -137,7 +140,7 @@ def _alert_rows(request, teams, page) -> list:
         alert__in=ids, team__in=mine, step__isnull=False, status=Delivery.SENT)
     mails = dict(sent.order_by().values_list("alert").annotate(n=Count("pk")))
     last = {d.alert_id: d for d in sent.order_by("alert_id", "-sent_at").distinct("alert_id")
-            .select_related("contact")}
+            .select_related("contact__user__profile")}
     outlook = outlook_for(request, page)
     people = current()
 

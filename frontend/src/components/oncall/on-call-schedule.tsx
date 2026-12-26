@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react"
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { api } from "@/lib/api"
@@ -27,18 +27,18 @@ import { OnCallCalendar } from "./on-call-calendar"
 import { GapList, OnCallNowTable } from "./on-call-now"
 import { EditShiftDialog, ShiftDialog } from "./shift-dialog"
 import { SpanDialog } from "./span-dialog"
-import { onCallKey, useOnCallNow } from "./use-oncall"
+import {
+  onCallKey,
+  useMinute,
+  useOnCallNow,
+  useOnCallSchedule,
+} from "./use-oncall"
 
 const VIEWS = ["month", "week"] as const
 const VIEW_ITEMS = [
   { value: "month", label: "Month" },
   { value: "week", label: "Week" },
 ] as const
-
-/** Days read around the ones drawn, so that a turn which runs on has its real
- * start and end. With a month's six weeks it stays under the 100 the server
- * gives at once. */
-const AROUND = 28
 
 const localDay = (day: string) => {
   const { year, month } = monthOf(day)
@@ -113,16 +113,6 @@ export function OnCallScheduleView({
   )
 }
 
-/** The time, moving on each minute. */
-function useMinute(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 60_000)
-    return () => window.clearInterval(t)
-  }, [])
-  return now
-}
-
 function CalendarSection({
   teams,
   onOpen,
@@ -148,15 +138,8 @@ function CalendarSection({
           ),
     [view, year, month, day]
   )
-  const from = addDays(iso(days[0]), -AROUND)
-  const to = addDays(iso(days[days.length - 1]), AROUND)
-  const q = useQuery({
-    queryKey: onCallKey("schedule", from, to, picked),
-    queryFn: () =>
-      api<OnCallSchedule>(
-        `/api/oncall/schedule/?from=${from}&to=${to}${picked ? `&team=${picked}` : ""}`
-      ),
-    placeholderData: keepPreviousData,
+  const q = useOnCallSchedule(iso(days[0]), iso(days[days.length - 1]), {
+    team: picked,
   })
   const shift = (by: number) =>
     setDay(view === "month" ? shiftMonth(day, by) : addDays(day, by * 7))

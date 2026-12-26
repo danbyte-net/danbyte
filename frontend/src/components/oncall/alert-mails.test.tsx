@@ -228,7 +228,11 @@ describe("an alert's on-call mails", () => {
       />
     )
     const at = formatTime(next, defaultDateTimeSettings())
-    fireEvent.click(await screen.findByText(`Next: Carla Rossi at ${at}`))
+    const name = await screen.findByText("Carla Rossi")
+    expect(name.closest("button")?.textContent).toContain(
+      `Next: CRCarla Rossi at ${at}`
+    )
+    fireEvent.click(name)
     expect(onOpen).toHaveBeenCalled()
   })
 

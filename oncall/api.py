@@ -63,7 +63,8 @@ from .models import OnCallAbsence, OnCallMember, OnCallRotation, OnCallShift, On
 MAX_DAYS = 100
 MAX_MEMBERS = 50
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
-MEMBERS = Prefetch("members", queryset=OnCallMember.objects.select_related("contact", "standby"))
+MEMBERS = Prefetch("members", queryset=OnCallMember.objects.select_related(
+    "contact__user__profile", "standby__user__profile"))
 
 
 # ─── who may see and do what ─────────────────────────────────────────────────
@@ -362,7 +363,8 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     """On-call teams. The people in them read with name, phone and email, also
     for somebody without the right on contacts."""
 
-    queryset = OnCallTeam.objects.select_related("tenant", "fallback", "second").order_by(
+    queryset = OnCallTeam.objects.select_related(
+        "tenant", "fallback__user__profile", "second__user__profile").order_by(
         NATURAL_NAME)
     serializer_class = TeamSerializer
     rbac_action_map = {"bulk_delete": "delete", "test": "change"}
@@ -510,7 +512,8 @@ PERIOD = [
 
 
 class ShiftViewSet(_TeamPartViewSet):
-    queryset = OnCallShift.objects.select_related("team", "contact").order_by("start", "created_at")
+    queryset = OnCallShift.objects.select_related(
+        "team", "contact__user__profile").order_by("start", "created_at")
     serializer_class = ShiftSerializer
     log_name = "shift"
 
@@ -555,7 +558,8 @@ class AbsenceViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
     """Who is away. People whose name the caller may not see are left out,
     unless they are in a team the caller may view."""
 
-    queryset = OnCallAbsence.objects.select_related("contact", "cover").order_by(
+    queryset = OnCallAbsence.objects.select_related(
+        "contact__user__profile", "cover__user__profile").order_by(
         "start", "created_at")
     serializer_class = AbsenceSerializer
     rbac_action_map = {"bulk_delete": "delete"}
@@ -641,7 +645,7 @@ def _teams(request) -> list:
     if not rbac.has_action(request.user, tenant, "oncallteam", "view"):
         raise PermissionDenied("You may not see on-call teams.")
     return list(working_site.narrow(teams_of(request), request, "oncallteam")
-                .select_related("tenant", "fallback").order_by(NATURAL_NAME))
+                .select_related("tenant", "fallback__user__profile").order_by(NATURAL_NAME))
 
 
 @extend_schema(

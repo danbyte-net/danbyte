@@ -83,6 +83,7 @@ export function MembersField({
                       id={id}
                       place={i + 1}
                       name={o?.label ?? "…"}
+                      leading={o?.leading}
                       note={o?.note}
                       standby={
                         <Combobox
@@ -129,6 +130,7 @@ function MemberRow({
   id,
   place,
   name,
+  leading,
   note,
   standby,
   onUp,
@@ -138,6 +140,8 @@ function MemberRow({
   id: string
   place: number
   name: string
+  /** The avatar. */
+  leading?: ReactNode
   /** Why this person can't be reached. */
   note?: string
   standby: ReactNode
@@ -169,6 +173,7 @@ function MemberRow({
         <GripVertical className="h-3.5 w-3.5" />
       </button>
       <span className="num w-4 text-right text-muted-foreground">{place}</span>
+      {leading}
       <span className="min-w-0 truncate">{name}</span>
       {note && <Badge variant="destructive">{note}</Badge>}
       <span className="ml-auto flex w-1/2 shrink-0 items-center gap-1">

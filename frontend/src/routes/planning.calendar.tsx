@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -47,6 +47,13 @@ import {
 } from "@/components/planning/calendar-month"
 import { CalendarTimeGrid } from "@/components/planning/calendar-timegrid"
 import { ChangePanel } from "@/components/planning/change-panel"
+import {
+  useMinute,
+  useOnCallNow,
+  useOnCallSchedule,
+} from "@/components/oncall/use-oncall"
+import { Switch } from "@/components/ui/switch"
+import type { OnCallSpan } from "@/lib/oncall"
 import { AddTaskButton } from "@/components/planning/add-task"
 import { usePageTitle } from "@/lib/page-title"
 
@@ -80,6 +87,13 @@ export const Route = createFileRoute("/planning/calendar")({
 })
 
 const ALL_BOARDS = "__all__"
+const ON_CALL_KEY = "danbyte:calendar-on-call"
+
+/** The day to open the on-call page on: the turn's first in view. */
+const turnDay = (span: OnCallSpan, start: string) => {
+  const day = span.start.slice(0, 10)
+  return day < start ? start : day
+}
 
 const VIEW_ITEMS: { value: CalView; label: string }[] = [
   { value: "month", label: "Month" },
@@ -178,6 +192,27 @@ function CalendarPage() {
           (board ? `&board=${board}` : "")
       ),
   })
+
+  // Who is on call, for who may see a team. The choice stays in the browser.
+  const hasTeams = !!useOnCallNow().data?.teams.length
+  const [wantsOnCall, setWantsOnCall] = useState(
+    () => localStorage.getItem(ON_CALL_KEY) === "1"
+  )
+  const showOnCall = hasTeams && wantsOnCall
+  const onCallQ = useOnCallSchedule(start, end, { enabled: showOnCall })
+  const now = useMinute()
+  const onCall =
+    showOnCall && onCallQ.data
+      ? {
+          schedule: onCallQ.data,
+          now,
+          onOpen: (span: OnCallSpan) =>
+            void navigate({
+              to: "/monitoring/on-call",
+              search: { day: turnDay(span, start) },
+            }),
+        }
+      : undefined
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["planning-calendar"] })
@@ -310,6 +345,18 @@ function CalendarPage() {
               )}
             </span>
           )}
+          {hasTeams && (
+            <label className="mr-1 flex items-center gap-2 text-xs whitespace-nowrap">
+              <Switch
+                checked={wantsOnCall}
+                onCheckedChange={(on) => {
+                  setWantsOnCall(on)
+                  localStorage.setItem(ON_CALL_KEY, on ? "1" : "0")
+                }}
+              />
+              On-call
+            </label>
+          )}
           {canDo("board", "view") && (
             <Select
               value={board ?? ALL_BOARDS}
@@ -402,13 +449,14 @@ function CalendarPage() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto p-4 lg:p-6">
-        {dataQ.isError ? (
-          <QueryError error={dataQ.error} />
+        {dataQ.isError || (showOnCall && onCallQ.isError) ? (
+          <QueryError error={dataQ.error ?? onCallQ.error} />
         ) : view !== "month" ? (
           <CalendarTimeGrid
             days={view === "week" ? weekDays.map(iso) : [anchorDay]}
             data={dataQ.data}
             today={today}
+            onCall={onCall}
             onPickDay={
               view === "week"
                 ? (d) => setSearch({ view: "day", day: d })
@@ -426,6 +474,7 @@ function CalendarPage() {
             month={anchor.month}
             data={dataQ.data}
             today={today}
+            onCall={onCall}
             onPickDay={(d) => setSearch({ view: "day", day: d })}
             onMoveTask={
               canMoveTasks

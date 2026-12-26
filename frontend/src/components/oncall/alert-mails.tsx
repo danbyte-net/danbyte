@@ -233,8 +233,13 @@ export function AlertProgress({
       : when(p.next_at))
   const text =
     p.state === "waiting" ? (
-      <span className="num">
-        Next: {p.next_contact?.name ?? "nobody"}
+      <span className="num inline-flex items-center gap-1">
+        Next:{" "}
+        {p.next_contact ? (
+          <OnCallPerson contact={p.next_contact} link={false} />
+        ) : (
+          "nobody"
+        )}
         {at && ` at ${at}`}
       </span>
     ) : (

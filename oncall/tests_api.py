@@ -116,7 +116,7 @@ class WriteTests(Base):
         self.assertEqual(got["fallback"], {
             "id": str(self.boss.pk), "name": "Boss", "phone": "123",
             "email": "boss@example.com", "user_id": None,
-            "account_off": False})
+            "account_off": False, "avatar": None})
         self.assertEqual((got["step_minutes"], got["outside_hours"], got["site"], got["second"],
                           got["rotations"]), (15, "wait", None, None, []))
         self.assertEqual((got["now"]["state"], got["now"]["reason"]), ("gap", "nobody"))
@@ -246,7 +246,7 @@ class ContactGoneTests(Base):
         day = (now - dt.timedelta(days=9)).date()
         spans = self.get(f"/api/oncall/schedule/?from={day}&to={day}")["spans"]
         self.assertIn({"id": None, "name": "Anna", "phone": "", "email": "", "user_id": None,
-                       "account_off": False},
+                       "account_off": False, "avatar": None},
                       [s["contact"] for s in spans])
 
     def test_the_tenant_can_be_deleted(self):
@@ -577,3 +577,15 @@ class StandbyApiTests(Base):
         self.make(standby_ids=[str(carla.pk), None])
         with self.assertRaises(ProtectedError):
             carla.delete()
+
+
+class AvatarTests(Base):
+    def test_people_come_with_the_avatar_of_their_account(self):
+        user = User.objects.create_user("carla", password="x")
+        UserProfile.objects.create(user=user, role="custom", avatar_color="teal")
+        carla = self.contact("Carla", user=user)
+        team = self.team(members=[carla], fallback=self.boss)
+        got = self.client.get(f"{T}{team.pk}/").json()
+        self.assertEqual(got["now"]["contact"]["avatar"],
+                         {"id": user.pk, "color": "teal", "url": None})
+        self.assertIsNone(got["fallback"]["avatar"])

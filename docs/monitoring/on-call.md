@@ -15,7 +15,7 @@ See who is on call, plan who is next, and send alerts to that person by mail. Yo
 5. Choose the **Turn length**, the **Handover time** and the **Start**. **Next turns** shows the result.
 6. Choose a **Fallback**: the last person to get an alert, and the one to call when nobody is on call.
 
-Pick people from your contacts. The **People** tab has the Danbyte accounts; an account that isn't a contact yet becomes one.
+Pick people from your contacts. An account shows its own picture or color, everybody else their initials. The **People** tab has the Danbyte accounts; an account that isn't a contact yet becomes one.
 A person marked **No email** or **Account turned off** can be added, but counts as not on call until that is fixed.
 
 | Field | |

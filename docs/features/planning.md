@@ -38,6 +38,7 @@ The same list is on the **Planning** tab of every object, for that object alone.
 
 - Drag a task or a milestone to another day. You need *change* on tasks.
 - **Add task** adds one on the day you picked.
+- **On-call** shows who is on call, for the teams you may see. Click a turn to open it on the [on-call](../monitoring/on-call.md) page.
 - A board at the top shows only its tasks, milestones and changes. Maintenance and change sets always stay, because they matter to everyone.
 
 ### In your own calendar {#ical-feed}

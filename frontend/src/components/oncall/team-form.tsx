@@ -258,6 +258,15 @@ export function OnCallTeamForm({
     Date.now(),
     PREVIEW
   )
+  const personOf = (id: string) => {
+    const o = people.optionOf(id)
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        {o?.leading}
+        {o?.label ?? "…"}
+      </span>
+    )
+  }
   const hasStandby = members.some((m) => standbys[m])
   const inTeamZone = { ...settings, timezone: clock }
 
@@ -466,7 +475,7 @@ export function OnCallTeamForm({
                           id: "person",
                           header: "Person",
                           flex: true,
-                          cell: (t) => people.optionOf(t.member)?.label ?? "…",
+                          cell: (t) => personOf(t.member),
                         },
                         ...(members.some((m) => standbys[m])
                           ? [
@@ -476,9 +485,7 @@ export function OnCallTeamForm({
                                 flex: true,
                                 cell: (t: { member: string }) => {
                                   const s = standbys[t.member]
-                                  return s
-                                    ? (people.optionOf(s)?.label ?? "…")
-                                    : dash
+                                  return s ? personOf(s) : dash
                                 },
                               },
                             ]
