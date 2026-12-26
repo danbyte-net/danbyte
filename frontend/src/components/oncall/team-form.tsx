@@ -22,6 +22,7 @@ import { BusinessHoursField } from "@/components/business-hours-field"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import {
   Field,
+  FormCheckbox,
   FormColor,
   FormColumn,
   FormColumns,
@@ -143,6 +144,7 @@ export function OnCallTeamForm({
   const [step, setStep] = useState(String(team?.step_minutes ?? 15))
   const [second, setSecond] = useState(team?.second?.id ?? null)
   const [fallback, setFallback] = useState(team?.fallback.id ?? null)
+  const [handoverMail, setHandoverMail] = useState(team?.handover_mail ?? true)
   const [tagIds, setTagIds] = useState(team?.tags?.map((t) => t.id) ?? [])
   const [customFields, setCustomFields] = useState(team?.custom_fields ?? {})
 
@@ -182,6 +184,7 @@ export function OnCallTeamForm({
           hours: limited ? hours : {},
           outside_hours: outside,
           step_minutes: Number(step),
+          handover_mail: handoverMail,
           second_id: second && (await people.contactId(second)),
           fallback_id: fallback && (await people.contactId(fallback)),
           tag_ids: tagIds,
@@ -441,6 +444,13 @@ export function OnCallTeamForm({
                 )}
               </>
             )}
+            {/* Shifts begin a turn too, so also without a rotation. */}
+            <FormCheckbox
+              label="Handover mail"
+              info="A mail to the person whose turn begins."
+              checked={handoverMail}
+              onChange={setHandoverMail}
+            />
           </FormSection>
 
           <FormSection title="If nobody acknowledges" card>

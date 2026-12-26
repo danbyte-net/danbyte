@@ -1,14 +1,16 @@
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import {
-  api,
-  type ChannelKind,
-  type CheckStatus,
-  type MinSeverity,
-  type NotificationChannel,
+import { api } from "@/lib/api"
+import type {
+  ChannelKind,
+  CheckStatus,
+  DeviceRoleOption,
+  MinSeverity,
+  NotificationChannel,
 } from "@/lib/api"
+import { apiAll } from "@/lib/api-all"
 import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
@@ -21,14 +23,20 @@ import {
   FormFooter,
   FormSection,
   FormSelect,
+  FormTags,
   FormText,
-  type SelectOption,
+  useFieldErrors,
 } from "@/components/forms"
+import type { SelectOption } from "@/components/forms"
+import { IdMultiSelect } from "@/components/cells/id-multi-select"
+import type { IdOption } from "@/components/cells/id-multi-select"
 import { PrefixPicker } from "@/components/prefix-picker"
 import { DevicePicker } from "@/components/device-picker"
 import { CheckStatusBadge } from "./status-badge"
 import { CHANNEL_KINDS } from "./channels-list"
-import { apiErrorToast } from "@/lib/api-toast"
+import type { OnCallTeam } from "@/lib/oncall"
+import { useMe } from "@/lib/use-me"
+import { useSiteOptions } from "@/lib/use-site-options"
 
 const TRIGGER_STATUSES: CheckStatus[] = ["down", "stale", "degraded"]
 
@@ -56,6 +64,19 @@ const SEVERITIES: SelectOption[] = (
     </span>
   ),
 }))
+
+/** The rows to pick from, with the ones the channel has already: the reader may
+ * not have the right to list them. */
+function withKnown(
+  options: readonly IdOption[],
+  known: readonly IdOption[] | undefined
+): IdOption[] {
+  const ids = new Set(options.map((o) => o.id))
+  return [...options, ...(known ?? []).filter((o) => !ids.has(o.id))]
+}
+
+const idsOf = (rows: readonly { id: string }[] | undefined) =>
+  (rows ?? []).map((r) => r.id)
 
 const URL_KINDS: ChannelKind[] = ["slack", "teams", "discord", "webhook"]
 
@@ -115,6 +136,30 @@ export function ChannelForm({
     channel?.match_device ? "device" : channel?.match_prefix ? "prefix" : "all"
   )
 
+  const { canDo } = useMe()
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  // A channel's target is one field to the server; this one says which it is.
+  const topicError =
+    "config" in fieldErrors && fieldErrors.config.includes("message_thread_id")
+  const [teamIds, setTeamIds] = useState(() => idsOf(channel?.oncall_teams))
+  const [siteIds, setSiteIds] = useState(() => idsOf(channel?.sites))
+  const [roleIds, setRoleIds] = useState(() => idsOf(channel?.roles))
+  const [tagIds, setTagIds] = useState(() =>
+    (channel?.tags ?? []).map((t) => t.id)
+  )
+  const seesTeams = canDo("oncallteam", "view")
+  const teams = useQuery({
+    queryKey: ["oncall", "teams"],
+    queryFn: () => apiAll<OnCallTeam>("/api/oncall/teams/"),
+    enabled: kind === "email" && seesTeams,
+  })
+  const sites = useSiteOptions()
+  const roles = useQuery({
+    queryKey: ["device-roles-picker"],
+    queryFn: () => apiAll<DeviceRoleOption>("/api/device-roles/?picker=1"),
+    staleTime: 10 * 60_000,
+  })
+
   const buildConfig = (): Record<string, unknown> => {
     if (URL_KINDS.includes(kind)) return url.trim() ? { url: url.trim() } : {}
     if (kind === "pagerduty")
@@ -152,6 +197,12 @@ export function ChannelForm({
         status_change_interval_minutes: Number(statusInterval) || 30,
         match_prefix: scopeKind === "prefix" ? matchPrefix : null,
         match_device: scopeKind === "device" ? matchDevice : null,
+        // Only a mail channel has them.
+        oncall_team_ids:
+          kind !== "email" ? [] : seesTeams ? teamIds : undefined,
+        site_ids: siteIds,
+        role_ids: roleIds,
+        tag_ids: tagIds,
       }
       return isEdit
         ? patchVersioned(
@@ -166,10 +217,14 @@ export function ChannelForm({
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["channels"] })
+      qc.invalidateQueries({ queryKey: ["oncall"] })
       toast.success(isEdit ? `Saved ${name.trim()}` : `Created ${name.trim()}`)
       onSaved()
     },
-    onError: (err) => apiErrorToast(err),
+    onError: (err) => {
+      const said = handleApiError(err)
+      if (said) toast.error(said)
+    },
   })
 
   const toggle = (v: CheckStatus) =>
@@ -179,6 +234,7 @@ export function ChannelForm({
     <form
       onSubmit={(e) => {
         e.preventDefault()
+        reset()
         if (name.trim()) save.mutate()
       }}
       className="@container grid gap-4"
@@ -193,6 +249,7 @@ export function ChannelForm({
               value={name}
               onChange={setName}
               placeholder="Ops Slack"
+              error={fieldErrors.name}
             />
 
             <FormSelect
@@ -201,6 +258,7 @@ export function ChannelForm({
               value={kind}
               onChange={(v) => setKind((v as ChannelKind) ?? "slack")}
               options={CHANNEL_KINDS}
+              error={fieldErrors.kind}
             />
 
             <FormCheckbox
@@ -232,6 +290,7 @@ export function ChannelForm({
                         ? "Discord webhook URL"
                         : "HTTP endpoint to POST the alert JSON to"
                 }
+                error={fieldErrors.config}
               />
             )}
 
@@ -248,6 +307,7 @@ export function ChannelForm({
                   keyStored ? "Stored - type to replace" : "R0123456789ABCDEF…"
                 }
                 hint="PagerDuty Events API v2 integration key"
+                error={fieldErrors.config}
               />
             )}
 
@@ -267,6 +327,7 @@ export function ChannelForm({
                       : "123456:ABC-DEF…"
                   }
                   hint="From @BotFather. Stored encrypted and never read back."
+                  error={fieldErrors.bot_token}
                 />
                 <FormText
                   label="Chat ID"
@@ -276,6 +337,7 @@ export function ChannelForm({
                   onChange={setChatId}
                   placeholder="-1001234567890"
                   hint="User, group, supergroup or channel. Add the bot there first."
+                  error={topicError ? undefined : fieldErrors.config}
                 />
                 <FormText
                   label="Topic ID"
@@ -284,28 +346,55 @@ export function ChannelForm({
                   onChange={setThreadId}
                   placeholder="Optional"
                   hint="Only for a group with Topics enabled."
+                  error={topicError ? fieldErrors.config : undefined}
                   inputClassName="w-40"
                 />
               </>
             )}
 
             {kind === "email" && (
-              // Shared Field + Textarea rather than FormTextarea: the native
-              // `required` guard is part of this form's behaviour and
-              // FormTextarea does not forward it.
-              <Field
-                label="Recipients"
-                required
-                hint="One address per line (or comma-separated)"
-              >
-                <Textarea
-                  value={recipients}
-                  onChange={(e) => setRecipients(e.target.value)}
-                  placeholder="oncall@acme.com&#10;noc@acme.com"
-                  className="min-h-20 font-mono text-[13px]"
-                  required
-                />
-              </Field>
+              <>
+                {seesTeams && (
+                  <Field
+                    label="On-call teams"
+                    info="The person on call in each team gets the mail."
+                    error={fieldErrors.oncall_team_ids}
+                  >
+                    <IdMultiSelect
+                      options={withKnown(
+                        (teams.data?.results ?? []).map((t) => ({
+                          id: t.id,
+                          name: t.name,
+                          color: t.color,
+                        })),
+                        channel?.oncall_teams
+                      )}
+                      value={teamIds}
+                      onChange={setTeamIds}
+                      placeholder="Add team…"
+                      searchPlaceholder="Search teams…"
+                      emptyText="No on-call teams."
+                    />
+                  </Field>
+                )}
+                {/* Shared Field + Textarea rather than FormTextarea: the native
+                    `required` guard is part of this form's behaviour and
+                    FormTextarea does not forward it. */}
+                <Field
+                  label="Recipients"
+                  required={teamIds.length === 0}
+                  hint="One address per line (or comma-separated)"
+                  error={fieldErrors.config}
+                >
+                  <Textarea
+                    value={recipients}
+                    onChange={(e) => setRecipients(e.target.value)}
+                    placeholder="oncall@acme.com&#10;noc@acme.com"
+                    className="min-h-20 font-mono text-[13px]"
+                    required={teamIds.length === 0}
+                  />
+                </Field>
+              </>
             )}
           </FormSection>
         </FormColumn>
@@ -341,6 +430,47 @@ export function ChannelForm({
             </Field>
           </FormSection>
 
+          <FormSection
+            title="Only for"
+            info="Counts for every message of the channel. When you fill in more than one, all of them must match."
+            card
+          >
+            <Field label="Sites" error={fieldErrors.site_ids}>
+              <IdMultiSelect
+                options={withKnown(sites.options, channel?.sites)}
+                value={siteIds}
+                onChange={setSiteIds}
+                placeholder="Add site…"
+                searchPlaceholder="Search sites…"
+                emptyText="No sites."
+              />
+            </Field>
+            <Field label="Device roles" error={fieldErrors.role_ids}>
+              <IdMultiSelect
+                options={withKnown(
+                  (roles.data?.results ?? []).map((r) => ({
+                    id: r.id,
+                    name: r.name,
+                    color: r.color,
+                  })),
+                  // Set, even to null: it is a coloured row.
+                  channel?.roles?.map((r) => ({ ...r, color: r.color ?? null }))
+                )}
+                value={roleIds}
+                onChange={setRoleIds}
+                placeholder="Add role…"
+                searchPlaceholder="Search roles…"
+                emptyText="No device roles."
+              />
+            </Field>
+            <FormTags
+              label="Tags"
+              value={tagIds}
+              onChange={setTagIds}
+              error={fieldErrors.tag_ids}
+            />
+          </FormSection>
+
           <FormSection title="Status changes" card>
             <FormCheckbox
               label="Send raw status changes"
@@ -374,6 +504,7 @@ export function ChannelForm({
                     value={statusInterval}
                     onChange={setStatusInterval}
                     hint="Minutes between mini-digests."
+                    error={fieldErrors.status_change_interval_minutes}
                     inputClassName="w-32"
                   />
                 )}
@@ -394,6 +525,7 @@ export function ChannelForm({
                     label="Subnet"
                     value={matchPrefix}
                     onChange={setMatchPrefix}
+                    error={fieldErrors.match_prefix}
                   />
                 )}
                 {scopeKind === "device" && (
@@ -401,6 +533,7 @@ export function ChannelForm({
                     label="Device"
                     value={matchDevice}
                     onChange={setMatchDevice}
+                    error={fieldErrors.match_device}
                   />
                 )}
                 <p className="text-[12px] text-muted-foreground">

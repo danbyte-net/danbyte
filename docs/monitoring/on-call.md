@@ -4,9 +4,7 @@ icon: lucide/phone-call
 
 # On-call
 
-See who is on call, and plan who is next. You find it under **Monitoring → On-call**.
-
-On-call doesn't send messages. Alerts go to your [channels](notifications.md) as before.
+See who is on call, plan who is next, and send alerts to that person by mail. You find it under **Monitoring → On-call**.
 
 ## Make a team
 
@@ -24,6 +22,7 @@ A person marked **No email** or **Account turned off** can be added, but counts 
 | **Time zone** | The handovers and hours are on this clock |
 | **On call** | **Always**, or **Only in these hours** |
 | **Outside these hours** | Wait until the hours start, or go to the fallback |
+| **Handover mail** | A mail to the person whose turn begins. The team must be on an [email channel](#mail) |
 | **If nobody acknowledges** | Who is next, and after how many minutes |
 
 A team without a rotation has only the shifts you add.
@@ -32,6 +31,47 @@ A team without a rotation has only the shifts you add.
 
 Edit the team. **Change from** is the day the new order begins, at first the next handover. The turns before it stay as they are.
 The first person in the list has the first turn.
+
+## Mail alerts to the person on call {#mail}
+
+1. Open **Monitoring → Alerts → Channels** and press **New channel**, or edit an email channel.
+2. Choose **Email** and add the team under **On-call teams**. Other **Recipients** are optional then.
+3. Under **Only for**, choose the sites, device roles or tags whose alerts this team gets. Empty is all.
+4. Open the team and press **Send test**. Point at the button to see who gets it. Outside the hours of a team that waits, nobody does.
+
+With several teams, make a channel for each.
+
+A line on top of the on-call page says when no mails can go out, with a link to the place that fixes it.
+
+### If nobody acknowledges
+
+| Mail to | When |
+|---|---|
+| The person on call | At once |
+| The second | After the minutes set on the team |
+| The fallback | After the same time again |
+
+The mails stop when somebody acknowledges the alert, when it is resolved, and while it is silenced or in maintenance.
+When a silence ends and the alert is still open, they start again with the person on call.
+When a mail can't be sent, the next person gets it at once.
+
+### Acknowledge from the mail
+
+Press the button in the mail. The page shows the alerts, and **Acknowledge** takes them. You don't have to sign in.
+The link ends when the alerts are resolved, and after 7 days at the latest.
+
+### See who got a mail
+
+- **Alert history** lists the alerts and who acknowledged them. Click an alert for its mails.
+- **Mails** on the page of a team lists all its mails, also handovers, tests and root causes. Click the alert to open it in the list of alerts.
+- **On call** in the list of [alerts](alerts.md) says who is next, and when. Click it for the mails.
+
+| Status | |
+|---|---|
+| **Sending** | On its way, or tried again |
+| **Sent** | The mail server took it |
+| **Failed** | It couldn't be sent. **Problem** says why |
+| **Skipped** | The person has no email address, or the account is turned off |
 
 ## Plan around the rotation
 

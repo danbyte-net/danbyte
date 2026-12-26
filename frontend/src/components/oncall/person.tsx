@@ -19,7 +19,11 @@ import {
 } from "@/components/ui/tooltip"
 
 /** Somebody's name, to their contact page for who may open it. */
-export function OnCallPerson({ contact }: { contact: OnCallContact }) {
+export function OnCallPerson({
+  contact,
+}: {
+  contact: { id: string | null; name: string }
+}) {
   const { canDo } = useMe()
   // A past turn keeps the name of a contact that is gone.
   if (!contact.id || !canDo("contact", "view"))

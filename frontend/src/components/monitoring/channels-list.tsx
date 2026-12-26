@@ -14,6 +14,7 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { ColorBadge } from "@/components/cells/color-badge"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
@@ -69,6 +70,7 @@ export function ChannelsList() {
     onError: (err) => apiErrorToast(err),
   })
 
+  const withTeams = rows.some((c) => c.oncall_teams?.length)
   const columns: ColumnDef<NotificationChannel>[] = [
     {
       id: "channel",
@@ -101,6 +103,23 @@ export function ChannelsList() {
         </span>
       ),
     },
+    // Only where a channel has one.
+    ...(withTeams
+      ? [
+          {
+            id: "oncall_teams",
+            enableSorting: false,
+            header: "On-call teams",
+            cell: ({ row }) => (
+              <span className="flex items-center gap-1">
+                {row.original.oncall_teams?.map((t) => (
+                  <ColorBadge key={t.id} name={t.name} color={t.color} />
+                ))}
+              </span>
+            ),
+          } satisfies ColumnDef<NotificationChannel>,
+        ]
+      : []),
     {
       id: "min_severity",
       accessorFn: (c) => c.min_severity,

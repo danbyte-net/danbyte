@@ -242,5 +242,9 @@ describe("a page that needs a job", () => {
     expect(jobsOfPage("/devices")).toEqual([])
     expect(jobsOfPage("/prefixes/1")).toEqual([])
     expect(jobsOfPage("/monitoring/checks")).toContain("dispatch")
+    // The second mails the next person when nobody acknowledges.
+    const oncall = ["oncall", "alert-maintenance"]
+    expect(jobsOfPage("/monitoring/on-call")).toEqual(oncall)
+    expect(jobsOfPage("/monitoring/on-call/t1")).toEqual(oncall)
   })
 })

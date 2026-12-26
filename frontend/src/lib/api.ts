@@ -11645,6 +11645,12 @@ export interface MonitoringAlert {
   acknowledged: boolean
   acknowledged_at: string | null
   acknowledged_by_name: string | null
+  /** Set when a contact did it, with the link in an on-call mail. No id when
+   * the reader may not see that person. */
+  acknowledged_by_contact?: { id: string | null; name: string } | null
+  /** The steps of the on-call mails (#245); null when there are none, and once
+   * it is resolved. */
+  oncall?: OnCallProgress | null
   ack_note: string
   silenced: boolean
   flapping: boolean
@@ -11655,6 +11661,13 @@ export interface MonitoringAlert {
   notify_state: AlertNotifyState
   notify_after: string | null
   root_cause: AlertRootCause | null
+}
+
+/** How far the on-call mails of an alert are. */
+export interface OnCallProgress {
+  state: "waiting" | "acknowledged" | "stopped" | "done"
+  next_at: string | null
+  next_contact: { id: string | null; name: string } | null
 }
 
 export type AlertNotifyState = "sent" | "held" | "explained" | "withheld"
@@ -13447,6 +13460,12 @@ export interface NotificationChannel {
   match_prefix: string | null
   match_ip: string | null
   match_device: string | null
+  /** Mail channels: the teams whose person on call gets the mail (#245). */
+  oncall_teams?: { id: string; name: string; color: string }[]
+  /** Only alerts of these. Empty is no limit. */
+  sites?: { id: string; name: string }[]
+  roles?: { id: string; name: string; color?: string }[]
+  tags?: Tag[]
   /** Credentials are write-only; reads only say whether one is stored. The
    *  webhook `url` and PagerDuty `routing_key` are sent inside `config`. */
   bot_token_set: boolean

@@ -305,6 +305,48 @@ export const PagerWords = createContext<PagerWordsValue>({
   forward: "Next",
 })
 
+/** "Page 2 of 7", back and forward. Also for a table without a pager of its
+ * own. One page needs none: "Page 1 of 1 · Prev · Next" under a three-row
+ * table is chrome with nothing to do. */
+export function PageButtons({
+  page,
+  pageCount,
+  onPageChange,
+}: {
+  /** From 1. */
+  page: number
+  pageCount: number
+  onPageChange: (page: number) => void
+}) {
+  const words = useContext(PagerWords)
+  if (pageCount <= 1) return null
+  return (
+    <>
+      <span className="num">
+        Page {page} of {pageCount}
+      </span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-6 px-2 text-xs"
+        onClick={() => onPageChange(page - 1)}
+        disabled={page <= 1}
+      >
+        {words.back}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-6 px-2 text-xs"
+        onClick={() => onPageChange(page + 1)}
+        disabled={page >= pageCount}
+      >
+        {words.forward}
+      </Button>
+    </>
+  )
+}
+
 export function DataTable<T>({
   columns: ownColumns,
   data,
@@ -343,7 +385,6 @@ export function DataTable<T>({
   pinnable = true,
 }: DataTableProps<T>) {
   const setMark = useSetMarks()
-  const pagerWords = useContext(PagerWords)
   const [localSorting, setLocalSorting] = useState<SortingState>([])
   const sorting = serverSorting ? serverSorting.sorting : localSorting
   const setSorting = (updater: Updater<SortingState>) => {
@@ -1643,54 +1684,17 @@ export function DataTable<T>({
                   </Select>
                 </span>
               )}
-              {/* One page needs no pager: "Page 1 of 1 · Prev · Next" under
-                a three-row table is chrome with nothing to do. */}
-              {pageTotal > 1 && (
-                <span className="num">
-                  Page{" "}
-                  {serverPagination?.page ??
-                    table.getState().pagination.pageIndex + 1}{" "}
-                  of {pageTotal}
-                </span>
-              )}
-              {pageTotal > 1 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2 text-xs"
-                  onClick={() =>
-                    serverPagination
-                      ? serverPagination.onPageChange(serverPagination.page - 1)
-                      : table.previousPage()
-                  }
-                  disabled={
-                    serverPagination
-                      ? serverPagination.page <= 1
-                      : !table.getCanPreviousPage()
-                  }
-                >
-                  {pagerWords.back}
-                </Button>
-              )}
-              {pageTotal > 1 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2 text-xs"
-                  onClick={() =>
-                    serverPagination
-                      ? serverPagination.onPageChange(serverPagination.page + 1)
-                      : table.nextPage()
-                  }
-                  disabled={
-                    serverPagination
-                      ? serverPagination.page >= serverPagination.pageCount
-                      : !table.getCanNextPage()
-                  }
-                >
-                  {pagerWords.forward}
-                </Button>
-              )}
+              <PageButtons
+                page={
+                  serverPagination?.page ??
+                  table.getState().pagination.pageIndex + 1
+                }
+                pageCount={pageTotal}
+                onPageChange={
+                  serverPagination?.onPageChange ??
+                  ((n) => table.setPageIndex(n - 1))
+                }
+              />
             </div>
           </div>
         )}

@@ -13,6 +13,8 @@ import { SegmentedTabs } from "@/components/segmented-tabs"
 import { TableActions } from "@/components/table-actions"
 import { Button } from "@/components/ui/button"
 import { buildOnCallTeamColumns } from "@/components/columns/oncall-team-columns"
+import { OnCallHistory } from "@/components/oncall/alert-history"
+import { MailProblem } from "@/components/oncall/mail-problem"
 import { OnCallScheduleView } from "@/components/oncall/on-call-schedule"
 import { OnCallTeamDeleteDialog } from "@/components/oncall/team-delete-dialog"
 import { useOnCallTeams } from "@/components/oncall/use-oncall"
@@ -21,10 +23,11 @@ export const Route = createFileRoute("/monitoring_/on-call/")({
   component: OnCallPage,
 })
 
-const TABS = ["schedule", "teams"] as const
+const TABS = ["schedule", "teams", "history"] as const
 const TAB_ITEMS = [
   { value: "schedule", label: "Schedule" },
   { value: "teams", label: "Teams" },
+  { value: "history", label: "Alert history" },
 ] as const
 
 function OnCallPage() {
@@ -76,11 +79,12 @@ function OnCallPage() {
           items={TAB_ITEMS}
         />
       }
-      count={schedule || !teams.data ? undefined : rows.length}
+      count={tab === "teams" && teams.data ? rows.length : undefined}
       add={
-        !schedule || none
+        tab === "teams" || none
           ? addTeam
-          : canChange && (
+          : schedule &&
+            canChange && (
               <Button
                 size="sm"
                 writes="POST /api/oncall/shifts/"
@@ -112,11 +116,12 @@ function OnCallPage() {
               Time away
             </Button>
           )
-        ) : (
+        ) : tab === "teams" ? (
           <TableActions ioType="oncallteam" />
-        )
+        ) : undefined
       }
       query={teams}
+      summary={!none && <MailProblem />}
     >
       {none ? (
         <EmptyState title="No on-call teams yet.">
@@ -129,6 +134,8 @@ function OnCallPage() {
           away={away}
           onAway={setAway}
         />
+      ) : tab === "history" ? (
+        <OnCallHistory teams={rows} />
       ) : (
         <DataTable
           data={rows}

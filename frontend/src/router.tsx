@@ -2,6 +2,8 @@ import { createRouter as createTanStackRouter } from "@tanstack/react-router"
 import { getGlobalStartContext } from "@tanstack/react-start"
 import { routeTree } from "./routeTree.gen"
 import { reloadForNewBuild } from "@/lib/lazy-chunk"
+// Before the router: it takes the token out of the address first.
+import "@/lib/link-token"
 import { parseSearch, stringifySearch } from "@/lib/search-params"
 
 // Recover from stale asset graphs after a redeploy/upgrade.

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  alertSearch,
   atWall,
   badgeState,
   coverDraft,
   gapDraft,
   hoursText,
+  minutesText,
   nextHandoverDay,
   nextTurns,
   reachNow,
@@ -269,4 +271,22 @@ it("writes turn lengths and hours in words", () => {
       ],
     })
   ).toBe("Mon-Wed 08:00-17:00, Sat 09:00-12:00 and 13:00-15:00")
+})
+
+it("says how long an acknowledgement took", () => {
+  expect([0, 4, 60, 80, 1440, 1630].map(minutesText)).toEqual([
+    "0 min",
+    "4 min",
+    "1 h",
+    "1 h 20 min",
+    "1 d",
+    "1 d 3 h",
+  ])
+})
+
+it("finds the alert of a mail in the list of alerts", () => {
+  const q = (target: string) => alertSearch({ target, status: "firing" }).q
+  expect(q("10.0.0.7, core-01")).toBe("10.0.0.7")
+  expect(q("2001:db8::7, core-01")).toBe("2001:db8::7")
+  expect(q("shop.example.org:443 (www.example.org)")).toBe("shop.example.org")
 })

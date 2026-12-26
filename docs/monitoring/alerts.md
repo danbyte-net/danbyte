@@ -12,6 +12,7 @@ Down and stale are critical and degraded is a warning, unless you add rules. Whe
 ## Handle an alert
 
 - **Acknowledge** it to show that somebody is on it. Reminders and escalation stop. The alert stays until the check is up.
+- **On call** says who [on call](on-call.md#mail) gets the next mail, and when. Click it for the mails so far.
 - **Silence** it when you know about it, for example while you work on the device. See [Silences](#silences-and-maintenance-windows).
 
 ## Rules {#alert-rules}

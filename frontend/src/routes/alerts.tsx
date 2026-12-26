@@ -2,11 +2,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useEffect, useMemo, useState } from "react"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
 
-import {
-  api,
-  type AlertLifecycle,
-  type AlertSeverity,
-  type AlertsResponse,
+import { api } from "@/lib/api"
+import type {
+  AlertLifecycle,
+  AlertSeverity,
+  AlertsResponse,
+  MonitoringAlert,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { decodeText } from "@/lib/url-filters"
@@ -22,6 +23,7 @@ import { DataTable } from "@/components/data-table"
 import { FacetGroup, FilterRail } from "@/components/filter-rail"
 import { ListPageShell } from "@/components/list-page-shell"
 import { buildAlertColumns } from "@/components/columns/alert-columns"
+import { AlertMailsDialog } from "@/components/oncall/alert-mails"
 import { AlertRulesList } from "@/components/monitoring/alert-rules"
 import { PortRulesList } from "@/components/monitoring/port-rules"
 import { ChannelsList } from "@/components/monitoring/channels-list"
@@ -178,7 +180,13 @@ function AlertsPage() {
     </FilterRail>
   )
 
-  const columns = useMemo(() => buildAlertColumns(), [])
+  // The column is there when an alert mailed somebody on call (#245).
+  const [mailsOf, setMailsOf] = useState<MonitoringAlert | null>(null)
+  const hasOnCall = rows.some((a) => a.oncall)
+  const columns = useMemo(
+    () => buildAlertColumns({ onMails: hasOnCall ? setMailsOf : undefined }),
+    [hasOnCall]
+  )
   const explainedCount = counts.explained ?? 0
 
   const secondaryTab =
@@ -301,6 +309,7 @@ function AlertsPage() {
             columns={columns}
             flexColumn="check"
           />
+          <AlertMailsDialog alert={mailsOf} onClose={() => setMailsOf(null)} />
         </ListPageShell>
       )}
     </div>

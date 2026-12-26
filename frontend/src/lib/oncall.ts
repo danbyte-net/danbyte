@@ -1,4 +1,9 @@
-import type { BusinessHours, Tag } from "@/lib/api"
+import type {
+  AlertLifecycle,
+  AlertSeverity,
+  BusinessHours,
+  Tag,
+} from "@/lib/api"
 import { momentsOf } from "@/lib/date-input"
 import { addDays, dayIn, daysBetween } from "@/lib/datetime"
 import { naturalCompare } from "@/lib/natural-sort"
@@ -54,6 +59,8 @@ export interface OnCallTeam {
   hours: BusinessHours
   outside_hours: "wait" | "fallback"
   step_minutes: number
+  /** Mails the person whose turn begins. */
+  handover_mail?: boolean
   /** Null: the next in the rotation. */
   second: OnCallContact | null
   rotations: OnCallRotation[]
@@ -139,6 +146,66 @@ export interface OnCallNow {
   hide_when_empty: boolean
   active: boolean
   teams: OnCallNowTeam[]
+  mail_ready?: boolean
+  /** Why alerts reach nobody by mail; empty when they do. */
+  mail_problem?: "" | "no_server" | "no_channel"
+}
+
+/** One mail to somebody on call. */
+export interface OnCallDelivery {
+  id: string
+  /** Null for a handover, a test and a root cause. */
+  alert: OnCallAlert | null
+  root_cause?: { id: string; name: string } | null
+  team: OnCallTeamMini | null
+  contact: { id: string | null; name: string }
+  address: string
+  /** Null when it isn't one of the three steps. */
+  step: number | null
+  reason:
+    | "on_call"
+    | "second"
+    | "fallback"
+    | "gap"
+    | "handover"
+    | "test"
+    | "root_cause"
+    | "resolved"
+  /** "sending": not sent yet, or tried again; `error` then says why. */
+  status: "sending" | "sent" | "failed" | "skipped"
+  /** Why it failed or was skipped. */
+  error: string
+  created_at: string
+  sent_at: string | null
+}
+
+export interface OnCallAlert {
+  id: string
+  /** "HTTPS is down". */
+  title: string
+  severity: AlertSeverity
+  status: AlertLifecycle
+  target: string
+}
+
+/** An alert that mails went out for. */
+export interface OnCallHistoryAlert extends OnCallAlert {
+  state: "open" | "acknowledged" | "resolved"
+  teams: OnCallTeamMini[]
+  opened_at: string
+  acknowledged_at: string | null
+  acknowledged_by: string | null
+  minutes_to_ack: number | null
+  /** Mails its steps sent. */
+  steps: number
+  last_contact: { id: string | null; name: string } | null
+}
+
+export interface OnCallTestAnswer {
+  contact: { id: string | null; name: string } | null
+  address: string
+  status: OnCallDelivery["status"]
+  error: string
 }
 
 // ─── Words ──────────────────────────────────────────────────────────────
@@ -152,6 +219,52 @@ const REASONS: Record<OnCallReason, string> = {
 
 export function reasonText(reason: OnCallReason | null): string {
   return reason ? REASONS[reason] : ""
+}
+
+const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
+  on_call: "On call",
+  second: "Second",
+  fallback: "Fallback",
+  gap: "Nobody on call",
+  handover: "Handover",
+  test: "Test",
+  root_cause: "Root cause",
+  resolved: "Resolved",
+}
+
+/** Why this person got the mail. */
+export function mailReasonText(reason: OnCallDelivery["reason"]): string {
+  return MAIL_REASONS[reason]
+}
+
+/** Finds an alert in the list of alerts. Its target is the address or
+ * "host:port (name)", then the device. */
+export function alertSearch(a: Pick<OnCallAlert, "target" | "status">) {
+  const where = a.target.split(/[ ,]/)[0]
+  // More than one colon is an IPv6 address, not a port.
+  const q = where.split(":").length === 2 ? where.split(":")[0] : where
+  return { q, state: a.status }
+}
+
+/** "4 min", "1 h 20 min", "2 d 3 h". */
+export function minutesText(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes))
+  const parts: [number, string][] =
+    m < 60
+      ? [[m, "min"]]
+      : m < 24 * 60
+        ? [
+            [Math.floor(m / 60), "h"],
+            [m % 60, "min"],
+          ]
+        : [
+            [Math.floor(m / (24 * 60)), "d"],
+            [Math.floor((m % (24 * 60)) / 60), "h"],
+          ]
+  return parts
+    .filter(([n], i) => i === 0 || n > 0)
+    .map(([n, unit]) => `${n} ${unit}`)
+    .join(" ")
 }
 
 /** "Cover for Jonas Keller", "Rotation", "Shift". */
@@ -241,7 +354,10 @@ export function reachNow(
 const MINUTE = 60_000
 
 /** When to ask again, in ms: at the next handover, and once a minute. */
-export function refreshIn(now: OnCallNow | undefined, at: number): number {
+export function refreshIn(
+  now: { teams: readonly { end: string | null }[] } | undefined,
+  at: number
+): number {
   const ends = (now?.teams ?? [])
     .map((t) => (t.end ? Date.parse(t.end) - at : NaN))
     .filter((ms) => ms > 0)
