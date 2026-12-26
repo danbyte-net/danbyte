@@ -41,6 +41,7 @@ export function TableLayoutsCard() {
         order: mine.data?.order ?? [],
         hidden: mine.data?.hidden ?? [],
         ...(mine.data?.pinned ? { pinned: mine.data.pinned } : {}),
+        ...(mine.data?.widths ? { widths: mine.data.widths } : {}),
         forced: summary.data?.[id]?.is_forced ?? false,
       })
     },

@@ -369,9 +369,12 @@ export function PresetDialog({
                       <span className="min-w-0 flex-1 truncate">
                         {tableLabel(id)}
                       </span>
-                      <Badge variant="secondary" className="num">
-                        {c.shown} shown
-                      </Badge>
+                      {/* A layout with only widths names no columns. */}
+                      {c.shown > 0 && (
+                        <Badge variant="secondary" className="num">
+                          {c.shown} shown
+                        </Badge>
+                      )}
                       {c.hidden > 0 && (
                         <Badge variant="secondary" className="num">
                           {c.hidden} hidden
@@ -380,6 +383,11 @@ export function PresetDialog({
                       {c.pinned > 0 && (
                         <Badge variant="secondary" className="num">
                           {c.pinned} pinned
+                        </Badge>
+                      )}
+                      {c.widths > 0 && (
+                        <Badge variant="secondary" className="num">
+                          {c.widths} resized
                         </Badge>
                       )}
                       <Tooltip>

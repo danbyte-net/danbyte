@@ -20,6 +20,9 @@ The endpoints behind [lists and columns](../../features/table-preferences.md), [
 | `POST /api/notifications/read/` | Marks them read: `{"ids": […]}` or `{"all": true}` |
 | `GET`, `PUT`, `DELETE /api/prefs/sidebar/default/` | The menu that the tenant starts with |
 
+`PUT /api/prefs/columns/<table>/` takes `order` and `hidden`, and if you want `pinned` (a list) and `widths` (`{"name": 220}`, whole pixels from 48 to 2000). If you leave
+out `pinned` or `widths`, they stay as they are. Send them empty to clear them.
+
 Two keys of `/api/me/prefs/` hold more than a value:
 
 - `tab_pins`: `{"/devices/$id": ["snmp", "routing"]}`. `null` removes all.

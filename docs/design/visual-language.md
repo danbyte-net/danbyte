@@ -504,6 +504,20 @@ table where pinning makes no sense passes `pinnable={false}`. A page's
 own row colour goes in `rowStyle`, which reaches the stuck cells; a background
 in `rowClassName` does not.
 
+**Column widths.** Every `DataTable` header has a handle at its right edge
+(`components/column-resize-handle.tsx`), except the row tick and the row
+actions; a page does nothing for it. The table keeps its automatic layout. A
+resized column holds its width on the header cell alone (`data-sized` and
+`--cw`, styles.css), and one generated rule (`cutCellsCss` in
+`lib/column-widths.ts`) lets its body cells be cut to it. The free space goes
+where it always goes: to the `flexColumn`, else to the automatic columns. When
+the `flexColumn` has a width, the last automatic column takes the space; when
+all have one, the last column grows, never the actions. A drag changes the one
+header cell and renders nothing; it is saved once, at the end, as `widths`
+beside `order` and `hidden`. A cell is cut with an ellipsis when its text sits in
+the cell or in a direct child, so do not wrap a cell's text in more elements than it
+needs. Only one handle per table is a tab stop; Up and Down reach the others.
+
 **What makes a row render again.** A table row (`components/data-table-row.tsx`)
 renders only when its own data, the columns, its tick, its class or its style
 changed, so a tick on a page of a thousand rows renders one. Per-row state

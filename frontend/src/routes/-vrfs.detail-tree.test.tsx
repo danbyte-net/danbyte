@@ -65,6 +65,7 @@ vi.mock("@/lib/use-table-preference", () => ({
       order: rail ? storedMode : [],
       hidden: [],
       pinned: [],
+      widths: {},
       isForced: false,
       hasUserRow: false,
       presetName: null,

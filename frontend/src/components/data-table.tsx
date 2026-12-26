@@ -45,6 +45,7 @@ import {
 } from "lucide-react"
 
 import { ColumnsMenu } from "@/components/column-menu"
+import { ColumnResizeHandle } from "@/components/column-resize-handle"
 import {
   DataTableRow,
   pinProps,
@@ -77,11 +78,14 @@ import {
   togglePin,
   type PinLayout,
 } from "@/lib/column-pins"
+import { canResize, cutCellsCss, stretchColumn } from "@/lib/column-widths"
+import type { ColumnWidths } from "@/lib/column-widths"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { rowsNearScreen } from "@/lib/rows-near-screen"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { coerce, exportTable, type ExportFormat } from "@/lib/table-export"
 import { listCapExportNote, useListCap } from "@/lib/list-cap"
@@ -104,6 +108,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -693,6 +698,7 @@ export function DataTable<T>({
   }
   const resetLayout = () => {
     setSessionVisibility({})
+    setWidthsNow(null)
     pref.reset()
   }
   const groupFor = (id: string): ColumnGroup =>
@@ -752,6 +758,26 @@ export function DataTable<T>({
     if (!tableId) setSessionPins(next)
     else if (!pref.isForced) pref.setLayout({ pinned: next })
   }
+
+  // ─── Column widths ─────────────────────────────────────────────────────
+  // Dragged at the edge of a header (ColumnResizeHandle), and part of the
+  // saved layout. `widthsNow` is what was just set: all there is on a table
+  // without a saved layout, else only until the saved one says the same.
+  const [widthsNow, setWidthsNow] = useState<ColumnWidths | null>(null)
+  const widths = widthsNow ?? pref.widths
+  useEffect(() => setWidthsNow(null), [pref.widths])
+  const canSetWidths = pref.loaded && !pref.isForced
+  const setWidth = (id: string, width: number | null) => {
+    if (width === null && !(id in widths)) return
+    const next = { ...widths }
+    if (width === null) delete next[id]
+    else next[id] = width
+    setWidthsNow(next)
+    if (tableId) pref.setLayout({ widths: next })
+  }
+  // While a width is dragged nothing is measured or rendered: a new place for
+  // a pinned column would draw every row again at each move.
+  const draggingWidth = useRef(false)
 
   const bodyRef = useRef<HTMLTableSectionElement>(null)
   useOpenRows(bodyRef)
@@ -997,6 +1023,7 @@ export function DataTable<T>({
     setFrameWidth(frame.clientWidth)
     if (typeof ResizeObserver === "undefined") return
     const ro = new ResizeObserver(() => {
+      if (draggingWidth.current) return
       setFrameWidth(frame.clientWidth)
       setMeasure((n) => n + 1)
     })
@@ -1006,6 +1033,7 @@ export function DataTable<T>({
     return () => ro.disconnect()
   }, [hscroll.frameRef])
   useLayoutEffect(() => {
+    if (draggingWidth.current) return
     const frame = hscroll.frameRef.current
     let next = NO_PIN_LAYOUT
     if (frame && pinnedSet.size) {
@@ -1039,6 +1067,13 @@ export function DataTable<T>({
     return () => scroller.removeEventListener("scroll", update)
   }, [pins, hscroll.frameRef])
   const visibleColumns = table.getVisibleLeafColumns()
+  const shownIds = visibleColumns.map((c) => c.id)
+  const stretch = stretchColumn(shownIds, widths, flexColumn)
+  const cutCss = cutCellsCss(
+    `table[data-widths="${tableKey}"]`,
+    shownIds.flatMap((id, i) => (canResize(id) && id in widths ? [i] : []))
+  )
+  const firstResizable = shownIds.find(canResize)
   const liveRows = table.getRowModel().rows
   // Another page of rows (a filter, a sort, the next page) is drawn behind the
   // old one, in steps the browser can answer a click between: a thousand rows
@@ -1313,6 +1348,14 @@ export function DataTable<T>({
                           </div>
                         )
                       })}
+                    {Object.keys(widths).length > 0 && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => setWidthsNow(null)}>
+                          Reset widths
+                        </DropdownMenuItem>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -1352,7 +1395,11 @@ export function DataTable<T>({
             className="pointer-events-none absolute inset-0 z-[5] animate-in bg-background/40 delay-150 duration-100 fill-mode-both fade-in"
           />
         )}
-        <Table data-stripes={stripes ? "on" : "off"}>
+        {cutCss && <style>{cutCss}</style>}
+        <Table
+          data-stripes={stripes ? "on" : "off"}
+          data-widths={cutCss ? tableKey : undefined}
+        >
           {/* The header tint is mixed into an opaque colour, never an alpha:
               rows and columns that scroll under a sticky header (or under the
               pinned actions cell) must not show through it. */}
@@ -1365,42 +1412,84 @@ export function DataTable<T>({
           >
             {table.getHeaderGroups().map((hg) => (
               <TableRow key={hg.id}>
-                {hg.headers.map((h) => (
-                  <TableHead
-                    key={h.id}
-                    data-col={h.column.id}
-                    {...pinProps(h.column.id, pins, stuck)}
-                    className={
-                      "text-xs " +
-                      (flexColumn && h.column.id === flexColumn
-                        ? "w-full "
-                        : "whitespace-nowrap ") +
-                      // The chrome columns hug their content. `w-px` + nowrap
-                      // is the shrink-to-fit idiom: without it an auto-layout
-                      // table pools its slack in the trailing column, which
-                      // left a wide empty band in front of the row actions on
-                      // every table that doesn't name a flexColumn.
-                      (h.column.id === "actions" || h.column.id === "select"
-                        ? "w-px "
-                        : "") +
-                      // Pin the row-actions column to the right edge so Edit/
-                      // Delete stay reachable on wide tables (many columns) that
-                      // scroll horizontally, instead of vanishing off the edge.
-                      (h.column.id === "actions"
-                        ? "sticky right-0 z-20 bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] shadow-[inset_1px_0_0_var(--border)]"
-                        : "") +
-                      // A pinned column sticks to the left at its measured
-                      // offset (pinProps), over an opaque header tint.
-                      (h.column.id in pins.left
-                        ? " sticky z-20 bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))]"
-                        : "")
-                    }
-                  >
-                    {h.isPlaceholder
-                      ? null
-                      : flexRender(h.column.columnDef.header, h.getContext())}
-                  </TableHead>
-                ))}
+                {hg.headers.map((h) => {
+                  const id = h.column.id
+                  const leaf = !h.isPlaceholder && h.subHeaders.length === 0
+                  const resizable = leaf && canSetWidths && canResize(id)
+                  const width =
+                    leaf && canResize(id) && id in widths
+                      ? widths[id]
+                      : undefined
+                  const pin = pinProps(id, pins, stuck)
+                  const nameId = `${tableKey}-${h.id}`
+                  return (
+                    <TableHead
+                      key={h.id}
+                      data-col={id}
+                      {...pin}
+                      // A set width: styles.css holds the column to it. "fill" is
+                      // one that also takes the free space.
+                      {...(width !== undefined && {
+                        "data-sized": id === stretch ? "fill" : "",
+                        style: {
+                          ...pin.style,
+                          "--cw": `${width}px`,
+                        } as React.CSSProperties,
+                      })}
+                      // The handle's name is not part of the column's.
+                      aria-labelledby={resizable ? nameId : undefined}
+                      className={
+                        "text-xs " +
+                        ((flexColumn && id === flexColumn) ||
+                        (leaf && id === stretch)
+                          ? "w-full "
+                          : "whitespace-nowrap ") +
+                        // The chrome columns hug their content. `w-px` + nowrap
+                        // is the shrink-to-fit idiom: without it an auto-layout
+                        // table pools its slack in the trailing column, which
+                        // left a wide empty band in front of the row actions on
+                        // every table that doesn't name a flexColumn.
+                        (id === "actions" || id === "select" ? "w-px " : "") +
+                        // Pin the row-actions column to the right edge so Edit/
+                        // Delete stay reachable on wide tables (many columns) that
+                        // scroll horizontally, instead of vanishing off the edge.
+                        (id === "actions"
+                          ? "sticky right-0 z-20 bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] shadow-[inset_1px_0_0_var(--border)]"
+                          : "") +
+                        // A pinned column sticks to the left at its measured
+                        // offset (pinProps), over an opaque header tint.
+                        (id in pins.left
+                          ? // Clipped: a sort button hangs over the left edge, and in a
+                            // stuck cell it would cover the handle before it.
+                            " sticky z-20 overflow-clip bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))]"
+                          : "") +
+                        (resizable && !(id in pins.left) ? " relative" : "")
+                      }
+                    >
+                      {h.isPlaceholder ? null : leaf && canResize(id) ? (
+                        <span id={nameId} className="contents">
+                          {flexRender(
+                            h.column.columnDef.header,
+                            h.getContext()
+                          )}
+                        </span>
+                      ) : (
+                        flexRender(h.column.columnDef.header, h.getContext())
+                      )}
+                      {resizable && (
+                        <ColumnResizeHandle
+                          label={resolveColumnLabel(id, h.column.columnDef)}
+                          width={width}
+                          tabStop={id === firstResizable}
+                          onDragging={(on) => {
+                            draggingWidth.current = on
+                          }}
+                          onResize={(w) => setWidth(id, w)}
+                        />
+                      )}
+                    </TableHead>
+                  )
+                })}
               </TableRow>
             ))}
           </TableHeader>
@@ -1944,9 +2033,13 @@ export function SortHeader({
       }
       onClick={() => column.toggleSorting(sorted === "asc")}
     >
-      {label}
+      {/* Cut when the column is narrower; the arrow stays. */}
+      <span className="truncate">{label}</span>
       <Icon
-        className={cn("ml-1 h-3 w-3", sorted ? "opacity-100" : "opacity-60")}
+        className={cn(
+          "ml-1 h-3 w-3 shrink-0",
+          sorted ? "opacity-100" : "opacity-60"
+        )}
       />
     </Button>
   )
@@ -1965,27 +2058,6 @@ export function hasDistinctIds(rows: readonly unknown[]): boolean {
     seen.add(key)
   }
   return true
-}
-
-/** The first and last row on screen, by their place in the body; null on a
- * page short enough to draw whole. */
-function rowsNearScreen(
-  body: HTMLTableSectionElement | null
-): [number, number] | null {
-  const rows = body?.rows
-  if (!rows || rows.length <= 200) return null
-  // The first row for which `past` holds; rows only go down the page.
-  const find = (past: (r: DOMRect) => boolean) => {
-    let lo = 0
-    let hi = rows.length
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (past(rows[mid].getBoundingClientRect())) hi = mid
-      else lo = mid + 1
-    }
-    return lo
-  }
-  return [find((r) => r.bottom > 0), find((r) => r.top > window.innerHeight)]
 }
 
 /** `next`, or the value before it while the two are `same`. */

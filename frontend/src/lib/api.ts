@@ -1085,6 +1085,8 @@ export interface ColumnPrefData {
   /** Column ids pinned to the left edge, in pin order. Absent on layouts
    * saved before pins existed - read as none. */
   pinned?: string[]
+  /** Column id → width in whole pixels. A column without one is automatic. */
+  widths?: Record<string, number>
 }
 
 export interface ColumnPref {

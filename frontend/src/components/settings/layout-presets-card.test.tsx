@@ -77,8 +77,8 @@ const PRESET: LayoutPreset = {
   users: [],
   groups: [{ id: 7, name: "noc" }],
   tables: {
-    devices: { shown: 8, hidden: 3, pinned: 1 },
-    prefixes: { shown: 5, hidden: 0, pinned: 0 },
+    devices: { shown: 8, hidden: 3, pinned: 1, widths: 2 },
+    prefixes: { shown: 5, hidden: 0, pinned: 0, widths: 0 },
   },
   updated_at: null,
   created_by: "admin",
@@ -134,6 +134,7 @@ describe("PresetDialog", () => {
     const onClose = mount(PRESET)
     expect(screen.getByText("8 shown")).toBeTruthy()
     expect(screen.getByText("1 pinned")).toBeTruthy()
+    expect(screen.getByText("2 resized")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /^Remove Prefixes/ }))
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())

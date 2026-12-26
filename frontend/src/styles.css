@@ -322,6 +322,28 @@
   }
 }
 
+/* A table column with a set width (DataTable, lib/column-widths.ts). Its header
+   cell alone holds the width; the body cells follow. Outside the layers, so it
+   wins over the cell's own width utilities. Paper keeps automatic widths. */
+@media screen {
+  th[data-sized] {
+    width: var(--cw);
+    min-width: var(--cw);
+    max-width: var(--cw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The one that also takes the free space. */
+  th[data-sized="fill"] {
+    width: 100%;
+    max-width: none;
+  }
+  /* A sort button starts 0.75rem left of the cell's text. */
+  th[data-sized] button {
+    max-width: calc(100% + 0.75rem);
+  }
+}
+
 /* ─── Site map (Leaflet) ─────────────────────────────────────────────────
    Markers are divIcons styled here so they follow the design system and
    theme. The tile raster gets a dark-mode filter (OSM ships light tiles
