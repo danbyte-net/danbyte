@@ -89,7 +89,12 @@ class OnCallTeam(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
     second = models.ForeignKey(
         "api.Contact", on_delete=models.PROTECT, null=True, blank=True,
         related_name="oncall_second_of",
-        help_text="Who is asked second. Empty = the next in the rotation.",
+        help_text="Who is asked after the standby, or after the person on call when "
+        "there is none. Empty = the next in the rotation.",
+    )
+    skip_second = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Go straight to the fallback instead.",
     )
     handover_mail = models.BooleanField(
         default=True, db_default=True,
@@ -145,6 +150,10 @@ class OnCallMember(models.Model):
     rotation = models.ForeignKey(OnCallRotation, on_delete=models.CASCADE, related_name="members")
     contact = models.ForeignKey("api.Contact", on_delete=protect_while_used, related_name="+")
     position = models.PositiveSmallIntegerField()
+    standby = models.ForeignKey(
+        "api.Contact", on_delete=protect_while_used, null=True, blank=True, related_name="+",
+        help_text="Is asked when this person doesn't acknowledge in their turn.",
+    )
 
     class Meta:
         verbose_name = "on-call member"
@@ -270,7 +279,8 @@ class OnCallAlert(models.Model):
     team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="alert_rows")
     #: ``done``: everybody was asked. ``over``: the alert is resolved.
     state = models.CharField(max_length=8, choices=STATES, default=WAITING)
-    #: The last step taken: 1 the person on call, 2 the second, 3 the fallback.
+    #: The last step taken: 1 the person on call, 2 the standby, 3 the second,
+    #: 4 the fallback.
     step = models.PositiveSmallIntegerField(default=0)
     #: Goes up each time the steps start again.
     round = models.PositiveSmallIntegerField(default=1)
@@ -297,10 +307,11 @@ class AlertDelivery(models.Model):
     one mail share its ``link_hash``. Written before the mail is sent, so a stop
     in between loses nothing (:mod:`oncall.steps`)."""
 
-    ON_CALL, SECOND, FALLBACK, GAP = "on_call", "second", "fallback", "gap"
+    ON_CALL, STANDBY, SECOND = "on_call", "standby", "second"
+    FALLBACK, GAP = "fallback", "gap"
     RESOLVED, ROOT_CAUSE, HANDOVER, TEST = "resolved", "root_cause", "handover", "test"
     REASONS = [
-        (ON_CALL, "On call"), (SECOND, "Second"), (FALLBACK, "Fallback"),
+        (ON_CALL, "On call"), (STANDBY, "Standby"), (SECOND, "Second"), (FALLBACK, "Fallback"),
         (GAP, "Nobody on call"), (RESOLVED, "Resolved"), (ROOT_CAUSE, "Root cause"),
         (HANDOVER, "Handover"), (TEST, "Test"),
     ]

@@ -305,6 +305,32 @@ describe("the team form", () => {
     })
   })
 
+  it("keeps a standby with their person, and skips the second", async () => {
+    const rotation = {
+      ...TEAM.rotations[0],
+      members: [{ ...ANN, standby: EVE }, BEN],
+    }
+    show(
+      <OnCallTeamForm
+        team={{ ...TEAM, skip_second: true, rotations: [rotation] }}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    expect(
+      (await screen.findByLabelText(/^Standby for Ann/)).textContent
+    ).toContain(EVE.name)
+    screen.getByText("After the standby")
+    fireEvent.click(screen.getByRole("button", { name: "Move Ben Keller up" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[0].body).toMatchObject({ skip_second: true, second_id: null })
+    expect(sent[1].body).toMatchObject({
+      member_ids: ["ben", "ann"],
+      standby_ids: [null, "eve"],
+    })
+  })
+
   it("adds a new rotation from the next handover to one that runs", async () => {
     const begun = { ...TEAM.rotations[0], starts_on: "2020-01-06" }
     show(

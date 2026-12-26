@@ -46,6 +46,16 @@ export function OnCallNowTable({ teams }: { teams: OnCallNowTeam[] }) {
             className: "min-w-64",
             cell: (t) => <OnCallNowPerson team={t} />,
           },
+          ...(teams.some((t) => t.standby)
+            ? [
+                {
+                  id: "standby",
+                  header: "Standby",
+                  cell: (t: OnCallNowTeam) =>
+                    t.standby ? <OnCallPerson contact={t.standby} /> : dash,
+                },
+              ]
+            : []),
           {
             id: "phone",
             header: "Phone",

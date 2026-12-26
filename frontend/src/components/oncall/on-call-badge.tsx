@@ -87,6 +87,9 @@ function TeamRow({ team }: { team: OnCallNowTeam }) {
         {!on && reach && (
           <p className="truncate text-xs">Fallback: {reach.name}</p>
         )}
+        {team.standby && (
+          <p className="truncate text-xs">Standby: {team.standby.name}</p>
+        )}
         {team.end && (
           <p className="truncate text-xs text-muted-foreground">
             Until {when(team.end)}

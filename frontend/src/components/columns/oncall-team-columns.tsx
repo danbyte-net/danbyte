@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 
 import { dayIn } from "@/lib/datetime"
 import { rotationOn, turnText } from "@/lib/oncall"
-import type { OnCallTeam } from "@/lib/oncall"
+import type { OnCallMember, OnCallTeam } from "@/lib/oncall"
 import { SortHeader } from "@/components/data-table"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
@@ -14,16 +14,30 @@ import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 import { OnCallNowPerson, OnCallPerson } from "@/components/oncall/person"
 import { useWhen } from "@/components/oncall/use-oncall"
 
+/** "Anna (standby Carla), Bo". */
+export function membersText(members: readonly OnCallMember[]): string {
+  return members
+    .map((m) => (m.standby ? `${m.name} (standby ${m.standby.name})` : m.name))
+    .join(", ")
+}
+
 /** The people of the rotation that counts today, in their order. */
 export function rotationText(t: OnCallTeam): string {
   const r = rotationOn(t.rotations, dayIn(Date.now(), "UTC"))
   if (!r) return ""
-  return `${r.members.map((m) => m.name).join(", ")} · ${turnText(r.turn_days).toLowerCase()}`
+  return `${membersText(r.members)} · ${turnText(r.turn_days).toLowerCase()}`
 }
 
-/** "Next in the rotation after 15 min". */
+/** Who is asked in turn: "Standby, next in the rotation, fallback". */
 export function secondText(t: OnCallTeam): string {
-  return `${t.second?.name ?? "Next in the rotation"} after ${t.step_minutes} min`
+  const r = rotationOn(t.rotations, dayIn(Date.now(), "UTC"))
+  const who = [
+    r?.members.some((m) => m.standby) && "standby",
+    !t.skip_second && (t.second?.name ?? "next in the rotation"),
+    "fallback",
+  ].filter((v): v is string => !!v)
+  who[0] = who[0][0].toUpperCase() + who[0].slice(1)
+  return `${who.join(", ")}. ${t.step_minutes} min each`
 }
 
 function When({ iso }: { iso: string }) {
@@ -77,8 +91,7 @@ export function buildOnCallTeamColumns(opts: {
       id: "second",
       accessorFn: (t) => t.step_minutes,
       header: "If nobody acknowledges",
-      cell: ({ row: { original: t } }) =>
-        `${t.step_minutes} min, then ${t.second?.name ?? "the next"}`,
+      cell: ({ row: { original: t } }) => secondText(t),
     },
     {
       id: "fallback",

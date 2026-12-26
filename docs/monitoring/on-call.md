@@ -11,8 +11,9 @@ See who is on call, plan who is next, and send alerts to that person by mail. Yo
 1. Open **Monitoring → On-call** and press **Add team**.
 2. Give it a name. Its color marks it on the calendar.
 3. Under **Rotation**, add the people in the order they take turns. Drag a person or use the arrows to change the order.
-4. Choose the **Turn length**, the **Handover time** and the **Start**. **Next turns** shows the result.
-5. Choose a **Fallback**: the person to call when nobody is on call.
+4. Choose a **Standby** next to a person, if there is one: who gets the alert when that person doesn't acknowledge. A standby doesn't have to be in the rotation.
+5. Choose the **Turn length**, the **Handover time** and the **Start**. **Next turns** shows the result.
+6. Choose a **Fallback**: the last person to get an alert, and the one to call when nobody is on call.
 
 Pick people from your contacts. The **People** tab has the Danbyte accounts; an account that isn't a contact yet becomes one.
 A person marked **No email** or **Account turned off** can be added, but counts as not on call until that is fixed.
@@ -23,7 +24,7 @@ A person marked **No email** or **Account turned off** can be added, but counts 
 | **On call** | **Always**, or **Only in these hours** |
 | **Outside these hours** | Wait until the hours start, or go to the fallback |
 | **Handover mail** | A mail to the person whose turn begins. The team must be on an [email channel](#mail) |
-| **If nobody acknowledges** | Who is next, and after how many minutes |
+| **If nobody acknowledges** | How many minutes each person has, and who comes after the standby: the next in the rotation, a person you choose, or the fallback |
 
 A team without a rotation has only the shifts you add.
 
@@ -48,8 +49,13 @@ A line on top of the on-call page says when no mails can go out, with a link to 
 | Mail to | When |
 |---|---|
 | The person on call | At once |
-| The second | After the minutes set on the team |
+| The standby of that turn | After the minutes set on the team |
+| The next in the rotation, or the person you chose | After the same time again |
 | The fallback | After the same time again |
+
+A turn without a standby skips that line. With **The fallback** under **If nobody acknowledges**, the third line is skipped.
+
+Example: Anna is on call in week 1 with Carla on standby, and Bo in week 2 with David. Put Anna and Bo in the rotation, with a turn length of a week. Choose Carla as the standby of Anna, and David as the standby of Bo.
 
 The mails stop when somebody acknowledges the alert, when it is resolved, and while it is silenced or in maintenance.
 When a silence ends and the alert is still open, they start again with the person on call.
@@ -79,7 +85,7 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 |---|---|
 | Let somebody take a turn | Click the turn on the calendar and press **Cover this turn** |
 | Add a period by hand | **Add shift** |
-| Plan a vacation | **Time away**. Choose who covers, or leave it to the next in the rotation |
+| Plan a vacation | **Time away**. Choose who covers, or leave it to the standby, else the next in the rotation |
 
 When there are several at the same time, a cover goes before a shift, and a shift before the rotation.
 

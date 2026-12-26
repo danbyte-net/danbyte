@@ -38,6 +38,7 @@ import {
   FormTime,
   useFieldErrors,
 } from "@/components/forms"
+import { dash } from "@/components/cells/dash"
 import { SimpleTable } from "@/components/ui/simple-table"
 import { MembersField } from "./members-field"
 import { useOnCallPeople, useOnCallTeams, useRefreshOnCall } from "./use-oncall"
@@ -120,6 +121,13 @@ export function OnCallTeamForm({
   const base = newestRotation(team?.rotations ?? [])
   const [before] = useState(() => (base ? upNext(base, clock, Date.now()) : []))
   const [members, setMembers] = useState(before)
+  const [standbysBefore] = useState(() =>
+    Object.fromEntries(
+      (base?.members ?? []).map((m) => [m.id, m.standby?.id ?? null])
+    )
+  )
+  const [standbys, setStandbys] =
+    useState<Record<string, string | null>>(standbysBefore)
   const [length, setLength] = useState(
     LENGTHS.some((l) => l.value === String(base?.turn_days ?? 7))
       ? String(base?.turn_days ?? 7)
@@ -143,13 +151,21 @@ export function OnCallTeamForm({
   )
   const [step, setStep] = useState(String(team?.step_minutes ?? 15))
   const [second, setSecond] = useState(team?.second?.id ?? null)
+  const [then, setThen] = useState<string>(
+    team?.skip_second ? "fallback" : team?.second ? "person" : "next"
+  )
   const [fallback, setFallback] = useState(team?.fallback.id ?? null)
   const [handoverMail, setHandoverMail] = useState(team?.handover_mail ?? true)
   const [tagIds, setTagIds] = useState(team?.tags?.map((t) => t.id) ?? [])
   const [customFields, setCustomFields] = useState(team?.custom_fields ?? {})
 
   const known = useMemo(
-    () => [...(base?.members ?? []), team?.second, team?.fallback],
+    () => [
+      ...(base?.members ?? []),
+      ...(base?.members ?? []).map((m) => m.standby),
+      team?.second,
+      team?.fallback,
+    ],
     [base, team]
   )
   const people = useOnCallPeople(known)
@@ -157,6 +173,7 @@ export function OnCallTeamForm({
   const changed =
     !base ||
     members.join() !== before.join() ||
+    members.some((m) => (standbys[m] ?? null) !== standbysBefore[m]) ||
     turnDays !== base.turn_days ||
     time !== base.handover_time.slice(0, 5)
   // A rotation that has not begun may be moved to another day.
@@ -185,7 +202,9 @@ export function OnCallTeamForm({
           outside_hours: outside,
           step_minutes: Number(step),
           handover_mail: handoverMail,
-          second_id: second && (await people.contactId(second)),
+          second_id:
+            then === "person" && second ? await people.contactId(second) : null,
+          skip_second: then === "fallback",
           fallback_id: fallback && (await people.contactId(fallback)),
           tag_ids: tagIds,
           custom_fields: customFields,
@@ -195,13 +214,19 @@ export function OnCallTeamForm({
       if (writesRotation) {
         const ids: string[] = []
         // One at a time: two of them could be the same new contact.
-        for (const m of members) ids.push(await people.contactId(m))
+        const standbyIds: (string | null)[] = []
+        for (const m of members) {
+          ids.push(await people.contactId(m))
+          const s = standbys[m]
+          standbyIds.push(s ? await people.contactId(s) : null)
+        }
         const body = JSON.stringify({
           team_id: saved.id,
           starts_on: start,
           handover_time: time,
           turn_days: turnDays,
           member_ids: ids,
+          standby_ids: standbyIds,
         })
         const same = base && (moved || base.starts_on === start) ? base : null
         if (same)
@@ -233,6 +258,7 @@ export function OnCallTeamForm({
     Date.now(),
     PREVIEW
   )
+  const hasStandby = members.some((m) => standbys[m])
   const inTeamZone = { ...settings, timezone: clock }
 
   return (
@@ -335,11 +361,15 @@ export function OnCallTeamForm({
             <MembersField
               value={members}
               onChange={setMembers}
+              standbys={standbys}
+              onStandby={(person, standby) =>
+                setStandbys((s) => ({ ...s, [person]: standby }))
+              }
               people={people}
               error={
                 base && members.length === 0
                   ? "Add at least one person."
-                  : fieldErrors.member_ids
+                  : (fieldErrors.member_ids ?? fieldErrors.standby_ids)
               }
             />
             {members.length > 0 && (
@@ -438,6 +468,21 @@ export function OnCallTeamForm({
                           flex: true,
                           cell: (t) => people.optionOf(t.member)?.label ?? "…",
                         },
+                        ...(members.some((m) => standbys[m])
+                          ? [
+                              {
+                                id: "standby",
+                                header: "Standby",
+                                flex: true,
+                                cell: (t: { member: string }) => {
+                                  const s = standbys[t.member]
+                                  return s
+                                    ? (people.optionOf(s)?.label ?? "…")
+                                    : dash
+                                },
+                              },
+                            ]
+                          : []),
                       ]}
                     />
                   </Field>
@@ -465,17 +510,30 @@ export function OnCallTeamForm({
                 onChange={setStep}
                 error={fieldErrors.step_minutes}
               />
+              <FormSelect
+                label={hasStandby ? "After the standby" : "Then"}
+                value={then}
+                onChange={(v) => setThen(v ?? "next")}
+                options={[
+                  { value: "next", label: "Next in the rotation" },
+                  { value: "person", label: "A person" },
+                  { value: "fallback", label: "The fallback" },
+                ]}
+                error={fieldErrors.skip_second}
+              />
+            </FormRow>
+            {then === "person" && (
               <FormCombobox
-                label="Then"
+                label="Person"
+                required
                 value={second}
                 onChange={setSecond}
                 options={people.options}
                 tabs={people.tabs}
-                noneLabel="Next in the rotation"
-                placeholder="Next in the rotation"
+                placeholder="Select a person…"
                 error={fieldErrors.second_id}
               />
-            </FormRow>
+            )}
           </FormSection>
 
           <FormSection title="If nobody is on call" card>
@@ -510,6 +568,7 @@ export function OnCallTeamForm({
         submitLabel={team ? "Save changes" : "Create team"}
         disabled={
           !fallback ||
+          (then === "person" && !second) ||
           (members.length > 0 ? !(turnDays >= 1) || !start : !!base)
         }
         // A save with a rotation makes two requests; the stricter one counts.

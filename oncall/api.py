@@ -63,7 +63,7 @@ from .models import OnCallAbsence, OnCallMember, OnCallRotation, OnCallShift, On
 MAX_DAYS = 100
 MAX_MEMBERS = 50
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
-MEMBERS = Prefetch("members", queryset=OnCallMember.objects.select_related("contact"))
+MEMBERS = Prefetch("members", queryset=OnCallMember.objects.select_related("contact", "standby"))
 
 
 # ─── who may see and do what ─────────────────────────────────────────────────
@@ -93,9 +93,10 @@ def contacts_seen(request):
 
 def in_teams(teams, prefix: str = "") -> Q:
     """Rows whose contact is part of one of ``teams``."""
-    own = {f"{prefix}pk__in": OnCallMember.objects.filter(
-        rotation__team__in=teams).values("contact")}
-    return (Q(**own) | Q(**{f"{prefix}pk__in": teams.values("fallback")})
+    members = OnCallMember.objects.filter(rotation__team__in=teams)
+    return (Q(**{f"{prefix}pk__in": members.values("contact")})
+            | Q(**{f"{prefix}pk__in": members.filter(standby__isnull=False).values("standby")})
+            | Q(**{f"{prefix}pk__in": teams.values("fallback")})
             | Q(**{f"{prefix}pk__in": teams.filter(second__isnull=False).values("second")})
             | Q(**{f"{prefix}pk__in": OnCallShift.objects.filter(
                 team__in=teams).values("contact")}))
@@ -159,18 +160,23 @@ class RotationSerializer(serializers.ModelSerializer):
     handover_time = serializers.TimeField(format="%H:%M", required=False)
     members = serializers.SerializerMethodField()
     member_ids = ContactField(source="member_contacts", many=True, write_only=True)
+    standby_ids = serializers.ListField(
+        child=ContactField(allow_null=True), write_only=True, required=False,
+        help_text="The standby of each of member_ids, in the same order; null for none. "
+                  "Left out: everybody keeps the one they have.")
 
     class Meta:
         model = OnCallRotation
         fields = ["id", "team_id", "starts_on", "handover_time", "turn_days", "members",
-                  "member_ids", "created_at", "updated_at"]
+                  "member_ids", "standby_ids", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
         # The answer of validate() says what to do; the constraint stays.
         validators = []
 
     @extend_schema_field(serializers.ListField(child=serializers.DictField()))
     def get_members(self, obj):
-        return [roster.person(c) for c in obj.member_contacts]
+        return [{**roster.person(m.contact), "standby": roster.person(m.standby)}
+                for m in obj.members.all()]
 
     def validate_handover_time(self, value):
         return value.replace(second=0, microsecond=0)
@@ -187,8 +193,23 @@ class RotationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Each person can be in the rotation once.")
         return value
 
+    def _check_standbys(self, attrs) -> None:
+        if "standby_ids" not in attrs:
+            return
+        contacts = attrs.get("member_contacts") or (
+            self.instance.member_contacts if self.instance else [])
+        standbys = attrs["standby_ids"]
+        if len(standbys) != len(contacts):
+            raise serializers.ValidationError({
+                "standby_ids": "Give one for each person in the rotation, or null."})
+        for contact, standby in zip(contacts, standbys, strict=True):
+            if contact == standby:
+                raise serializers.ValidationError({
+                    "standby_ids": f"{contact.name} can't be on standby in their own turn."})
+
     def validate(self, attrs):
         _same_team(self.instance, attrs)
+        self._check_standbys(attrs)
         team = attrs.get("team") or self.instance.team
         first = attrs.get("starts_on") or self.instance.starts_on
         others = OnCallRotation.objects.filter(team=team, starts_on=first)
@@ -200,26 +221,32 @@ class RotationSerializer(serializers.ModelSerializer):
                              "Change that one, or choose another day."})
         return attrs
 
-    def _members(self, rotation, contacts):
+    def _members(self, rotation, contacts, standbys):
+        had = {m.contact_id: m.standby for m in rotation.members.select_related("standby")}
+        if contacts is None:
+            contacts = rotation.member_contacts
+        if standbys is None:
+            standbys = [had.get(c.pk) for c in contacts]
         rotation.members.all().delete()
         OnCallMember.objects.bulk_create([
-            OnCallMember(rotation=rotation, contact=c, position=n)
-            for n, c in enumerate(contacts)])
+            OnCallMember(rotation=rotation, contact=c, position=n, standby=s)
+            for n, (c, s) in enumerate(zip(contacts, standbys, strict=True))])
         getattr(rotation, "_prefetched_objects_cache", {}).pop("members", None)
 
     def create(self, validated):
-        contacts = validated.pop("member_contacts")
+        contacts, standbys = validated.pop("member_contacts"), validated.pop("standby_ids", None)
         with transaction.atomic():
             rotation = super().create(validated)
-            self._members(rotation, contacts)
+            self._members(rotation, contacts, standbys)
         return rotation
 
     def update(self, instance, validated):
         contacts = validated.pop("member_contacts", None)
+        standbys = validated.pop("standby_ids", None)
         with transaction.atomic():
             rotation = super().update(instance, validated)
-            if contacts is not None:
-                self._members(rotation, contacts)
+            if contacts is not None or standbys is not None:
+                self._members(rotation, contacts, standbys)
         return rotation
 
 
@@ -262,7 +289,8 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
             "id", "numid", "name", "color", "description", "site", "site_id", "timezone",
             "effective_timezone",
             "fallback", "fallback_id", "hours", "outside_hours", "step_minutes", "second",
-            "second_id", "handover_mail", "rotations", "now", "tags", "tag_ids", "custom_fields", "permissions",
+            "second_id", "skip_second", "handover_mail", "rotations", "now", "tags", "tag_ids",
+            "custom_fields", "permissions",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "numid", "created_at", "updated_at"]
@@ -425,7 +453,9 @@ class RotationViewSet(_TeamPartViewSet):
 
     def line(self, obj) -> str:
         days = "1 day" if obj.turn_days == 1 else f"{obj.turn_days} days"
-        people = ", ".join(c.name for c in obj.member_contacts)
+        people = ", ".join(
+            f"{m.contact.name} (standby {m.standby.name})" if m.standby else m.contact.name
+            for m in obj.members.all())
         return f"From {obj.starts_on} {obj.handover_time:%H:%M}, turns of {days}: {people}"
 
 

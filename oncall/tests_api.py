@@ -83,7 +83,8 @@ class Base(APITestCase):
             tenant=team.tenant, team=team,
             starts_on=first or timezone.now().date() - dt.timedelta(days=20), **kw)
         for n, c in enumerate(members):
-            OnCallMember.objects.create(rotation=r, contact=c, position=n)
+            c, standby = c if isinstance(c, tuple) else (c, None)
+            OnCallMember.objects.create(rotation=r, contact=c, position=n, standby=standby)
         return r
 
     def shift(self, team, contact, start=1, end=2, **kw):
@@ -531,3 +532,48 @@ class WhoTests(Base):
         more(45, 5)
         self.assertEqual([self.queries(u) for u in urls], few)
         self.assertLessEqual(few[0], 25)
+
+
+class StandbyApiTests(Base):
+    def make(self, **kw):
+        self.net = self.team()
+        return self.client.post(R, {
+            "team_id": str(self.net.pk), "starts_on": "2026-01-05", "turn_days": 7,
+            "member_ids": [str(self.anna.pk), str(self.bo.pk)], **kw}, format="json")
+
+    def names(self, res):
+        return [(m["name"], m["standby"] and m["standby"]["name"]) for m in res.json()["members"]]
+
+    def test_each_person_has_a_standby(self):
+        carla = self.contact("Carla")
+        res = self.make(standby_ids=[str(carla.pk), None])
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(self.names(res), [("Anna", "Carla"), ("Bo", None)])
+        now = self.client.get(f"{T}{self.net.pk}/").json()["now"]
+        self.assertIn(now["contact"]["name"], ("Anna", "Bo"))
+        self.assertEqual(now["standby"] and now["standby"]["name"],
+                         "Carla" if now["contact"]["name"] == "Anna" else None)
+        # A new order without standbys: everybody keeps theirs.
+        res = self.client.patch(f"{R}{res.json()['id']}/", {
+            "member_ids": [str(self.bo.pk), str(self.anna.pk)]}, format="json")
+        self.assertEqual(self.names(res), [("Bo", None), ("Anna", "Carla")])
+        # Standbys alone.
+        res = self.client.patch(f"{R}{res.json()['id']}/", {
+            "standby_ids": [str(self.boss.pk), None]}, format="json")
+        self.assertEqual(self.names(res), [("Bo", "Boss"), ("Anna", None)])
+
+    def test_what_is_refused(self):
+        for ids in ([str(self.anna.pk), None], [None], [str(self.foreign.pk), None]):
+            res = self.make(standby_ids=ids) if not hasattr(self, "net") else self.client.post(R, {
+                "team_id": str(self.net.pk), "starts_on": "2026-01-05",
+                "member_ids": [str(self.anna.pk), str(self.bo.pk)], "standby_ids": ids},
+                format="json")
+            self.assertEqual(res.status_code, 400, ids)
+            self.assertIn("standby_ids", res.json())
+        self.assertFalse(OnCallRotation.objects.exists())
+
+    def test_a_standby_can_not_be_deleted_while_used(self):
+        carla = self.contact("Carla")
+        self.make(standby_ids=[str(carla.pk), None])
+        with self.assertRaises(ProtectedError):
+            carla.delete()

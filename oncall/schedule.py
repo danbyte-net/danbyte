@@ -69,6 +69,12 @@ class Rotation:
     handover: dt.time
     days: int
     members: tuple[Hashable, ...]
+    #: The standby of each member's turn, or None. Empty: nobody has one.
+    standbys: tuple[Hashable | None, ...] = ()
+
+    def standby(self, n: int) -> Hashable | None:
+        """Of turn ``n``."""
+        return self.standbys[n % len(self.members)] if self.standbys else None
 
     def turn(self, n: int, zone: dt.tzinfo) -> dt.datetime:
         return instant(self.first + dt.timedelta(days=n * self.days),
@@ -227,6 +233,8 @@ class Rules:
             n = rows[i].number(moment, self.zone) % len(members)
             who, source = members[n], ROTATION
             order = [*members[n + 1:], *members[:n]]
+            if (standby := rows[i].standby(n)) is not None:
+                order.insert(0, standby)
         made = shift.id if shift is not None else None
         instead_of = None
         away = self._absence(who, moment)
@@ -252,12 +260,26 @@ class Rules:
         n = rows[i].number(moment, self.zone) % len(members)
         return [m for m in (*members[n:], *members[:n]) if self._absence(m, moment) is None]
 
+    def standby(self, moment: dt.datetime) -> Hashable | None:
+        """The standby of the turn at ``moment``, or who covers for them."""
+        starts, rows = self._rotations
+        i = bisect_right(starts, moment) - 1
+        if i < 0 or not rows[i].members:
+            return None
+        who = rows[i].standby(rows[i].number(moment, self.zone))
+        away = None if who is None else self._absence(who, moment)
+        if away is None:
+            return who
+        covered = away.cover is not None and self._absence(away.cover, moment) is None
+        return away.cover if covered else None
+
     def part_of(self, moment: dt.datetime) -> set:
         """Everybody in the rotation that counts at ``moment`` or a later one, in
         a shift that was loaded, or covering for one of them."""
         starts, rows = self._rotations
         people = {m for i, r in enumerate(rows)
-                  if i + 1 == len(rows) or starts[i + 1] > moment for m in r.members}
+                  if i + 1 == len(rows) or starts[i + 1] > moment
+                  for m in (*r.members, *r.standbys) if m is not None}
         people |= {s.contact for s in self.shifts}
         return people | {a.cover for a in self.absences
                          if a.contact in people and a.cover is not None}

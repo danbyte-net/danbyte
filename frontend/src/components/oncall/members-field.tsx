@@ -12,24 +12,32 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
+import type { ReactNode } from "react"
 import { ArrowDown, ArrowUp, GripVertical, X } from "lucide-react"
 
 import { Field } from "@/components/forms"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
+import { InfoTip } from "@/components/ui/info-tip"
 import { cn } from "@/lib/utils"
 import type { useOnCallPeople } from "./use-oncall"
 
-/** The people of a rotation, in their order: drag, or the arrows. */
+/** The people of a rotation, in their order: drag, or the arrows. Each may
+ * have a standby, who stays with them when the order changes. */
 export function MembersField({
   value,
   onChange,
+  standbys,
+  onStandby,
   people,
   error,
 }: {
   value: string[]
   onChange: (next: string[]) => void
+  /** By person of `value`. */
+  standbys: Record<string, string | null>
+  onStandby: (person: string, standby: string | null) => void
   people: ReturnType<typeof useOnCallPeople>
   error?: string
 }) {
@@ -57,6 +65,15 @@ export function MembersField({
               items={value}
               strategy={verticalListSortingStrategy}
             >
+              <div className="flex justify-between gap-2 px-2 text-xs text-muted-foreground">
+                <span>On call</span>
+                <span className="flex w-1/2 items-center gap-1 pl-1">
+                  Standby
+                  <InfoTip>
+                    Gets the alert when the person on call doesn't acknowledge.
+                  </InfoTip>
+                </span>
+              </div>
               <ol className="divide-y divide-border rounded-md border border-border">
                 {value.map((id, i) => {
                   const o = people.optionOf(id)
@@ -67,6 +84,20 @@ export function MembersField({
                       place={i + 1}
                       name={o?.label ?? "…"}
                       note={o?.note}
+                      standby={
+                        <Combobox
+                          aria-label={`Standby for ${o?.label ?? "…"}`}
+                          className="h-7"
+                          value={standbys[id] ?? null}
+                          onChange={(v) => onStandby(id, v)}
+                          options={people.options.filter(
+                            (p) => !people.same(id, p.value)
+                          )}
+                          tabs={people.tabs}
+                          noneLabel="Nobody"
+                          placeholder="Nobody"
+                        />
+                      }
                       onUp={i > 0 ? () => move(i, i - 1) : undefined}
                       onDown={
                         i < value.length - 1 ? () => move(i, i + 1) : undefined
@@ -99,6 +130,7 @@ function MemberRow({
   place,
   name,
   note,
+  standby,
   onUp,
   onDown,
   onRemove,
@@ -108,6 +140,7 @@ function MemberRow({
   name: string
   /** Why this person can't be reached. */
   note?: string
+  standby: ReactNode
   onUp?: () => void
   onDown?: () => void
   onRemove: () => void
@@ -121,7 +154,7 @@ function MemberRow({
         transition: s.transition,
       }}
       className={cn(
-        "flex h-9 items-center gap-2 bg-background px-2 text-[13px] first:rounded-t-md last:rounded-b-md",
+        "flex h-10 items-center gap-2 bg-background px-2 text-[13px] first:rounded-t-md last:rounded-b-md",
         s.isDragging && "relative z-10 opacity-80"
       )}
     >
@@ -138,7 +171,8 @@ function MemberRow({
       <span className="num w-4 text-right text-muted-foreground">{place}</span>
       <span className="min-w-0 truncate">{name}</span>
       {note && <Badge variant="destructive">{note}</Badge>}
-      <span className="ml-auto flex shrink-0">
+      <span className="ml-auto flex w-1/2 shrink-0 items-center gap-1">
+        <span className="min-w-0 flex-1">{standby}</span>
         <Button
           type="button"
           size="icon-xs"

@@ -268,3 +268,40 @@ class RandomTests(SimpleTestCase):
                         self.assertEqual(held.end, one[0].end)
                 now, _, _ = rules.at(begin + (end - begin) / 2)
                 self.assertTrue(now.start <= begin + (end - begin) / 2 < now.end)
+
+
+class StandbyTests(SimpleTestCase):
+    """Anna with Carla on standby, then Bo with David; each has a day."""
+
+    def rules(self, *absences):
+        r = Rotation(dt.date(2027, 1, 4), dt.time(8), 1, ("anna", "bo"), ("carla", "david"))
+        return Rules(UTC, (r,), absences=absences)
+
+    def away(self, who, cover=None):
+        return Absence(who, utc("2027-01-01T00:00"), utc("2027-02-01T00:00"), cover)
+
+    def test_the_standby_changes_with_the_turn(self):
+        rules = self.rules()
+        self.assertEqual([rules.standby(utc(f"2027-01-0{d}T09:00")) for d in (4, 5, 6)],
+                         ["carla", "david", "carla"])
+        self.assertIsNone(rules.standby(utc("2027-01-04T07:00")))
+
+    def test_a_standby_who_is_away(self):
+        day = utc("2027-01-04T09:00")
+        self.assertIsNone(self.rules(self.away("carla")).standby(day))
+        self.assertEqual(self.rules(self.away("carla", "eva")).standby(day), "eva")
+        both = self.rules(self.away("carla", "eva"), self.away("eva"))
+        self.assertIsNone(both.standby(day))
+
+    def test_the_standby_takes_the_turn_of_somebody_away(self):
+        day = utc("2027-01-04T09:00")
+        span, _, _ = self.rules(self.away("anna")).at(day)
+        self.assertEqual((span.contact, span.instead_of), ("carla", "anna"))
+        span, _, _ = self.rules(self.away("anna", "eva")).at(day)
+        self.assertEqual(span.contact, "eva")
+        span, _, _ = self.rules(self.away("anna"), self.away("carla")).at(day)
+        self.assertEqual(span.contact, "bo")
+
+    def test_a_standby_is_part_of_the_team(self):
+        self.assertEqual(self.rules().part_of(utc("2027-01-04T09:00")),
+                         {"anna", "bo", "carla", "david"})

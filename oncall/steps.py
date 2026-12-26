@@ -2,7 +2,8 @@
 
 An alert that passes a mail channel with on-call teams gets an
 :class:`~oncall.models.OnCallAlert` per team. Step 1 asks the person on call,
-step 2 the second, step 3 the fallback; a gap starts at step 3.
+step 2 their standby, step 3 the second, step 4 the fallback. A step without
+anybody is passed over; a gap goes to the standby, then the fallback.
 
 Two parts, so that nothing is sent while the database is held:
 
@@ -62,7 +63,10 @@ FRESH = dt.timedelta(minutes=2)
 #: The longest wait for the hours of a team to start before looking again.
 AHEAD = dt.timedelta(days=8)
 
-ASKING = (Delivery.ON_CALL, Delivery.SECOND, Delivery.FALLBACK, Delivery.GAP)
+#: The step of the fallback. Nobody comes after it.
+LAST = 4
+
+ASKING = (Delivery.ON_CALL, Delivery.STANDBY, Delivery.SECOND, Delivery.FALLBACK, Delivery.GAP)
 WHY_NOT = {sc.ACCOUNT_OFF: "The account is turned off.", sc.NO_EMAIL: "No email address."}
 ALREADY = "Already has this alert from another team."
 
@@ -137,7 +141,7 @@ class Ask:
     left. ``wait``: not before this moment."""
 
     contact: object = None
-    step: int = 3
+    step: int = LAST
     reason: str = Delivery.FALLBACK
     skipped: list = field(default_factory=list)
     wait: dt.datetime | None = None
@@ -173,28 +177,34 @@ class Book:
                 skipped.append((at_step, contact, reason, WHY_NOT[why]))
             return not why
 
-        reason = Delivery.FALLBACK
+        reason, asks = Delivery.FALLBACK, []
         if span.state == sc.OFF_HOURS:
             if team.outside_hours == team.WAIT:
                 return Ask(wait=span.end)
         elif span.state == sc.GAP:
             reason = Delivery.GAP
             if span.reason in WHY_NOT and span.contact not in failed | asked:
-                can(span.contact, step + 1 if step < 2 else 2, Delivery.ON_CALL)
+                can(span.contact, min(step + 1, 3), Delivery.ON_CALL)
+            asks = [(2, rules.standby(moment), Delivery.STANDBY)]
         elif step == 0:
             return Ask(span.contact, 1, Delivery.ON_CALL)
-        elif step == 1:
-            # A handover since step 1: the person on call now comes first.
-            second = team.second_id or next(
-                (c for c in rules.order(moment) if c != span.contact and c not in asked), None)
-            for who, why in ((span.contact, Delivery.ON_CALL), (second, Delivery.SECOND)):
-                if who is not None and who not in asked | failed and can(who, 2, why):
-                    return Ask(who, 2, why, skipped)
+        else:
+            standby = rules.standby(moment)
+            second = None if team.skip_second else team.second_id or next(
+                (c for c in rules.order(moment)
+                 if c not in (span.contact, standby) and c not in asked), None)
+            # A handover since the last step: the person on call now comes first.
+            asks = [(step + 1, span.contact, Delivery.ON_CALL),
+                    (2, standby, Delivery.STANDBY), (3, second, Delivery.SECOND)]
+        for n, who, why in asks:
+            if (step < n < LAST and who is not None and who not in asked | failed
+                    and can(who, n, why)):
+                return Ask(who, n, why, skipped)
         # The fallback is asked also when they were before: nobody acknowledged.
         who = team.fallback_id
-        if who in failed or not can(who, 3, reason):
+        if who in failed or not can(who, LAST, reason):
             who = None
-        return Ask(who, 3, reason, skipped)
+        return Ask(who, LAST, reason, skipped)
 
 
 class _Past:
@@ -354,8 +364,8 @@ def _ask(due, tenant_id, now) -> list:
             r.next_at = ask.wait
             continue
         r.step = ask.step
-        r.state = r.DONE if ask.step == 3 else r.WAITING
-        r.next_at = None if ask.step == 3 else now + dt.timedelta(minutes=r.team.step_minutes)
+        r.state = r.DONE if ask.step == LAST else r.WAITING
+        r.next_at = None if ask.step == LAST else now + dt.timedelta(minutes=r.team.step_minutes)
         if ask.contact is None:
             if not asked:
                 log.warning("alert %s: nobody of team %s was reached", r.alert_id, r.team_id)

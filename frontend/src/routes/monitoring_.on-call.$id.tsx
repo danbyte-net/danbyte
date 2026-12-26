@@ -23,7 +23,10 @@ import { DeleteButton, EditButton } from "@/components/action-ribbon"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { TagList } from "@/components/cells/tag-list"
-import { secondText } from "@/components/columns/oncall-team-columns"
+import {
+  membersText,
+  secondText,
+} from "@/components/columns/oncall-team-columns"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
@@ -238,7 +241,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
                   id: "members",
                   header: "People",
                   flex: true,
-                  cell: (r) => r.members.map((m) => m.name).join(", "),
+                  cell: (r) => membersText(r.members),
                 },
                 {
                   id: "turn",

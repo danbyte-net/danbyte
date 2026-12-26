@@ -69,8 +69,8 @@ def _messages(token, now) -> list:
 
 def still_in(contact_id, teams, since, now) -> bool:
     """Whether this person is still part of one of ``teams``: its fallback or
-    second, in the rotation that counts now or a later one, or planned at some
-    time after ``since`` by a shift or as somebody's cover."""
+    second, in the rotation that counts now or a later one (also on standby), or
+    planned at some time after ``since`` by a shift or as somebody's cover."""
     teams = list(teams)
     if any(contact_id in (t.fallback_id, t.second_id) for t in teams):
         return True

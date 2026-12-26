@@ -58,11 +58,13 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
     ids = [t.pk for t in teams]
     members = defaultdict(list)
     for m in OnCallMember.objects.filter(rotation__team__in=ids).order_by("position"):
-        members[m.rotation_id].append(m.contact_id)
+        members[m.rotation_id].append((m.contact_id, m.standby_id))
     rotations = defaultdict(list)
     for r in OnCallRotation.objects.filter(team__in=ids):
+        rows = members[r.pk]
         rotations[r.team_id].append(sc.Rotation(
-            r.starts_on, r.handover_time, r.turn_days, tuple(members[r.pk])))
+            r.starts_on, r.handover_time, r.turn_days, tuple(m for m, _ in rows),
+            tuple(s for _, s in rows)))
     shifts = defaultdict(list)
     for s in OnCallShift.objects.filter(team__in=ids, start__lt=end, end__gt=start):
         shifts[s.team_id].append(sc.Shift(
@@ -70,7 +72,7 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
     absences = [
         sc.Absence(a.contact_id, a.start, a.end, a.cover_id, a.created_at)
         for a in OnCallAbsence.objects.filter(tenant=tenant, start__lt=end, end__gt=start)]
-    named = {c for team in members.values() for c in team}
+    named = {c for rows in members.values() for pair in rows for c in pair}
     named |= {s.contact for rows in shifts.values() for s in rows}
     named |= {a.contact for a in absences} | {a.cover for a in absences}
     named |= {t.fallback_id for t in teams} | {t.second_id for t in teams}
@@ -87,15 +89,18 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
 
 
 def now_of(teams, now: dt.datetime) -> dict:
-    """``{team id: {state, contact, start, end, reason, next}}``. ``end`` is null
+    """``{team id: {state, contact, standby, start, end, reason, next}}``. ``end`` is null
     when nothing changes in the next 100 days."""
     roster = load(teams, now - sc.LOOK, now + sc.LOOK)
     out = {}
     for team in roster.teams:
-        span, ends, after = roster.rules[team.pk].at(now)
+        rules = roster.rules[team.pk]
+        span, ends, after = rules.at(now)
+        standby = None if span.state == sc.OFF_HOURS else rules.standby(now)
         out[team.pk] = {
             "state": span.state,
             "contact": roster.person(span.contact),
+            "standby": None if standby == span.contact else roster.person(standby),
             "start": span.start,
             "end": span.end if ends else None,
             "reason": span.reason,

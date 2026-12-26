@@ -32,6 +32,11 @@ export interface OnCallNext {
   start: string
 }
 
+/** A place in a rotation, with who is asked when they don't acknowledge. */
+export interface OnCallMember extends OnCallContact {
+  standby?: OnCallContact | null
+}
+
 export interface OnCallRotation {
   id: string
   team_id: string
@@ -40,7 +45,7 @@ export interface OnCallRotation {
   /** "08:00", on the clock of the team's zone. */
   handover_time: string
   turn_days: number
-  members: OnCallContact[]
+  members: OnCallMember[]
 }
 
 export interface OnCallTeam {
@@ -63,10 +68,13 @@ export interface OnCallTeam {
   handover_mail?: boolean
   /** Null: the next in the rotation. */
   second: OnCallContact | null
+  /** Straight to the fallback, without a second. */
+  skip_second?: boolean
   rotations: OnCallRotation[]
   now: {
     state: OnCallState
     contact: OnCallContact | null
+    standby?: OnCallContact | null
     start: string | null
     end: string | null
     reason: OnCallReason | null
@@ -132,6 +140,7 @@ export interface OnCallGap {
 export interface OnCallNowTeam extends OnCallTeamMini {
   state: OnCallState
   contact: OnCallContact | null
+  standby?: OnCallContact | null
   start: string | null
   end: string | null
   reason: OnCallReason | null
@@ -160,10 +169,11 @@ export interface OnCallDelivery {
   team: OnCallTeamMini | null
   contact: { id: string | null; name: string }
   address: string
-  /** Null when it isn't one of the three steps. */
+  /** Null when it isn't one of the steps. */
   step: number | null
   reason:
     | "on_call"
+    | "standby"
     | "second"
     | "fallback"
     | "gap"
@@ -223,6 +233,7 @@ export function reasonText(reason: OnCallReason | null): string {
 
 const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
   on_call: "On call",
+  standby: "Standby",
   second: "Second",
   fallback: "Fallback",
   gap: "Nobody on call",

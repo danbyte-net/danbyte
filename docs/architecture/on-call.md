@@ -29,7 +29,7 @@ The spans are `[start, end)` in UTC. They cover the whole window and never overl
 1. Outside the hours of the team: `off_hours`.
 2. A cover, then a shift, then the rotation.
 3. Two of the same kind: the one that starts last. When they start together, the newest.
-4. Is that person away: the cover named in the absence. Without one, or when the cover is away too, the next in the rotation who isn't away. A shift planned by hand has no next.
+4. Is that person away: the cover named in the absence. Without one, or when the cover is away too, the standby of the turn, then the next in the rotation who isn't away. A shift planned by hand has no next.
 5. Can that person not be reached: a gap.
 
 In a rotation, the one with the newest `starts_on` counts from its own first handover. Until then the last turn of the old one goes on. That's why a change from a later day is a new row: the days before it keep their answer.
@@ -73,11 +73,13 @@ A mail channel with on-call teams sends its alerts to the person on call. The al
 | Step | Who | When |
 |---|---|---|
 | 1 | The person on call | At once |
-| 2 | The person on call now, when that is somebody new. Else the second: the chosen one, or the next in the rotation who isn't away | `step_minutes` after the mail of step 1 was sent |
-| 3 | The fallback | `step_minutes` after step 2. Then it is done |
+| 2 | The standby of the turn (`OnCallMember.standby`), or who covers for them | `step_minutes` after the mail of step 1 was sent |
+| 3 | The second: `OnCallTeam.second`, or the next in the rotation who isn't away. Nobody with `skip_second` | `step_minutes` after step 2 |
+| 4 | The fallback | `step_minutes` after step 3. Then it is done |
 
-- A gap starts at step 3. So does a team outside its hours that uses its fallback. A team that waits starts at step 1 when its hours start.
-- Nobody left for step 2: step 3 comes at that moment.
+- After a handover, the person on call now is asked first at the next step.
+- A gap goes to the standby and then to step 4. A team outside its hours that uses its fallback starts at step 4. A team that waits starts at step 1 when its hours start.
+- A step without anybody is passed over: the one after it comes at that moment.
 - Somebody without an address, or with an account that is off, is skipped, and the row says why. The next step follows at once.
 - A step to a person who already got that alert at the same step from another team is skipped.
 - Nobody gets reminders through on-call. The other recipients of the channel keep theirs.

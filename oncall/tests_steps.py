@@ -29,7 +29,7 @@ from monitoring.models import (
 )
 
 from . import steps
-from .models import AlertDelivery, OnCallAlert, OnCallTurn
+from .models import AlertDelivery, OnCallAlert, OnCallMember, OnCallTeam, OnCallTurn
 from .tests_api import Base
 
 MIN = dt.timedelta(minutes=1)
@@ -288,7 +288,7 @@ class ManyTests(Alerts):
         self.later(16)
         self.later(21)
         self.assertEqual(self.to(), ["anna", "bo"])
-        self.assertEqual(AlertDelivery.objects.get(team=servers, step=2).error, steps.ALREADY)
+        self.assertEqual(AlertDelivery.objects.get(team=servers, step=3).error, steps.ALREADY)
 
     def test_two_hundred_alerts_in_a_minute(self):
         carla = self.contact("Carla")
@@ -748,3 +748,62 @@ class FilterTests(Alerts):
             self.assertEqual(post.call_count, 2)
             notify.notify_event(self.tenant.pk, "s", "b", {}, target=self.device(self.role))
             self.assertEqual(post.call_count, 3)
+
+
+class StandbyTests(Alerts):
+    """Anna on call with Carla on standby, then Bo, then Boss."""
+
+    def setUp(self):
+        super().setUp()
+        self.carla = self.contact("Carla")
+        OnCallMember.objects.filter(rotation__team=self.net).update(standby=self.carla)
+
+    def asked(self):
+        """Who gets one alert, up to an hour later."""
+        self.begin(self.alert())
+        out = self.to()
+        for minutes in (16, 32, 48, 64):
+            self.later(minutes)
+            out += self.to()
+        return out
+
+    def test_the_standby_comes_before_the_next_in_the_rotation(self):
+        self.assertEqual(self.asked(), ["anna", "carla", "bo", "boss"])
+        self.assertEqual([r[1] for r in self.rows()], ["on_call", "standby", "second", "fallback"])
+
+    def test_the_mail_says_standby(self):
+        self.begin(self.alert())
+        mail.outbox.clear()
+        self.later(16)
+        self.assertIn("You are on standby for Network.", mail.outbox[0].body)
+
+    def test_after_the_standby_straight_to_the_fallback(self):
+        OnCallTeam.objects.update(skip_second=True)
+        self.assertEqual(self.asked(), ["anna", "carla", "boss"])
+
+    def test_after_the_standby_a_person(self):
+        OnCallTeam.objects.update(second=self.contact("Dora"))
+        self.assertEqual(self.asked(), ["anna", "carla", "dora", "boss"])
+
+    def test_without_a_standby_straight_to_the_fallback(self):
+        OnCallMember.objects.update(standby=None)
+        OnCallTeam.objects.update(skip_second=True)
+        self.assertEqual(self.asked(), ["anna", "boss"])
+
+    def test_a_standby_without_an_address_is_passed_over(self):
+        Contact.objects.filter(pk=self.carla.pk).update(email="")
+        self.assertEqual(self.asked(), ["anna", "bo", "boss"])
+        self.assertIn(("Carla", "standby", "skipped"), self.rows())
+
+    def test_the_standby_is_asked_when_the_person_on_call_has_no_address(self):
+        Contact.objects.filter(pk=self.anna.pk).update(email="")
+        self.assertEqual(self.asked(), ["carla", "boss"])
+
+    def test_acknowledged_by_the_standby(self):
+        a = self.alert()
+        self.begin(a)
+        self.later(16)
+        self.to()
+        set_acknowledged(a, True, actor=self.admin)
+        self.later(40)
+        self.assertEqual(self.to(), [])

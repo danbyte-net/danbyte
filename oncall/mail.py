@@ -14,6 +14,7 @@ LISTED = 50
 
 _WHY = {
     Delivery.ON_CALL: "You are on call for {team}.",
+    Delivery.STANDBY: "Nobody acknowledged yet. You are on standby for {team}.",
     Delivery.SECOND: "Nobody acknowledged yet. You are the second for {team}.",
     Delivery.FALLBACK: "You are the fallback for {team}.",
     Delivery.GAP: "Nobody is on call for {team} now. You are the fallback.",
@@ -67,9 +68,10 @@ def prepare(mail) -> None:
     is asked, and the turns that begin."""
     from . import roster
     from .models import OnCallAlert
+    from .steps import LAST
 
     steps = {(d.alert_id, d.team_id): d.team.step_minutes
-             for d in mail.rows if d.step and d.step < 3}
+             for d in mail.rows if d.step and d.step < LAST}
     if steps and OnCallAlert.objects.filter(
             alert__in={k[0] for k in steps}, state=OnCallAlert.WAITING).exists():
         mail.next_minutes = min(steps.values())
